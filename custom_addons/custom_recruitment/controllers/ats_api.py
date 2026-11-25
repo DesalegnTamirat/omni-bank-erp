@@ -289,9 +289,12 @@ class AtsCandidateApiController(http.Controller):
 
         configured_key = DEFAULT_API_SECRET_KEY
         try:
-            configured_key = request.env['ir.config_parameter'].sudo().get_param(
-                'ats.api_secret_key', DEFAULT_API_SECRET_KEY
-            )
+            with request.env.cr.savepoint():
+                val = request.env['ir.config_parameter'].sudo().get_param(
+                    'ats.api_secret_key', DEFAULT_API_SECRET_KEY
+                )
+                if val:
+                    configured_key = str(val).strip()
         except Exception:
             pass
         return auth_header == configured_key
@@ -324,10 +327,10 @@ class AtsCandidateApiController(http.Controller):
 
             if request.httprequest.is_json:
                 try:
-                    body = request.get_json_data() or {}
-                    phone = body.get('phone', phone)
-                    account_number = body.get('account_number', account_number)
-                    query = body.get('query', query)
+                    body = request.httprequest.get_json(silent=True) or {}
+                    phone = str(body.get('phone') or phone).strip()
+                    account_number = str(body.get('account_number') or account_number).strip()
+                    query = str(body.get('query') or query).strip()
                 except Exception:
                     pass
 
@@ -354,48 +357,50 @@ class AtsCandidateApiController(http.Controller):
 
             # Check candidate.profile safely
             try:
-                Candidate = request.env['candidate.profile'].sudo().with_context(active_test=False)
-                if known_account_number:
-                    candidate = Candidate.search([('bunna_account_number', '=', known_account_number)], limit=1)
-                if not candidate and core9:
-                    cand_domain = [
-                        '|', '|',
-                        ('phone', 'ilike', core9),
-                        ('alternative_mobile', 'ilike', core9),
-                        ('bunna_account_phone', 'ilike', core9),
-                    ]
-                    candidate = Candidate.search(cand_domain, limit=1)
+                with request.env.cr.savepoint():
+                    Candidate = request.env['candidate.profile'].sudo().with_context(active_test=False)
+                    if known_account_number and 'bunna_account_number' in Candidate._fields:
+                        candidate = Candidate.search([('bunna_account_number', '=', known_account_number)], limit=1)
+                    if not candidate and core9:
+                        cand_fields = [f for f in ('phone', 'alternative_mobile', 'bunna_account_phone') if f in Candidate._fields]
+                        if cand_fields:
+                            cand_domain = (['|'] * (len(cand_fields) - 1) if len(cand_fields) > 1 else []) + [
+                                (f, 'ilike', core9) for f in cand_fields
+                            ]
+                            candidate = Candidate.search(cand_domain, limit=1)
 
-                if candidate and candidate.bunna_account_number and not known_account_number:
-                    known_account_number = candidate.bunna_account_number
+                    if candidate and getattr(candidate, 'bunna_account_number', False) and not known_account_number:
+                        known_account_number = candidate.bunna_account_number
             except Exception as e:
                 _logger.info("candidate.profile search: %s", e)
 
             # Check hr.employee safely
             try:
-                Employee = request.env['hr.employee'].sudo().with_context(active_test=False)
-                if core9:
-                    emp_fields = ['mobile_phone', 'work_phone', 'phone_num', 'personal_phone']
-                    emp_domain = []
-                    for f in emp_fields:
-                        if f in Employee._fields:
-                            emp_domain.append((f, 'ilike', core9))
-                    if emp_domain:
-                        if len(emp_domain) > 1:
-                            emp_domain = ['|'] * (len(emp_domain) - 1) + emp_domain
-                        employee = Employee.search(emp_domain, limit=1)
+                with request.env.cr.savepoint():
+                    Employee = request.env['hr.employee'].sudo().with_context(active_test=False)
+                    if core9:
+                        emp_fields = [f for f in ('mobile_phone', 'work_phone', 'phone_num', 'personal_phone') if f in Employee._fields]
+                        if emp_fields:
+                            emp_domain = (['|'] * (len(emp_fields) - 1) if len(emp_fields) > 1 else []) + [
+                                (f, 'ilike', core9) for f in emp_fields
+                            ]
+                            employee = Employee.search(emp_domain, limit=1)
             except Exception as e:
                 _logger.info("hr.employee search: %s", e)
 
             # Check hr.applicant safely
             try:
-                Applicant = request.env['hr.applicant'].sudo().with_context(active_test=False)
-                if not candidate and core9:
-                    applicant = Applicant.search([
-                        '|', ('partner_phone', 'ilike', core9), ('bunna_account_phone', 'ilike', core9)
-                    ], limit=1)
-                    if applicant and applicant.bunna_account_number and not known_account_number:
-                        known_account_number = applicant.bunna_account_number
+                with request.env.cr.savepoint():
+                    Applicant = request.env['hr.applicant'].sudo().with_context(active_test=False)
+                    if not candidate and core9:
+                        app_fields = [f for f in ('partner_phone', 'bunna_account_phone') if f in Applicant._fields]
+                        if app_fields:
+                            app_domain = (['|'] * (len(app_fields) - 1) if len(app_fields) > 1 else []) + [
+                                (f, 'ilike', core9) for f in app_fields
+                            ]
+                            applicant = Applicant.search(app_domain, limit=1)
+                            if applicant and getattr(applicant, 'bunna_account_number', False) and not known_account_number:
+                                known_account_number = applicant.bunna_account_number
             except Exception as e:
                 _logger.info("hr.applicant search: %s", e)
 
@@ -457,40 +462,45 @@ class AtsCandidateApiController(http.Controller):
             user_profile = None
             if candidate:
                 education_list = []
-                for edu in candidate.education_ids:
+                for edu in getattr(candidate, 'education_ids', []):
+                    qual = getattr(edu, 'qualification', False)
                     education_list.append({
-                        "institution": edu.institution or edu.university_name or "",
-                        "qualification": edu.qualification_name or (edu.qualification.qualification if edu.qualification else ""),
-                        "field_of_study": edu.field_of_study or "",
-                        "gpa": edu.gpa or "",
-                        "graduation_year": edu.graduation_year or "",
+                        "institution": getattr(edu, 'institution', '') or getattr(edu, 'university_name', '') or "",
+                        "qualification": getattr(edu, 'qualification_name', '') or (getattr(qual, 'qualification', '') if qual else ""),
+                        "field_of_study": getattr(edu, 'field_of_study', '') or "",
+                        "gpa": getattr(edu, 'cgpa', '') or getattr(edu, 'gpa', '') or "",
+                        "graduation_year": getattr(edu, 'graduation_year', '') or "",
                     })
 
                 experience_list = []
-                for exp in candidate.experience_ids:
+                for exp in getattr(candidate, 'experience_ids', []):
+                    comp = getattr(exp, 'company', False)
+                    pos = getattr(exp, 'position', False)
+                    start_dt = getattr(exp, 'start_date', False)
+                    end_dt = getattr(exp, 'end_date', False)
                     experience_list.append({
-                        "company": exp.company_name or (exp.company.name if exp.company else ""),
-                        "position": exp.position_title or (exp.position.name if exp.position else ""),
-                        "start_date": str(exp.start_date) if exp.start_date else "",
-                        "end_date": str(exp.end_date) if exp.end_date else ("Present" if exp.is_current else ""),
-                        "is_banking": exp.is_banking_experience,
+                        "company": getattr(exp, 'company_name', '') or (getattr(comp, 'name', '') if comp else ""),
+                        "position": getattr(exp, 'position_title', '') or (getattr(pos, 'name', '') if pos else (pos if isinstance(pos, str) else "")),
+                        "start_date": str(start_dt) if start_dt else "",
+                        "end_date": str(end_dt) if end_dt else ("Present" if getattr(exp, 'is_current', False) else ""),
+                        "is_banking": getattr(exp, 'is_banking_experience', False),
                     })
 
                 user_profile = {
                     "source": "ats_candidate_profile",
-                    "full_name": candidate.name,
-                    "first_name": candidate.first_name,
-                    "father_name": candidate.father_name,
-                    "gender": candidate.gender,
-                    "dob": str(candidate.dob or candidate.birth_date or ""),
-                    "age": candidate.age,
-                    "email": candidate.email,
-                    "phone": candidate.phone,
+                    "full_name": getattr(candidate, 'name', '') or "",
+                    "first_name": getattr(candidate, 'first_name', '') or (getattr(candidate, 'name', '') or "").split(" ")[0],
+                    "father_name": getattr(candidate, 'father_name', '') or "",
+                    "gender": getattr(candidate, 'gender', '') or "",
+                    "dob": str(getattr(candidate, 'dob', False) or getattr(candidate, 'birth_date', False) or ""),
+                    "age": getattr(candidate, 'age', 0) or 0,
+                    "email": getattr(candidate, 'email', '') or "",
+                    "phone": getattr(candidate, 'phone', '') or "",
                     "address": {
-                        "region": candidate.region,
-                        "sub_city": candidate.sub_city,
-                        "woreda": candidate.woreda,
-                        "kebele": candidate.kebele,
+                        "region": getattr(candidate, 'region', '') or "",
+                        "sub_city": getattr(candidate, 'sub_city', '') or "",
+                        "woreda": getattr(candidate, 'woreda', '') or "",
+                        "kebele": getattr(candidate, 'kebele', '') or "",
                     },
                     "educations": education_list,
                     "experiences": experience_list,
@@ -525,6 +535,10 @@ class AtsCandidateApiController(http.Controller):
 
         except Exception as exc:
             _logger.exception("Unexpected error in candidate lookup API: %s", str(exc))
+            try:
+                request.env.cr.rollback()
+            except Exception:
+                pass
             return self._json_response({
                 "status": "error",
                 "message": f"Server processing error: {str(exc)}"
