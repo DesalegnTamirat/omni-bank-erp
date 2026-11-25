@@ -265,6 +265,74 @@ def query_live_cbs_api(env, identifier):
     return False, None, f"No CBS account found for {q}.", diag
 
 
+def query_cbs_check_phone(env, phone_10digit):
+    """Verify whether a 10-digit Ethiopian phone number (09... / 07...) belongs
+    to an active Bunna Bank customer via POST /api/cbs/check-phone.
+    Returns: (is_customer: bool, message: str, diag: dict)
+    """
+    diag = {
+        "identifier": phone_10digit,
+        "endpoint": None,
+        "auth_ok": False,
+        "http_status": None,
+        "error": None,
+        "raw_preview": None,
+    }
+    if not phone_10digit:
+        diag["error"] = "No phone number supplied."
+        return False, "No phone number supplied.", diag
+
+    cbs_config = _get_cbs_credentials(env)
+    endpoint = cbs_config.get("endpoint") or "http://10.1.11.242:7001"
+    username = cbs_config.get("username") or "erp1.bunna"
+    password = cbs_config.get("password") or "Bib@ERp@admi"
+
+    base_url = endpoint
+    for suffix in ("/api/cbs/customer-details", "/customer", "/api"):
+        if base_url.endswith(suffix):
+            base_url = base_url[:-len(suffix)]
+            break
+    base_url = base_url.rstrip("/")
+    req_url = f"{base_url}/api/cbs/check-phone"
+    diag["endpoint"] = req_url
+
+    token = _get_cbs_access_token(env, username, password, base_url)
+    if not token:
+        diag["error"] = f"CBS authentication failed or unreachable at {base_url}/api/auth/login (user={username})"
+        return False, "CBS authentication offline.", diag
+    diag["auth_ok"] = True
+
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "BunnaATS-FinacleConnector/1.0",
+    }
+
+    try:
+        resp = requests.post(req_url, headers=headers, json={"phone": phone_10digit}, timeout=4.0)
+        if resp.status_code == 401:
+            token = _get_cbs_access_token(env, username, password, base_url, force_refresh=True)
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+                resp = requests.post(req_url, headers=headers, json={"phone": phone_10digit}, timeout=4.0)
+
+        diag["http_status"] = resp.status_code
+        diag["raw_preview"] = (resp.text or "")[:300]
+
+        if resp.status_code == 200:
+            data = resp.json() if resp.text else {}
+            is_cust = bool(data.get("isCustomer") or data.get("exists"))
+            msg = str(data.get("message") or ("It is our customer" if is_cust else "Not a customer"))
+            return is_cust, msg, diag
+        diag["error"] = f"Finacle CBS check-phone returned HTTP {resp.status_code}"
+    except Exception as exc:
+        _logger.warning("CBS check-phone error for %s: %s", phone_10digit, str(exc))
+        diag["error"] = str(exc)
+
+    return False, f"Phone {phone_10digit} not verified in CBS.", diag
+
+
 class AtsCandidateApiController(http.Controller):
     """External REST API to check if an employee/candidate has a Bunna Bank account
     by phone number or account number, returning detailed user info from Core Banking
@@ -434,36 +502,37 @@ class AtsCandidateApiController(http.Controller):
 
             # ── 4. QUERY LIVE CORE BANKING SYSTEM (FINACLE CBS API) ────────────────
             cbs_data = None
+            cbs_phone_verified = False
             cbs_attempts = []
-            cbs_identifiers = []
-            if known_account_number:
-                cbs_identifiers.append(known_account_number)
-            if phone:
-                for p_cand in (phone, f"0{core9}", f"251{core9}", f"+251{core9}", core9):
-                    clean_p = re.sub(r'[\s\-]', '', str(p_cand or ''))
-                    if clean_p and clean_p not in cbs_identifiers:
-                        cbs_identifiers.append(clean_p)
 
-            for ident in cbs_identifiers:
-                if not ident:
-                    continue
-                clean_ident = re.sub(r'[\s\-]', '', str(ident))
+            # 4a. If we have a 13-digit account number (foracid), query full customer details
+            if known_account_number:
+                clean_acct = re.sub(r'[\s\-]', '', str(known_account_number))
                 try:
-                    success, data, _msg, diag = query_live_cbs_api(request.env, clean_ident)
+                    success, data, _msg, diag = query_live_cbs_api(request.env, clean_acct)
                     cbs_attempts.append(diag)
                     if success and data:
                         cbs_data = data
-                        break
-                    if not diag.get("auth_ok"):
-                        # CBS gateway unreachable or auth failed; no need to retry other phone formats
-                        break
                 except Exception as cbs_err:
-                    _logger.warning("CBS query error: %s", cbs_err)
-                    cbs_attempts.append({"identifier": clean_ident, "error": str(cbs_err)})
+                    _logger.warning("CBS account query error: %s", cbs_err)
+                    cbs_attempts.append({"identifier": clean_acct, "error": str(cbs_err)})
+
+            # 4b. If we have a phone number and no full CBS account details yet, check via /api/cbs/check-phone
+            if not cbs_data and core9 and len(core9) == 9 and core9[0] in ('9', '7'):
+                phone_10 = f"0{core9}"
+                try:
+                    is_cust, _pmsg, pdiag = query_cbs_check_phone(request.env, phone_10)
+                    cbs_attempts.append(pdiag)
+                    if is_cust:
+                        cbs_phone_verified = True
+                except Exception as p_err:
+                    _logger.warning("CBS check-phone error: %s", p_err)
+                    cbs_attempts.append({"identifier": phone_10, "error": str(p_err)})
 
             # ── 5. ASSEMBLE COMBINED RESPONSE ──────────────────────────────────────
             has_account = bool(
                 cbs_data
+                or cbs_phone_verified
                 or known_account_number
                 or (candidate and getattr(candidate, 'has_bunna_account', False))
                 or (applicant and getattr(applicant, 'bunna_account_number', False))
@@ -490,6 +559,15 @@ class AtsCandidateApiController(http.Controller):
                 }, status=200)
 
             # Case: Has Bunna Bank Account
+            verified_via = (
+                "Core Banking System (Finacle API)"
+                if cbs_data
+                else (
+                    "Core Banking System (Finacle Phone Check)"
+                    if cbs_phone_verified
+                    else "Odoo ATS Verified Snapshot"
+                )
+            )
             bank_info = {
                 "account_number": (cbs_data.get("account_number") if cbs_data else False) or known_account_number or (candidate.bunna_account_number if candidate else ""),
                 "account_name": (cbs_data.get("account_name") if cbs_data else False) or (candidate.bunna_account_name if candidate else (employee.name if employee else "")),
@@ -500,7 +578,7 @@ class AtsCandidateApiController(http.Controller):
                 "fayda_national_id": (cbs_data.get("fayda_number") if cbs_data else "") or (candidate.national_id if candidate else ""),
                 "phone_on_account": (cbs_data.get("phone") if cbs_data else "") or phone,
                 "district": (cbs_data.get("district_name") if cbs_data else "") or "",
-                "verified_via": "Core Banking System (Finacle API)" if cbs_data else "Odoo ATS Verified Snapshot",
+                "verified_via": verified_via,
             }
 
             user_profile = None
@@ -552,9 +630,16 @@ class AtsCandidateApiController(http.Controller):
             elif employee:
                 user_profile = {
                     "source": "internal_employee_master",
+                    "employee_id": getattr(employee, 'employee_identification', '') or "",
                     "full_name": employee.name,
-                    "work_email": employee.work_email,
-                    "phone": employee.mobile_phone or employee.work_phone,
+                    "work_email": employee.work_email or "",
+                    "phone": (
+                        getattr(employee, 'phone_num', False)
+                        or getattr(employee, 'personal_phone', False)
+                        or employee.mobile_phone
+                        or employee.work_phone
+                        or ""
+                    ),
                     "job_title": employee.job_title or (employee.job_id.name if employee.job_id else ""),
                     "department": employee.department_id.name if employee.department_id else "",
                 }
