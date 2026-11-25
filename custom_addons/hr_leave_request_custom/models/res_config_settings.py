@@ -35,6 +35,7 @@ class ResConfigSettings(models.TransientModel):
         help='Allocation record description used to identify the initial opening balance load.',
     )
 
+
     @api.model
     def get_values(self):
         res = super(ResConfigSettings, self).get_values()
@@ -54,3 +55,20 @@ class ResConfigSettings(models.TransientModel):
                 'hr_leave_request_custom.policy_opening_date',
                 fields.Date.to_string(record.leave_accrual_policy_opening_date) if record.leave_accrual_policy_opening_date else '2023-08-31'
             )
+            # Sync to hr.leave.config.settings singleton if present
+            cfg = self.env['hr.leave.config.settings'].sudo().search([('company_id', '=', self.env.company.id)], limit=1)
+            if not cfg:
+                cfg = self.env['hr.leave.config.settings'].sudo().search([], limit=1)
+            if cfg:
+                vals = {}
+                if record.leave_accrual_policy_opening_date:
+                    vals['policy_opening_date'] = record.leave_accrual_policy_opening_date
+                if record.leave_accrual_base_entitlement:
+                    vals['base_entitlement'] = record.leave_accrual_base_entitlement
+                if record.leave_accrual_managerial_cap_years:
+                    vals['managerial_cap_years'] = record.leave_accrual_managerial_cap_years
+                if record.leave_accrual_non_managerial_cap_years:
+                    vals['non_managerial_cap_years'] = record.leave_accrual_non_managerial_cap_years
+                if record.leave_accrual_opening_balance_name:
+                    vals['opening_balance_name'] = record.leave_accrual_opening_balance_name
+                cfg.write(vals)

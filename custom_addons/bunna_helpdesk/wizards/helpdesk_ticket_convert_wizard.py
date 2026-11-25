@@ -23,12 +23,12 @@ class HelpdeskTicketConvertWizard(models.TransientModel):
     )
     # CRM fields
     crm_name = fields.Char(string="Lead Name")
-    crm_partner_id = fields.Many2one(comodel_name="res.partner", string="Customer")
+    crm_partner_id = fields.Many2one(comodel_name="res.partner", string="CRM Customer")
     crm_description = fields.Text(string="Notes")
 
     # Repair fields
     repair_name = fields.Char(string="Description")
-    repair_partner_id = fields.Many2one(comodel_name="res.partner", string="Customer")
+    repair_partner_id = fields.Many2one(comodel_name="res.partner", string="Repair Customer")
     repair_product_name = fields.Char(string="Product / Item to Repair")
 
     # Coupon / loyalty fields
@@ -36,7 +36,7 @@ class HelpdeskTicketConvertWizard(models.TransientModel):
         string="Coupon Program",
         help="Optional coupon program name to match. If omitted, defaults to first available coupon program.",
     )
-    coupon_partner_id = fields.Many2one(comodel_name="res.partner", string="Customer")
+    coupon_partner_id = fields.Many2one(comodel_name="res.partner", string="Coupon Customer")
 
     @api.model
     def default_get(self, flds):

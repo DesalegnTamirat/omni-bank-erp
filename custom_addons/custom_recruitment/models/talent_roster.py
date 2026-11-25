@@ -12,6 +12,7 @@ class TalentRoster(models.Model):
 
     name = fields.Char(string='Candidate Name', required=True, tracking=True)
     applicant_id = fields.Many2one('hr.applicant', string='Original Applicant', ondelete='set null')
+    applicant_id = fields.Many2one('hr.applicant', string='Original Applicant', ondelete='set null')
     employee_id = fields.Many2one('hr.employee', string='Employee (Internal)', ondelete='set null')
     eligible_candidate_id = fields.Many2one('external.recruitment.eligible.employees', string='Eligible Candidate Record', ondelete='set null')
     candidate_score_id = fields.Many2one('recruitment.candidate.score', string='Source Candidate Score Record', ondelete='set null')
@@ -119,6 +120,17 @@ class TalentRoster(models.Model):
         expired_records.write({'status': 'expired'})
         for rec in expired_records:
             rec.message_post(body=_("Talent Roster entry automatically expired after 6 months."))
+
+        # Expire candidate reserve pool entries older than 180 days (6 months)
+        six_months_ago = today - timedelta(days=180)
+        eligible_reserved = self.env['external.recruitment.eligible.employees'].sudo().search([
+            ('selection_type', '=', 'reserved'),
+            '|',
+            ('reserve_date', '=', False),
+            ('reserve_date', '<', six_months_ago),
+        ])
+        if eligible_reserved:
+            eligible_reserved.write({'selection_type': 'expired'})
 
     @api.model
     def action_sync_external_candidates(self):

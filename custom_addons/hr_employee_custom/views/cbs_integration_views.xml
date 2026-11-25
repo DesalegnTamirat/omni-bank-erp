@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+
+        <!-- CBS Integration List View -->
+        <record id="view_cbs_integration_tree" model="ir.ui.view">
+            <field name="name">cbs.integration.tree</field>
+            <field name="model">cbs.integration</field>
+            <field name="arch" type="xml">
+                <list string="CBS &amp; SMS Integration Endpoints" decoration-muted="status == 'false'">
+                    <field name="environment" string="Environment / Service"/>
+                    <field name="username" string="Username"/>
+                    <field name="endpoint" string="Endpoint URL"/>
+                    <field name="status" widget="badge" 
+                           decoration-success="status == 'true'" 
+                           decoration-danger="status == 'false'"/>
+                </list>
+            </field>
+        </record>
+
+        <!-- CBS Integration Form View -->
+        <record id="view_cbs_integration_form" model="ir.ui.view">
+            <field name="name">cbs.integration.form</field>
+            <field name="model">cbs.integration</field>
+            <field name="arch" type="xml">
+                <form string="CBS Integration Configuration">
+                    <sheet>
+                        <div class="oe_title">
+                            <label for="environment" string="Environment / Service Name"/>
+                            <h1>
+                                <field name="environment" placeholder="e.g. CBS, SMS, UAT"/>
+                            </h1>
+                        </div>
+                        <group>
+                            <group string="Authentication &amp; Credentials">
+                                <field name="username" placeholder="API Username"/>
+                                <field name="password" password="True" placeholder="API Password / Secret Token"/>
+                            </group>
+                            <group string="Connection Details">
+                                <field name="endpoint" placeholder="http://10.1.11.242:7001"/>
+                                <field name="status" widget="radio" options="{'horizontal': true}"/>
+                            </group>
+                        </group>
+                        <notebook>
+                            <page string="Instructions &amp; Notes" name="instructions">
+                                <p class="text-muted">
+                                    This table (<code>cbs_integration</code>) stores the active credentials and endpoints used by Bunna Bank background services:
+                                </p>
+                                <ul>
+                                    <li><b>CBS / UAT:</b> Used by Contact Center, RESL, and Payroll for Finacle core banking balance checks, account lookups, and CIF verifications.</li>
+                                    <li><b>SMS:</b> Used by the Bunna SMS gateway for ticket notifications and system OTP dispatching.</li>
+                                </ul>
+                                <p class="text-warning">
+                                    <i class="fa fa-lock"/> Access is strictly restricted to System Administrators (Administration / Settings).
+                                </p>
+                            </page>
+                        </notebook>
+                    </sheet>
+                </form>
+            </field>
+        </record>
+
+        <!-- CBS Integration Search View -->
+        <record id="view_cbs_integration_search" model="ir.ui.view">
+            <field name="name">cbs.integration.search</field>
+            <field name="model">cbs.integration</field>
+            <field name="arch" type="xml">
+                <search string="Search CBS Integrations">
+                    <field name="environment"/>
+                    <field name="username"/>
+                    <field name="endpoint"/>
+                    <separator/>
+                    <filter string="Active" name="active_status" domain="[('status', '=', 'true')]"/>
+                    <filter string="Inactive" name="inactive_status" domain="[('status', '=', 'false')]"/>
+                    <separator/>
+                    <filter string="Status" name="group_by_status" context="{'group_by': 'status'}"/>
+                </search>
+            </field>
+        </record>
+
+        <!-- Window Action -->
+        <record id="action_cbs_integration" model="ir.actions.act_window">
+            <field name="name">CBS Integration</field>
+            <field name="res_model">cbs.integration</field>
+            <field name="view_mode">list,form</field>
+            <field name="search_view_id" ref="view_cbs_integration_search"/>
+            <field name="context">{'search_default_active_status': 1}</field>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    Configure a new CBS or SMS integration endpoint.
+                </p>
+                <p>
+                    Add or update credentials for Bunna Bank Core Banking (CBS) and SMS Gateway endpoints.
+                </p>
+            </field>
+        </record>
+
+        <!-- Menu Item inside Settings Navigation Bar (parent="base.menu_administration", id=1) -->
+        <menuitem id="menu_cbs_integration_settings"
+                  name="CBS Integration"
+                  action="action_cbs_integration"
+                  parent="base.menu_administration"
+                  groups="base.group_system"
+                  sequence="5"/>
+
+    </data>
+</odoo>

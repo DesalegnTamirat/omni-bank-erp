@@ -78,15 +78,10 @@
                                     <field name="app_date"/>
                                     <field name="emp_grade"/>
                                     <field name="emp_position"/>
-                                    <field name="emp_category"/>
-                                    <field name="emp_type"/>
                                     <field name="emp_gender"/>
                                     <field name="current_work_unit"/>
                                     <field name="current_department"/>
-									<field name="educational_qualification"/>
                                     <field name="service_in_company"/>
-                                    <field name="relevant_experience"/>
-									<field name="employment_experience"/>
 									<field name="total_experience"/>
                                     <field name="current_location_exp"/>
                                     <field name="current_position_exp"/>

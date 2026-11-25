@@ -14,23 +14,30 @@ class EmployeeProfilePhoto(models.Model):
     )
     profile_picture = fields.Binary("Profile Image", attachment=False)
 
-    _sql_constraints = [
-        ('employee_id_uniq', 'unique(employee_id)', 'An employee can only have one profile photo record.')
-    ]
+    _employee_id_uniq = models.Constraint(
+        'unique(employee_id)',
+        'An employee can only have one profile photo record.'
+    )
 
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
         for record, vals in zip(records, vals_list):
             if 'profile_picture' in vals and record.employee_id:
-                record.employee_id.sudo().write({'image_1920': vals['profile_picture']})
+                pic = vals['profile_picture']
+                record.employee_id.sudo().write({'image_1920': pic})
+                if record.employee_id.user_id:
+                    record.employee_id.user_id.sudo().write({'image_1920': pic})
         return records
 
     def write(self, vals):
         res = super().write(vals)
         if 'profile_picture' in vals:
+            pic = vals['profile_picture']
             for record in self:
                 if record.employee_id:
-                    record.employee_id.sudo().write({'image_1920': vals['profile_picture']})
+                    record.employee_id.sudo().write({'image_1920': pic})
+                    if record.employee_id.user_id:
+                        record.employee_id.user_id.sudo().write({'image_1920': pic})
         return res
 

@@ -73,6 +73,8 @@ class HrEmployee(models.Model):
                     b64_val = _clean_b64(image_value)
                     if b64_val:
                         self._insert_into_emp_profile(record.id, b64_val)
+                        if record.user_id and not self.env.context.get('skip_user_avatar_sync'):
+                            record.user_id.sudo().with_context(skip_user_avatar_sync=True).write({'image_1920': b64_val})
         return records
 
     def write(self, vals):
@@ -84,44 +86,52 @@ class HrEmployee(models.Model):
                 if b64_val:
                     for emp in self:
                         self._insert_into_emp_profile(emp.id, b64_val)
+                        if emp.user_id and not self.env.context.get('skip_user_avatar_sync'):
+                            emp.user_id.sudo().with_context(skip_user_avatar_sync=True).write({'image_1920': b64_val})
         return res
 
     def read(self, fields=None, load='_classic_read'):
         records = super().read(fields=fields, load=load)
-        image_fields = {'image_1920', 'avatar_1920', 'image_128', 'avatar_128', 'image_512', 'avatar_512', 'image_256', 'avatar_256'}
-        if not fields or any(f in fields for f in image_fields):
-            for emp_dict in records:
-                emp_id = emp_dict.get('id')
-                if emp_id:
-                    has_missing = any(f in emp_dict and not emp_dict[f] for f in image_fields)
-                    if has_missing or not emp_dict.get('image_1920') or not emp_dict.get('avatar_128'):
-                        try:
-                            with self.env.cr.savepoint():
-                                self.env.cr.execute("""
-                                    SELECT p.profile_picture 
-                                    FROM employee_profile_photo p
-                                    WHERE p.employee_id = %s
-                                      AND p.profile_picture IS NOT NULL
-                                    LIMIT 1
-                                """, (emp_id,))
-                                row = self.env.cr.fetchone()
-                                if row and row[0]:
-                                    pic_b64 = _clean_b64(row[0])
-                                    if pic_b64:
-                                        for img_f in image_fields:
-                                            if img_f in emp_dict and not emp_dict[img_f]:
-                                                emp_dict[img_f] = pic_b64
-                                        if 'image_1920' in emp_dict and not emp_dict['image_1920']:
-                                            emp_dict['image_1920'] = pic_b64
-                                        if 'avatar_128' in emp_dict and not emp_dict['avatar_128']:
-                                            emp_dict['avatar_128'] = pic_b64
+        image_fields = {
+            'image_1920', 'image_1024', 'image_512', 'image_256', 'image_128',
+            'avatar_1920', 'avatar_1024', 'avatar_512', 'avatar_256', 'avatar_128'
+        }
+        requested_img_fields = [f for f in image_fields if not fields or f in fields]
+        if requested_img_fields and records:
+            emp_ids = [r['id'] for r in records if isinstance(r, dict) and r.get('id')]
+            if emp_ids:
+                try:
+                    with self.env.cr.savepoint(flush=False):
+                        self.env.cr.execute("""
+                            SELECT employee_id, profile_picture 
+                            FROM employee_profile_photo 
+                            WHERE employee_id = ANY(%s) 
+                              AND profile_picture IS NOT NULL 
+                              AND length(profile_picture) > 0
+                        """, (emp_ids,))
+                        photos_by_emp = {}
+                        for emp_id, pic_data in self.env.cr.fetchall():
+                            pic_b64 = _clean_b64(pic_data)
+                            if pic_b64:
+                                photos_by_emp[emp_id] = pic_b64
 
-                                        # Persist image_1920 onto hr.employee record so Kanban & List view avatar URLs (/web/image) load the photo directly
-                                        emp_obj = self.env['hr.employee'].sudo().browse(emp_id)
-                                        if emp_obj.exists() and not emp_obj.image_1920:
-                                            emp_obj.with_context(skip_emp_profile_sync=True).write({'image_1920': pic_b64})
-                        except Exception as e:
-                            _logger.warning("Error loading profile picture in read() for employee %s: %s", emp_id, e)
+                        if photos_by_emp:
+                            for emp_dict in records:
+                                if not isinstance(emp_dict, dict):
+                                    continue
+                                emp_id = emp_dict.get('id')
+                                pic_b64 = photos_by_emp.get(emp_id)
+                                if pic_b64:
+                                    for img_f in requested_img_fields:
+                                        if img_f in emp_dict:
+                                            val = emp_dict.get(img_f)
+                                            # Replace if empty, or if it is an SVG fallback avatar (starts with P = svg+xml),
+                                            # or if native image_1920 is not present
+                                            is_svg = isinstance(val, str) and (val.startswith(('PHN2', 'PD94')) or '<svg' in val[:60])
+                                            if not val or is_svg or img_f.startswith('avatar_') or not emp_dict.get('image_1920'):
+                                                emp_dict[img_f] = pic_b64
+                except Exception as e:
+                    _logger.warning("Error loading profile pictures in read(): %s", e)
         return records
 
     @api.model
@@ -172,7 +182,9 @@ class HrEmployee(models.Model):
                         with self.env.cr.savepoint():
                             emp = self.env['hr.employee'].sudo().browse(target_id)
                             if emp.exists():
-                                emp.with_context(skip_emp_profile_sync=True).write({'image_1920': pic_b64})
+                                emp.with_context(skip_emp_profile_sync=True, skip_user_avatar_sync=True).write({'image_1920': pic_b64})
+                                if emp.user_id:
+                                    emp.user_id.sudo().with_context(skip_emp_profile_sync=True, skip_user_avatar_sync=True).write({'image_1920': pic_b64})
                                 count += 1
                             else:
                                 skipped += 1

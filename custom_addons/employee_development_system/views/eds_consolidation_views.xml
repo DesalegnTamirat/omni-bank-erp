@@ -147,12 +147,12 @@
                                 <field name="approver_id"/>
                             </group>
                         </group>
-                        <notebook>
+                        <notebook class="o_eds_notebook">
                             <page string="Training Needs">
                                 <field name="entry_ids" readonly="state == 'locked'">
                                     <list>
                                         <field name="name"/>
-                                        <field name="employee_id"/>
+                                        <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="work_unit_id"/>
                                         <field name="competency_id"/>
                                         <field name="delivery_mode"/>
@@ -166,14 +166,14 @@
                             </page>
                             <page string="Duplicates &amp; Non-Training Review">
                                 <div class="alert alert-info mb-3" role="alert">
-                                    <i class="fa fa-info-circle me-1"/> <strong>Consolidated Screening &amp; Exclusion:</strong>
+                                    <i class="fa fa-info-circle me-1" title="Consolidation information"/> <strong>Consolidated Screening &amp; Exclusion:</strong>
                                     All flagged duplicates, operational/process non-training items, and excluded requests are brought together into this single unified review list.
                                     Review each item once: exclude non-viable items with a justification, clear screening flags to retain legitimate training needs, or restore previously excluded items before final SMC approval.
                                 </div>
                                 <field name="flagged_entry_ids" readonly="1">
                                     <list create="0" delete="0">
                                         <field name="name"/>
-                                        <field name="employee_id"/>
+                                        <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="proposed_program"/>
                                         <field name="competency_id"/>
                                         <field name="exclusion_type" widget="badge"

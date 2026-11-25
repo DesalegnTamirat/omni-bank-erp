@@ -42,6 +42,7 @@ class HrContract(models.Model):
 class Job(models.Model):
     _inherit = 'hr.job'
 
+    active = fields.Boolean(string="Active", default=True)
     state = fields.Selection([
         ('recruit', 'Recruitment in Progress'),
         ('open', 'Not Recruiting')

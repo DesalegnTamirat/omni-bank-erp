@@ -222,11 +222,18 @@ or
         :return: parameters for a new resource of model res_users
         :rtype: dict
         """
+        cid = conf['company'][0] if isinstance(conf.get('company'), (list, tuple)) else conf.get('company')
+        if not cid and self.env.company:
+            cid = self.env.company.id
         data = {
             'name': ldap_entry[1]['cn'][0].decode('utf-8') if isinstance(ldap_entry[1]['cn'][0], bytes) else ldap_entry[1]['cn'][0],
             'login': login,
-            'company_id': conf['company'][0] if isinstance(conf['company'], (list, tuple)) else conf['company'],
+            'company_id': cid,
+            'company_ids': [(4, cid)] if cid else [],
         }
+        group_user = self.env.ref('base.group_user', raise_if_not_found=False)
+        if group_user:
+            data['group_ids'] = [(4, group_user.id)]
         if hasattr(tools, 'single_email_re') and tools.single_email_re.match(login):
             data['email'] = login
         elif hasattr(tools, 'email_normalize') and tools.email_normalize(login):

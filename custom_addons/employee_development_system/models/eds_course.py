@@ -1,12 +1,15 @@
 # -*- coding: utf-8 -*-
 from datetime import date
+from markupsafe import Markup, escape
 
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError, ValidationError
 
+from .eds_action_notification import clear_action_activities, notify_action, notify_role_action
+
 
 class EdsCourse(models.Model):
-    """Training program / course catalog entry (-013, ...013, ).
+    """Training program / course catalog entry.
 
     A course links to the approved competency framework with a required
     proficiency level per competency, and carries its curriculum version(s).
@@ -14,7 +17,7 @@ class EdsCourse(models.Model):
     _name = 'eds.course'
     _description = 'Training Course / Program'
     _inherit = ['mail.thread', 'mail.activity.mixin']
-    _order = 'code, name'
+    _order = 'create_date desc, id desc'
     _rec_name = 'name'
 
     code = fields.Char(string='Course Code', required=True, readonly=True, copy=False,
@@ -47,6 +50,7 @@ class EdsCourse(models.Model):
         ('internal', 'Internal Delivery'),
         ('local_external', 'Local External Provider'),
         ('international', 'International Provider'),
+        ('elearning', 'E-Learning'),
     ], string='Delivery Method', default='internal', tracking=True)
     delivery_place = fields.Selection([
         ('local', 'Local'),
@@ -74,6 +78,11 @@ class EdsCourse(models.Model):
     competency_line_ids = fields.One2many(
         'eds.course.competency.line', 'course_id', string='Competency Mapping',
         help='Course-to-competency mapping with required proficiency.')
+    pms_measure_line_ids = fields.One2many(
+        'eds.course.pms.line', 'course_id', string='PMS Measurement Mapping',
+        help='Course-to-PMS individual measurement mapping with trigger gap threshold.')
+    pms_measure_count = fields.Integer(
+        string='Mapped PMS Measures', compute='_compute_pms_measure_count', store=True)
     curriculum_ids = fields.One2many('eds.curriculum', 'course_id', string='Curriculum Versions')
     current_curriculum_id = fields.Many2one(
         'eds.curriculum', string='Current Curriculum', compute='_compute_current_curriculum')
@@ -91,6 +100,10 @@ class EdsCourse(models.Model):
         ('targeted', 'Targeted Scope'),
     ], string='Target Scope', compute='_compute_target_scope', store=True)
 
+    origin_tna_cycle_id = fields.Many2one(
+        'eds.tna.cycle', string='Origin TNA Cycle', readonly=True, copy=False,
+        help='TNA cycle from which this course was proposed and created.')
+
     # Customizable Certificate Template Fields
     certificate_title = fields.Char(string='Certificate Title', default='Certificate of Completion')
     certificate_body_text = fields.Text(
@@ -98,6 +111,11 @@ class EdsCourse(models.Model):
         default="This is to certify that {employee_name} has successfully completed the training program '{course_name}' with satisfactory attendance and evaluation performance.")
     certificate_signatory_name = fields.Char(string='Authorized Signatory Name')
     certificate_signatory_title = fields.Char(string='Authorized Signatory Title', default='Director - People Performance & Development')
+
+    def action_preview_certificate(self):
+        self.ensure_one()
+        return self.env.ref(
+            'employee_development_system.action_report_eds_course_certificate_preview').report_action(self)
 
     # Linked Evaluation & Assessment Instruments
     level1_instrument_id = fields.Many2one(
@@ -119,7 +137,7 @@ class EdsCourse(models.Model):
     development_request_ids = fields.One2many(
         'eds.course.development.request', 'course_id', string='Development Requests')
     development_request_count = fields.Integer(
-        string='Development Requests', compute='_compute_counts')
+        string='Development Request Count', compute='_compute_counts')
     curriculum_count = fields.Integer(string='Curriculums', compute='_compute_counts')
 
     # training materials with approval gate
@@ -133,57 +151,56 @@ class EdsCourse(models.Model):
         string='Expected Learning Outcomes & Behavioral Objectives',
         help='Auto-compiled from mapped competencies and their proficiency level behavioral indicators.')
 
-    # ── Training delivery sourcing recommendation ─────────────────
+    # A suggestion only: planning and sessions can choose another delivery source.
     recommended_source = fields.Selection([
         ('internal', 'Internal Delivery'),
         ('local_external', 'External Local Provider'),
         ('international', 'External International Provider'),
+        ('elearning', 'E-Learning'),
     ], string='Recommended Delivery Source', tracking=True,
-        help='Recommended by the L&D officer with justification.')
+        help='Suggested default for a new plan program; planning and sessions may change it.')
     sourcing_justification = fields.Text(
         string='Sourcing Justification',
         help='Why this delivery source is recommended.')
-    sourcing_state = fields.Selection([
-        ('draft', 'Not Recommended'),
-        ('director_review', 'Director PPDD Review'),
-        ('decided', 'Decision Recorded'),
-    ], string='Sourcing Status', default='draft', tracking=True)
-    sourcing_decision = fields.Selection([
-        ('internal', 'Approve - Internal Delivery'),
-        ('local_external', 'Approve - External Local Provider'),
-        ('international', 'Approve - External International Provider'),
-        ('reject', 'Reject Recommendation'),
-    ], string='Director PPDD Decision', tracking=True)
-    sourcing_decision_date = fields.Date(string='Decision Date', readonly=True)
-    sourcing_decided_by_id = fields.Many2one('res.users', string='Decided By', readonly=True)
+    elearning_url = fields.Char(
+        string='E-Learning Course URL / Link',
+        help='URL to external LMS or digital course module.')
+    lms_course_code = fields.Char(
+        string='External LMS Code',
+        help='Optional identifier for e-learning integration.')
 
-    def action_submit_sourcing(self):
-        """officer submits the recommended delivery source for Director PPDD review."""
+    def action_quick_create_lms_course(self):
+        """Decoupled e-learning / LMS action: works safely in standalone mode without LMS/KMS dependencies."""
         for rec in self:
-            if rec.sourcing_state != 'draft':
-                raise UserError(_('The sourcing recommendation was already submitted.'))
-            if not rec.recommended_source:
-                raise UserError(_('Select the recommended delivery source first.'))
-            if not rec.sourcing_justification:
-                raise UserError(_('Enter the sourcing justification before submission.'))
-            rec.sourcing_state = 'director_review'
-            rec.message_post(body=_('Sourcing recommendation %s submitted for Director PPDD review '
-                                    '().') % rec.recommended_source)
-
-    def action_record_sourcing_decision(self):
-        """Director PPDD records the sourcing decision."""
-        for rec in self:
-            rec._require_manager()
-            if rec.sourcing_state != 'director_review':
-                raise UserError(_('Only recommendations under Director review can be decided.'))
-            if not rec.sourcing_decision:
-                raise UserError(_('Record the Director PPDD decision first.'))
-            rec.write({'sourcing_state': 'decided',
-                       'sourcing_decision_date': date.today(),
-                       'sourcing_decided_by_id': self.env.user.id})
-            rec.message_post(body=_('Director PPDD decision for %s: %s.')
-                             % (rec.name, rec.sourcing_decision))
-
+            if 'lms.course' in self.env:
+                LmsCourse = self.env['lms.course'].sudo()
+                existing = LmsCourse.search([('name', '=', rec.name)], limit=1)
+                if not existing:
+                    category = self.env['lms.category'].sudo().search([('code', '=', 'EDS_IMPORT')], limit=1)
+                    if not category:
+                        category = self.env['lms.category'].sudo().create({
+                            'name': _('EDS Routed Courses'), 'code': 'EDS_IMPORT',
+                        })
+                    instructor = rec.create_uid.employee_id or self.env.user.employee_id
+                    LmsCourse.create({
+                        'name': rec.name,
+                        'category_id': category.id,
+                        'description': rec.description or rec.name,
+                        'instructor_id': instructor.id if instructor else False,
+                    })
+                    rec.message_post(body=_("LMS Course linked/created successfully."))
+            else:
+                rec.message_post(body=_("E-Learning reference noted. System running in standalone mode (LMS decoupled)."))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('E-Learning Integration'),
+                'message': _('E-Learning course processed successfully.'),
+                'type': 'success',
+                'sticky': False,
+            }
+        }
     @api.depends('curriculum_ids', 'curriculum_ids.state')
     def _compute_current_curriculum(self):
         for rec in self:
@@ -205,6 +222,7 @@ class EdsCourse(models.Model):
         self.ensure_one()
         if not employee:
             return True
+        employee = employee.sudo()
         if self.target_scope == 'all':
             return True
         if self.department_ids and employee.department_id and employee.department_id not in self.department_ids:
@@ -276,17 +294,28 @@ class EdsCourse(models.Model):
             pillar_names = [p.capitalize() for p in pillars if p]
             rec.target_pillar_summary = ", ".join(pillar_names) if pillar_names else _("Not Specified")
 
-    def action_generate_learning_objectives(self):
-        """Auto-compile course description, syllabus, and expected behavioral learning outcomes from mapped competencies."""
+    @api.depends('pms_measure_line_ids')
+    def _compute_pms_measure_count(self):
         for rec in self:
-            if not rec.competency_line_ids:
-                raise UserError(_("Please map at least one competency to this course before generating learning outcomes."))
+            rec.pms_measure_count = len(rec.pms_measure_line_ids)
+
+    def action_generate_learning_objectives(self):
+        """Compile outcomes from the competencies and PMS measures mapped to this course."""
+        for rec in self:
+            if not rec.competency_line_ids and not rec.pms_measure_line_ids:
+                raise UserError(_("Map a competency or PMS measurement before generating learning outcomes."))
             
             outcomes_html = ["<div class='o_eds_learning_outcomes' style='font-family: inherit; line-height: 1.6;'>"]
-            outcomes_html.append("<div class='alert alert-info mb-3'><strong>%s:</strong> %s</div>" % (
-                _("Course Curriculum Competency Alignment"),
-                _("Upon completion of this course, participants will demonstrate the following proficiency standards aligned with the Bunna Bank Competency Framework.")
-            ))
+            if rec.competency_line_ids:
+                outcomes_html.append("<div class='alert alert-info mb-3'><strong>%s:</strong> %s</div>" % (
+                    _("Course Curriculum Competency Alignment"),
+                    _("Upon completion of this course, participants will demonstrate the following proficiency standards aligned with the Bunna Bank Competency Framework.")
+                ))
+            if rec.pms_measure_line_ids:
+                outcomes_html.append("<div class='alert alert-info mb-3'><strong>%s:</strong> %s</div>" % (
+                    _("PMS Measurement Alignment"),
+                    _("Participants will improve the mapped performance measures and practice the listed development focus areas.")
+                ))
             
             for line in rec.competency_line_ids:
                 comp = line.competency_id
@@ -296,22 +325,62 @@ class EdsCourse(models.Model):
                 
                 outcomes_html.append("<div style='margin-bottom: 14px; padding: 12px 16px; background: #ffffff; border: 1px solid #e0e0e0; border-left: 5px solid #726732; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);'>")
                 outcomes_html.append("<div class='d-flex justify-content-between align-items-center mb-1'>")
-                outcomes_html.append("<h5 style='margin:0; color: #1d2b32;'><strong>%s</strong> <span style='font-size: 12px; color: #666;'>[%s]</span></h5>" % (comp.name, pillar_label))
-                outcomes_html.append("<span class='badge bg-primary' style='font-size: 12px; padding: 4px 8px;'>Target: %s</span>" % lvl_label)
+                outcomes_html.append("<h5 style='margin:0; color: #1d2b32;'><strong>%s</strong> <span style='font-size: 12px; color: #666;'>[%s]</span></h5>" % (escape(comp.name), escape(pillar_label)))
+                outcomes_html.append("<span class='badge bg-primary' style='font-size: 12px; padding: 4px 8px;'>Target: %s</span>" % escape(lvl_label))
                 outcomes_html.append("</div>")
                 
                 comp_desc = getattr(comp, 'definition', False) or getattr(comp, 'description', False)
                 if comp_desc:
-                    outcomes_html.append("<p style='margin: 4px 0 8px 0; font-size: 13px; color: #555;'><em>%s</em></p>" % comp_desc)
+                    outcomes_html.append("<p style='margin: 4px 0 8px 0; font-size: 13px; color: #555;'><em>%s</em></p>" % escape(comp_desc))
                 if line.behavioral_indicators:
                     outcomes_html.append("<div style='font-size: 13px; color: #222; background: #fdfdfd; padding: 8px 12px; border-radius: 4px; border: 1px dashed #d5d5d5;'>")
-                    outcomes_html.append("<strong>%s:</strong><br/>%s" % (_("Demonstrated Behavioral Indicators"), line.behavioral_indicators.replace('\n', '<br/>')))
+                    outcomes_html.append("<strong>%s:</strong><br/>%s" % (_("Demonstrated Behavioral Indicators"), escape(line.behavioral_indicators).replace('\n', Markup('<br/>'))))
                     outcomes_html.append("</div>")
+                outcomes_html.append("</div>")
+            for line in rec.pms_measure_line_ids:
+                measure = line.job_measure_id
+                outcomes_html.append("<div style='margin-bottom: 14px; padding: 12px 16px; background: #ffffff; border: 1px solid #e0e0e0; border-left: 5px solid #425727; border-radius: 6px;'>")
+                outcomes_html.append("<h5 style='margin:0 0 8px;'><strong>%s</strong> <span style='font-size: 12px; color: #666;'>(%s)</span></h5>" % (
+                    escape(measure.name), escape(_("PMS Measurement"))))
+                outcomes_html.append("<p>%s: %s. %s: %.1f%%.</p>" % (
+                    escape(_("Target Type")), escape(dict(measure._fields['target_type'].selection).get(measure.target_type, measure.target_type)),
+                    escape(_("Gap Trigger")), line.min_threshold))
+                if line.notes:
+                    outcomes_html.append("<p>%s</p>" % escape(line.notes))
                 outcomes_html.append("</div>")
             
             outcomes_html.append("</div>")
             rec.learning_outcomes = "".join(outcomes_html)
-            rec.message_post(body=_("Course learning objectives and behavioral indicators successfully auto-compiled from %d mapped competencies.") % len(rec.competency_line_ids))
+            rec.message_post(body=_("Course learning outcomes compiled from %d competencies and %d PMS measurements.") % (
+                len(rec.competency_line_ids), len(rec.pms_measure_line_ids)))
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client', 'tag': 'bunna_refresh_form',
+                'params': {'res_model': self._name, 'res_id': self.id},
+            }
+        return True
+
+    def action_view_curriculums(self):
+        self.ensure_one()
+        return {
+            'name': _('Curriculums for %s') % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'eds.curriculum',
+            'view_mode': 'list,form',
+            'domain': [('course_id', '=', self.id)],
+            'context': {'default_course_id': self.id},
+        }
+
+    def action_view_development_requests(self):
+        self.ensure_one()
+        return {
+            'name': _('Development Requests for %s') % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'eds.course.development.request',
+            'view_mode': 'list,form',
+            'domain': [('course_id', '=', self.id)],
+            'context': {'default_course_id': self.id},
+        }
 
     def action_view_materials(self):
         self.ensure_one()
@@ -333,24 +402,72 @@ class EdsCourse(models.Model):
 
     def action_activate(self):
         for rec in self:
+            if rec.status != 'draft':
+                raise UserError(_('Only draft courses can be activated.'))
             rec.status = 'active'
             rec.message_post(body=_('Course %s activated.') % rec.name)
+            if rec.origin_tna_cycle_id:
+                rec.origin_tna_cycle_id.sudo()._sync_course_demand()
+
+    def action_return_to_tna_cycle(self):
+        """Return to the origin TNA cycle and refresh course demand."""
+        self.ensure_one()
+        cycle = self.origin_tna_cycle_id
+        if not cycle and self.env.context.get('origin_tna_cycle_id'):
+            cycle = self.env['eds.tna.cycle'].browse(self.env.context['origin_tna_cycle_id'])
+        if not cycle:
+            entry = self.env['eds.tna.entry'].search([('course_id', '=', self.id), ('cycle_id', '!=', False)], limit=1)
+            cycle = entry.cycle_id if entry else False
+        if cycle:
+            cycle.sudo()._sync_course_demand()
+            return {
+                'name': _('TNA Cycle: %s') % cycle.name,
+                'type': 'ir.actions.act_window',
+                'res_model': 'eds.tna.cycle',
+                'res_id': cycle.id,
+                'view_mode': 'form',
+                'views': [(self.env.ref('employee_development_system.view_eds_tna_cycle_form').id, 'form')],
+                'target': 'current',
+            }
+        return {'type': 'ir.actions.client', 'tag': 'history_back'}
 
     def action_suspend(self):
         for rec in self:
+            if rec.status not in ('draft', 'active'):
+                raise UserError(_('Only draft or active courses can be suspended.'))
             rec.status = 'suspended'
             rec.message_post(body=_('Course %s suspended.') % rec.name)
 
     def action_retire(self):
         for rec in self:
+            rec._require_manager()
+            if rec.status not in ('draft', 'active', 'suspended'):
+                raise UserError(_('Only draft, active, or suspended courses can be retired.'))
             rec.status = 'retired'
             rec.message_post(body=_('Course %s retired.') % rec.name)
 
     def action_set_to_draft(self):
         for rec in self:
             rec._require_manager()
+            if rec.status not in ('suspended', 'retired'):
+                raise UserError(_('Only suspended or retired courses can be reopened as draft.'))
             rec.status = 'draft'
             rec.message_post(body=_('Course %s reset to Draft for revision.') % rec.name)
+
+    def action_download_course_import_template(self, *args, **kwargs):
+        """Export/download the official Bunna Excel template for bulk course catalog ingestion."""
+        wizard = self.env['eds.course.import'].create({})
+        return wizard.action_download_template()
+
+    def action_open_course_import(self, *args, **kwargs):
+        """Open the course catalog bulk ingestion wizard."""
+        return {
+            'name': _('Import Courses into Catalog'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'eds.course.import',
+            'view_mode': 'form',
+            'target': 'new',
+        }
 
     def _require_manager(self):
         if not (self.env.su or self.env.user.has_group('employee_development_system.group_eds_manager')
@@ -362,7 +479,7 @@ class EdsCourseCompetencyLine(models.Model):
     """Course -> competency mapping with target proficiency level and behavioral indicators."""
     _name = 'eds.course.competency.line'
     _description = 'Course Competency Mapping Line'
-    _order = 'course_id, competency_id'
+    _order = 'course_id, competency_id, create_date desc, id desc'
 
     course_id = fields.Many2one('eds.course', string='Course', required=True, ondelete='cascade')
     competency_id = fields.Many2one(
@@ -424,11 +541,44 @@ class EdsCourseCompetencyLine(models.Model):
         }
 
 
+class EdsCoursePmsLine(models.Model):
+    """Course -> PMS individual measurement mapping with developmental threshold."""
+    _name = 'eds.course.pms.line'
+    _description = 'Course PMS Measurement Mapping Line'
+    _order = 'course_id, job_measure_id, create_date desc, id desc'
+
+    course_id = fields.Many2one('eds.course', string='Course', required=True, ondelete='cascade')
+    job_measure_id = fields.Many2one(
+        'performance.job.measure', string='Individual Measurement', required=True, ondelete='cascade',
+        help='Individual measurement metric from the PMS module.')
+    job_objective_id = fields.Many2one(
+        related='job_measure_id.job_objective_id', string='Strategic KPI', readonly=True, store=True)
+    job_id = fields.Many2one(
+        related='job_measure_id.job_id', string='Job Position', readonly=True, store=True)
+    operating_unit_id = fields.Many2one(
+        related='job_measure_id.operating_unit_id', string='Work Unit', readonly=True, store=True)
+    target_type = fields.Selection(
+        related='job_measure_id.target_type', string='Target Type', readonly=True, store=True)
+    min_threshold = fields.Float(
+        string='Gap Trigger Threshold (%)', default=75.0,
+        help='If an employee evaluates below this accomplishment percentage, this course is recommended.')
+    weight_pct = fields.Float(string='Weight in Course (%)', default=100.0)
+    notes = fields.Text(string='Developmental Scope / Learning Focus')
+
+    @api.constrains('course_id', 'job_measure_id')
+    def _check_unique_course_measure(self):
+        for rec in self:
+            if rec.course_id and rec.job_measure_id:
+                domain = [('course_id', '=', rec.course_id.id), ('job_measure_id', '=', rec.job_measure_id.id), ('id', '!=', rec.id)]
+                if self.search_count(domain) > 0:
+                    raise ValidationError(_("The PMS measurement '%s' is already mapped to this course.") % rec.job_measure_id.name)
+
+
 class EdsCourseDevelopmentRequest(models.Model):
-    """Request to develop a course from approved TNA needs (-014, ).
+    """Request to develop a course from approved TNA needs.
 
     Converted from approved TNA entries; carries an SLA deadline computed from the
-    configurable working-day SLA (default 10 working days, ). On approval the
+    configurable working-day SLA (default 10 working days). On approval the
     request converts to an `eds.course` with competency mapping lines.
     """
     _name = 'eds.course.development.request'
@@ -462,7 +612,7 @@ class EdsCourseDevelopmentRequest(models.Model):
     expected_outcomes = fields.Text(string='Expected Learning Outcomes')
     sla_deadline = fields.Date(
         string='SLA Deadline', compute='_compute_sla_deadline', store=True,
-        help='Computed from the course development SLA in settings (default 10 working days, ).')
+        help='Computed from the course development SLA in settings (default 10 working days).')
     sla_breached = fields.Boolean(
         string='SLA Breached', compute='_compute_sla_breached', store=True, tracking=True)
     last_reminder_date = fields.Date(string='Last SLA Reminder', readonly=True)
@@ -520,7 +670,7 @@ class EdsCourseDevelopmentRequest(models.Model):
                     'eds.course.development.request') or _('New')
         return super().create(vals_list)
 
-    # ── Workflow (/013/014) ──────────────────────────────────────────
+    # ── Workflow ──────────────────────────────────────────
     def action_start_development(self):
         for rec in self:
             if rec.state != 'draft':
@@ -538,6 +688,10 @@ class EdsCourseDevelopmentRequest(models.Model):
             rec.state = 'submitted'
             rec.message_post(body=_('Development request %s submitted for approval.')
                              % rec.name)
+            notify_role_action(
+                rec, 'group_eds_manager', 'group_eds_admin',
+                _('Approve course development request'),
+                _('Course development request %s needs your approval.') % rec.name)
 
     def action_approve(self):
         for rec in self:
@@ -545,11 +699,16 @@ class EdsCourseDevelopmentRequest(models.Model):
             if rec.state != 'submitted':
                 raise UserError(_('Only submitted development requests can be approved.'))
             rec.state = 'approved'
+            clear_action_activities(rec)
             rec.message_post(body=_('Development request %s approved. Ready to convert to a course.')
                              % rec.name)
+            notify_action(
+                rec, rec.assigned_officer_id or rec.create_uid,
+                _('Course development approved'),
+                _('Course development request %s is approved. Convert it to a course.') % rec.name)
 
     def action_convert_to_course(self):
-        """Approved -> Done: create the `eds.course` with competency mapping (/012)."""
+        """Approved -> Done: create the `eds.course` with competency mapping."""
         self.ensure_one()
         if self.state not in ('approved', 'done'):
             raise UserError(_('Only approved development requests can be converted to courses.'))
@@ -571,7 +730,7 @@ class EdsCourseDevelopmentRequest(models.Model):
         })
         self.write({'course_id': course.id, 'state': 'done'})
         for entry in self.tna_entry_ids:
-            entry.write({'state': 'converted', 'converted_course_ref': course.code})
+            entry._write_workflow_values({'state': 'converted', 'converted_course_ref': course.code})
         self.message_post(
             body=_('Course %s created from development request %s.') % (course.code, self.name))
         return {

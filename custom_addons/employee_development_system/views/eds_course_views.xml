@@ -8,16 +8,21 @@
             <field name="name">eds.course.list</field>
             <field name="model">eds.course</field>
             <field name="arch" type="xml">
-                <list>
+                <list default_order="id desc">
+                    <header>
+                        <button name="action_open_course_import" type="object"
+                                string="Import Courses" display="always" class="btn-primary" icon="fa-upload"/>
+                        <button name="action_download_course_import_template" type="object"
+                                string="Export Template" display="always" class="btn-secondary" icon="fa-download"/>
+                    </header>
                     <field name="code"/>
                     <field name="name"/>
                     <field name="program_category" optional="show"/>
                     <field name="target_audience" optional="show"/>
-                    <field name="delivery_place" optional="hide"/>
                     <field name="category" widget="badge"/>
                     <field name="competency_count" string="Competencies"/>
                     <field name="target_pillar_summary" optional="show"/>
-                    <field name="delivery_method"/>
+                    <field name="recommended_source" string="Suggested Source" optional="hide"/>
                     <field name="duration_days"/>
                     <field name="version"/>
                     <field name="current_curriculum_id"/>
@@ -40,7 +45,7 @@
                     <group name="group_by">
                         <filter string="Category" name="group_category" context="{'group_by':'category'}"/>
                         <filter string="Status" name="group_status" context="{'group_by':'status'}"/>
-                        <filter string="Delivery Method" name="group_delivery" context="{'group_by':'delivery_method'}"/>
+                        <filter string="Suggested Source" name="group_delivery" context="{'group_by':'recommended_source'}"/>
                     </group>
                 </search>
             </field>
@@ -111,6 +116,33 @@
             </field>
         </record>
 
+        <record id="view_eds_course_pms_line_form" model="ir.ui.view">
+            <field name="name">eds.course.pms.line.form</field>
+            <field name="model">eds.course.pms.line</field>
+            <field name="arch" type="xml">
+                <form string="PMS Individual Measurement Mapping">
+                    <sheet>
+                        <group>
+                            <group string="Measurement Details">
+                                <field name="job_measure_id"/>
+                                <field name="job_objective_id"/>
+                                <field name="job_id"/>
+                                <field name="operating_unit_id"/>
+                            </group>
+                            <group string="Trigger &amp; Weight">
+                                <field name="target_type"/>
+                                <field name="min_threshold"/>
+                                <field name="weight_pct"/>
+                            </group>
+                        </group>
+                        <group string="Developmental Scope &amp; Notes">
+                            <field name="notes" placeholder="Specify gap triggers and development focus for this metric..."/>
+                        </group>
+                    </sheet>
+                </form>
+            </field>
+        </record>
+
         <record id="view_eds_course_form" model="ir.ui.view">
             <field name="name">eds.course.form</field>
             <field name="model">eds.course</field>
@@ -119,6 +151,10 @@
                     <header>
                         <button name="action_activate" string="Activate Course"
                                 type="object" class="oe_highlight" invisible="status != 'draft'"
+                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                        <button name="action_return_to_tna_cycle" string="Return to TNA Cycle"
+                                type="object" class="btn-outline-primary" icon="fa-arrow-left"
+                                invisible="not origin_tna_cycle_id"
                                 groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                         <button name="action_generate_learning_objectives" string="Auto-Compile Learning Outcomes"
                                 type="object" class="btn-secondary" icon="fa-magic" invisible="status != 'draft'"
@@ -136,25 +172,17 @@
                                statusbar_visible="draft,active,suspended,retired"/>
                     </header>
                     <sheet>
+                        <field name="origin_tna_cycle_id" invisible="1"/>
                         <div class="oe_button_box" colspan="2">
-                            <button class="oe_stat_button" icon="fa-bookmark">
-                                <field name="competency_count" widget="statinfo" string="Competencies"/>
-                            </button>
-                            <button name="%(employee_development_system.action_eds_curriculum)d"
-                                     type="action" class="oe_stat_button" icon="fa-book"
+                            <button name="action_view_curriculums"
+                                     type="object" class="oe_stat_button" icon="fa-book"
                                      groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin">
                                 <field name="curriculum_count" widget="statinfo" string="Curriculums"/>
                             </button>
-                            <button name="%(employee_development_system.action_eds_course_development_request)d"
-                                     type="action" class="oe_stat_button" icon="fa-gears"
+                            <button name="action_view_development_requests"
+                                     type="object" class="oe_stat_button" icon="fa-gears"
                                      groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin">
                                 <field name="development_request_count" widget="statinfo" string="Dev Requests"/>
-                            </button>
-                            <button name="action_view_materials" type="object"
-                                     class="oe_stat_button" icon="fa-folder-open"
-                                     groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin">
-                                <field name="material_count" widget="statinfo" string="Materials"/>
-                                <span class="o_stat_text">Approval gate</span>
                             </button>
                         </div>
                         <group>
@@ -164,8 +192,6 @@
                                 <field name="category" readonly="status != 'draft'"/>
                                 <field name="program_category" readonly="status != 'draft'"/>
                                 <field name="target_audience" readonly="status != 'draft'"/>
-                                <field name="delivery_place" readonly="status != 'draft'"/>
-                                <field name="delivery_method" readonly="status != 'draft'"/>
                                 <field name="duration_days" readonly="status != 'draft'"/>
                                 <field name="version" readonly="1"/>
                             </group>
@@ -183,27 +209,20 @@
                             </group>
                         </group>
                         <group string="Sourcing Recommendation">
-                            <field name="recommended_source" readonly="status != 'draft'"/>
-                            <field name="sourcing_justification" readonly="status != 'draft'"/>
-                            <field name="sourcing_state" widget="badge"/>
-                            <field name="sourcing_decision"
-                                   invisible="sourcing_state != 'director_review'"/>
-                            <field name="sourcing_decision_date" readonly="1"
-                                   invisible="not sourcing_decision_date"/>
-                            <field name="sourcing_decided_by_id" readonly="1"
-                                   invisible="not sourcing_decided_by_id"/>
-                            <button name="action_submit_sourcing" string="Submit Sourcing Recommendation"
-                                    type="object" class="oe_highlight"
-                                    invisible="sourcing_state != 'draft' or status == 'retired'"
-                                    groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                            <button name="action_record_sourcing_decision" string="Record Director Decision"
-                                    type="object" invisible="sourcing_state != 'director_review'"
-                                    groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                            <field name="recommended_source"/>
+                            <field name="sourcing_justification"/>
+                        </group>
+                        <group string="E-Learning &amp; Online Course Setup" invisible="recommended_source != 'elearning' and delivery_method != 'elearning'">
+                            <field name="elearning_url" widget="url" placeholder="https://..."/>
+                            <field name="lms_course_code" placeholder="Optional external course reference code"/>
+                            <div>
+                                <button name="action_quick_create_lms_course" string="Sync / Link E-Learning Course" type="object" class="btn btn-sm btn-outline-primary"/>
+                            </div>
                         </group>
                         <group string="Course Definition / Summary">
                             <field name="description" placeholder="Provide general definition, target competencies and objectives..." readonly="status != 'draft'"/>
                         </group>
-                        <notebook>
+                        <notebook class="o_eds_notebook">
                             <page string="Competency Standards" name="competency_mapping">
                                 <field name="competency_line_ids" readonly="status != 'draft'">
                                     <list editable="bottom">
@@ -221,13 +240,28 @@
                                     </list>
                                 </field>
                             </page>
+                            <page string="PMS Measurements" name="pms_mapping">
+                                <field name="pms_measure_line_ids" readonly="status != 'draft'">
+                                    <list editable="bottom">
+                                        <field name="job_measure_id"/>
+                                        <field name="job_objective_id" optional="show"/>
+                                        <field name="job_id" optional="show"/>
+                                        <field name="operating_unit_id" optional="show"/>
+                                        <field name="target_type" optional="show"/>
+                                        <field name="min_threshold"/>
+                                        <field name="weight_pct"/>
+                                        <field name="notes" placeholder="Developmental focus / target metric gap..."/>
+                                    </list>
+                                </field>
+                            </page>
                             <page string="Learning Outcomes" name="learning_outcomes">
                                 <div class="alert alert-info" role="alert" invisible="learning_outcomes">
-                                    Click <strong>Auto-Compile Learning Outcomes</strong> in the header to automatically assemble structured course learning objectives and demonstrated behavioral indicators from the mapped competencies.
+                                    Click <strong>Auto-Compile Learning Outcomes</strong> in the header to assemble outcomes from the mapped competencies and PMS measurements.
                                 </div>
                                 <field name="learning_outcomes" widget="html" readonly="status != 'draft'"/>
                             </page>
                             <page string="Certificate Template" name="certificate_config">
+                                <button name="action_preview_certificate" string="Preview Certificate PDF" type="object" icon="fa-file-pdf-o" class="btn-secondary"/>
                                 <group>
                                     <group string="Certificate Wording">
                                         <field name="certificate_title" readonly="status != 'draft'"/>
@@ -242,20 +276,28 @@
                             <page string="Evaluation Instruments" name="evaluation_instruments">
                                 <group>
                                     <field name="level1_instrument_id" readonly="status != 'draft'"/>
-                                    <field name="level2_instrument_id" readonly="status != 'draft'"/>
                                     <field name="level3_instrument_id" readonly="status != 'draft'"/>
                                 </group>
                             </page>
                             <page string="Training Materials" name="materials">
-                                <field name="material_ids" readonly="status == 'retired'">
-                                    <list editable="bottom">
-                                        <field name="name" readonly="1"/>
+                                <div class="alert alert-info py-2" role="status">
+                                    Add or edit files in the Materials form, then Save. This list shows saved materials only. Slides, manuals and handouts can be uploaded up to 25 MB; videos use links. Shared materials appear on assigned sessions and accepted participants' invitations.
+                                </div>
+                                <button name="action_view_materials" string="Add / Manage Materials" type="object"
+                                        class="btn-primary mb-2" icon="fa-folder-open"
+                                        groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                                <field name="material_ids" readonly="1">
+                                    <list create="false" edit="false" delete="false">
+                                        <field name="name" readonly="1" optional="hide"/>
                                         <field name="title"/>
-                                        <field name="material_type"/>
-                                        <field name="version"/>
-                                        <field name="is_approved" string="Approved"/>
-                                        <field name="quality_state" widget="badge"/>
-                                        <field name="approval_state" widget="badge"/>
+                                        <field name="material_type" readonly="1"/>
+                                        <field name="visibility" readonly="1"/>
+                                        <field name="source_kind" readonly="1"/>
+                                        <field name="filename" string="Attached File" readonly="1"/>
+                                        <field name="resource_url" string="Resource Link" widget="url" readonly="1" optional="hide"/>
+                                        <button name="action_open_source" string="Open" type="object" icon="fa-external-link"
+                                                invisible="(source_kind == 'attachment' and not filename) or (source_kind == 'link' and not resource_url)"/>
+                                        <field name="version" optional="hide"/>
                                     </list>
                                 </field>
                             </page>

@@ -21,11 +21,19 @@ class EdsCompetencyGapImport(models.TransientModel):
         help='Only finalized and closed competency assessment cycles can be ingested into TNA.'
     )
     min_gap = fields.Integer(
-        string='Minimum Gap Threshold',
+        string='Minimum Level Gap',
         default=1,
         required=True,
-        help='Only pull gaps where Required Level minus Current Rating is at least this value.'
+        help='Gap = required proficiency level minus current proficiency level. '
+             'For example, current level 2 and required level 4 gives a gap of 2. '
+             'Use 1 to include all positive gaps, or 2 to include gaps of at least two levels.'
     )
+
+    @api.constrains('min_gap')
+    def _check_min_gap(self):
+        for wizard in self:
+            if wizard.min_gap < 1:
+                raise ValidationError(_('Minimum Level Gap must be at least 1. A zero or negative value is not a development gap.'))
     operating_unit_id = fields.Many2one(
         'operating.unit',
         string='Operating Unit (Optional Filter)',
@@ -37,6 +45,10 @@ class EdsCompetencyGapImport(models.TransientModel):
         help='Optionally limit gap ingestion to employees in a specific department.'
     )
     result_log = fields.Text(string='Ingestion Summary', readonly=True)
+    ingestion_done = fields.Boolean(readonly=True)
+    scanned_count = fields.Integer(string='Gaps Matched', readonly=True)
+    created_count = fields.Integer(string='Needs Created', readonly=True)
+    skipped_count = fields.Integer(string='Already Present', readonly=True)
 
     @api.onchange('operating_unit_id')
     def _onchange_operating_unit_id(self):
@@ -53,6 +65,11 @@ class EdsCompetencyGapImport(models.TransientModel):
     def action_pull_competency_gaps(self):
         """Query assessment lines from the selected closed cycle and generate TNA entries."""
         self.ensure_one()
+        self._check_min_gap()
+        if self.ingestion_done:
+            raise ValidationError(_("This ingestion has already been completed. Close this result and open a new pull to run again."))
+        if self.cycle_id.state not in ('draft', 'collecting'):
+            raise ValidationError(_("Competency gaps can only be pulled into a draft or collecting TNA cycle."))
         if not self.competency_cycle_id:
             raise ValidationError(_("Please select a closed Competency Assessment Cycle."))
         if self.competency_cycle_id.state != 'closed':
@@ -61,7 +78,7 @@ class EdsCompetencyGapImport(models.TransientModel):
         domain = [
             ('cycle_id', '=', self.competency_cycle_id.id),
             ('is_primary_reporting_line', '=', True),
-            ('gap', '>=', self.min_gap),
+            ('gap', '<=', -self.min_gap),
             ('active', '=', True),
             ('tna_measure', '=', 'below'),
             ('employee_id.active', '=', True),
@@ -71,12 +88,20 @@ class EdsCompetencyGapImport(models.TransientModel):
         if self.department_id:
             domain.append(('department_id', '=', self.department_id.id))
 
-        assessment_lines = self.env['competency.assessment.line'].sudo().search(domain)
+        assessment_lines = self.env['competency.assessment.line'].sudo().search(
+            domain + self.cycle_id._target_relation_domain())
         if not assessment_lines:
+            self.ingestion_done = True
+            self.scanned_count = 0
             self.result_log = _(
                 "Scan complete for closed cycle '%s'. No assessment lines found matching the gap criteria (min gap >= %d)."
             ) % (self.competency_cycle_id.name, self.min_gap)
             return self._return_view()
+
+        self.env.cr.execute("""
+            ALTER TABLE eds_tna_entry ADD COLUMN IF NOT EXISTS catalog_status varchar;
+            ALTER TABLE eds_tna_entry ADD COLUMN IF NOT EXISTS course_mapping_status varchar;
+        """)
 
         TnaEntryModel = self.env['eds.tna.entry'].sudo()
         existing_keys = set(
@@ -97,7 +122,7 @@ class EdsCompetencyGapImport(models.TransientModel):
                 continue
             existing_keys.add(key)
 
-            gap_val = line.gap or (int(line.required_level or 2) - int(line.current_level or 1))
+            gap_val = abs(line.gap) if line.gap is not None else max(int(line.required_level or 2) - int(line.current_level or 1), 0)
             if gap_val < self.min_gap:
                 continue
 
@@ -106,19 +131,46 @@ class EdsCompetencyGapImport(models.TransientModel):
             work_unit = line.operating_unit_id or self.env['eds.hr.compat'].get_employee_operating_unit(emp)
             job = line.job_id or self.env['eds.hr.compat'].get_employee_job(emp)
 
+            comp_courses = self.env['eds.course.competency.line'].sudo().search([
+                ('competency_id', '=', line.competency_id.id),
+                ('required_level', '>=', str(line.required_level or '1')),
+                ('course_id.status', 'in', ('active', 'draft'))
+            ]).mapped('course_id')
+            comp_courses = self.cycle_id._filter_cycle_courses(comp_courses)
+            if not comp_courses:
+                comp_courses = self.env['eds.course.competency.line'].sudo().search([
+                    ('competency_id', '=', line.competency_id.id),
+                    ('course_id.status', 'in', ('active', 'draft'))
+                ]).mapped('course_id')
+                comp_courses = self.cycle_id._filter_cycle_courses(comp_courses)
+            if not comp_courses:
+                matched_c = self.env['eds.course'].sudo().search([
+                    ('name', '=ilike', line.competency_id.name.strip()),
+                    ('status', 'in', ('active', 'draft')),
+                ], limit=1)
+                if matched_c:
+                    comp_courses = self.cycle_id._filter_cycle_courses(matched_c)
+            prog_name = comp_courses[0].name if comp_courses else False
+
             TnaEntryModel.create({
                 'cycle_id': self.cycle_id.id,
+                'request_level': 'individual',
                 'employee_id': emp.id,
                 'work_unit_id': work_unit.id if work_unit else False,
                 'department_id': line.department_id.id if line.department_id else (emp.department_id.id if emp.department_id else False),
                 'job_position_id': job.id if job else False,
                 'competency_id': line.competency_id.id,
+                'competency_level': {
+                    '1': 'basic', '2': 'intermediate', '3': 'advanced', '4': 'expert',
+                }.get(str(line.required_level), 'intermediate'),
                 'competency_gap_level_diff': gap_val,
+                'course_id': comp_courses[0].id if comp_courses else False,
+                'suggested_course_ids': [(6, 0, comp_courses.ids)],
                 'gap_severity': severity,
                 'urgency': severity,
                 'source': 'competency_gap',
                 'delivery_mode': 'classroom',
-                'proposed_program': _("%s Mastery Program") % line.competency_id.name,
+                'proposed_program': prog_name,
                 'justification': _(
                     "Competency Gap diagnostic from Closed Assessment Cycle '%s'. Required Level: %s, Current Level: %s (Gap: %d)."
                 ) % (self.competency_cycle_id.name, line.required_level or '2', line.current_level or '1', gap_val),
@@ -134,10 +186,18 @@ class EdsCompetencyGapImport(models.TransientModel):
             "- Minimum Gap Threshold Applied: %d"
         ) % (self.competency_cycle_id.name, success_count, skipped_count, self.min_gap)
 
-        self.result_log = summary
+        self.write({
+            'ingestion_done': True,
+            'scanned_count': len(assessment_lines),
+            'created_count': success_count,
+            'skipped_count': skipped_count,
+            'result_log': summary,
+        })
         self.cycle_id.message_post(body=_(
             "Diagnostic Ingestion: %d competency gap entries pulled from closed cycle '%s'."
         ) % (success_count, self.competency_cycle_id.name))
+        self.cycle_id._mark_course_demand_dirty()
+        self.cycle_id._sync_course_demand()
 
         return self._return_view()
 

@@ -7,6 +7,7 @@ import { user } from "@web/core/user";
 patch(TimeOffDashboard.prototype, {
     setup() {
         super.setup();
+        // Accrual & Balance State
         this.state.accruedLeaveBalance = 0.0;
         this.state.scheduledLeaveBalance = 0.0;
         this.state.dailyAccrualRate = 0.0;
@@ -18,6 +19,28 @@ patch(TimeOffDashboard.prototype, {
         this.state.accrualStatusLabel = "Actively Accruing";
         this.state.employeeCategory = "";
         this.state.isRefreshing = false;
+
+        // Roles & Multi-role Metrics State
+        this.state.isAdmin = false;
+        this.state.isHr = false;
+        this.state.isManager = false;
+        this.state.activeRoleLabel = "Employee";
+
+        // Employee Counts
+        this.state.myPendingCount = 0;
+        this.state.myApprovedCount = 0;
+        this.state.myDraftCount = 0;
+        this.state.myRefusedCount = 0;
+
+        // Manager Counts
+        this.state.teamPendingCount = 0;
+        this.state.teamOnLeaveCount = 0;
+        this.state.teamMembersCount = 0;
+
+        // Admin / HR Counts
+        this.state.companyPendingCount = 0;
+        this.state.companyOnLeaveCount = 0;
+        this.state.companyApprovedMonthCount = 0;
     },
 
     get capColor() {
@@ -93,7 +116,7 @@ patch(TimeOffDashboard.prototype, {
         this.state.allocationRequests = 0;
         this.hasAccrualAllocation = false;
 
-        // 2. Fetch live custom leave balances and accrual metrics directly from hr.leave
+        // 2. Fetch live custom leave balances and role-based metrics directly from hr.leave
         try {
             const balances = await this.orm.call(
                 "hr.leave",
@@ -102,6 +125,7 @@ patch(TimeOffDashboard.prototype, {
                 { context }
             );
             if (balances) {
+                // Balances & Accrual
                 this.state.accruedLeaveBalance = parseFloat(balances.accrued) || 0.0;
                 this.state.scheduledLeaveBalance = parseFloat(balances.scheduled) || 0.0;
                 this.state.dailyAccrualRate = parseFloat(balances.daily_rate) || 0.0;
@@ -112,32 +136,31 @@ patch(TimeOffDashboard.prototype, {
                 this.state.accrualStatus = balances.accrual_status || "active";
                 this.state.accrualStatusLabel = balances.accrual_status_label || "Actively Accruing";
                 this.state.employeeCategory = balances.employee_category || "";
+
+                // Roles
+                this.state.isAdmin = Boolean(balances.is_admin);
+                this.state.isHr = Boolean(balances.is_hr);
+                this.state.isManager = Boolean(balances.is_manager);
+                this.state.activeRoleLabel = balances.active_role_label || "Employee";
+
+                // Employee Counts
+                this.state.myPendingCount = parseInt(balances.my_pending_count) || 0;
+                this.state.myApprovedCount = parseInt(balances.my_approved_count) || 0;
+                this.state.myDraftCount = parseInt(balances.my_draft_count) || 0;
+                this.state.myRefusedCount = parseInt(balances.my_refused_count) || 0;
+
+                // Manager Counts
+                this.state.teamPendingCount = parseInt(balances.team_pending_count) || 0;
+                this.state.teamOnLeaveCount = parseInt(balances.team_on_leave_today_count) || 0;
+                this.state.teamMembersCount = parseInt(balances.team_members_count) || 0;
+
+                // Admin / HR Counts
+                this.state.companyPendingCount = parseInt(balances.company_pending_count) || 0;
+                this.state.companyOnLeaveCount = parseInt(balances.company_on_leave_today_count) || 0;
+                this.state.companyApprovedMonthCount = parseInt(balances.company_approved_month_count) || 0;
             }
         } catch (err) {
             console.error("Error fetching hr.leave get_dashboard_balances:", err);
-            // Fallback to hr.leave.dashboard
-            try {
-                const balances = await this.orm.call(
-                    "hr.leave.dashboard",
-                    "get_dashboard_balances",
-                    [this.props.employeeId || false],
-                    { context }
-                );
-                if (balances) {
-                    this.state.accruedLeaveBalance = parseFloat(balances.accrued) || 0.0;
-                    this.state.scheduledLeaveBalance = parseFloat(balances.scheduled) || 0.0;
-                    this.state.dailyAccrualRate = parseFloat(balances.daily_rate) || 0.0;
-                    this.state.annualEntitlement = parseFloat(balances.annual_entitlement) || 0.0;
-                    this.state.maxCarryoverCap = parseFloat(balances.max_cap) || 0.0;
-                    this.state.remainingToCap = parseFloat(balances.remaining_to_cap) || 0.0;
-                    this.state.capPercentage = parseFloat(balances.cap_percentage) || 0.0;
-                    this.state.accrualStatus = balances.accrual_status || "active";
-                    this.state.accrualStatusLabel = balances.accrual_status_label || "Actively Accruing";
-                    this.state.employeeCategory = balances.employee_category || "";
-                }
-            } catch (fallbackErr) {
-                console.error("Error with fallback get_dashboard_balances:", fallbackErr);
-            }
         }
     },
 
@@ -151,17 +174,29 @@ patch(TimeOffDashboard.prototype, {
         });
     },
 
-    async actionOpenMyRequests() {
+    async actionOpenMyRequests(filterState = null) {
+        let domain = [["user_id", "=", user.userId], ["custom_saved", "=", true]];
+        if (filterState === 'draft') {
+            domain.push(["leave_request_status", "=", "draft"]);
+        } else if (filterState === 'pending') {
+            domain.push(["leave_request_status", "=", "notify"]);
+        } else if (filterState === 'approved') {
+            domain.push(["leave_request_status", "=", "approved"]);
+        } else if (filterState === 'refused') {
+            domain.push(["leave_request_status", "=", "refused"]);
+        }
+
+        const title = filterState ? `My ${filterState.charAt(0).toUpperCase() + filterState.slice(1)} Requests` : "My Requests";
         this.actionService.doAction({
             type: "ir.actions.act_window",
-            name: "My Requests",
+            name: title,
             res_model: "hr.leave",
             views: [
                 [false, "list"],
                 [false, "form"],
                 [false, "kanban"],
             ],
-            domain: [["user_id", "=", user.userId], ["custom_saved", "=", true]],
+            domain: domain,
             target: "current",
         });
     },
@@ -181,6 +216,72 @@ patch(TimeOffDashboard.prototype, {
                 ["custom_saved", "=", true],
                 ["holiday_status_id.is_scheduled_leave", "=", true]
             ],
+            target: "current",
+        });
+    },
+
+    async actionOpenTeamRequests(type = 'pending') {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        let domain = [
+            ["custom_saved", "=", true],
+            "|",
+            ["employee_id.coach_id.user_id", "=", user.userId],
+            ["employee_id.parent_id.user_id", "=", user.userId]
+        ];
+        let title = "Team Requests";
+
+        if (type === 'pending') {
+            title = "Team Pending Approval";
+            domain.push(["leave_request_status", "=", "notify"]);
+        } else if (type === 'on_leave') {
+            title = "Team On Leave Today";
+            domain.push(["state", "=", "validate"]);
+            domain.push(["request_date_from", "<=", todayStr]);
+            domain.push(["request_date_to", ">=", todayStr]);
+        }
+
+        this.actionService.doAction({
+            type: "ir.actions.act_window",
+            name: title,
+            res_model: "hr.leave",
+            views: [
+                [false, "list"],
+                [false, "form"],
+                [false, "kanban"],
+            ],
+            domain: domain,
+            target: "current",
+        });
+    },
+
+    async actionOpenCompanyRequests(type = 'pending') {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        let domain = [["custom_saved", "=", true]];
+        let title = "All Leave Requests";
+
+        if (type === 'pending') {
+            title = "All Pending Approvals";
+            domain.push(["leave_request_status", "=", "notify"]);
+        } else if (type === 'on_leave') {
+            title = "Employees On Leave Today";
+            domain.push(["state", "=", "validate"]);
+            domain.push(["request_date_from", "<=", todayStr]);
+            domain.push(["request_date_to", ">=", todayStr]);
+        } else if (type === 'approved_month') {
+            title = "Approved Leaves (This Month)";
+            domain.push(["state", "=", "validate"]);
+        }
+
+        this.actionService.doAction({
+            type: "ir.actions.act_window",
+            name: title,
+            res_model: "hr.leave",
+            views: [
+                [false, "list"],
+                [false, "form"],
+                [false, "kanban"],
+            ],
+            domain: domain,
             target: "current",
         });
     },

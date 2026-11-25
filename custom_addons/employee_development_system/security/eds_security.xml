@@ -16,70 +16,212 @@
             <field name="category_id" ref="employee_development_system.module_category_eds"/>
         </record>
 
-        <!-- Group: Employee -->
+        <!-- 1. Group: User -->
         <record id="group_eds_employee" model="res.groups">
-            <field name="name">User / Employee</field>
+            <field name="name">User</field>
             <field name="sequence">10</field>
             <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
-            <field name="comment">Can submit self training needs and view own learning history.</field>
+            <field name="comment">Can submit self training needs, view own learning history, and participate in assigned training.</field>
         </record>
 
         <record id="base.group_user" model="res.groups">
             <field name="implied_ids" eval="[(4, ref('group_eds_employee'))]"/>
         </record>
 
-        <!-- Group: Line Manager -->
+        <!-- Internal Helper Groups (No privilege_id so they do NOT appear in the User form dropdown) -->
         <record id="group_eds_line_manager" model="res.groups">
-            <field name="name">Line Manager</field>
+            <field name="name">Line Manager (Internal)</field>
+            <field name="sequence">15</field>
+            <field name="privilege_id" eval="False"/>
+            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="comment">Can nominate team members and approve their training needs.</field>
+        </record>
+
+        <record id="group_eds_trainer" model="res.groups">
+            <field name="name">Trainer / Facilitator (Internal)</field>
+            <field name="sequence">16</field>
+            <field name="privilege_id" eval="False"/>
+            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="comment">Employee-level access to assigned training sessions only.</field>
+        </record>
+
+        <!-- 2. Group: Officer -->
+        <record id="group_eds_officer" model="res.groups">
+            <field name="name">Officer</field>
             <field name="sequence">20</field>
             <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
-            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
-            <field name="comment">Can nominate team members and approve their training needs .</field>
-        </record>
-
-        <!-- Group: Trainer -->
-        <record id="group_eds_trainer" model="res.groups">
-            <field name="name">Trainer / Facilitator</field>
-            <field name="sequence">30</field>
-            <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
-            <field name="comment">Session delivery, attendance and assessment scoring (segregated from nomination/approval).</field>
-        </record>
-
-        <!-- Group: L&D Officer -->
-        <record id="group_eds_officer" model="res.groups">
-            <field name="name">L&amp;D Officer</field>
-            <field name="sequence">40</field>
-            <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
-            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_line_manager'))]"/>
+            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_employee')), (4, ref('employee_development_system.group_eds_line_manager'))]"/>
             <field name="comment">TNA capture, scheduling, venues, budget lines and RFP processing.</field>
         </record>
 
-        <!-- Group: L&D Manager -->
+        <!-- Internal Manager Group (implied by Team Leader and above) -->
         <record id="group_eds_manager" model="res.groups">
-            <field name="name">L&amp;D Manager / Team Leader</field>
-            <field name="sequence">50</field>
-            <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
+            <field name="name">L&amp;D Manager (Internal)</field>
+            <field name="sequence">25</field>
+            <field name="privilege_id" eval="False"/>
             <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
             <field name="comment">Curriculum approval, evaluations, reports and dashboard.</field>
         </record>
 
-        <!-- Group: EDS Administrator -->
-        <record id="group_eds_admin" model="res.groups">
-            <field name="name">EDS Administrator</field>
-            <field name="sequence">60</field>
-            <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
+        <!-- Legacy workflow groups (No privilege_id, implied hierarchically) -->
+        <record id="group_eds_ppdd_validator" model="res.groups">
+            <field name="name">PPDD TNA Validator (Internal)</field>
+            <field name="sequence">70</field>
+            <field name="privilege_id" eval="False"/>
             <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_manager'))]"/>
-            <field name="comment">Full access to EDS configuration, framework approval authority and integration jobs.</field>
+            <field name="comment">Validates TNA consolidations before Director PPDD review.</field>
+        </record>
+
+        <record id="group_eds_cpco" model="res.groups">
+            <field name="name">CPCO TNA Endorser (Internal)</field>
+            <field name="sequence">71</field>
+            <field name="privilege_id" eval="False"/>
+            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_manager'))]"/>
+            <field name="comment">Endorses TNA consolidations after Director PPDD review.</field>
+        </record>
+
+        <record id="group_eds_smc" model="res.groups">
+            <field name="name">SMC TNA Approver (Internal)</field>
+            <field name="sequence">72</field>
+            <field name="privilege_id" eval="False"/>
+            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_manager'))]"/>
+            <field name="comment">Gives final approval to TNA consolidations.</field>
         </record>
 
         <!-- Group: Executive (read-only dashboards/reports) -->
         <record id="group_eds_executive" model="res.groups">
-            <field name="name">Executive (Read-Only)</field>
-            <field name="sequence">70</field>
-            <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
+            <field name="name">Executive (Internal)</field>
+            <field name="sequence">73</field>
+            <field name="privilege_id" eval="False"/>
             <field name="comment">Read-only executive dashboards and learning analytics (CPCO / SMC).</field>
         </record>
 
+        <!-- 3. Group: Team Leader -->
+        <record id="group_eds_team_leader" model="res.groups">
+            <field name="name">Team Leader</field>
+            <field name="sequence">30</field>
+            <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
+            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_manager')), (4, ref('employee_development_system.group_eds_officer'))]"/>
+            <field name="comment">Checks and acts on EDS work routed to the Team Leader.</field>
+        </record>
+
+        <!-- 4. Group: Director -->
+        <record id="group_eds_director" model="res.groups">
+            <field name="name">Director</field>
+            <field name="sequence">40</field>
+            <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
+            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_team_leader')), (4, ref('employee_development_system.group_eds_ppdd_validator'))]"/>
+            <field name="comment">Reviews and acts on EDS work routed to the Director PPDD.</field>
+        </record>
+
+        <!-- 5. Group: Chief -->
+        <record id="group_eds_chief" model="res.groups">
+            <field name="name">Chief</field>
+            <field name="sequence">50</field>
+            <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
+            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_director')), (4, ref('employee_development_system.group_eds_cpco')), (4, ref('employee_development_system.group_eds_smc'))]"/>
+            <field name="comment">Approves and acts on EDS work routed to the Chief.</field>
+        </record>
+
+        <!-- 6. Group: Admin -->
+        <record id="group_eds_admin" model="res.groups">
+            <field name="name">Admin</field>
+            <field name="sequence">60</field>
+            <field name="privilege_id" ref="employee_development_system.res_groups_privilege_eds"/>
+            <field name="implied_ids" eval="[(4, ref('employee_development_system.group_eds_chief')), (4, ref('employee_development_system.group_eds_executive'))]"/>
+            <field name="comment">Full access to EDS configuration, framework approval authority and integration jobs.</field>
+        </record>
+
+        <record id="rule_eds_manager_work_unit_employee_read" model="ir.rule">
+            <field name="name">EDS Work Unit Leader Employee Directory</field>
+            <field name="model_id" ref="hr.model_hr_employee"/>
+            <field name="domain_force">user.env['eds.hr.compat'].get_managed_employee_read_domain()</field>
+            <field name="groups" eval="[(6, 0, [ref('group_eds_employee')])]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+            <field name="active" eval="False"/>
+        </record>
+
+        <record id="rule_eds_level1_employee_own" model="ir.rule">
+            <field name="name">EDS feedback: employee own</field>
+            <field name="model_id" ref="model_eds_evaluation_level1"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('group_eds_employee'))]"/>
+        </record>
+        <record id="rule_eds_level1_staff" model="ir.rule">
+            <field name="name">EDS feedback: L&amp;D staff</field>
+            <field name="model_id" ref="model_eds_evaluation_level1"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('group_eds_officer'))]"/>
+        </record>
+        <record id="rule_eds_level1_line_employee_own" model="ir.rule">
+            <field name="name">EDS feedback answers: employee own</field>
+            <field name="model_id" ref="model_eds_evaluation_level1_line"/>
+            <field name="domain_force">[('evaluation_id.employee_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('group_eds_employee'))]"/>
+        </record>
+        <record id="rule_eds_level1_line_staff" model="ir.rule">
+            <field name="name">EDS feedback answers: L&amp;D staff</field>
+            <field name="model_id" ref="model_eds_evaluation_level1_line"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('group_eds_officer'))]"/>
+        </record>
+
+        <!-- Global rules intersect every staff group rule. Survey answers remain
+             accessible only to their respondent, including for team leaders. -->
+        <record id="rule_eds_level1_response_private" model="ir.rule">
+            <field name="name">EDS Level 1 survey: respondent only</field>
+            <field name="model_id" ref="model_eds_evaluation_level1"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="True"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="True"/>
+        </record>
+        <record id="rule_eds_level1_answer_private" model="ir.rule">
+            <field name="name">EDS Level 1 answer: respondent only</field>
+            <field name="model_id" ref="model_eds_evaluation_level1_line"/>
+            <field name="domain_force">[('evaluation_id.employee_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="True"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="True"/>
+        </record>
+        <record id="rule_eds_level1_trainer_source_private" model="ir.rule">
+            <field name="name">EDS trainer feedback: hide respondent survey sources</field>
+            <field name="model_id" ref="model_eds_trainer_feedback"/>
+            <field name="domain_force">[('source_kind', '!=', 'level1')]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="True"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="True"/>
+        </record>
+        <record id="rule_eds_level3_manager_own" model="ir.rule">
+            <field name="name">EDS behavior review: assigned coach or manager</field>
+            <field name="model_id" ref="model_eds_evaluation_level3"/>
+            <field name="domain_force">[('manager_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
+        </record>
+        <record id="rule_eds_level3_staff" model="ir.rule">
+            <field name="name">EDS behavior review: L&amp;D staff</field>
+            <field name="model_id" ref="model_eds_evaluation_level3"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('group_eds_officer'))]"/>
+        </record>
+        <record id="rule_eds_level3_line_manager_own" model="ir.rule">
+            <field name="name">EDS competency observations: assigned coach or manager</field>
+            <field name="model_id" ref="model_eds_evaluation_level3_line"/>
+            <field name="domain_force">[('evaluation_id.manager_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
+        </record>
+        <record id="rule_eds_level3_line_staff" model="ir.rule">
+            <field name="name">EDS behavior answers: L&amp;D staff</field>
+            <field name="model_id" ref="model_eds_evaluation_level3_line"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('group_eds_officer'))]"/>
+        </record>
     </data>
 
     <!-- Record Rules -->
@@ -113,11 +255,11 @@
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
         </record>
 
-        <!-- TNA Cycle: employee can read collecting, consolidating, approved and locked cycles -->
+        <!-- TNA Cycle: employees can read cycles open for requests and closed cycles. -->
         <record id="rule_eds_tna_cycle_employee" model="ir.rule">
-            <field name="name">Employee Open and Approved TNA Cycles</field>
+            <field name="name">Employee Open and Closed TNA Cycles</field>
             <field name="model_id" ref="employee_development_system.model_eds_tna_cycle"/>
-            <field name="domain_force">[('state', 'in', ('collecting', 'consolidating', 'under_approval', 'approved', 'locked'))]</field>
+            <field name="domain_force">[('state', 'in', ('collecting', 'closed'))]</field>
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>
@@ -184,6 +326,16 @@
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
         </record>
+        <record id="rule_eds_trainer_self" model="ir.rule">
+            <field name="name">Trainer Own Profile</field>
+            <field name="model_id" ref="employee_development_system.model_eds_trainer"/>
+            <field name="domain_force">['|', ('employee_id.user_id', '=', user.id), ('external_partner_id', '=', user.partner_id.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_trainer'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
         <record id="rule_eds_external_provider_staff" model="ir.rule">
             <field name="name">Provider Registry L&amp;D Only</field>
             <field name="model_id" ref="employee_development_system.model_eds_external_provider"/>
@@ -237,6 +389,62 @@
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
         </record>
+        <record id="rule_eds_session_employee_participant" model="ir.rule">
+            <field name="name">Employee Sessions With Own Invitation</field>
+            <field name="model_id" ref="employee_development_system.model_eds_session"/>
+            <field name="domain_force">['|', ('enrollment_ids.employee_id.user_id', '=', user.id), ('enrollment_ids.replacement_employee_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_session_employee_coordinator" model="ir.rule">
+            <field name="name">Employee Assigned Coordinator Sessions</field>
+            <field name="model_id" ref="employee_development_system.model_eds_session"/>
+            <field name="domain_force">[('coordinator_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_session_employee_team" model="ir.rule">
+            <field name="name">Boss and Coach Team Sessions</field>
+            <field name="model_id" ref="employee_development_system.model_eds_session"/>
+            <field name="domain_force">['|', ('enrollment_ids.employee_id.parent_id.user_id', '=', user.id), ('enrollment_ids.employee_id.coach_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_session_assigned_trainer" model="ir.rule">
+            <field name="name">Trainer Assigned Sessions</field>
+            <field name="model_id" ref="employee_development_system.model_eds_session"/>
+            <field name="domain_force">['|', ('trainer_ids.employee_id.user_id', '=', user.id), ('trainer_ids.external_partner_id', '=', user.partner_id.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_trainer'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_session_manager_participants" model="ir.rule">
+            <field name="name">Manager Sessions With Team Invitation</field>
+            <field name="model_id" ref="employee_development_system.model_eds_session"/>
+            <field name="domain_force">['|', ('enrollment_ids.employee_id.parent_id.user_id', '=', user.id), ('enrollment_ids.employee_id.coach_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_line_manager'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_session_executive" model="ir.rule">
+            <field name="name">Executive Company Sessions</field>
+            <field name="model_id" ref="employee_development_system.model_eds_session"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_executive'))]"/>
+        </record>
         <record id="rule_eds_batch_staff" model="ir.rule">
             <field name="name">Batches L&amp;D Only</field>
             <field name="model_id" ref="employee_development_system.model_eds_batch"/>
@@ -255,11 +463,27 @@
             <field name="domain_force">[('venue_id', '!=', False)]</field>
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
         </record>
+        <record id="rule_eds_unscheduled_request_work_unit" model="ir.rule">
+            <field name="name">Unscheduled Requests for Work Units and Employees</field>
+            <field name="model_id" ref="employee_development_system.model_eds_unscheduled_request"/>
+            <field name="domain_force">['|', ('create_uid', '=', user.id), '|', ('employee_id.user_id', '=', user.id), ('work_unit_id', 'in', (user.employee_id.operating_unit_id.ids + user.env['eds.hr.compat'].get_managed_operating_units().ids))]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+        </record>
         <record id="rule_eds_unscheduled_request_staff" model="ir.rule">
             <field name="name">Unscheduled Requests L&amp;D Only</field>
             <field name="model_id" ref="employee_development_system.model_eds_unscheduled_request"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
+        </record>
+        <record id="rule_eds_training_commitment_officer" model="ir.rule">
+            <field name="name">EDS Officers Review Training Commitments</field>
+            <field name="model_id" ref="hr_employee_custom.model_training_commitment"/>
+            <field name="domain_force">[('eds_session_id', '!=', False)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
         </record>
 
         <!-- multi-company rules (module convention) -->
@@ -277,6 +501,11 @@
             <field name="name">Session Multi Company</field>
             <field name="model_id" ref="employee_development_system.model_eds_session"/>
             <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_eds_cost_multi_company" model="ir.rule">
+            <field name="name">Session Costs Multi Company</field>
+            <field name="model_id" ref="employee_development_system.model_eds_cost"/>
+            <field name="domain_force">[('session_id.company_id', 'in', company_ids)]</field>
         </record>
         <record id="rule_eds_batch_multi_company" model="ir.rule">
             <field name="name">Batch Multi Company</field>
@@ -330,7 +559,17 @@
         <record id="rule_eds_enrollment_employee_own" model="ir.rule">
             <field name="name">Employee Own Enrollments</field>
             <field name="model_id" ref="employee_development_system.model_eds_enrollment"/>
-            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', ('employee_id.user_id', '=', user.id), ('replacement_employee_id.user_id', '=', user.id), ('replaces_enrollment_id.employee_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_enrollment_employee_team" model="ir.rule">
+            <field name="name">Boss and Coach Team Invitations</field>
+            <field name="model_id" ref="employee_development_system.model_eds_enrollment"/>
+            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.coach_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>
@@ -343,14 +582,23 @@
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
         </record>
+        <record id="rule_eds_enrollment_line_manager_team" model="ir.rule">
+            <field name="name">Line Manager / Coach Team Invitations</field>
+            <field name="model_id" ref="employee_development_system.model_eds_enrollment"/>
+            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.coach_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_line_manager'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
         <record id="rule_eds_enrollment_multi_company" model="ir.rule">
             <field name="name">Enrollment Multi Company</field>
             <field name="model_id" ref="employee_development_system.model_eds_enrollment"/>
             <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
         </record>
 
-        <!-- : attendance - employees read their own records; trainers record on
-             their assigned sessions; L&D staff manage the full sheet -->
+        <!-- Attendance and assessment records are restricted to L&amp;D staff. -->
         <record id="rule_eds_session_attendance_employee_own" model="ir.rule">
             <field name="name">Employee Own Attendance</field>
             <field name="model_id" ref="employee_development_system.model_eds_session_attendance"/>
@@ -362,19 +610,29 @@
             <field name="perm_unlink" eval="False"/>
         </record>
         <record id="rule_eds_session_attendance_staff" model="ir.rule">
-            <field name="name">Attendance Staff (Trainers &amp; L&amp;D)</field>
+            <field name="name">Attendance L&amp;D Staff</field>
             <field name="model_id" ref="employee_development_system.model_eds_session_attendance"/>
             <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_trainer')),
-                                          (4, ref('employee_development_system.group_eds_officer'))]"/>
+            <field name="groups" eval="[(6, 0, [ref('employee_development_system.group_eds_officer')])]"/>
         </record>
         <record id="rule_eds_session_attendance_multi_company" model="ir.rule">
             <field name="name">Attendance Multi Company</field>
             <field name="model_id" ref="employee_development_system.model_eds_session_attendance"/>
             <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
         </record>
+        <record id="rule_eds_session_attendance_summary_staff" model="ir.rule">
+            <field name="name">Attendance Summary L&amp;D Staff</field>
+            <field name="model_id" ref="employee_development_system.model_eds_session_attendance_summary"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(6, 0, [ref('employee_development_system.group_eds_officer')])]"/>
+        </record>
+        <record id="rule_eds_session_attendance_summary_multi_company" model="ir.rule">
+            <field name="name">Attendance Summary Multi Company</field>
+            <field name="model_id" ref="employee_development_system.model_eds_session_attendance_summary"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
 
-        <!-- daily feedback - employees read their own; trainers record -->
+        <!-- Daily feedback is managed by L&amp;D; employees may read their own. -->
         <record id="rule_eds_feedback_employee_own" model="ir.rule">
             <field name="name">Employee Own Feedback</field>
             <field name="model_id" ref="employee_development_system.model_eds_feedback"/>
@@ -386,11 +644,10 @@
             <field name="perm_unlink" eval="False"/>
         </record>
         <record id="rule_eds_feedback_staff" model="ir.rule">
-            <field name="name">Feedback Staff (Trainers &amp; L&amp;D)</field>
+            <field name="name">Feedback L&amp;D Staff</field>
             <field name="model_id" ref="employee_development_system.model_eds_feedback"/>
             <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_trainer')),
-                                          (4, ref('employee_development_system.group_eds_officer'))]"/>
+            <field name="groups" eval="[(6, 0, [ref('employee_development_system.group_eds_officer')])]"/>
         </record>
         <record id="rule_eds_feedback_multi_company" model="ir.rule">
             <field name="name">Feedback Multi Company</field>
@@ -398,10 +655,55 @@
             <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
         </record>
 
-        <!-- assessments - employees read their own scores; trainers score -->
+        <!-- Employees can answer only their own distributed assessments;
+             the model write methods additionally restrict writable fields and states. -->
         <record id="rule_eds_assessment_employee_own" model="ir.rule">
-            <field name="name">Employee Own Assessments</field>
+            <field name="name">Employee Own Sent Assessments</field>
             <field name="model_id" ref="employee_development_system.model_eds_assessment"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id), ('distributed_at', '!=', False)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_assessment_employee_distributed_write" model="ir.rule">
+            <field name="name">Employee Own Distributed Assessment Write</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id), ('entry_method', '=', 'employee'), ('state', '=', 'distributed')]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="perm_read" eval="False"/>
+            <field name="perm_write" eval="True"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_assessment_staff" model="ir.rule">
+            <field name="name">Assessment L&amp;D Staff</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(6, 0, [ref('employee_development_system.group_eds_officer')])]"/>
+        </record>
+        <record id="rule_eds_assessment_multi_company" model="ir.rule">
+            <field name="name">Assessment Multi Company</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <!-- Older installations marked the employee read rule as noupdate. A new
+             global read rule keeps unsent staff drafts private after upgrades. -->
+        <record id="rule_eds_assessment_sent_visibility" model="ir.rule">
+            <field name="name">Unsent Assessments Remain With L&amp;D</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment"/>
+            <field name="domain_force">[(1, '=', 1)] if user.has_group('employee_development_system.group_eds_officer') or user.has_group('employee_development_system.group_eds_executive') or user.has_group('base.group_system') else [('distributed_at', '!=', False)]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <!-- The employee score projection exposes only session and score values. -->
+        <record id="rule_eds_employee_prepost_score_own" model="ir.rule">
+            <field name="name">Own Confirmed Pre/Post Scores</field>
+            <field name="model_id" ref="employee_development_system.model_eds_employee_prepost_score"/>
             <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
             <field name="perm_read" eval="True"/>
@@ -409,17 +711,59 @@
             <field name="perm_create" eval="False"/>
             <field name="perm_unlink" eval="False"/>
         </record>
-        <record id="rule_eds_assessment_staff" model="ir.rule">
-            <field name="name">Assessment Staff (Trainers &amp; L&amp;D)</field>
-            <field name="model_id" ref="employee_development_system.model_eds_assessment"/>
-            <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_trainer')),
-                                          (4, ref('employee_development_system.group_eds_officer'))]"/>
+
+        <record id="rule_eds_assessment_question_employee_own" model="ir.rule">
+            <field name="name">Own Distributed Assessment Questions</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment_question"/>
+            <field name="domain_force">[('answer_ids', 'in', user.env['eds.assessment.answer'].sudo().search([('assessment_id.employee_id.user_id', '=', user.id), ('assessment_id.distributed_at', '!=', False)]).ids)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
         </record>
-        <record id="rule_eds_assessment_multi_company" model="ir.rule">
-            <field name="name">Assessment Multi Company</field>
-            <field name="model_id" ref="employee_development_system.model_eds_assessment"/>
-            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        <record id="rule_eds_assessment_question_staff" model="ir.rule">
+            <field name="name">Assessment Questions L&amp;D Staff</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment_question"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
+        </record>
+        <record id="rule_eds_assessment_question_multi_company" model="ir.rule">
+            <field name="name">Assessment Questions Multi Company</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment_question"/>
+            <field name="domain_force">['|', ('session_id.company_id', '=', False), ('session_id.company_id', 'in', company_ids)]</field>
+        </record>
+
+        <record id="rule_eds_assessment_answer_employee_own" model="ir.rule">
+            <field name="name">Own Assessment Answers</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment_answer"/>
+            <field name="domain_force">[('assessment_id.employee_id.user_id', '=', user.id), ('assessment_id.distributed_at', '!=', False)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_assessment_answer_employee_distributed_write" model="ir.rule">
+            <field name="name">Employee Own Distributed Assessment Answers Write</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment_answer"/>
+            <field name="domain_force">[('assessment_id.employee_id.user_id', '=', user.id), ('assessment_id.entry_method', '=', 'employee'), ('assessment_id.state', '=', 'distributed')]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+            <field name="perm_read" eval="False"/>
+            <field name="perm_write" eval="True"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+        <record id="rule_eds_assessment_answer_staff" model="ir.rule">
+            <field name="name">Assessment Answers L&amp;D Staff</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment_answer"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
+        </record>
+        <record id="rule_eds_assessment_answer_multi_company" model="ir.rule">
+            <field name="name">Assessment Answers Multi Company</field>
+            <field name="model_id" ref="employee_development_system.model_eds_assessment_answer"/>
+            <field name="domain_force">['|', ('assessment_id.company_id', '=', False), ('assessment_id.company_id', 'in', company_ids)]</field>
         </record>
 
         <!-- materials are L&D-internal documents -->
@@ -448,17 +792,48 @@
             <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
         </record>
 
-        <!-- HR Employee Read Access for EDS L&D Officers and Managers -->
+        <!-- HR Employee Read Access for EDS Staff and Managers bank-wide -->
         <record id="rule_hr_employee_eds_officer_read" model="ir.rule">
-            <field name="name">EDS Officer HR Employee Read All</field>
+            <field name="name">EDS Staff HR Employee Read All</field>
             <field name="model_id" ref="hr.model_hr_employee"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="global" eval="False"/>
-            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer')), (4, ref('employee_development_system.group_eds_manager')), (4, ref('employee_development_system.group_eds_admin')), (4, ref('employee_development_system.group_eds_executive'))]"/>
+            <field name="groups" eval="[
+                (4, ref('employee_development_system.group_eds_officer')),
+                (4, ref('employee_development_system.group_eds_manager')),
+                (4, ref('employee_development_system.group_eds_team_leader')),
+                (4, ref('employee_development_system.group_eds_director')),
+                (4, ref('employee_development_system.group_eds_chief')),
+                (4, ref('employee_development_system.group_eds_admin')),
+                (4, ref('employee_development_system.group_eds_executive'))
+            ]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
             <field name="perm_unlink" eval="False"/>
+            <field name="active" eval="True"/>
+        </record>
+
+        <!-- HR Employee Public Read Access for EDS Staff and Managers -->
+        <record id="rule_hr_employee_public_eds_officer_read" model="ir.rule">
+            <field name="name">EDS Staff HR Employee Public Read All</field>
+            <field name="model_id" ref="hr.model_hr_employee_public"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="global" eval="False"/>
+            <field name="groups" eval="[
+                (4, ref('employee_development_system.group_eds_officer')),
+                (4, ref('employee_development_system.group_eds_manager')),
+                (4, ref('employee_development_system.group_eds_team_leader')),
+                (4, ref('employee_development_system.group_eds_director')),
+                (4, ref('employee_development_system.group_eds_chief')),
+                (4, ref('employee_development_system.group_eds_admin')),
+                (4, ref('employee_development_system.group_eds_executive'))
+            ]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+            <field name="active" eval="True"/>
         </record>
 
         <!-- Certificates: Employee sees own issued certificates; staff sees all -->
@@ -525,6 +900,149 @@
             <field name="model_id" ref="employee_development_system.model_eds_sponsorship"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer')), (4, ref('employee_development_system.group_eds_executive'))]"/>
+        </record>
+
+        <record id="rule_eds_internship_assigned_supervisor" model="ir.rule">
+            <field name="name">Internships Assigned to Me for Supervision</field>
+            <field name="model_id" ref="employee_development_system.model_eds_internship_application"/>
+            <field name="domain_force">[('supervisor_id.user_id', '=', user.id), ('status', 'in', ['accepted', 'placed', 'ongoing', 'completed'])]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+        </record>
+        <record id="rule_eds_internship_host_manager" model="ir.rule">
+            <field name="name">Internships for Managed Work Units</field>
+            <field name="model_id" ref="employee_development_system.model_eds_internship_application"/>
+            <field name="domain_force">[('work_unit_id', 'in', user.env['eds.hr.compat'].get_managed_operating_units().ids)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_line_manager'))]"/>
+        </record>
+        <record id="rule_eds_internship_staff" model="ir.rule">
+            <field name="name">Internships for L&amp;D Staff</field>
+            <field name="model_id" ref="employee_development_system.model_eds_internship_application"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
+        </record>
+        <record id="rule_eds_internship_evaluation_assigned_supervisor" model="ir.rule">
+            <field name="name">Internship Evaluations Assigned to Me for Supervision</field>
+            <field name="model_id" ref="employee_development_system.model_eds_internship_evaluation"/>
+            <field name="domain_force">[('application_id.supervisor_id.user_id', '=', user.id), ('application_id.status', 'in', ['accepted', 'placed', 'ongoing', 'completed'])]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+        </record>
+        <record id="rule_eds_internship_evaluation_host_manager" model="ir.rule">
+            <field name="name">Internship Evaluations for Managed Work Units</field>
+            <field name="model_id" ref="employee_development_system.model_eds_internship_evaluation"/>
+            <field name="domain_force">[('application_id.work_unit_id', 'in', user.env['eds.hr.compat'].get_managed_operating_units().ids)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_line_manager'))]"/>
+        </record>
+        <record id="rule_eds_internship_evaluation_staff" model="ir.rule">
+            <field name="name">Internship Evaluations for L&amp;D Staff</field>
+            <field name="model_id" ref="employee_development_system.model_eds_internship_evaluation"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
+        </record>
+
+        <record id="rule_eds_education_own" model="ir.rule">
+            <field name="name">Own Education Assistance</field>
+            <field name="model_id" ref="employee_development_system.model_eds_education_assistance"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+        </record>
+        <record id="rule_eds_education_manager" model="ir.rule">
+            <field name="name">Team Education Assistance</field>
+            <field name="model_id" ref="employee_development_system.model_eds_education_assistance"/>
+            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.default_operating_unit_id', 'in', user.env['eds.hr.compat'].get_managed_operating_units().ids)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_line_manager'))]"/>
+        </record>
+        <record id="rule_eds_education_staff" model="ir.rule">
+            <field name="name">L&amp;D Education Assistance</field>
+            <field name="model_id" ref="employee_development_system.model_eds_education_assistance"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
+        </record>
+
+        <record id="rule_eds_idp_line_own" model="ir.rule">
+            <field name="name">Own Development Goals</field>
+            <field name="model_id" ref="employee_development_system.model_eds_idp_line"/>
+            <field name="domain_force">[('idp_id.employee_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+        </record>
+        <record id="rule_eds_idp_line_manager" model="ir.rule">
+            <field name="name">Team Development Goals</field>
+            <field name="model_id" ref="employee_development_system.model_eds_idp_line"/>
+            <field name="domain_force">['|', ('idp_id.employee_id.parent_id.user_id', '=', user.id), ('idp_id.employee_id.default_operating_unit_id', 'in', user.env['eds.hr.compat'].get_managed_operating_units().ids)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_line_manager'))]"/>
+        </record>
+        <record id="rule_eds_idp_line_staff" model="ir.rule">
+            <field name="name">L&amp;D Development Goals</field>
+            <field name="model_id" ref="employee_development_system.model_eds_idp_line"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer')), (4, ref('employee_development_system.group_eds_executive'))]"/>
+        </record>
+
+        <record id="rule_eds_self_development_own" model="ir.rule">
+            <field name="name">Own Self Development</field>
+            <field name="model_id" ref="employee_development_system.model_eds_self_development"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+        </record>
+        <record id="rule_eds_self_development_manager" model="ir.rule">
+            <field name="name">Team Self Development</field>
+            <field name="model_id" ref="employee_development_system.model_eds_self_development"/>
+            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.default_operating_unit_id', 'in', user.env['eds.hr.compat'].get_managed_operating_units().ids)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_line_manager'))]"/>
+        </record>
+        <record id="rule_eds_self_development_staff" model="ir.rule">
+            <field name="name">L&amp;D Self Development</field>
+            <field name="model_id" ref="employee_development_system.model_eds_self_development"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
+        </record>
+
+        <record id="rule_eds_workplace_participant_mentor" model="ir.rule">
+            <field name="name">Own Workplace Learning Assignments</field>
+            <field name="model_id" ref="employee_development_system.model_eds_workplace_assignment"/>
+            <field name="domain_force">['|', ('employee_id.user_id', '=', user.id), ('mentor_id.user_id', '=', user.id)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_employee'))]"/>
+        </record>
+        <record id="rule_eds_workplace_manager" model="ir.rule">
+            <field name="name">Team Workplace Learning Assignments</field>
+            <field name="model_id" ref="employee_development_system.model_eds_workplace_assignment"/>
+            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.default_operating_unit_id', 'in', user.env['eds.hr.compat'].get_managed_operating_units().ids)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_line_manager'))]"/>
+        </record>
+        <record id="rule_eds_workplace_staff" model="ir.rule">
+            <field name="name">L&amp;D Workplace Learning Assignments</field>
+            <field name="model_id" ref="employee_development_system.model_eds_workplace_assignment"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
+        </record>
+        <record id="rule_eds_workplace_company" model="ir.rule">
+            <field name="name">Workplace Learning Company Boundary</field>
+            <field name="model_id" ref="employee_development_system.model_eds_workplace_assignment"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_eds_budget_company" model="ir.rule">
+            <field name="name">L&amp;D Budget Company Boundary</field>
+            <field name="model_id" ref="employee_development_system.model_eds_budget"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_eds_budget_line_company" model="ir.rule">
+            <field name="name">L&amp;D Budget Line Company Boundary</field>
+            <field name="model_id" ref="employee_development_system.model_eds_budget_line"/>
+            <field name="domain_force">['|', ('budget_id.company_id', '=', False), ('budget_id.company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_eds_education_company" model="ir.rule">
+            <field name="name">Education Assistance Company Boundary</field>
+            <field name="model_id" ref="employee_development_system.model_eds_education_assistance"/>
+            <field name="domain_force">['|', ('employee_id.company_id', '=', False), ('employee_id.company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_eds_idp_line_company" model="ir.rule">
+            <field name="name">Development Goal Company Boundary</field>
+            <field name="model_id" ref="employee_development_system.model_eds_idp_line"/>
+            <field name="domain_force">['|', ('idp_id.company_id', '=', False), ('idp_id.company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_eds_self_development_company" model="ir.rule">
+            <field name="name">Self Development Company Boundary</field>
+            <field name="model_id" ref="employee_development_system.model_eds_self_development"/>
+            <field name="domain_force">['|', ('employee_id.company_id', '=', False), ('employee_id.company_id', 'in', company_ids)]</field>
         </record>
 
     </data>

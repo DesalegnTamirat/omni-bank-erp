@@ -11,7 +11,7 @@ class HrEmployeeCompetency(models.Model):
     competency_assessment_ids = fields.One2many(
         'competency.assessment', 'employee_id', string='Competency Assessments')
     competency_assessment_count = fields.Integer(
-        string='Competency Assessments', compute='_compute_competency_assessment_count')
+        string='Competency Assessment Count', compute='_compute_competency_assessment_count')
 
     latest_competency_assessment_id = fields.Many2one(
         'competency.assessment', string='Latest Competency Assessment',
@@ -106,27 +106,28 @@ class HrEmployeeCompetency(models.Model):
 
     def _is_competency_scoped_context(self):
         ctx = self.env.context
-        active_model = str(ctx.get('active_model') or '')
-        params_model = str((ctx.get('params') or {}).get('model') or '')
-        params_active_model = str((ctx.get('params') or {}).get('active_model') or '')
+        # Explicit competency selection flags passed by competency views, wizards, or fields
+        if ctx.get('competency_employee_select') or ctx.get('competency_peer_select') or ctx.get('competency_exec_peer_config'):
+            return True
 
-        is_competency_ctx = bool(
-            ctx.get('competency_employee_select')
-            or ctx.get('competency_peer_select')
-            or active_model.startswith('competency.')
-            or params_model.startswith('competency.')
-            or params_active_model.startswith('competency.')
-        )
-        if not is_competency_ctx:
+        active_model = str(ctx.get('active_model') or '')
+        if active_model.startswith('competency.'):
+            return True
+
+        params = ctx.get('params') or {}
+        params_model = str(params.get('model') or '')
+        params_active_model = str(params.get('active_model') or '')
+
+        # CRITICAL SECURITY GUARD:
+        # If the user is currently viewing the Employees app (model = 'hr.employee' or 'hr.employee.public'),
+        # NEVER bypass access rules unless an explicit competency flag is present.
+        if params_model in ('hr.employee', 'hr.employee.public') or params_active_model in ('hr.employee', 'hr.employee.public'):
             return False
-        user = self.env.user
-        return bool(
-            user.has_group('competency_management.group_competency_admin')
-            or user.has_group('competency_management.group_competency_officer')
-            or user.has_group('competency_management.group_competency_supervisor')
-            or self.env.su
-            or self.env.is_admin()
-        )
+
+        if params_model.startswith('competency.') or params_active_model.startswith('competency.'):
+            return True
+
+        return False
 
     def _check_access(self, operation: str):
         if operation == 'read' and self._is_competency_scoped_context():
@@ -156,31 +157,25 @@ class HrEmployeeCompetency(models.Model):
 
     def web_read(self, specification):
         if self._is_competency_scoped_context():
-            return super(HrEmployeeCompetency, self.sudo()).web_read(specification)
+            self = self.sudo()
         return super().web_read(specification)
 
     def read(self, fields=None, load='_classic_read'):
         if self._is_competency_scoped_context():
-            return super(HrEmployeeCompetency, self.sudo()).read(fields=fields, load=load)
+            self = self.sudo()
         return super().read(fields=fields, load=load)
 
     @api.model
     def name_search(self, name='', domain=None, operator='ilike', limit=100, **kwargs):
         if self._is_competency_scoped_context():
-            return super(HrEmployeeCompetency, self.sudo()).name_search(name=name, domain=domain, operator=operator, limit=limit, **kwargs)
+            self = self.sudo()
         return super().name_search(name=name, domain=domain, operator=operator, limit=limit, **kwargs)
 
     @api.model
     def web_search_read(self, domain=None, specification=None, offset=0, limit=None, order=None, count_limit=None):
-        try:
-            with self.env.cr.savepoint():
-                if self._is_competency_scoped_context():
-                    return super(HrEmployeeCompetency, self.sudo()).web_search_read(
-                        domain=domain, specification=specification, offset=offset, limit=limit, order=order, count_limit=count_limit
-                    )
-                return super().web_search_read(domain=domain, specification=specification, offset=offset, limit=limit, order=order, count_limit=count_limit)
-        except Exception:
-            return super().web_search_read(domain=domain, specification=specification, offset=offset, limit=limit, order=order, count_limit=count_limit)
+        if self._is_competency_scoped_context():
+            self = self.sudo()
+        return super().web_search_read(domain=domain, specification=specification, offset=offset, limit=limit, order=order, count_limit=count_limit)
 
     @api.depends('competency_assessment_ids', 'competency_assessment_ids.state', 'competency_assessment_ids.create_date', 'competency_assessment_ids.line_ids')
     def _compute_latest_competency_assessment(self):

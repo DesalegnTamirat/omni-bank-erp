@@ -1,76 +1,619 @@
-﻿.o_custom_leave_dashboard_banner {
-    width: 100% !important;
-    background: #ffffff !important;
-    border-bottom: 1px solid #e5e7eb !important;
+﻿// ==========================================================================
+//  BUNNA BANK S.C. — EXECUTIVE TIME OFF COMMAND CENTER & ACCRUAL HUB
+//  Direct corporate alignment with Bunna Payroll Process design system
+// ==========================================================================
 
-    .o_dashboard_icon_badge {
-        width: 30px;
-        height: 30px;
-        background: #fdf5f5;
-        color: #541718;
+:root {
+    --bto-maroon: #541718;       // Primary Bunna Burgundy/Wine
+    --bto-amber: #c17540;        // Bunna Coffee Terracotta / Amber
+    --bto-gold: #d4af37;         // Bunna Metallic Gold
+    --bto-green: #425727;        // Bunna Forest / Accrual Green
+    --bto-slate: #1d2b32;        // Bunna Deep Slate
+    --bto-bg: #f8fafc;
+    --bto-border: #e2e8f0;
+}
+
+// ── OVERRIDE STANDARD ODOO DASHBOARD WRAPPER ─────────────────────────
+.o_timeoff_dashboard {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    height: auto !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 10px 14px 4px 14px !important;
+    box-sizing: border-box !important;
+    position: relative !important;
+
+    .o_timeoff_card {
+        display: none !important; // Hide standard generic card
+    }
+}
+
+// ── DASHBOARD CONTAINER ──────────────────────────────────────────────
+.bto-dashboard {
+    width: 100%;
+    box-sizing: border-box;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: #1e293b;
+}
+
+// ── 1. EXECUTIVE HEADER BANNER ───────────────────────────────────────
+.bto-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(135deg, #541718 0%, #c17540 100%);
+    padding: 18px 24px;
+    border-radius: 14px;
+    color: #ffffff;
+    box-shadow: 0 10px 25px -5px rgba(84, 23, 24, 0.35);
+    margin-bottom: 12px;
+    position: relative;
+    overflow: hidden;
+
+    &::after {
+        content: "";
+        position: absolute;
+        right: -30px;
+        top: -30px;
+        width: 180px;
+        height: 180px;
+        background: radial-gradient(circle, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 70%);
+        border-radius: 50%;
+        pointer-events: none;
+    }
+}
+
+.bto-header-brand {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: relative;
+    z-index: 1;
+}
+
+.bto-logo-badge {
+    width: 50px;
+    height: 50px;
+    background: rgba(255, 255, 255, 0.15);
+    border: 2px solid rgba(212, 175, 55, 0.65);
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: #fde047;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    flex-shrink: 0;
+}
+
+.bto-brand-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+
+    h1 {
+        font-size: 20px;
+        font-weight: 700;
+        margin: 0;
+        letter-spacing: -0.3px;
+        color: #ffffff;
+        line-height: 1.2;
+    }
+}
+
+.bto-badge-bank {
+    background: #d4af37;
+    color: #541718;
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 6px;
+    letter-spacing: 0.5px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+}
+
+.bto-badge-role {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+.bto-brand-subtitle {
+    margin: 4px 0 0 0;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.88);
+    font-weight: 400;
+}
+
+.bto-header-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    position: relative;
+    z-index: 1;
+}
+
+// Accrual Status Pill in Header
+.bto-status-pill {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 8px;
+    height: 38px;
+    padding: 0 12px;
+    gap: 8px;
+    backdrop-filter: blur(8px);
+    font-size: 12px;
+    color: #ffffff;
+
+    .bto-pill-label {
+        font-weight: 700;
+        font-size: 11px;
+        color: rgba(255, 255, 255, 0.9);
+        letter-spacing: 0.4px;
     }
 
-    .o_leave_kpi_card {
-        transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    .bto-status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        display: inline-block;
+
+        &.bto-dot-active {
+            background: #22c55e;
+            box-shadow: 0 0 8px #22c55e;
+        }
+        &.bto-dot-near_cap {
+            background: #f59e0b;
+            box-shadow: 0 0 8px #f59e0b;
+        }
+        &.bto-dot-capped {
+            background: #ef4444;
+            box-shadow: 0 0 8px #ef4444;
+        }
+    }
+
+    .bto-status-text {
+        font-weight: 700;
+        color: #ffffff;
+        text-transform: uppercase;
+        font-size: 11px;
+    }
+}
+
+.bto-header-buttons {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.bto-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 38px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    border: none;
+    text-decoration: none;
+    white-space: nowrap;
+
+    &.bto-btn-primary {
+        background: #d4af37;
+        color: #541718;
+        font-weight: 700;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
 
         &:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1) !important;
+            background: #eab308;
+            color: #380d0e;
+            transform: translateY(-1px);
+            box-shadow: 0 5px 14px rgba(0, 0, 0, 0.28);
         }
+    }
 
-        &.o_accrued_card {
-            background: linear-gradient(135deg, #fdf5f5 0%, #f7e6e6 100%) !important;
-            border: 1px solid #ebd0d0 !important;
-            border-left: 5px solid #541718 !important;
+    &.bto-btn-outline {
+        background: rgba(255, 255, 255, 0.16);
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.35);
 
-            .o_kpi_icon_wrapper {
-                background: #541718 !important;
-                color: #ffffff !important;
-            }
-            .o_kpi_label {
-                color: #541718 !important;
-            }
-            .o_kpi_subtext {
-                color: #726732 !important;
-            }
-            .o_kpi_value {
-                color: #541718 !important;
-            }
-            .o_kpi_unit {
-                color: #541718 !important;
-            }
+        &:hover {
+            background: rgba(255, 255, 255, 0.26);
+            color: #ffffff;
+            transform: translateY(-1px);
         }
+    }
 
-        &.o_scheduled_card {
-            background: linear-gradient(135deg, #fefaf6 0%, #faede2 100%) !important;
-            border: 1px solid #f3dccb !important;
-            border-left: 5px solid #c17540 !important;
+    &.bto-btn-glass {
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.24);
 
-            .o_kpi_icon_wrapper {
-                background: #c17540 !important;
-                color: #ffffff !important;
-            }
-            .o_kpi_label {
-                color: #8f4a1c !important;
-            }
-            .o_kpi_subtext {
-                color: #726732 !important;
-            }
-            .o_kpi_value {
-                color: #c17540 !important;
-            }
-            .o_kpi_unit {
-                color: #c17540 !important;
-            }
+        &:hover {
+            background: rgba(255, 255, 255, 0.22);
+            color: #ffffff;
+            transform: translateY(-1px);
         }
     }
 }
 
-.o_timeoff_dashboard {
-    flex-wrap: wrap !important;
+// ── 2. EXECUTIVE META STRIP ──────────────────────────────────────────
+.bto-meta-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 20px;
+    background: #ffffff;
+    padding: 10px 20px;
+    border-radius: 10px;
+    margin-bottom: 12px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
+    font-size: 13px;
+}
 
-    .o_timeoff_card {
-        flex: 1 1 auto;
-        min-width: 180px;
+.bto-meta-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.bto-meta-label {
+    color: #64748b;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+.bto-meta-val {
+    font-weight: 700;
+    color: #1e293b;
+    font-size: 13px;
+}
+
+// ── 3. CORE KPI CARDS GRID ───────────────────────────────────────────
+.bto-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 12px;
+
+    @media (max-width: 1024px) {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    @media (max-width: 576px) {
+        grid-template-columns: 1fr;
+    }
+}
+
+.bto-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 14px 18px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 84px;
+
+    &:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 16px rgba(84, 23, 24, 0.08);
+        border-color: #cbd5e1;
+    }
+
+    &[role="button"] {
+        cursor: pointer;
+    }
+}
+
+.bto-card-icon-wrap {
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    flex-shrink: 0;
+}
+
+.bto-card-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.bto-card-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #64748b;
+    margin-bottom: 2px;
+}
+
+.bto-card-value {
+    font-size: 1.48rem;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.5px;
+}
+
+.bto-card-unit {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: #94a3b8;
+    margin-left: 4px;
+}
+
+.bto-card-hint {
+    font-size: 11px;
+    color: #64748b;
+    margin-top: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+// Card Specific Color Variants
+.bto-card-wine {
+    .bto-card-icon-wrap {
+        background: #fbf5ef;
+        color: #541718;
+        border: 1px solid #eedecf;
+    }
+    .bto-card-value {
+        color: #541718;
+    }
+}
+
+.bto-card-amber {
+    .bto-card-icon-wrap {
+        background: #fdf8f4;
+        color: #c17540;
+        border: 1px solid #f8dfcb;
+    }
+    .bto-card-value {
+        color: #c17540;
+    }
+}
+
+.bto-card-rate {
+    .bto-card-icon-wrap {
+        background: #f4f6f1;
+        color: #425727;
+        border: 1px solid #dce4d5;
+    }
+    .bto-card-value {
+        color: #425727;
+    }
+}
+
+.bto-card-cap {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: stretch;
+    gap: 0;
+
+    .bto-cap-text {
+        font-size: 12.5px;
+        color: #475569;
+        strong {
+            font-size: 14px;
+            color: #1e293b;
+        }
+    }
+
+    .bto-cap-pct {
+        font-size: 13.5px;
+        font-weight: 800;
+    }
+
+    .bto-cap-track {
+        height: 7px;
+        width: 100%;
+        background: #e2e8f0;
+        border-radius: 999px;
+        overflow: hidden;
+    }
+
+    .bto-cap-bar {
+        height: 100%;
+        border-radius: 999px;
+        transition: width 0.4s ease;
+    }
+}
+
+// Mini status pills for Cap
+.bto-status-pill-mini {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+
+    &.bto-pill-success {
+        background: #ecfdf5;
+        color: #059669;
+        border: 1px solid #a7f3d0;
+    }
+    &.bto-pill-warning {
+        background: #fffbeb;
+        color: #d97706;
+        border: 1px solid #fde68a;
+    }
+    &.bto-pill-danger {
+        background: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fecaca;
+    }
+}
+
+// ── 4. ACTIVITY & APPROVALS HUB ──────────────────────────────────────
+.bto-activity-hub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 12px 18px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
+    margin-bottom: 12px;
+    align-items: center;
+}
+
+.bto-hub-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-right: 16px;
+    border-right: 1px solid #e2e8f0;
+
+    &:last-child {
+        border-right: none;
+        padding-right: 0;
+    }
+
+    @media (max-width: 900px) {
+        border-right: none;
+        padding-right: 0;
+        width: 100%;
+        margin-bottom: 4px;
+    }
+}
+
+.bto-hub-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #64748b;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+
+    .text-wine { color: #541718 !important; }
+    .text-amber { color: #c17540 !important; }
+}
+
+.bto-hub-items {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.bto-hub-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    border: 1px solid transparent;
+    user-select: none;
+
+    &:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    }
+
+    .bto-chip-counter {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 18px;
+        height: 18px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 700;
+        padding: 0 5px;
+    }
+
+    // Chip Color Schemes
+    &.bto-chip-pending {
+        background: #fff7ed;
+        color: #c2410c;
+        border-color: #fed7aa;
+        .bto-chip-counter { background: #ea580c; color: #ffffff; }
+    }
+
+    &.bto-chip-approved {
+        background: #f0fdf4;
+        color: #15803d;
+        border-color: #bbf7d0;
+        .bto-chip-counter { background: #16a34a; color: #ffffff; }
+    }
+
+    &.bto-chip-draft {
+        background: #f8fafc;
+        color: #475569;
+        border-color: #cbd5e1;
+        .bto-chip-counter { background: #64748b; color: #ffffff; }
+    }
+
+    &.bto-chip-refused {
+        background: #fef2f2;
+        color: #b91c1c;
+        border-color: #fecaca;
+        .bto-chip-counter { background: #dc2626; color: #ffffff; }
+    }
+
+    &.bto-chip-amber {
+        background: #fffbeb;
+        color: #b45309;
+        border-color: #fde68a;
+        .bto-chip-counter { background: #d97706; color: #ffffff; }
+    }
+
+    &.bto-chip-blue {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border-color: #bfdbfe;
+        .bto-chip-counter { background: #2563eb; color: #ffffff; }
+    }
+
+    &.bto-chip-slate {
+        background: #f1f5f9;
+        color: #334155;
+        border-color: #cbd5e1;
+        .bto-chip-counter { background: #475569; color: #ffffff; }
+    }
+
+    &.bto-chip-wine {
+        background: #fdf5f5;
+        color: #541718;
+        border-color: #ebd0d0;
+        .bto-chip-counter { background: #541718; color: #ffffff; }
+    }
+
+    &.bto-chip-green {
+        background: #f0fdf4;
+        color: #15803d;
+        border-color: #bbf7d0;
+        .bto-chip-counter { background: #16a34a; color: #ffffff; }
     }
 }

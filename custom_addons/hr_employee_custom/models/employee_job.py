@@ -12,7 +12,7 @@ class employee_job(models.Model):
     #     ('active', 'Active'),
     #     ('inactive', 'Inactive'),
     # ], string='Status', required=True, readonly=True, copy=False, tracking=True)
-    status = fields.Boolean('Status')
+    status = fields.Boolean('Status', default=True)
     grade_multi_record=fields.One2many("job_multi_record",'employee_id','grade_multi_record Details')
 
 class grade_multi_record(models.Model):

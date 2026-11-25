@@ -21,6 +21,12 @@
                   sequence="4"
                   groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator"/>
 
+        <!-- Configuration root: defined early so config views can use it as parent -->
+        <menuitem id="menu_recruitment_config_root"
+                  name="Configuration"
+                  parent="new_recruitment_menu"
+                  groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,base.group_user"
+                  sequence="99"/>
 
     </data>
 </odoo>

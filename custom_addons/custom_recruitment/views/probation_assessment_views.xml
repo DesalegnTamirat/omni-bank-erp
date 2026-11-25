@@ -22,11 +22,12 @@
         </field>
     </record>
 
-    <!-- ── Configuration Menu ─────────────────────────────────────────── -->
+    <!-- ── Configuration Menu (Superseded by hr_employee_custom.menu_recruitment_probation_criteria at sequence 4) ── -->
     <menuitem id="menu_probation_criteria"
               name="Probation Evaluation Criteria"
               parent="hr_recruitment.menu_hr_recruitment_configuration"
               action="action_emp_probation_criteria"
               groups="group_recruitment_manager,group_recruitment_administrator"
-              sequence="85"/>
+              sequence="85"
+              active="False"/>
 </odoo>

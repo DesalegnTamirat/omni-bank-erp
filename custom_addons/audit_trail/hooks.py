@@ -27,8 +27,8 @@ def _assign_admin_to_audit_manager(env):
             ('id', 'in', [env.ref('base.user_admin').id, env.ref('base.user_root').id])
         ])
         for user in admin_users:
-            if manager_group not in user.groups_id:
-                user.sudo().write({'groups_id': [(4, manager_group.id)]})
+            if manager_group not in user.group_ids:
+                user.sudo().write({'group_ids': [(4, manager_group.id)]})
         _logger.info('audit_trail: Admin users assigned to Audit Manager group.')
     except Exception as e:
         _logger.warning('audit_trail: Could not assign admin to audit group: %s', e)

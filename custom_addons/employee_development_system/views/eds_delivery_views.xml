@@ -8,16 +8,17 @@
             <field name="name">eds.session.attendance.list</field>
             <field name="model">eds.session.attendance</field>
             <field name="arch" type="xml">
-                <list string="Session Attendance" editable="bottom">
+                <list string="Session Attendance" editable="bottom" delete="false">
                     <field name="name" readonly="1"/>
                     <field name="session_id" options="{'no_create': True}"/>
-                    <field name="employee_id" options="{'no_create': True}"/>
+                    <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
                     <field name="attendance_date"/>
-                    <field name="attended"/>
-                    <field name="hours_attended" widget="float_time"/>
-                    <field name="notes"/>
-                    <field name="attendance_percentage" string="Program %"/>
-                    <field name="meets_min_attendance" string="Meets 80%"/>
+                    <field name="attendance_slot"/>
+                    <field name="attended" string="Present (off = Absent)" widget="boolean_toggle" options="{'autosave': False}"/>
+                    <field name="notes" string="Absence Reason / Remarks"/>
+                    <field name="attendance_percentage" string="Program %" optional="hide"/>
+                    <field name="meets_min_attendance" string="Meets 80%" optional="hide"/>
+                    <button name="action_delete_record" string="" type="object" icon="fa-trash" class="text-danger" title="Delete attendance record" confirm="Are you sure you want to delete this attendance record?"/>
                 </list>
             </field>
         </record>
@@ -27,7 +28,7 @@
             <field name="model">eds.session.attendance</field>
             <field name="arch" type="xml">
                 <search>
-                    <field name="employee_id"/>
+                    <field name="employee_id" context="{'eds_employee_select': True}"/>
                     <field name="session_id"/>
                     <filter string="Attended" name="attended" domain="[('attended','=',True)]"/>
                     <filter string="Absent" name="absent" domain="[('attended','=',False)]"/>
@@ -52,11 +53,11 @@
                                 <field name="name" readonly="1"/>
                                 <field name="session_id" options="{'no_create': True}"/>
                                 <field name="attendance_date"/>
+                                <field name="attendance_slot"/>
                             </group>
                             <group>
-                                <field name="employee_id" options="{'no_create': True}"/>
-                                <field name="attended"/>
-                                <field name="hours_attended" widget="float_time"/>
+                                <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
+                                <field name="attended" string="Present (off = Absent)"/>
                             </group>
                         </group>
                         <group string="Program Attendance">
@@ -65,7 +66,7 @@
                         </group>
                         <group string="Recording">
                             <field name="recorded_by"/>
-                            <field name="notes"/>
+                            <field name="notes" string="Absence Reason / Remarks"/>
                         </group>
                     </sheet>
                     <chatter/>
@@ -80,6 +81,99 @@
             <field name="search_view_id" ref="employee_development_system.view_eds_session_attendance_search"/>
         </record>
 
+        <!-- ══════════════ Session Attendance Summary & Report ══════════════ -->
+
+        <record id="view_eds_session_attendance_summary_list" model="ir.ui.view">
+            <field name="name">eds.session.attendance.summary.list</field>
+            <field name="model">eds.session.attendance.summary</field>
+            <field name="arch" type="xml">
+                <list string="Attendance Summary &amp; Report" create="false" delete="false">
+                    <field name="session_id"/>
+                    <field name="employee_id"/>
+                    <field name="department_id" optional="show"/>
+                    <field name="job_position_id" optional="show"/>
+                    <field name="total_slots"/>
+                    <field name="present_count" decoration-success="present_count &gt; 0"/>
+                    <field name="absent_count" decoration-danger="absent_count &gt; 0"/>
+                    <field name="unrecorded_count" string="Unrecorded" decoration-warning="unrecorded_count &gt; 0"/>
+                    <field name="attendance_percentage" widget="progressbar"/>
+                    <field name="status" string="Meets Minimum" widget="badge"
+                           decoration-success="status == 'meets'"
+                           decoration-danger="status == 'below'"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="view_eds_session_attendance_summary_form" model="ir.ui.view">
+            <field name="name">eds.session.attendance.summary.form</field>
+            <field name="model">eds.session.attendance.summary</field>
+            <field name="arch" type="xml">
+                <form string="Attendance Summary" create="false" edit="false" delete="false">
+                    <sheet>
+                        <group>
+                            <group>
+                                <field name="session_id"/>
+                                <field name="employee_id" string="Participant"/>
+                                <field name="department_id"/>
+                                <field name="job_position_id"/>
+                            </group>
+                            <group>
+                                <field name="total_slots" string="Scheduled Slots"/>
+                                <field name="present_count"/>
+                                <field name="absent_count"/>
+                                <field name="unrecorded_count" string="Unrecorded"/>
+                            </group>
+                        </group>
+                        <group>
+                            <field name="attendance_percentage" string="Attendance %"/>
+                            <field name="min_threshold" string="Minimum Required %"/>
+                            <field name="status" string="Meets Minimum" widget="badge"
+                                   decoration-success="status == 'meets'"
+                                   decoration-danger="status == 'below'"/>
+                        </group>
+                    </sheet>
+                </form>
+            </field>
+        </record>
+
+        <record id="view_eds_session_attendance_summary_search" model="ir.ui.view">
+            <field name="name">eds.session.attendance.summary.search</field>
+            <field name="model">eds.session.attendance.summary</field>
+            <field name="arch" type="xml">
+                <search string="Search Attendance Summary">
+                    <field name="employee_id"/>
+                    <field name="session_id"/>
+                    <field name="department_id"/>
+                    <filter string="Meets Minimum" name="meets" domain="[('meets_min_attendance', '=', True)]"/>
+                    <filter string="Below Minimum" name="below" domain="[('meets_min_attendance', '=', False)]"/>
+                    <group name="group_by">
+                        <filter string="Session" name="g_session" context="{'group_by': 'session_id'}"/>
+                        <filter string="Department" name="g_dept" context="{'group_by': 'department_id'}"/>
+                        <filter string="Status" name="g_status" context="{'group_by': 'status'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+        <record id="action_eds_session_attendance_summary" model="ir.actions.act_window">
+            <field name="name">Attendance Summary Report</field>
+            <field name="res_model">eds.session.attendance.summary</field>
+            <field name="view_mode">list,form</field>
+            <field name="search_view_id" ref="employee_development_system.view_eds_session_attendance_summary_search"/>
+        </record>
+        <record id="action_eds_session_attendance_summary_list_view" model="ir.actions.act_window.view">
+            <field name="sequence" eval="1"/>
+            <field name="view_mode">list</field>
+            <field name="view_id" ref="view_eds_session_attendance_summary_list"/>
+            <field name="act_window_id" ref="action_eds_session_attendance_summary"/>
+        </record>
+        <record id="action_eds_session_attendance_summary_form_view" model="ir.actions.act_window.view">
+            <field name="sequence" eval="2"/>
+            <field name="view_mode">form</field>
+            <field name="view_id" ref="view_eds_session_attendance_summary_form"/>
+            <field name="act_window_id" ref="action_eds_session_attendance_summary"/>
+        </record>
+
         <!-- ══════════════ Training Materials ══════════════ -->
 
         <record id="view_eds_material_list" model="ir.ui.view">
@@ -91,10 +185,13 @@
                     <field name="title"/>
                     <field name="course_id"/>
                     <field name="material_type"/>
-                    <field name="version"/>
-                    <field name="is_approved" string="Approved"/>
-                    <field name="quality_state" widget="badge"/>
-                    <field name="approval_state" widget="badge"/>
+                    <field name="visibility"/>
+                    <field name="source_kind"/>
+                    <field name="filename" string="Attached File" optional="show"/>
+                    <field name="resource_url" column_invisible="True"/>
+                    <button name="action_open_source" string="Open" type="object" icon="fa-external-link"
+                            invisible="(source_kind == 'attachment' and not filename) or (source_kind == 'link' and not resource_url)"/>
+                    <field name="version" optional="hide"/>
                 </list>
             </field>
         </record>
@@ -106,11 +203,10 @@
                 <search>
                     <field name="title"/>
                     <field name="course_id"/>
-                    <filter string="Approved" name="approved" domain="[('is_approved','=',True)]"/>
-                    <filter string="Pending Approval" name="pending" domain="[('is_approved','=',False)]"/>
                     <group name="group_by">
                         <filter string="Course" name="g_course" context="{'group_by':'course_id'}"/>
                         <filter string="Type" name="g_type" context="{'group_by':'material_type'}"/>
+                        <filter string="Audience" name="g_audience" context="{'group_by':'visibility'}"/>
                     </group>
                 </search>
             </field>
@@ -121,23 +217,6 @@
             <field name="model">eds.material</field>
             <field name="arch" type="xml">
                 <form string="Training Material">
-                    <header>
-                        <button name="action_submit_quality_review" string="Submit for Quality Review"
-                                type="object" class="oe_highlight" invisible="quality_state != 'draft'"
-                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                        <button name="action_approve_quality" string="Approve Quality"
-                                type="object" invisible="quality_state != 'in_review'"
-                                groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                        <button name="action_submit_director_approval" string="Submit to Director PPDD"
-                                type="object" invisible="quality_state != 'quality_approved' or approval_state == 'director_approved'"
-                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                        <button name="action_director_approve" string="Director PPDD Approve"
-                                type="object" class="oe_highlight" invisible="approval_state != 'submitted'"
-                                groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                        <button name="action_reject" string="Reject" type="object"
-                                invisible="quality_state in ('rejected',) or approval_state in ('rejected','director_approved')"
-                                groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                    </header>
                     <sheet>
                         <group>
                             <group string="Material">
@@ -147,25 +226,20 @@
                                 <field name="material_type"/>
                                 <field name="version"/>
                             </group>
-                            <group string="Approval">
-                                <field name="quality_state" widget="badge"/>
-                                <field name="approval_state" widget="badge"/>
-                                <field name="is_approved"/>
+                            <group string="Sharing">
+                                <field name="visibility"/>
                             </group>
                         </group>
-                        <group string="Document">
-                            <field name="document" widget="binary" filename="filename"/>
+                        <div class="alert alert-info" role="status">
+                            The material type sets the allowed file formats. Upload a document or slide deck up to 25 MB, or link to a managed LMS/internal resource. Video uses a link. Examination material starts as L&amp;D-only; change Who Can Open if it should be shared.
+                        </div>
+                        <group string="Content">
+                            <field name="source_kind"/>
+                            <field name="document" widget="binary" filename="filename"
+                                   options="{'accepted_file_extensions': '.pdf,image/*'}"
+                                   invisible="source_kind != 'attachment' or material_type == 'video'"/>
                             <field name="filename" invisible="1"/>
-                        </group>
-                        <group string="Review trail">
-                            <group>
-                                <field name="reviewed_by"/>
-                                <field name="reviewed_date"/>
-                            </group>
-                            <group>
-                                <field name="approved_by"/>
-                                <field name="approved_date"/>
-                            </group>
+                            <field name="resource_url" widget="url" invisible="source_kind != 'link'"/>
                         </group>
                         <group string="Description">
                             <field name="description"/>
@@ -191,7 +265,7 @@
             <field name="arch" type="xml">
                 <list string="Daily Participant Feedback" editable="bottom">
                     <field name="session_id" options="{'no_create': True}"/>
-                    <field name="employee_id" options="{'no_create': True}"/>
+                    <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
                     <field name="feedback_date"/>
                     <field name="day_number"/>
                     <field name="trainer_id"/>
@@ -210,7 +284,7 @@
                         <group>
                             <group>
                                 <field name="session_id" options="{'no_create': True}"/>
-                                <field name="employee_id" options="{'no_create': True}"/>
+                                <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
                                 <field name="feedback_date"/>
                                 <field name="day_number"/>
                             </group>
@@ -234,17 +308,20 @@
             <field name="view_mode">list,form</field>
         </record>
 
-        <!-- ══════════════ Pre/Post Assessments ( EDS-037) ══════════════ -->
+        <!-- ══════════════ Pre/Post Assessments ══════════════ -->
 
         <record id="view_eds_assessment_list" model="ir.ui.view">
             <field name="name">eds.assessment.list</field>
             <field name="model">eds.assessment</field>
+            <field name="group_ids" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
             <field name="arch" type="xml">
-                <list string="Pre/Post Assessments" editable="bottom">
+                <list string="Historical Training Assessments" create="false" delete="false">
                     <field name="session_id" options="{'no_create': True}"/>
-                    <field name="employee_id" options="{'no_create': True}"/>
+                    <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
                     <field name="assessment_type"/>
-                    <field name="score"/>
+                    <field name="state" widget="badge"/>
+                    <field name="entry_method"/>
+                    <field name="score" readonly="1"/>
                     <field name="threshold"/>
                     <field name="passed" string="Passed"/>
                     <field name="assessment_date"/>
@@ -258,10 +335,14 @@
             <field name="model">eds.assessment</field>
             <field name="arch" type="xml">
                 <search>
-                    <field name="employee_id"/>
+                    <field name="employee_id" context="{'eds_employee_select': True}"/>
                     <field name="session_id"/>
                     <filter string="Pre" name="pre" domain="[('assessment_type','=','pre')]"/>
                     <filter string="Post" name="post" domain="[('assessment_type','=','post')]"/>
+                    <filter string="Practical Skills" name="skills_test" domain="[('assessment_type','=','skills_test')]"/>
+                    <filter string="Awaiting Answers" name="distributed" domain="[('state','=','distributed')]"/>
+                    <filter string="Ready to Grade" name="submitted" domain="[('state','=','submitted')]"/>
+                    <filter string="Graded" name="graded" domain="[('state','=','graded')]"/>
                     <filter string="Passed" name="passed" domain="[('passed','=',True)]"/>
                     <group name="group_by">
                         <filter string="Session" name="g_session" context="{'group_by':'session_id'}"/>
@@ -274,25 +355,42 @@
         <record id="view_eds_assessment_form" model="ir.ui.view">
             <field name="name">eds.assessment.form</field>
             <field name="model">eds.assessment</field>
+            <field name="group_ids" eval="[(4, ref('employee_development_system.group_eds_officer'))]"/>
             <field name="arch" type="xml">
-                <form string="Pre/Post Assessment">
+                <form string="Historical Assessment" create="false" delete="false">
+                    <header>
+                        <button name="action_finalize_skills_test" string="Record Skills Test Result" type="object"
+                                class="oe_highlight" invisible="assessment_type != 'skills_test' or state == 'graded'"
+                                groups="employee_development_system.group_eds_officer"/>
+                        <button name="action_reopen_skills_test" string="Reopen Skills Test" type="object"
+                                class="btn-secondary" invisible="assessment_type != 'skills_test' or state != 'graded'"
+                                groups="employee_development_system.group_eds_officer"/>
+                        <field name="state" widget="statusbar" statusbar_visible="draft,distributed,submitted,graded"/>
+                    </header>
                     <sheet>
+                        <div class="alert alert-info" role="status" invisible="assessment_type == 'skills_test'">
+                            This is a historical assessment record. Enter current pre/post totals in the training session’s Pre/Post Learning Scores table.
+                        </div>
+                        <div class="alert alert-info" role="status" invisible="assessment_type != 'skills_test'">
+                            Enter the practical skills test score and select Record Skills Test Result. Reopen it to correct a completed result.
+                        </div>
                         <group>
                             <group>
-                                <field name="session_id" options="{'no_create': True}"/>
-                                <field name="employee_id" options="{'no_create': True}"/>
-                                <field name="assessment_type"/>
-                                <field name="assessment_date"/>
+                                <field name="session_id" readonly="assessment_type != 'skills_test'" options="{'no_create': True}"/>
+                                <field name="employee_id" readonly="assessment_type != 'skills_test'" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
+                                <field name="assessment_type" readonly="1"/>
+                                <field name="assessment_date" readonly="assessment_type != 'skills_test'"/>
                             </group>
                             <group>
-                                <field name="score"/>
+                                <field name="entry_method" readonly="1" invisible="assessment_type == 'skills_test'"/>
+                                <field name="score" readonly="assessment_type != 'skills_test' or state == 'graded'"/>
                                 <field name="threshold" readonly="1"/>
                                 <field name="passed" readonly="1"/>
-                                <field name="uploaded_by"/>
+                                <field name="uploaded_by" readonly="1"/>
                             </group>
                         </group>
                         <group string="Notes">
-                            <field name="notes"/>
+                            <field name="notes" readonly="assessment_type != 'skills_test'"/>
                         </group>
                     </sheet>
                     <chatter/>
@@ -301,10 +399,96 @@
         </record>
 
         <record id="action_eds_assessment" model="ir.actions.act_window">
-            <field name="name">Pre/Post Assessments</field>
+            <field name="name">Training Assessments and Answers</field>
             <field name="res_model">eds.assessment</field>
             <field name="view_mode">list,form</field>
+            <field name="context">{'default_entry_method': 'manual'}</field>
             <field name="search_view_id" ref="employee_development_system.view_eds_assessment_search"/>
+        </record>
+
+        <record id="view_eds_assessment_employee_list" model="ir.ui.view">
+            <field name="name">eds.assessment.employee.list</field>
+            <field name="model">eds.assessment</field>
+            <field name="arch" type="xml">
+                <list string="My Pre/Post Assessments" create="false" delete="false">
+                    <field name="session_id"/>
+                    <field name="assessment_type"/>
+                    <field name="state" widget="badge"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="view_eds_assessment_employee_form" model="ir.ui.view">
+            <field name="name">eds.assessment.employee.form</field>
+            <field name="model">eds.assessment</field>
+            <field name="arch" type="xml">
+                <form string="Historical Pre/Post Result" create="false" edit="false" delete="false">
+                    <header>
+                        <field name="state" widget="statusbar" statusbar_visible="distributed,submitted,graded"/>
+                    </header>
+                    <sheet>
+                        <div class="alert alert-info" role="status">
+                            Pre/post scores are now recorded by L&amp;D on the training session. See My Pre/Post Scores for confirmed results.
+                        </div>
+                        <field name="entry_method" invisible="1"/>
+                        <group>
+                            <group>
+                                <field name="session_id" readonly="1"/>
+                                <field name="assessment_type" readonly="1"/>
+                            </group>
+                            <group>
+                                <field name="assessment_date" readonly="1"/>
+                                <field name="score" readonly="1" invisible="state != 'graded' and entry_method != 'score_only'"/>
+                                <field name="passed" readonly="1" invisible="state != 'graded' and entry_method != 'score_only'"/>
+                            </group>
+                        </group>
+                    </sheet>
+                </form>
+            </field>
+        </record>
+
+        <record id="action_eds_assessment_own" model="ir.actions.act_window">
+            <field name="name">My Pre/Post Assessments</field>
+            <field name="res_model">eds.assessment</field>
+            <field name="view_mode">list,form</field>
+            <field name="domain">[('employee_id.user_id', '=', uid), ('distributed_at', '!=', False)]</field>
+            <field name="context">{'create': False}</field>
+            <field name="search_view_id" ref="employee_development_system.view_eds_assessment_search"/>
+        </record>
+        <record id="action_eds_assessment_own_list_view" model="ir.actions.act_window.view">
+            <field name="sequence">1</field>
+            <field name="view_mode">list</field>
+            <field name="view_id" ref="view_eds_assessment_employee_list"/>
+            <field name="act_window_id" ref="action_eds_assessment_own"/>
+        </record>
+        <record id="action_eds_assessment_own_form_view" model="ir.actions.act_window.view">
+            <field name="sequence">2</field>
+            <field name="view_mode">form</field>
+            <field name="view_id" ref="view_eds_assessment_employee_form"/>
+            <field name="act_window_id" ref="action_eds_assessment_own"/>
+        </record>
+
+        <!-- The employee's pre/post page is one read-only score row per session. -->
+        <record id="view_eds_my_prepost_scores_list" model="ir.ui.view">
+            <field name="name">eds.employee.prepost.score.list</field>
+            <field name="model">eds.employee.prepost.score</field>
+            <field name="arch" type="xml">
+                <list string="My Pre/Post Scores" create="false" edit="false" delete="false">
+                    <field name="session_id" string="Training Session" options="{'no_create': True, 'no_open': True}"/>
+                    <field name="maximum_score" string="Maximum Score"/>
+                    <field name="pre_score" string="Pre Score"/>
+                    <field name="post_score" string="Post Score"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="action_eds_my_prepost_scores" model="ir.actions.act_window">
+            <field name="name">My Pre/Post Scores</field>
+            <field name="res_model">eds.employee.prepost.score</field>
+            <field name="view_mode">list</field>
+            <field name="view_id" ref="view_eds_my_prepost_scores_list"/>
+            <field name="domain">[('employee_id.user_id', '=', uid)]</field>
+            <field name="context">{'create': False, 'edit': False, 'delete': False}</field>
         </record>
 
         <!-- ══════════════ International Training ══════════════ -->
@@ -316,7 +500,6 @@
                 <list string="International Training">
                     <field name="name"/>
                     <field name="session_id"/>
-                    <field name="program_name"/>
                     <field name="country"/>
                     <field name="institution"/>
                     <field name="cost_estimate" string="Estimated Cost"/>
@@ -352,13 +535,13 @@
                             <group string="Training">
                                 <field name="name" readonly="1"/>
                                 <field name="session_id" options="{'no_create': True}"/>
-                                <field name="program_name" readonly="1"/>
                                 <field name="country"/>
                                 <field name="institution"/>
                             </group>
                             <group string="Cost &amp; Entitlement">
                                 <field name="cost_estimate"/>
-                                <field name="currency_id"/>
+                                <field name="currency_id" context="{'active_test': False}"/>
+                                <button name="%(action_eds_currency_quick_create)d" type="action" string="Add Currency" icon="fa-plus" groups="base.group_system"/>
                                 <field name="entitlement_valid"/>
                                 <field name="travel_total" string="Travel Arrangements Total"/>
                             </group>
@@ -366,7 +549,7 @@
                         <group string="Scope / Objective">
                             <field name="description"/>
                         </group>
-                        <notebook>
+                        <notebook class="o_eds_notebook">
                             <page string="Travel Arrangements" name="travel">
                                 <field name="travel_arrangements_ids">
                                     <list editable="bottom">
@@ -374,7 +557,7 @@
                                         <field name="description"/>
                                         <field name="amount"/>
                                         <field name="status" widget="badge"/>
-                                        <field name="attachment" filename="filename" widget="binary"/>
+                                        <field name="attachment" filename="filename" widget="binary" options="{'accepted_file_extensions': '.pdf,image/*'}"/>
                                     </list>
                                 </field>
                             </page>
@@ -384,7 +567,7 @@
                                         <field name="report_type"/>
                                         <field name="title"/>
                                         <field name="report_date"/>
-                                        <field name="document" filename="filename" widget="binary"/>
+                                        <field name="document" filename="filename" widget="binary" options="{'accepted_file_extensions': '.pdf,image/*'}"/>
                                     </list>
                                 </field>
                                 <group>

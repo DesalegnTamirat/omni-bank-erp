@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hr_settlement_line_edit_wizard_form" model="ir.ui.view">
+        <field name="name">hr.settlement.line.edit.wizard.form</field>
+        <field name="model">hr.settlement.line.edit.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Settlement Adjustment &amp; Audit">
+                <sheet>
+                    <field name="is_new_line" invisible="1"/>
+                    <field name="settlement_id" invisible="1"/>
+                    <field name="line_id" invisible="1"/>
+                    <field name="settlement_state" invisible="1"/>
+
+                    <!-- Warning for Draft modifications -->
+                    <div class="alert alert-warning mb-3" role="alert" invisible="settlement_state != 'draft'">
+                        <h6 class="alert-heading mb-1"><i class="fa fa-shield me-1"/> Mandatory Audit Protection</h6>
+                        <small>Direct manual edits to settlement items require a mandatory justification. All changes, including your user identity, previous amounts, new amounts, and timestamps, are permanently recorded in the audit trail.</small>
+                    </div>
+
+                    <!-- Read-only notice for non-draft states -->
+                    <div class="alert alert-info mb-3" role="alert" invisible="settlement_state == 'draft'">
+                        <h6 class="alert-heading mb-1"><i class="fa fa-lock me-1"/> View Only Mode</h6>
+                        <small>This settlement is currently in <b><field name="settlement_state" readonly="1"/></b> status and amounts can no longer be modified.</small>
+                    </div>
+
+                    <group>
+                        <group string="Item Details">
+                            <field name="item_name" readonly="not is_new_line or settlement_state != 'draft'"/>
+                            <field name="line_type" readonly="not is_new_line or settlement_state != 'draft'"/>
+                            <field name="is_taxable" widget="boolean" readonly="not is_new_line or settlement_state != 'draft'"/>
+                        </group>
+                        <group string="Financial Adjustment">
+                            <field name="current_amount" invisible="is_new_line"/>
+                            <field name="new_amount" string="Adjusted Amount (ETB)" readonly="settlement_state != 'draft'"/>
+                            <field name="notes" readonly="settlement_state != 'draft'"/>
+                        </group>
+                    </group>
+
+                    <group string="Audit Justification" invisible="settlement_state != 'draft'">
+                        <field name="justification" placeholder="Enter a comprehensive, mandatory business justification for modifying or adding this settlement amount (minimum 5 characters)..." nolabel="1" required="settlement_state == 'draft'"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_apply_edit" string="Apply Adjustment &amp; Log Audit" type="object" class="btn-primary" invisible="settlement_state != 'draft'"/>
+                    <button string="Close" class="btn-secondary" special="cancel" invisible="settlement_state == 'draft'"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel" invisible="settlement_state != 'draft'"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

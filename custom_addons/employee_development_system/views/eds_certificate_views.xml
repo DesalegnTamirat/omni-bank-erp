@@ -60,12 +60,13 @@
         <field name="arch" type="xml">
             <list string="Issued Certificates" decoration-info="state == 'pending'" decoration-success="state == 'issued'" decoration-danger="state == 'void'">
                 <field name="code"/>
-                <field name="employee_id"/>
+                <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
                 <field name="course_id"/>
                 <field name="session_id"/>
                 <field name="training_dates_text"/>
                 <field name="issue_date"/>
                 <field name="is_eligible" widget="boolean_toggle"/>
+                <field name="delivery_status" widget="badge"/>
                 <field name="state" widget="badge"/>
             </list>
         </field>
@@ -99,16 +100,16 @@
                                 <t t-esc="record.employee_id.value"/>
                             </h5>
                             <div class="text-muted small mb-2 text-truncate">
-                                <i class="fa fa-graduation-cap me-1"/> <t t-esc="record.course_id.value"/>
+                                <i class="fa fa-graduation-cap me-1" title="Course"/> <t t-esc="record.course_id.value"/>
                             </div>
                             <div class="d-flex justify-content-between align-items-center pt-2 border-top">
-                                <span class="text-muted small"><i class="fa fa-calendar me-1"/> <t t-esc="record.issue_date.value"/></span>
+                                <span class="text-muted small"><i class="fa fa-calendar me-1" title="Issue Date"/> <t t-esc="record.issue_date.value"/></span>
                                 <div class="btn-group btn-group-sm">
-                                    <a t-if="record.state.raw_value == 'issued'" t-att-href="'/web/content/eds.certificate/' + record.id.raw_value + '/certificate_image/' + record.certificate_image_filename.raw_value + '?download=true'" class="btn btn-outline-danger" role="button" title="Download Image">
-                                        <i class="fa fa-picture-o"/>
+                                    <a t-if="record.state.raw_value == 'issued'" t-att-href="'/my/certificates/download/' + record.id.raw_value + '/image'" class="btn btn-outline-danger" role="button" title="Download Image">
+                                        <i class="fa fa-picture-o" title="Image"/>
                                     </a>
-                                    <a t-if="record.state.raw_value == 'issued'" t-att-href="'/web/content/eds.certificate/' + record.id.raw_value + '/file/' + record.file_name.raw_value + '?download=true'" class="btn btn-outline-info" role="button" title="Download PDF">
-                                        <i class="fa fa-file-pdf-o"/>
+                                    <a t-if="record.state.raw_value == 'issued'" t-att-href="'/my/certificates/download/' + record.id.raw_value + '/pdf'" class="btn btn-outline-info" role="button" title="Download PDF">
+                                        <i class="fa fa-file-pdf-o" title="PDF"/>
                                     </a>
                                 </div>
                             </div>
@@ -146,20 +147,25 @@
                     </div>
                     <group>
                         <group string="Recipient &amp; Training Details">
-                            <field name="employee_id" readonly="state != 'pending'"/>
+                            <field name="employee_id" readonly="state != 'pending'" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
                             <field name="course_id" readonly="1"/>
                             <field name="session_id" readonly="state != 'pending'"/>
                             <field name="training_dates_text"/>
                         </group>
                         <group string="Issue &amp; Verification Details">
                             <field name="issue_date" readonly="state != 'pending'"/>
+                            <field name="provider_snapshot_taken" invisible="1"/>
+                            <field name="delivery_method_at_issue" readonly="1" invisible="not provider_snapshot_taken"/>
+                            <field name="provider_name_at_issue" readonly="1" invisible="delivery_method_at_issue == 'internal' or not provider_snapshot_taken"/>
+                            <field name="provider_logo_at_issue" widget="image" readonly="1" invisible="not provider_logo_at_issue"/>
                             <field name="issued_by" readonly="1"/>
+                            <field name="delivery_status" readonly="1"/>
                             <field name="is_eligible" readonly="1"/>
                             <field name="verification_token" readonly="1" groups="base.group_no_one"/>
                             <field name="verification_url" widget="url" readonly="1"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_eds_notebook">
                         <page string="Certificate Preview" invisible="not certificate_image">
                             <div class="text-center p-3" style="background-color: #f8f9fa; border-radius: 6px;">
                                 <field name="certificate_image" widget="image" readonly="1" style="max-width: 780px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); border-radius: 4px;"/>
@@ -188,11 +194,11 @@
                             <group>
                                 <group string="Image Asset">
                                     <field name="certificate_image_filename" invisible="1"/>
-                                    <field name="certificate_image" filename="certificate_image_filename"/>
+                                    <field name="certificate_image" filename="certificate_image_filename" options="{'accepted_file_extensions': 'image/*'}"/>
                                 </group>
                                 <group string="PDF Asset">
                                     <field name="file_name" invisible="1"/>
-                                    <field name="file" filename="file_name"/>
+                                    <field name="file" filename="file_name" options="{'accepted_file_extensions': '.pdf'}"/>
                                 </group>
                             </group>
                         </page>
@@ -209,7 +215,7 @@
         <field name="arch" type="xml">
             <search string="Search Certificates">
                 <field name="code"/>
-                <field name="employee_id"/>
+                <field name="employee_id" context="{'eds_employee_select': True}"/>
                 <field name="course_id"/>
                 <field name="session_id"/>
                 <filter string="Issued" name="filter_issued" domain="[('state','=','issued')]"/>

@@ -1,15 +1,80 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <record id="hr_leave_request_custom_config_settings_action" model="ir.actions.act_window">
-        <field name="name">Settings</field>
-        <field name="res_model">res.config.settings</field>
-        <field name="view_mode">form</field>
-        <field name="context">{'module' : 'hr_holidays', 'bin_size': False}</field>
+    <!-- Dedicated Form View for Leave & Accrual Configuration -->
+    <record id="view_hr_leave_config_settings_form" model="ir.ui.view">
+        <field name="name">hr.leave.config.settings.form</field>
+        <field name="model">hr.leave.config.settings</field>
+        <field name="arch" type="xml">
+            <form string="Leave &amp; Accrual Configuration" create="0" delete="0">
+                <sheet>
+                    <div class="oe_title mb-4">
+                        <label for="name" string="Configuration Name"/>
+                        <h1><field name="name" placeholder="Leave &amp; Accrual Configuration"/></h1>
+                    </div>
+
+                    <notebook>
+
+                        <!-- PAGE 2: Accrual Policy Configuration -->
+                        <page string="Accrual Policy &amp; Carryover Cap" name="accrual_policy">
+                            <group string="Opening &amp; Entitlement Settings">
+                                <group>
+                                    <field name="policy_opening_date"/>
+                                    <label for="base_entitlement"/>
+                                    <div class="o_row">
+                                        <field name="base_entitlement" class="oe_inline" style="width: 100px;"/>
+                                        <span class="text-muted ms-2">days (Year 0)</span>
+                                    </div>
+                                    <field name="opening_balance_name"/>
+                                </group>
+                                <group string="Carryover Caps">
+                                    <label for="managerial_cap_years"/>
+                                    <div class="o_row">
+                                        <field name="managerial_cap_years" class="oe_inline" style="width: 100px;"/>
+                                        <span class="text-muted ms-2">years</span>
+                                    </div>
+                                    <label for="non_managerial_cap_years"/>
+                                    <div class="o_row">
+                                        <field name="non_managerial_cap_years" class="oe_inline" style="width: 100px;"/>
+                                        <span class="text-muted ms-2">years</span>
+                                    </div>
+                                </group>
+                            </group>
+                            <div class="alert alert-secondary mt-3" role="alert">
+                                <i class="fa fa-sliders me-2"/>
+                                <strong>Accrual Policy Rules:</strong>
+                                <ul class="mb-0 mt-1">
+                                    <li><strong>Policy Opening Date:</strong> Benchmark date for computing historical balances and leave taken tracking.</li>
+                                    <li><strong>Base Entitlement:</strong> Starting annual leave entitlement for Year 0 of service (e.g. 16 days).</li>
+                                    <li><strong>Managerial Cap:</strong> Cumulative cap (in years of entitlement) for managerial staff (e.g. 3 years).</li>
+                                    <li><strong>Non-Managerial Cap:</strong> Cumulative cap (in years of entitlement) for non-managerial staff (e.g. 2 years).</li>
+                                </ul>
+                            </div>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
     </record>
 
-    <menuitem id="hr_leave_request_custom_config_settings_menu" name="Settings"
-        parent="hr_holidays.menu_hr_holidays_configuration" sequence="0" action="hr_leave_request_custom_config_settings_action" groups="hr_holidays.group_hr_holidays_manager"/>
+    <!-- Server Action to open the dedicated singleton record -->
+    <record id="action_hr_leave_config_settings_dedicated" model="ir.actions.server">
+        <field name="name">Leave Configuration</field>
+        <field name="model_id" ref="model_hr_leave_config_settings"/>
+        <field name="state">code</field>
+        <field name="code">
+action = model.action_open_settings()
+        </field>
+    </record>
 
+    <!-- Dedicated Menu under Time Off > Configuration > Settings (Replacing generic side-panel action) -->
+    <menuitem id="hr_leave_request_custom_config_settings_menu"
+              name="Settings"
+              parent="hr_holidays.menu_hr_holidays_configuration"
+              sequence="0"
+              action="action_hr_leave_config_settings_dedicated"
+              groups="hr_holidays.group_hr_holidays_user,hr_holidays.group_hr_holidays_manager"/>
+
+    <!-- Keep standard res.config.settings form inherit synchronized as well -->
     <record id="res_config_settings_view_form_inherit_leave_accrual" model="ir.ui.view">
         <field name="name">res.config.settings.view.form.inherit.leave.accrual</field>
         <field name="model">res.config.settings</field>

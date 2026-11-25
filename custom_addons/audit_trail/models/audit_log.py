@@ -56,7 +56,7 @@ class AuditLog(models.Model):
 
     # ── Computed display ──────────────────────────────────────────────────
     display_name_computed = fields.Char(
-        string='Display Name', compute='_compute_display_name_field', store=False
+        string='Audit Display Name', compute='_compute_display_name_field', store=False
     )
 
     @api.depends('operation', 'model_description', 'res_name', 'field_description')

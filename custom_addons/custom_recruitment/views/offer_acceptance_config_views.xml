@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_offer_acceptance_config_form" model="ir.ui.view">
+        <field name="name">offer.acceptance.config.form</field>
+        <field name="model">offer.acceptance.config</field>
+        <field name="arch" type="xml">
+            <form string="Offer Letter &amp; Acceptance Configuration">
+                <header>
+                    <button string="Save Settings" type="object" name="action_save" class="btn-primary" icon="fa-check"/>
+                    <button string="Cancel" special="cancel" class="btn-secondary"/>
+                </header>
+                <sheet>
+                    <div class="oe_title mb-3">
+                        <h2 class="text-primary fw-bold">Offer Letter &amp; Acceptance Rules</h2>
+                        <p class="text-muted small">
+                            Configure candidate response windows, automatic decline policies, and reserve pool auto-replacement.
+                        </p>
+                    </div>
+
+                    <div class="row g-3">
+                        <!-- External Recruitment Card -->
+                        <div class="col-12 col-md-6">
+                            <div class="card h-100 shadow-sm border-0 bg-light">
+                                <div class="card-body">
+                                    <h5 class="card-title text-dark fw-bold mb-3">
+                                        <i class="fa fa-globe text-primary me-2"/>External Recruitment Offers
+                                    </h5>
+                                    <group>
+                                        <field name="external_offer_deadline_days" string="Response Deadline (Days)"/>
+                                        <field name="external_auto_reject_enabled" widget="boolean_toggle" string="Auto-Decline After Deadline"/>
+                                    </group>
+                                    <p class="text-muted small mt-2">
+                                        External offer letters sent to candidates will expire automatically if unaccepted within this timeframe.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Internal Promotion & Transfers Card -->
+                        <div class="col-12 col-md-6">
+                            <div class="card h-100 shadow-sm border-0 bg-light">
+                                <div class="card-body">
+                                    <h5 class="card-title text-dark fw-bold mb-3">
+                                        <i class="fa fa-users text-success me-2"/>Internal Promotion &amp; Transfers
+                                    </h5>
+                                    <group>
+                                        <field name="internal_offer_deadline_days" string="Response Deadline (Days)"/>
+                                        <field name="internal_auto_reject_enabled" widget="boolean_toggle" string="Auto-Decline After Deadline"/>
+                                    </group>
+                                    <p class="text-muted small mt-2">
+                                        Internal selected employees who do not accept or decline within this timeframe will be automatically marked as declined.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Reserve Pool Policy Card -->
+                        <div class="col-12 col-md-6">
+                            <div class="card h-100 shadow-sm border-0 bg-light">
+                                <div class="card-body">
+                                    <h5 class="card-title text-dark fw-bold mb-2">
+                                        <i class="fa fa-refresh text-warning me-2"/>Reserve Pool Auto-Replacement Policy
+                                    </h5>
+                                    <group>
+                                        <field name="auto_escalate_reserve_pool" widget="boolean_toggle" string="Auto-Promote Next Reserve Candidate"/>
+                                    </group>
+                                    <p class="text-muted small mb-0">
+                                        When an offer is declined or auto-expired, the system automatically pulls and promotes the next highest-scoring candidate from the Reserve Pool.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Rejection Waiting Period Policy Card -->
+                        <div class="col-12 col-md-6">
+                            <div class="card h-100 shadow-sm border-0 bg-light">
+                                <div class="card-body">
+                                    <h5 class="card-title text-dark fw-bold mb-2">
+                                        <i class="fa fa-clock-o text-danger me-2"/>Rejection &amp; Decline Waiting Period (12 Months)
+                                    </h5>
+                                    <group>
+                                        <field name="rejection_cooling_enabled" widget="boolean_toggle" string="Enforce 1-Year Waiting Period"/>
+                                        <field name="rejection_cooling_months" string="Waiting Period (Months)" invisible="not rejection_cooling_enabled"/>
+                                    </group>
+                                    <p class="text-muted small mb-0">
+                                        Employees who decline or reject a promotion or transfer offer must wait 12 months (1 year) before applying or requesting a transfer again. They are also excluded from vacancy candidate shortlists.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_offer_acceptance_config" model="ir.actions.act_window">
+        <field name="name">Offer Letter &amp; Acceptance Settings</field>
+        <field name="res_model">offer.acceptance.config</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="view_id" ref="view_offer_acceptance_config_form"/>
+    </record>
+
+    <!-- 6. Offer & Acceptance Settings under Configuration (Direct & Standard) -->
+    <menuitem id="menu_offer_acceptance_config"
+              name="Offer &amp; Acceptance Settings"
+              parent="custom_recruitment.menu_recruitment_config_root"
+              action="action_offer_acceptance_config"
+              sequence="6"
+              groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator"/>
+
+    <menuitem id="menu_offer_acceptance_config_standard"
+              name="Offer &amp; Acceptance Settings"
+              parent="hr_recruitment.menu_hr_recruitment_configuration"
+              action="action_offer_acceptance_config"
+              sequence="6"
+              groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator"/>
+</odoo>

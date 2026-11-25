@@ -82,6 +82,8 @@ Comprehensive, enterprise-grade candidate assessment platform for Bunna Bank:
             'assessment_system/static/src/assessment_dashboard/assessment_dashboard.scss',
             'assessment_system/static/src/assessment_dashboard/assessment_dashboard.js',
             'assessment_system/static/src/assessment_dashboard/assessment_dashboard.xml',
+            'assessment_system/static/src/scss/assessment_list_clean.scss',
+            'assessment_system/static/src/js/assessment_list_clean.js',
         ],
     },
     'installable': True,

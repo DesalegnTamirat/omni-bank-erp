@@ -9,13 +9,13 @@
             <field name="model">eds.tna.cycle</field>
             <field name="arch" type="xml">
                 <list>
+                    <field name="cycle_title"/>
                     <field name="name"/>
                     <field name="year"/>
                     <field name="start_date"/>
                     <field name="submission_end_date"/>
-                    <field name="approval_deadline"/>
                     <field name="entry_count"/>
-                    <field name="days_until_deadline" decoration-danger="days_until_deadline &gt;= 0 and days_until_deadline &lt;= 7"/>
+                    <field name="days_until_deadline" decoration-danger="state == 'collecting' and days_until_deadline &gt;= 0 and days_until_deadline &lt;= 7"/>
                     <field name="state" widget="badge"/>
                 </list>
             </field>
@@ -30,75 +30,216 @@
                         <button name="action_start_collection" string="Start Collection"
                                 type="object" class="oe_highlight" invisible="state != 'draft'"
                                 groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                        <button name="action_announce_existing_collection" string="Notify Eligible Employees"
+                                type="object" class="btn-secondary"
+                                invisible="state != 'collecting' or announcement_state != 'idle'"
+                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                         <button name="action_open_pull_competency_gaps" string="Pull Closed Competency Gaps"
                                 type="object" class="btn-primary" invisible="state not in ('draft', 'collecting')"
                                 groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                         <button name="action_open_pull_pms_gaps" string="Pull PMS Appraisal Gaps"
                                 type="object" class="btn-secondary" invisible="state not in ('draft', 'collecting')"
                                 groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                        <button name="action_finish_collection" string="Finish Collection"
+                        <button name="action_go_to_planning" string="Go to Planning"
+                                type="object" class="btn-success" invisible="state != 'closed'"
+                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                        <button name="action_finish_collection" string="Close Collection"
                                 type="object" class="oe_highlight" invisible="state != 'collecting'"
                                 groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                        <button name="action_submit_for_approval" string="Submit for Approval"
-                                type="object" class="oe_highlight" invisible="state != 'consolidating'"
+                        <button name="action_archive" string="Delete Cycle"
+                                type="object" class="btn-secondary" invisible="state == 'archived'"
+                                confirm="Remove this cycle from EDS screens? Its training needs and plan history will be kept."
                                 groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                        <button name="%(employee_development_system.action_eds_tna_consolidation_wizard)d"
-                                string="Consolidate Needs" type="action" class="oe_highlight"
-                                invisible="state not in ('collecting','consolidating','under_approval')"
-                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                        <button name="action_approve" string="Approve TNA"
-                                type="object" class="oe_highlight" invisible="state != 'under_approval'"
-                                groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                        <button name="action_lock" string="Lock Approved TNA"
-                                type="object" invisible="state != 'approved'"
-                                groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                        <button name="action_unlock" string="Unlock (Change Request)"
-                                type="object" invisible="state != 'locked'"
-                                groups="employee_development_system.group_eds_admin"/>
                         <field name="state" widget="statusbar"
-                                statusbar_visible="draft,collecting,consolidating,under_approval,approved,locked"/>
+                                statusbar_visible="draft,collecting,closed,archived"/>
                     </header>
                     <sheet>
-                        <div class="oe_button_box" colspan="2">
-                            <button class="oe_stat_button" icon="fa-list-ul">
-                                <field name="entry_count" widget="statinfo" string="Total Needs"/>
-                            </button>
-                            <button class="oe_stat_button" icon="fa-bullseye">
-                                <field name="competency_gap_count" widget="statinfo" string="Competency Gaps"/>
-                            </button>
-                            <button class="oe_stat_button" icon="fa-line-chart">
-                                <field name="pms_gap_count" widget="statinfo" string="PMS Gaps"/>
-                            </button>
-                            <button name="%(employee_development_system.action_eds_tna_consolidation)d"
-                                    type="action" class="oe_stat_button" icon="fa-archive"
-                                    groups="employee_development_system.group_eds_officer">
-                                <field name="consolidation_count" widget="statinfo" string="Consolidations"/>
-                            </button>
-                        </div>
+                        <field name="active" invisible="1"/>
                         <group>
                             <group string="Cycle">
+                                <field name="cycle_title" placeholder="e.g. Branch Operations Training Needs"/>
                                 <field name="name" readonly="1" invisible="name == 'New'"/>
-                                <field name="year" readonly="state != 'draft'"/>
+                                <field name="year" readonly="1"/>
                                 <field name="start_date" readonly="state != 'draft'"/>
                                 <field name="submission_end_date" readonly="state not in ('draft', 'collecting')"/>
                             </group>
-                            <group string="Deadlines &amp; Status">
-                                <field name="approval_deadline" readonly="state in ('approved', 'locked')"/>
+                            <group string="Collection Status">
                                 <field name="days_until_deadline"/>
                                 <field name="entry_count"/>
-                                <field name="approved_by_id"/>
-                                <field name="approval_date"/>
                                 <field name="responsible_team_id"/>
+                                <field name="announcement_state"/>
+                                <field name="announcement_sent_count"/>
                             </group>
                         </group>
-                        <notebook>
-                            <page string="Training Needs">
+                        <group string="Courses Available in This Cycle">
+                            <field name="restrict_tna_courses" widget="boolean_toggle" readonly="state != 'draft'"/>
+                            <field name="request_course_ids" widget="many2many_tags"
+                                   invisible="not restrict_tna_courses" readonly="state != 'draft'"
+                                   options="{'no_create': True}" placeholder="Select courses from the active catalog..."/>
+                        </group>
+                        <group string="Employees Available in This Cycle">
+                            <field name="restrict_tna_audience" widget="boolean_toggle" readonly="state != 'draft'"/>
+                            <field name="available_target_unit_ids" invisible="1"/>
+                            <field name="available_target_job_ids" invisible="1"/>
+                            <field name="available_target_employee_ids" invisible="1"/>
+                            <field name="target_department_ids" widget="many2many_tags"
+                                   invisible="not restrict_tna_audience" readonly="state != 'draft'"
+                                   options="{'no_create': True}"/>
+                            <field name="target_work_unit_ids" widget="many2many_tags"
+                                   invisible="not restrict_tna_audience" readonly="state != 'draft'"
+                                   domain="[('id','in',available_target_unit_ids)] if target_department_ids else []"
+                                   options="{'no_create': True}"/>
+                            <field name="target_job_position_ids" widget="many2many_tags"
+                                   invisible="not restrict_tna_audience" readonly="state != 'draft'"
+                                   domain="[('id','in',available_target_job_ids)] if target_department_ids or target_work_unit_ids else []"
+                                   options="{'no_create': True}"/>
+                            <field name="target_employee_ids" widget="many2many_tags"
+                                   invisible="not restrict_tna_audience" readonly="state != 'draft'"
+                                   domain="[('id','in',available_target_employee_ids)] if target_department_ids or target_work_unit_ids or target_job_position_ids else [('active','=',True)]"
+                                   options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
+                        </group>
+                        <notebook class="o_eds_notebook">
+                            <page string="Course Demand &amp; Planning" name="page_course_demand" groups="employee_development_system.group_eds_officer">
+                                <div class="alert alert-info py-2 mb-2" role="alert">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span><i class="fa fa-info-circle me-1" title="Course demand information"/> <strong>Course Demand Summary:</strong> Automatically gathered from submitted individual and work-unit TNA requests, competency gaps, and PMS measurements. Employee totals count each person once per course. Uncheck a course to leave it out of planning.</span>
+                                        <button name="action_aggregate_courses" string="Refresh Demand" type="object" class="btn btn-sm btn-outline-primary"/>
+                                    </div>
+                                    <div class="d-flex gap-2 mt-2">
+                                        <button name="action_select_all_course_demand" string="Select All" type="object" class="btn btn-sm btn-secondary"
+                                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                                        <button name="action_deselect_all_course_demand" string="Deselect All" type="object" class="btn btn-sm btn-secondary"
+                                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                                    </div>
+                                </div>
+                                <field name="course_summary_ids">
+                                    <list editable="bottom" open_form_view="1" create="false" delete="false" default_order="total_employees desc, id desc" decoration-info="selected_for_planning">
+                                        <field name="create_date" column_invisible="True"/>
+                                        <field name="selected_for_planning" string="Plan" widget="boolean_toggle"/>
+                                        <field name="course_name" string="Course / Program" readonly="1"/>
+                                        <field name="catalog_status" widget="badge" readonly="1"/>
+                                        <field name="total_employees" string="Employees Selected" readonly="1" class="fw-bold text-primary"/>
+                                        <button name="action_open_employee_demand" string="View Employees" type="object" icon="fa-users"/>
+                                        <field name="request_count" string="Requests" readonly="1"/>
+                                        <field name="count_individual" string="Individual" readonly="1"/>
+                                        <field name="count_work_unit" string="Work Unit" readonly="1"/>
+                                        <field name="count_competency" string="Competency" readonly="1"/>
+                                        <field name="count_pms" string="PMS" readonly="1"/>
+                                        <field name="target_quarter" string="Quarter"/>
+                                        <field name="course_id" optional="hide" readonly="1"/>
+                                        <field name="duration_days" optional="hide"/>
+                                        <field name="delivery_method" optional="hide" readonly="1"/>
+                                        <field name="employee_ids" widget="many2many_tags" optional="hide" readonly="1" options="{'no_create': True, 'no_open': True}"/>
+                                        <field name="remarks" optional="hide"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="Proposed Custom Courses" name="page_custom_courses" groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin">
+                                <div class="alert alert-info py-2 mb-2" role="alert">
+                                    <span><i class="fa fa-info-circle me-1" title="Proposed Custom Courses"/> <strong>Uncataloged / Custom Course Proposals:</strong> These courses were proposed by work units outside the standard catalog. They do not enter Course Demand &amp; Planning until mapped to a Course Catalog record. Map them to an existing course or click <em>Create in Catalog</em> to add them to the catalog and reflect them in Course Demand &amp; Planning with all employee nominations.</span>
+                                </div>
+                                <field name="custom_course_entry_ids">
+                                    <list editable="bottom" open_form_view="1" create="false" delete="false">
+                                        <field name="name" readonly="1" string="Request Ref"/>
+                                        <field name="work_unit_id" readonly="1"/>
+                                        <field name="department_id" readonly="1"/>
+                                        <field name="custom_course_title" readonly="1" string="Proposed Course Title"/>
+                                        <field name="custom_course_description" readonly="1" string="Objectives / Description" optional="show"/>
+                                        <field name="target_participant_count" readonly="1" string="Employees"/>
+                                        <field name="quarter" readonly="1" string="Quarter"/>
+                                        <field name="delivery_mode" readonly="1" string="Delivery Mode"/>
+                                        <field name="course_id" string="Mapped Catalog Course" placeholder="Select or create catalog course..."/>
+                                        <button name="action_quick_create_course" string="Create in Catalog" type="object" icon="fa-plus-circle" invisible="course_id" class="btn-sm btn-outline-primary"/>
+                                        <button name="action_open_mapped_course" string="View Course" type="object" icon="fa-external-link" invisible="not course_id" class="btn-sm btn-outline-secondary"/>
+                                        <field name="state" widget="badge" readonly="1"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="Work Unit Training Requests" name="page_work_unit_requests" groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_line_manager">
+                                <field name="work_unit_entry_ids">
+                                    <list>
+                                        <field name="name"/>
+                                        <field name="work_unit_id"/>
+                                        <field name="department_id"/>
+                                        <field name="course_id"/>
+                                        <field name="custom_course_title" string="Proposed Course"/>
+                                        <field name="course_mapping_status" widget="badge" decoration-success="course_mapping_status == 'mapped'" decoration-danger="course_mapping_status == 'not_mapped'"/>
+                                        <field name="catalog_status" widget="badge" optional="hide"/>
+                                        <field name="target_participant_count" string="Number of Employees"/>
+                                        <field name="urgency" widget="badge"/>
+                                        <field name="quarter"/>
+                                        <field name="state" widget="badge"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="Individual Training Needs" name="page_individual_requests" groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_line_manager">
+                                <field name="individual_entry_ids">
+                                    <list>
+                                        <field name="name"/>
+                                        <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
+                                        <field name="work_unit_id"/>
+                                        <field name="department_id"/>
+                                        <field name="course_id"/>
+                                        <field name="requested_course_ids" widget="many2many_tags" optional="show"/>
+                                        <field name="course_mapping_status" widget="badge" decoration-success="course_mapping_status == 'mapped'" decoration-danger="course_mapping_status == 'not_mapped'"/>
+                                        <field name="urgency" widget="badge"/>
+                                        <field name="quarter"/>
+                                        <field name="state" widget="badge"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="Competency / PMS Diagnostics" name="page_diagnostics" groups="employee_development_system.group_eds_officer">
+                                <field name="diagnostic_entry_ids">
+                                    <list>
+                                        <field name="name"/>
+                                        <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
+                                        <field name="source" widget="badge"/>
+                                        <field name="competency_or_measurement" string="Competency / Measurement"/>
+                                        <field name="course_id" string="Mapped Course" optional="show"/>
+                                        <field name="suggested_course_ids" widget="many2many_tags" string="Suggested Courses" optional="show"/>
+                                        <field name="course_mapping_status" widget="badge" decoration-success="course_mapping_status == 'mapped'" decoration-danger="course_mapping_status == 'not_mapped'"/>
+                                        <field name="cycle_course_status" widget="badge" string="Cycle Course Match"/>
+                                        <field name="gap_severity" widget="badge"/>
+                                        <field name="priority_score"/>
+                                        <field name="state" widget="badge"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="Duplicates" name="page_duplicates" groups="employee_development_system.group_eds_officer">
+                                <field name="duplicate_entry_ids" readonly="1">
+                                    <list>
+                                        <field name="name"/>
+                                        <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
+                                        <field name="competency_or_measurement"/>
+                                        <field name="duplicate_of_id"/>
+                                        <field name="excluded_reason"/>
+                                        <field name="state" widget="badge"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="Other Invalid / Excluded" name="page_invalid" groups="employee_development_system.group_eds_officer">
+                                <field name="invalid_entry_ids" readonly="1">
+                                    <list>
+                                        <field name="name"/>
+                                        <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
+                                        <field name="exclusion_type"/>
+                                        <field name="excluded_reason"/>
+                                        <field name="state" widget="badge"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="All Needs (Master List)" name="needs">
                                 <field name="entry_ids">
                                     <list>
                                         <field name="name"/>
-                                        <field name="employee_id"/>
+                                        <field name="request_level" widget="badge"/>
+                                        <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="work_unit_id"/>
-                                        <field name="competency_id"/>
+                                        <field name="competency_or_measurement" string="Competency / Measurement"/>
+                                        <field name="course_id" optional="show"/>
+                                        <field name="requested_course_ids" widget="many2many_tags" optional="show"/>
+                                        <field name="custom_course_title" string="Proposed Course" optional="show"/>
+                                        <field name="course_mapping_status" widget="badge" decoration-success="course_mapping_status == 'mapped'" decoration-danger="course_mapping_status == 'not_mapped'"/>
                                         <field name="delivery_mode"/>
                                         <field name="priority_score"/>
                                         <field name="state" widget="badge"/>
@@ -121,10 +262,11 @@
             <field name="model">eds.tna.cycle</field>
             <field name="arch" type="xml">
                 <search>
+                    <field name="cycle_title"/>
                     <field name="name"/>
                     <field name="year"/>
                     <filter string="Open for Collection" name="open_collection" domain="[('state','=','collecting')]"/>
-                    <filter string="Approved / Locked" name="approved_locked" domain="[('state','in',('approved','locked'))]"/>
+                    <filter string="Closed" name="closed" domain="[('state','=','closed')]"/>
                     <separator/>
                     <group name="group_by">
                         <filter string="State" name="group_state" context="{'group_by':'state'}"/>
@@ -137,10 +279,9 @@
             <field name="name">TNA Cycles</field>
             <field name="res_model">eds.tna.cycle</field>
             <field name="view_mode">list,form</field>
+            <field name="domain">[('active', '=', True)]</field>
             <field name="search_view_id" ref="employee_development_system.view_eds_tna_cycle_search"/>
         </record>
-
-        <!-- ══════════════ TNA Entry ══════════════ -->
 
         <record id="view_eds_tna_entry_list" model="ir.ui.view">
             <field name="name">eds.tna.entry.list</field>
@@ -149,21 +290,87 @@
                 <list>
                     <field name="name"/>
                     <field name="cycle_id"/>
-                    <field name="employee_id"/>
+                    <field name="request_level" widget="badge"/>
+                    <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
                     <field name="work_unit_id"/>
-                    <field name="course_id" optional="show"/>
-                    <field name="proposed_program" optional="show"/>
-                    <field name="target_audience" optional="show"/>
-                    <field name="target_participant_count" optional="show"/>
-                    <field name="competency_level" optional="show"/>
-                    <field name="quarter" optional="show"/>
+                    <field name="competency_or_measurement" string="Competency / Measurement" optional="hide"/>
+                    <field name="course_request_display" string="Course / Proposed Topic"/>
+                    <field name="course_mapping_status" widget="badge" decoration-success="course_mapping_status == 'mapped'" decoration-danger="course_mapping_status == 'not_mapped'"/>
+                    <field name="target_participant_count" string="Employees"/>
+                    <field name="quarter"/>
                     <field name="urgency" widget="badge"/>
-                    <field name="competency_id" optional="show"/>
-                    <field name="delivery_mode" widget="badge"/>
-                    <field name="source"/>
-                    <field name="priority_score"/>
+                    <field name="delivery_mode" widget="badge" optional="hide"/>
+                    <field name="source" widget="badge"/>
+                    <field name="priority_score" optional="hide"/>
                     <field name="state" widget="badge"/>
                 </list>
+            </field>
+        </record>
+
+        <record id="view_eds_tna_entry_own_list" model="ir.ui.view">
+            <field name="name">eds.tna.entry.own.list</field>
+            <field name="model">eds.tna.entry</field>
+            <field name="arch" type="xml">
+                <list string="My Training Needs">
+                    <field name="name" string="Reference"/>
+                    <field name="cycle_id"/>
+                    <field name="request_level" string="Request Level" widget="badge"/>
+                    <field name="course_request_display" string="Courses Requested"/>
+                    <field name="course_mapping_status" widget="badge" decoration-success="course_mapping_status == 'mapped'" decoration-danger="course_mapping_status == 'not_mapped'"/>
+                    <field name="work_unit_id" optional="hide"/>
+                    <field name="target_participant_count" string="Employees" optional="hide"/>
+                    <field name="quarter"/>
+                    <field name="urgency" widget="badge"/>
+                    <field name="state" widget="badge"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="view_eds_tna_entry_work_unit_list" model="ir.ui.view">
+            <field name="name">eds.tna.entry.work.unit.list</field>
+            <field name="model">eds.tna.entry</field>
+            <field name="arch" type="xml">
+                <list string="Work Unit Training Requests">
+                    <field name="name" string="Reference"/>
+                    <field name="cycle_id"/>
+                    <field name="work_unit_id"/>
+                    <field name="course_request_display" string="Course / Proposed Topic"/>
+                    <field name="course_mapping_status" widget="badge" decoration-success="course_mapping_status == 'mapped'" decoration-danger="course_mapping_status == 'not_mapped'"/>
+                    <field name="target_participant_count" string="Employees"/>
+                    <field name="quarter"/>
+                    <field name="urgency" widget="badge"/>
+                    <field name="state" widget="badge"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="view_eds_employee_tree_select" model="ir.ui.view">
+            <field name="name">hr.employee.eds.tree.select</field>
+            <field name="model">hr.employee</field>
+            <field name="priority">9999</field>
+            <field name="arch" type="xml">
+                <list string="Select Employees" create="0" delete="0" edit="0">
+                    <field name="avatar_128" widget="image" options="{'size': [24, 24], 'img_class': 'rounded-3'}" width="30" nolabel="1"/>
+                    <field name="name"/>
+                    <field name="work_phone"/>
+                    <field name="department_id"/>
+                    <field name="job_id"/>
+                    <field name="parent_id" string="Manager"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="view_eds_employee_search_select" model="ir.ui.view">
+            <field name="name">hr.employee.eds.search.select</field>
+            <field name="model">hr.employee</field>
+            <field name="priority">9999</field>
+            <field name="arch" type="xml">
+                <search string="Search Employees">
+                    <field name="name" string="Employee" filter_domain="['|', '|', ('work_email', 'ilike', self), ('name', 'ilike', self), ('work_phone', 'ilike', self)]"/>
+                    <field name="department_id"/>
+                    <field name="job_id"/>
+                    <field name="parent_id" string="Manager"/>
+                </search>
             </field>
         </record>
 
@@ -177,75 +384,141 @@
                                 type="object" class="oe_highlight" invisible="state != 'draft'"
                                 groups="employee_development_system.group_eds_employee,employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                         <button name="action_validate" string="Validate"
-                                type="object" class="oe_highlight" invisible="state not in ('submitted','validated')"
+                                type="object" class="oe_highlight" invisible="request_level == 'work_unit' or state not in ('submitted','validated')"
                                 groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                         <button name="action_exclude" string="Exclude (Duplicate / Invalid)"
-                                type="object" invisible="state not in ('submitted','validated')"
+                                type="object" invisible="request_level == 'work_unit' or state not in ('submitted','validated')"
                                 groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                         <button name="action_reopen_draft" string="Reopen as Draft"
-                                type="object" invisible="state not in ('submitted','excluded')"
+                                type="object" invisible="request_level == 'work_unit' or state not in ('submitted','excluded')"
                                 groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                         <button name="action_create_development_request" string="Create Development Request"
                                 type="object" class="oe_highlight"
                                 invisible="state not in ('approved','converted')"
                                 groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                         <field name="state" widget="statusbar"
-                               statusbar_visible="draft,submitted,validated,approved,converted,excluded"/>
+                                statusbar_visible="draft,submitted,validated,approved,converted,excluded"/>
                     </header>
                     <sheet>
                         <div class="alert alert-warning mb-3" role="alert" invisible="state != 'excluded'">
-                            <h5 class="alert-heading mb-1"><i class="fa fa-ban me-1"/> Excluded Training Need</h5>
+                            <h5 class="fw-semibold mb-1"><i class="fa fa-ban me-1" title="Excluded need"/> Excluded Training Need</h5>
                             <div><strong>Category: </strong><field name="exclusion_type" readonly="1" class="fw-bold"/></div>
                             <div><strong>Reason: </strong><field name="excluded_reason" readonly="1"/></div>
                         </div>
                         <group>
-                            <group string="Course Selection &amp; Urgency">
-                                <field name="is_custom_course" widget="boolean_toggle" readonly="state != 'draft'"/>
-                                <field name="course_id" invisible="is_custom_course" readonly="state != 'draft'"
-                                       domain="[('status', '=', 'active')]"
+                            <group string="Submission Level &amp; Scope">
+                                <field name="can_request_work_unit" invisible="1"/>
+                                <field name="available_cycle_ids" invisible="1"/>
+                                <field name="request_level" widget="radio" options="{'horizontal': true}"
+                                       invisible="not can_request_work_unit and request_level != 'work_unit'"
+                                       readonly="state != 'draft'"/>
+                                <field name="name" readonly="1" invisible="name == 'New'"/>
+                                <field name="cycle_id" readonly="state != 'draft'" domain="[('state','=','collecting'),('id','in',available_cycle_ids)]"/>
+                                <field name="source" invisible="source == 'manual'" readonly="1"/>
+                            </group>
+                            <group string="Scheduling &amp; Urgency">
+                                <field name="urgency" readonly="state != 'draft'"/>
+                                <field name="quarter" readonly="state != 'draft'"/>
+                                <field name="delivery_mode" readonly="state != 'draft'"/>
+                            </group>
+                        </group>
+                        <!-- Individual Level Employee Details -->
+                        <group invisible="request_level != 'individual'" string="Individual Employee Details">
+                            <group>
+                                <field name="employee_id" required="request_level == 'individual'" readonly="state != 'draft' or context.get('eds_self_service')" domain="[('active', '=', True)]" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True, 'list_view_ref': 'employee_development_system.view_eds_employee_tree_select', 'tree_view_ref': 'employee_development_system.view_eds_employee_tree_select', 'search_view_ref': 'employee_development_system.view_eds_employee_search_select'}"/>
+                                <field name="job_position_id" readonly="1" options="{'no_create': True}"/>
+                            </group>
+                            <group>
+                                <field name="department_id" readonly="1" options="{'no_create': True}"/>
+                                <field name="work_unit_id" readonly="1" options="{'no_create': True}"/>
+                            </group>
+                        </group>
+                        <!-- Work Unit Level Details -->
+                        <group invisible="request_level != 'work_unit'" string="Work Unit Level Group Request">
+                            <field name="allowed_work_unit_ids" invisible="1"/>
+                            <field name="allowed_department_ids" invisible="1"/>
+                            <field name="available_work_unit_ids" invisible="1"/>
+                            <field name="can_choose_department" invisible="1"/>
+                            <field name="can_choose_work_unit" invisible="1"/>
+                            <field name="eligible_work_unit_employee_ids" invisible="1"/>
+                            <group>
+                                <field name="department_id" readonly="state != 'draft' or not can_choose_department"
+                                       domain="[('id','in',allowed_department_ids)]" options="{'no_create': True}"/>
+                                <field name="work_unit_id" required="request_level == 'work_unit'"
+                                       readonly="state != 'draft' or not can_choose_work_unit"
+                                       domain="[('id','in',available_work_unit_ids)]" options="{'no_create': True}"/>
+                            </group>
+                            <group>
+                                <field name="work_unit_employee_ids" string="Select Employees"
+                                       widget="many2many_tags" required="request_level == 'work_unit'"
+                                       readonly="state != 'draft'"
+                                       domain="[('id','in',eligible_work_unit_employee_ids)]"
+                                       options="{'no_create': True, 'no_open': True}"
+                                       placeholder="Choose employees from this work unit..." context="{'eds_employee_select': True, 'list_view_ref': 'employee_development_system.view_eds_employee_tree_select', 'tree_view_ref': 'employee_development_system.view_eds_employee_tree_select', 'search_view_ref': 'employee_development_system.view_eds_employee_search_select'}"/>
+                                <field name="target_participant_count" string="Number of Employees" readonly="1"/>
+                                <field name="template_participant_count" invisible="not template_participant_count" readonly="1"/>
+                            </group>
+                        </group>
+                        <group string="Course &amp; Training Program">
+                            <group>
+                                <field name="restrict_request_courses" invisible="1"/>
+                                <field name="allowed_request_course_ids" invisible="1"/>
+                                <field name="is_custom_course" widget="boolean_toggle" readonly="state != 'draft'"
+                                       invisible="request_level != 'work_unit' or (source == 'manual' and restrict_request_courses)"/>
+                                <field name="course_mapping_status" widget="badge" decoration-success="course_mapping_status == 'mapped'" decoration-danger="course_mapping_status == 'not_mapped'"/>
+                                <field name="course_id" invisible="request_level == 'individual' and source == 'manual' or is_custom_course" readonly="state != 'draft'"
+                                       domain="[('status', '=', 'active'), ('id', 'in', allowed_request_course_ids)] if restrict_request_courses else [('status', '=', 'active')]"
                                        options="{'no_create': True}" placeholder="Select from Course Catalog / Pool..."/>
+                                <field name="requested_course_ids" widget="many2many_tags"
+                                       invisible="request_level != 'individual' or source != 'manual'"
+                                       readonly="state != 'draft'"
+                                       domain="[('status', '=', 'active'), ('id', 'in', allowed_request_course_ids)] if restrict_request_courses and source == 'manual' else [('status', '=', 'active')]"
+                                       options="{'no_create': True}" placeholder="Select up to the configured number of courses..."/>
                                 <field name="custom_course_title" invisible="not is_custom_course" required="is_custom_course"
                                        placeholder="e.g. Advanced Branch AML Risk Controls" readonly="state != 'draft'"/>
                                 <field name="custom_course_description" invisible="not is_custom_course"
                                        placeholder="Describe what the course is about and expected learning objectives..." readonly="state != 'draft'"/>
-                                <field name="target_audience" readonly="state != 'draft'"/>
-                                <field name="target_participant_count" readonly="state != 'draft'"/>
-                                <field name="competency_level" readonly="state != 'draft'"/>
-                                <field name="quarter" readonly="state != 'draft'"/>
-                                <field name="urgency" readonly="state != 'draft'"/>
-                                <field name="delivery_mode" readonly="state != 'draft'"/>
-                                <field name="proposed_program" readonly="state != 'draft'" placeholder="Standardized program title (auto-populated)..."/>
+                                <field name="proposed_program" string="Imported Training Topic"
+                                       invisible="request_level != 'work_unit' or not proposed_program or course_id or is_custom_course"
+                                       readonly="state != 'draft'"/>
                             </group>
-                            <group string="Employee &amp; Organization">
-                                <field name="name" readonly="1" invisible="name == 'New'"/>
-                                <field name="cycle_id" readonly="state != 'draft'"/>
-                                <field name="department_id" readonly="state != 'draft'" options="{'no_create': True}"/>
-                                <field name="work_unit_id" readonly="state != 'draft'" options="{'no_create': True}"/>
-                                <field name="job_position_id" readonly="state != 'draft'" options="{'no_create': True}"/>
-                                <field name="employee_id" readonly="state != 'draft'" options="{'no_create': True}"/>
-                                <field name="source" readonly="state != 'draft'"/>
-                                <field name="competency_id" readonly="state != 'draft'"/>
-                            </group>
-                        </group>
-                        <group>
-                            <group string="Catalog Alignment &amp; Diagnostic Gaps">
-                                <field name="course_match_status" widget="badge"/>
-                                <field name="recommended_course_id" readonly="1"/>
-                                <field name="competency_gap_level_diff" invisible="source != 'competency_gap'" readonly="state != 'draft'"/>
-                                <field name="pms_kpi_reference" invisible="source != 'pms'" readonly="state != 'draft'"/>
-                                <field name="pms_appraisal_score" invisible="source != 'pms'" readonly="state != 'draft'"/>
+                            <group invisible="source not in ('competency_gap', 'pms') and not (request_level == 'work_unit' and is_custom_course)">
+                                <field name="suggested_course_ids" widget="many2many_tags" readonly="state != 'draft'"
+                                       invisible="source not in ('competency_gap', 'pms')"/>
+                                <field name="cycle_course_status" widget="badge" readonly="1"
+                                       invisible="source not in ('competency_gap', 'pms')"/>
+                                <field name="course_match_status" widget="badge"
+                                       invisible="request_level != 'work_unit' or not is_custom_course"/>
+                                <field name="recommended_course_id" string="Possible Catalog Match" readonly="1"
+                                       invisible="request_level != 'work_unit' or not is_custom_course or not recommended_course_id"/>
                                 <button name="action_view_recommended_course" string="Open Mapped Catalog Course"
                                         type="object" class="btn-outline-primary" icon="fa-arrow-right"
-                                        invisible="not recommended_course_id"/>
-                            </group>
-                            <group string="Business Justification &amp; Impact">
-                                <field name="justification" placeholder="Explain the business need, competency gap, or regulatory requirement..." readonly="state != 'draft'"/>
-                                <field name="exclusion_type" invisible="state != 'excluded' and not exclusion_type" readonly="state == 'excluded'"/>
-                                <field name="excluded_reason" invisible="state != 'excluded' and not excluded_reason" readonly="state == 'excluded'"/>
-                                <field name="converted_course_ref" invisible="state != 'converted'" readonly="1"/>
+                                        invisible="request_level != 'work_unit' or not is_custom_course or not recommended_course_id"/>
                             </group>
                         </group>
-                        <notebook>
+                        <group string="Competency &amp; PMS Diagnostic Alignment" invisible="source not in ('competency_gap', 'pms')">
+                            <group>
+                                <field name="competency_or_measurement" readonly="1"/>
+                                <field name="competency_id" invisible="source != 'competency_gap'" readonly="state != 'draft'"/>
+                                <field name="competency_gap_level_diff" invisible="source != 'competency_gap'" readonly="state != 'draft'"/>
+                            </group>
+                            <group>
+                                <field name="pms_measurement_name" invisible="source != 'pms'" readonly="1"/>
+                                <field name="pms_measure_id" invisible="source != 'pms' or not pms_measure_id" readonly="1"/>
+                                <field name="pms_kpi_reference" invisible="source != 'pms'" readonly="state != 'draft'"/>
+                                <field name="pms_appraisal_score" string="Accomplishment (%)" invisible="source != 'pms'" readonly="1"/>
+                                <field name="pms_appraisal_rating" invisible="source != 'pms'" readonly="1"/>
+                                <field name="pms_target_type" invisible="source != 'pms'" readonly="1"/>
+                                <field name="pms_target_value" invisible="source != 'pms'" readonly="1"/>
+                                <field name="pms_actual_value" invisible="source != 'pms'" readonly="1"/>
+                            </group>
+                        </group>
+                        <notebook class="o_eds_notebook">
+                            <page string="Business Justification" name="page_justification">
+                                <group>
+                                    <field name="justification" placeholder="Provide detailed justification for this training need (business gap, competency shortfall, operational impact)..." readonly="state != 'draft'"/>
+                                </group>
+                            </page>
                             <page string="L&amp;D Consolidation &amp; Priority Analysis" groups="employee_development_system.group_eds_officer">
                                 <group>
                                     <group string="Consolidation Status &amp; Scheduling">
@@ -257,7 +530,6 @@
                                         <field name="hr_target_quarter" readonly="state in ('converted', 'excluded')"/>
                                         <field name="hr_target_delivery_date" readonly="state in ('converted', 'excluded')"/>
                                     </group>
-
                                     <group string="Priority Scoring Breakdown">
                                         <field name="score_strategic_alignment"/>
                                         <field name="score_tom_impact"/>
@@ -286,13 +558,176 @@
             </field>
         </record>
 
+        <record id="view_eds_tna_course_line_form" model="ir.ui.view">
+            <field name="name">eds.tna.cycle.course.line.form</field>
+            <field name="model">eds.tna.cycle.course.line</field>
+            <field name="arch" type="xml">
+                <form string="Course Demand">
+                    <sheet>
+                        <group>
+                            <group>
+                                <field name="course_name" readonly="1"/>
+                                <field name="cycle_id" readonly="1"/>
+                                <field name="selected_for_planning"/>
+                                <field name="target_quarter"/>
+                            </group>
+                            <group>
+                                <field name="total_employees" readonly="1"/>
+                                <field name="count_individual" readonly="1"/>
+                                <field name="count_work_unit" readonly="1"/>
+                                <field name="count_competency" readonly="1"/>
+                                <field name="count_pms" readonly="1"/>
+                            </group>
+                        </group>
+                        <button name="action_open_employee_demand" string="Filter Employee Demand" type="object" class="oe_highlight" icon="fa-users"/>
+                        <field name="employee_demand_ids" readonly="1">
+                            <list default_order="overall_priority_score desc, source_count desc, id desc" create="false" delete="false">
+                                <field name="create_date" column_invisible="True"/>
+                                <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
+                                <field name="excluded_from_planning" string="Invalidated" widget="boolean_toggle" readonly="1"/>
+                                <field name="overall_priority_score" string="Overall Weighted Priority"/>
+                                <field name="need_severity" string="Highest Need Severity" widget="badge"/>
+                                <field name="source_count" string="Source Types"/>
+                                <field name="source_summary"/>
+                                <field name="work_unit_id"/>
+                                <field name="department_id"/>
+                                <field name="job_position_id"/>
+                            </list>
+                        </field>
+                    </sheet>
+                </form>
+            </field>
+        </record>
+
+        <record id="view_eds_tna_course_employee_list" model="ir.ui.view">
+            <field name="name">eds.tna.cycle.course.employee.list</field>
+            <field name="model">eds.tna.cycle.course.employee</field>
+            <field name="arch" type="xml">
+                <list string="Course Employee Demand" default_order="excluded_from_planning asc, overall_priority_score desc, source_count desc, id desc" create="false" delete="false"
+                      decoration-muted="excluded_from_planning">
+                    <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
+                    <field name="course_line_id" optional="hide"/>
+                    <field name="excluded_from_planning" string="Invalidated" widget="boolean_toggle" readonly="1"/>
+                    <field name="overall_priority_score" string="Overall Weighted Priority"/>
+                    <field name="need_severity" string="Highest Need Severity" widget="badge"/>
+                    <field name="source_count" string="Source Types"/>
+                    <field name="source_summary"/>
+                    <field name="work_unit_id"/>
+                    <field name="department_id"/>
+                    <field name="job_position_id"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="view_eds_tna_course_employee_form" model="ir.ui.view">
+            <field name="name">eds.tna.cycle.course.employee.form</field>
+            <field name="model">eds.tna.cycle.course.employee</field>
+            <field name="arch" type="xml">
+                <form string="Employee Course Demand" create="false" edit="false" delete="false">
+                    <header>
+                        <button name="action_open_invalidate_wizard" string="Invalidate Employee"
+                                type="object" class="btn-warning" invisible="excluded_from_planning"
+                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                        <button name="action_restore" string="Restore Employee"
+                                type="object" class="btn-secondary" invisible="not excluded_from_planning"
+                                groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    </header>
+                    <sheet>
+                        <group>
+                            <group>
+                                <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
+                                <field name="course_line_id"/>
+                                <field name="excluded_from_planning" string="Invalidated" readonly="1"/>
+                                <field name="overall_priority_score"/>
+                                <field name="need_severity" widget="badge"/>
+                                <field name="source_summary"/>
+                                <field name="source_count"/>
+                            </group>
+                            <group>
+                                <field name="work_unit_id"/>
+                                <field name="department_id"/>
+                                <field name="job_position_id"/>
+                            </group>
+                        </group>
+                        <group string="Invalidation Record" invisible="not excluded_from_planning">
+                            <field name="exclusion_reason" readonly="1"/>
+                            <field name="excluded_by_id" readonly="1"/>
+                            <field name="excluded_on" readonly="1"/>
+                        </group>
+                        <group string="Last Restoration" invisible="not restored_on">
+                            <field name="restored_by_id" readonly="1"/>
+                            <field name="restored_on" readonly="1"/>
+                        </group>
+                        <field name="evidence_ids">
+                            <list create="false" delete="false">
+                                <field name="source_kind"/>
+                                <field name="need_severity" widget="badge"/>
+                                <field name="competency_id"/>
+                                <field name="competency_level"/>
+                                <field name="competency_gap_level_diff"/>
+                                <field name="pms_measure_id"/>
+                                <field name="pms_measurement_name"/>
+                                <field name="pms_appraisal_score" string="PMS Accomplishment %"/>
+                                <field name="pms_appraisal_rating"/>
+                                <field name="pms_target_type" optional="hide"/>
+                                <field name="pms_target_value" optional="hide"/>
+                                <field name="pms_actual_value" optional="hide"/>
+                                <field name="pms_kpi_reference" optional="hide"/>
+                                <field name="justification" optional="hide"/>
+                                <field name="entry_id" optional="hide"/>
+                            </list>
+                        </field>
+                    </sheet>
+                </form>
+            </field>
+        </record>
+
+        <record id="view_eds_tna_course_employee_search" model="ir.ui.view">
+            <field name="name">eds.tna.cycle.course.employee.search</field>
+            <field name="model">eds.tna.cycle.course.employee</field>
+            <field name="arch" type="xml">
+                <search>
+                    <field name="employee_id" context="{'eds_employee_select': True}"/>
+                    <field name="work_unit_id"/>
+                    <field name="department_id"/>
+                    <field name="job_position_id"/>
+                    <filter string="Eligible" name="eligible" domain="[('excluded_from_planning','=',False)]"/>
+                    <filter string="Invalidated" name="invalidated" domain="[('excluded_from_planning','=',True)]"/>
+                    <filter string="Multiple Sources" name="multiple_sources" domain="[('source_count','&gt;',1)]"/>
+                    <group name="group_by">
+                        <filter string="Work Unit" name="group_by_work_unit" context="{'group_by':'work_unit_id'}"/>
+                        <filter string="Department" name="group_by_department" context="{'group_by':'department_id'}"/>
+                        <filter string="Position" name="group_by_job" context="{'group_by':'job_position_id'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+        <record id="action_eds_tna_demand_invalidate_selected" model="ir.actions.server">
+            <field name="name">Invalidate Selected Employees</field>
+            <field name="model_id" ref="employee_development_system.model_eds_tna_cycle_course_employee"/>
+            <field name="binding_model_id" ref="employee_development_system.model_eds_tna_cycle_course_employee"/>
+            <field name="binding_view_types">list</field>
+            <field name="state">code</field>
+            <field name="code">action = records.action_open_invalidate_wizard()</field>
+        </record>
+
+        <record id="action_eds_tna_demand_restore_selected" model="ir.actions.server">
+            <field name="name">Restore Selected Employees</field>
+            <field name="model_id" ref="employee_development_system.model_eds_tna_cycle_course_employee"/>
+            <field name="binding_model_id" ref="employee_development_system.model_eds_tna_cycle_course_employee"/>
+            <field name="binding_view_types">list</field>
+            <field name="state">code</field>
+            <field name="code">action = records.action_restore()</field>
+        </record>
+
         <record id="view_eds_tna_entry_search" model="ir.ui.view">
             <field name="name">eds.tna.entry.search</field>
             <field name="model">eds.tna.entry</field>
             <field name="arch" type="xml">
                 <search>
                     <field name="cycle_id"/>
-                    <field name="employee_id"/>
+                    <field name="employee_id" context="{'eds_employee_select': True}"/>
                     <field name="department_id"/>
                     <field name="work_unit_id"/>
                     <field name="job_position_id"/>
@@ -305,6 +740,9 @@
                     <filter string="Validated" name="validated" domain="[('state','=','validated')]"/>
                     <filter string="Approved" name="approved" domain="[('state','=','approved')]"/>
                     <filter string="Excluded" name="excluded" domain="[('state','=','excluded')]"/>
+                    <separator/>
+                    <filter string="Course Mapped" name="filter_course_mapped" domain="[('course_mapping_status','=','mapped')]"/>
+                    <filter string="Course Not Mapped" name="filter_course_not_mapped" domain="[('course_mapping_status','=','not_mapped')]"/>
                     <separator/>
                     <filter string="Competency Gaps" name="filter_competency" domain="[('source','=','competency_gap')]"/>
                     <filter string="Duplicates" name="filter_duplicates" domain="[('is_duplicate','=',True)]"/>
@@ -319,6 +757,7 @@
                         <filter string="State" name="group_state" context="{'group_by':'state'}"/>
                         <filter string="Screening Category" name="group_exclusion" context="{'group_by':'exclusion_type'}"/>
                         <filter string="Delivery Mode" name="group_delivery" context="{'group_by':'delivery_mode'}"/>
+                        <filter string="Course Mapping" name="group_course_mapping" context="{'group_by':'course_mapping_status'}"/>
                         <filter string="Source" name="group_source" context="{'group_by':'source'}"/>
                     </group>
                 </search>
@@ -331,7 +770,7 @@
             <field name="res_model">eds.tna.entry</field>
             <field name="view_mode">list,form</field>
             <field name="search_view_id" ref="employee_development_system.view_eds_tna_entry_search"/>
-            <field name="context">{'search_default_group_department': 1}</field>
+            <field name="context">{'search_default_group_department': 1, 'eds_employee_select': True, 'active_model': 'eds.tna.entry'}</field>
             <field name="help" type="html">
                 <p class="o_view_nocontent_smiling_face">
                     No training needs found.
@@ -342,19 +781,34 @@
             </field>
         </record>
 
-        <!-- Action: My Training Needs (Employee Self-Service) -->
+        <!-- One self-service action for own individual and work-unit requests. -->
         <record id="action_eds_tna_entry_own" model="ir.actions.act_window">
             <field name="name">My Training Needs</field>
             <field name="res_model">eds.tna.entry</field>
             <field name="view_mode">list,form</field>
+            <field name="view_ids" eval="[(5, 0, 0),
+                (0, 0, {'view_mode': 'list', 'view_id': ref('employee_development_system.view_eds_tna_entry_own_list')}),
+                (0, 0, {'view_mode': 'form', 'view_id': ref('employee_development_system.view_eds_tna_entry_form')})]"/>
             <field name="search_view_id" ref="employee_development_system.view_eds_tna_entry_search"/>
-            <field name="domain">['|', ('submitted_by', '=', uid), ('employee_id.user_id', '=', uid)]</field>
-            <field name="context">{'default_submitted_by': uid}</field>
+            <field name="domain">[('source', '=', 'manual'), '|', '&amp;', ('request_level', '=', 'individual'), ('employee_id.user_id', '=', uid), '&amp;', ('request_level', '=', 'work_unit'), ('submitted_by', '=', uid)]</field>
+            <field name="context">{'default_submitted_by': uid, 'default_request_level': 'individual', 'default_source': 'manual', 'eds_self_service': True, 'eds_employee_select': True, 'active_model': 'eds.tna.entry'}</field>
             <field name="help" type="html">
                 <p class="o_view_nocontent_smiling_face">
-                    Submit your training and development needs.
+                    Submit your own training need, or a work-unit request if you lead that unit.
                 </p>
             </field>
+        </record>
+
+        <record id="action_eds_tna_entry_work_unit" model="ir.actions.act_window">
+            <field name="name">Work Unit Training Requests</field>
+            <field name="res_model">eds.tna.entry</field>
+            <field name="view_mode">list,form</field>
+            <field name="view_ids" eval="[(5, 0, 0),
+                (0, 0, {'view_mode': 'list', 'view_id': ref('employee_development_system.view_eds_tna_entry_work_unit_list')}),
+                (0, 0, {'view_mode': 'form', 'view_id': ref('employee_development_system.view_eds_tna_entry_form')})]"/>
+            <field name="search_view_id" ref="employee_development_system.view_eds_tna_entry_search"/>
+            <field name="domain">[('request_level','=','work_unit'), ('source','=','manual')]</field>
+            <field name="context">{'default_request_level': 'work_unit', 'default_source': 'manual', 'eds_work_unit_request': True, 'eds_employee_select': True, 'active_model': 'eds.tna.entry'}</field>
         </record>
 
     </data>

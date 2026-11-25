@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-from odoo import fields, models
+from odoo import api, fields, models, _
+from odoo.exceptions import ValidationError
 
 
 class ResConfigSettings(models.TransientModel):
@@ -20,7 +21,7 @@ class ResConfigSettings(models.TransientModel):
     """
     _inherit = 'res.config.settings'
 
-    # TNA timing (/002/009)
+    # TNA timing
     eds_tna_cycle_start_month = fields.Integer(
         string='TNA Cycle Start Month',
         default=4,
@@ -41,8 +42,13 @@ class ResConfigSettings(models.TransientModel):
         default=31,
         config_parameter='eds.tna_approval_deadline_day',
         help='Day of the TNA approval deadline. Default: 31.')
+    eds_max_tna_courses_per_employee = fields.Integer(
+        string='Max TNA Courses per Employee',
+        default=3,
+        config_parameter='eds.max_tna_courses_per_employee',
+        help='Maximum number of distinct training courses an individual employee may request in a single TNA cycle.')
 
-    # Delivery (/040)
+    # Delivery
     eds_default_class_capacity = fields.Integer(
         string='Default Session Capacity',
         default=30,
@@ -54,7 +60,7 @@ class ResConfigSettings(models.TransientModel):
         config_parameter='eds.min_attendance_pct',
         help='Minimum attendance percentage required for certificate eligibility.')
 
-    # SLAs (/014/020/054)
+    # SLAs
     eds_course_mapping_sla_days = fields.Integer(
         string='Course-to-Competency Mapping SLA (Working Days)',
         default=5,
@@ -72,12 +78,50 @@ class ResConfigSettings(models.TransientModel):
         default=7,
         config_parameter='eds.level1_report_sla_days')
 
-    # Evaluation & finance (, /069)
+    # Evaluation & finance
     eds_level2_pass_threshold = fields.Float(
         string='Level 2 Pass Threshold (%)',
         default=60.0,
         config_parameter='eds.level2_pass_threshold',
         help='Recommended default 60% - the BRD only requires a configurable threshold .')
+    eds_level3_delay_value = fields.Integer(
+        string='Level 3 Review Delay', default=60,
+        config_parameter='eds.level3_delay_value',
+        help='Time after session completion before the line manager receives the Level 3 review.')
+    eds_level3_delay_unit = fields.Selection([
+        ('minutes', 'Minutes'), ('hours', 'Hours'), ('days', 'Days'),
+        ('weeks', 'Weeks'), ('months', 'Months'),
+    ], string='Level 3 Delay Unit', default='days',
+        config_parameter='eds.level3_delay_unit')
+    eds_level4_delay_value = fields.Integer(
+        string='Level 4 Impact Review Delay', default=120,
+        config_parameter='eds.level4_delay_value',
+        help='Time after session completion before Level 4 organizational impact is evaluated.')
+    eds_level4_delay_unit = fields.Selection([
+        ('minutes', 'Minutes'), ('hours', 'Hours'), ('days', 'Days'),
+        ('weeks', 'Weeks'), ('months', 'Months'),
+    ], string='Level 4 Delay Unit', default='days',
+        config_parameter='eds.level4_delay_unit')
+
+    @api.constrains('eds_level3_delay_value', 'eds_level3_delay_unit',
+                    'eds_level4_delay_value', 'eds_level4_delay_unit')
+    def _check_evaluation_delays(self):
+        unit_to_days = {
+            'minutes': 1.0 / (24 * 60),
+            'hours': 1.0 / 24,
+            'days': 1.0,
+            'weeks': 7.0,
+            'months': 30.0,
+        }
+        for rec in self:
+            l3 = (rec.eds_level3_delay_value or 0) * unit_to_days.get(rec.eds_level3_delay_unit or 'days', 1.0)
+            l4 = (rec.eds_level4_delay_value or 0) * unit_to_days.get(rec.eds_level4_delay_unit or 'days', 1.0)
+            if l4 <= l3:
+                raise ValidationError(_(
+                    'Level 4 evaluation delay (%s %s) must be scheduled strictly AFTER Level 3 evaluation delay (%s %s). '
+                    'Please set a greater duration for Level 4.'
+                ) % (rec.eds_level4_delay_value, rec.eds_level4_delay_unit,
+                     rec.eds_level3_delay_value, rec.eds_level3_delay_unit))
 
     # Nomination approval chain 
     eds_nomination_require_line_manager = fields.Boolean(
@@ -91,14 +135,14 @@ class ResConfigSettings(models.TransientModel):
         default=False,
         config_parameter='eds.nomination_require_budget',
         help='Whether nominations always pass an explicit Budget/HR approval gate '
-             '(overridable per session approval flow, ).')
+             '(overridable per session approval flow).')
 
-    # Procurement & vendors (/032/034)
+    # Procurement & vendors
     eds_rfp_min_providers = fields.Integer(
         string='Minimum Providers per RFP',
         default=3,
         config_parameter='eds.rfp_min_providers',
-        help='Minimum number of qualified providers an RFP must be issued to (, default >= 3).')
+        help='Minimum number of qualified providers an RFP must be issued to (default 3).')
     eds_technical_min_threshold = fields.Float(
         string='Technical Minimum Threshold (%)',
         default=70.0,
@@ -119,3 +163,8 @@ class ResConfigSettings(models.TransientModel):
         default=70.0,
         config_parameter='eds.partnership_min_score',
         help='Minimum qualification threshold for learning partnership proposals.')
+    eds_max_upload_size_mb = fields.Integer(
+        string='Maximum Upload File Size (MB)',
+        default=10,
+        config_parameter='eds.max_upload_size_mb',
+        help='Maximum allowed file size in megabytes for PDF and image uploads across EDS (default: 10 MB).')

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hr_settlement_debt_offset_wizard_form" model="ir.ui.view">
+        <field name="name">hr.settlement.debt.offset.wizard.form</field>
+        <field name="model">hr.settlement.debt.offset.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Initiate Settlement for Debt Offsetting">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="resignation_id" options="{'no_open': True}"/>
+                            <field name="employee_id" options="{'no_open': True}"/>
+                        </group>
+                    </group>
+
+                    <div class="mb-3">
+                        <field name="pending_liability_info" nolabel="1"/>
+                    </div>
+
+                    <group>
+                        <field name="justification"
+                               placeholder="e.g. Employee departed prior to clearance completion with outstanding RSSA Overdraft and unreturned asset. Proceeding to settlement to offset liabilities against entitlements..."
+                               required="1"
+                               rows="4"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_confirm_debt_offset"
+                            string="Confirm &amp; Generate Settlement"
+                            type="object"
+                            class="btn-primary"/>
+                    <button string="Cancel"
+                            class="btn-secondary"
+                            special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

@@ -541,7 +541,7 @@ class ReslValidations(models.AbstractModel):
         user = (user or self.env.user).sudo()
         role = role or _("Approver")
 
-        if user.has_group('base.group_system'):
+        if user.has_group('base.group_system') or user._resl_is_admin():
             return True, []
 
         emp = self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
@@ -733,10 +733,11 @@ class ReslValidations(models.AbstractModel):
         current_borrower = loan.employee_id.id if loan.employee_id else None
         if current_borrower in unique_borrowers:
             unique_borrowers.remove(current_borrower)
-        if len(unique_borrowers) >= 2:
-            yield (_("Already guarantees 2 borrowers (maximum)"),
-                   _("Guarantor '%s' already guarantees the maximum allowed number of active "
-                     "borrowers (2).") % g_emp.name)
+        max_borrowers = self.guarantee_max()
+        if len(unique_borrowers) >= max_borrowers:
+            yield (_("Already guarantees %s borrowers (maximum)") % max_borrowers,
+                   _("Guarantor '%(name)s' already guarantees the maximum allowed number of active "
+                     "borrowers (%(n)s).") % {'name': g_emp.name, 'n': max_borrowers})
             return
 
         # 7. Borrower-side limit: an employee can have at most 2 DISTINCT
@@ -745,11 +746,13 @@ class ReslValidations(models.AbstractModel):
         # borrower has 2 already (they must pick one of those two).
         if loan.employee_id:
             known = self.borrower_guarantor_employees(loan, exclude_loan_id)
-            if g_emp.id not in known.ids and len(known) >= 2:
+            if g_emp.id not in known.ids and len(known) >= self.guarantor_max():
                 names = ", ".join(known.mapped('name'))
-                yield (_("Borrower already has 2 guarantors (%s)") % names,
-                       _("This employee already has 2 guarantors (%s) on previous requests. "
-                         "Please choose one of them for this request.") % names)
+                yield (_("Borrower already has %(n)s guarantors (%(names)s)") % {
+                           'n': self.guarantor_max(), 'names': names},
+                       _("This employee already has %(n)s guarantors (%(names)s) on previous "
+                         "requests. Please choose one of them for this request.") % {
+                           'n': self.guarantor_max(), 'names': names})
                 return
 
     # ── Two-guarantor (combined salary) support ───────────────────────────
@@ -758,8 +761,18 @@ class ReslValidations(models.AbstractModel):
     def _active_guarantors(self, loan):
         """Distinct guarantor employees on the request whose line is still in
         play (draft / pending / accepted), i.e. not rejected/replaced/separated."""
+        # A guarantor who is being REPLACED stays on the request (still pending /
+        # accepted) until the replacement accepts, but for every salary / slot
+        # rule below the request is judged as if they were already gone, so the
+        # replacement(s) are checked exactly like the guarantor(s) of a new
+        # request. `resl_replacing_line_ids` (context) names a line that is about
+        # to be replaced but has no replacement line yet.
+        replacing = set(self.env.context.get('resl_replacing_line_ids') or [])
         lines = loan.guarantor_line_ids.filtered(
-            lambda l: l.guarantor_id and l.state not in ('replaced', 'separated', 'rejected')
+            lambda l: l.guarantor_id
+            and l.state not in ('replaced', 'separated', 'rejected')
+            and l.id not in replacing
+            and not l.is_superseded
         )
         return list(dict.fromkeys(lines.mapped('guarantor_id')))
 
@@ -785,6 +798,28 @@ class ReslValidations(models.AbstractModel):
         }
 
     @api.model
+    def guarantor_max(self):
+        """Most guarantors one request can have (Configuration > Number of
+        guarantors). Default 2; never below 1."""
+        try:
+            n = int(self.env['ir.config_parameter'].sudo().get_param(
+                'resl.max_guarantors', '2') or 2)
+        except (TypeError, ValueError):
+            n = 2
+        return max(n, 1)
+
+    @api.model
+    def guarantee_max(self):
+        """Most borrowers one employee can guarantee at the same time
+        (Configuration > Requests per guarantor). Default 2; never below 1."""
+        try:
+            n = int(self.env['ir.config_parameter'].sudo().get_param(
+                'resl.max_guarantees_per_guarantor', '2') or 2)
+        except (TypeError, ValueError):
+            n = 2
+        return max(n, 1)
+
+    @api.model
     def guarantor_slot_state(self, loan):
         """'open'         - no guarantor yet,
         'needs_second' - one guarantor whose salary alone does not cover the
@@ -793,7 +828,7 @@ class ReslValidations(models.AbstractModel):
         cov = self.guarantor_coverage(loan)
         if cov['count'] == 0:
             return 'open'
-        if cov['count'] >= 2 or cov['covered']:
+        if cov['count'] >= self.guarantor_max() or cov['covered']:
             return 'full'
         return 'needs_second'
 
@@ -804,11 +839,38 @@ class ReslValidations(models.AbstractModel):
         cover the borrower's salary on their own."""
         cov = self.guarantor_coverage(loan)
         n = cov['count'] + pending_count
-        if n >= 2:
-            raise ValidationError(_("A request can have at most two guarantors."))
+        if n >= self.guarantor_max():
+            raise ValidationError(_("A request can have at most %s guarantors.") % self.guarantor_max())
         if cov['count'] == 1 and pending_count == 0 and cov['covered']:
             raise ValidationError(_(
                 "This request already has a guarantor who covers it, so a second "
+                "guarantor is not needed."
+            ))
+        return True
+
+    @api.model
+    def ensure_can_add_replacement(self, loan, old_line):
+        """Replacement twin of ensure_can_add_guarantor, used when `old_line`
+        is being replaced (Replace Guarantor wizard).
+
+        The request is judged WITHOUT the guarantor being replaced - the same
+        rule as Find Guarantor:
+          * the first replacement is always allowed (a lower-salary one is
+            accepted as the first of two);
+          * a second replacement is allowed only while the replacement(s)
+            chosen so far do not cover the borrower's salary on their own;
+          * never more than two guarantors on the request.
+        """
+        v = self.with_context(resl_replacing_line_ids=old_line.ids)
+        cov = v.guarantor_coverage(loan)
+        if cov['count'] >= self.guarantor_max():
+            raise ValidationError(_("A request can have at most %s guarantors.") % self.guarantor_max())
+        has_replacement = bool(old_line.sudo().replacement_line_ids.filtered(
+            lambda l: l.state in ('draft', 'pending', 'accepted')
+        ))
+        if has_replacement and cov['covered']:
+            raise ValidationError(_(
+                "The replacement guarantor already covers this request, so a second "
                 "guarantor is not needed."
             ))
         return True

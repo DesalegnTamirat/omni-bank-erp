@@ -4,66 +4,91 @@
         <field name="name">supervisor.recommendation.wizard.form</field>
         <field name="model">supervisor.recommendation.wizard</field>
         <field name="arch" type="xml">
-            <form string="Grant Supervisor Recommendation Marks">
-                <field name="is_batch" invisible="1"/>
-                <field name="candidate_id" invisible="1"/>
+            <form string="Provide Supervisor Recommendation Score">
+                <field name="vacancy_id" invisible="1"/>
+                <field name="selected_recruitment_id" invisible="1"/>
+                <field name="candidate_ids" invisible="1"/>
+                <field name="has_multiple_candidates" invisible="1"/>
+                <field name="has_next_candidate" invisible="1"/>
 
-                <!-- Single Candidate Evaluation Form -->
-                <div invisible="is_batch == True">
-                    <div class="alert alert-info py-2" role="status">
-                        <strong><i class="fa fa-info-circle me-1"/> Supervisor Recommendation:</strong>
-                        Please evaluate the candidate below and assign their recommendation score (0 - 100%) and comments.
+                <div class="alert alert-info py-2" role="status">
+                    <strong><i class="fa fa-info-circle me-1"/> Supervisor Transfer Recommendation:</strong>
+                    Please evaluate your subordinate's transfer suitability below, review their tenure and performance metrics, and assign their <b>Supervisor Recommendation Score (0 - 100%)</b> along with your justification.
+                </div>
+
+                <div invisible="has_multiple_candidates == False" class="alert alert-light border border-primary py-2 mb-3">
+                    <div class="row align-items-center">
+                        <div class="col-md-8">
+                            <label for="candidate_id" class="fw-bold me-2" string="Select Subordinate:"/>
+                            <field name="candidate_id"
+                                   domain="[('id', 'in', candidate_ids)]"
+                                   options="{'no_create': True, 'no_open': True}"
+                                   class="fw-bold fs-5 text-primary oe_inline"/>
+                        </div>
+                        <div class="col-md-4 text-end">
+                            <field name="evaluation_progress" readonly="1" class="badge bg-secondary fs-6"/>
+                        </div>
                     </div>
+                </div>
+                <div invisible="has_multiple_candidates == True">
+                    <field name="candidate_id" invisible="1"/>
+                </div>
 
+                <group>
+                    <group string="Subordinate Employee Information">
+                        <field name="employee_id"/>
+                        <field name="current_position"/>
+                        <field name="current_grade"/>
+                        <field name="current_work_unit"/>
+                        <field name="current_department"/>
+                    </group>
+                    <group string="Service &amp; Performance Metrics">
+                        <field name="service_in_current_position"/>
+                        <field name="service_in_current_location"/>
+                        <field name="service_in_company"/>
+                        <field name="total_experience"/>
+                        <field name="pms_score"/>
+                    </group>
+                </group>
+
+                <group string="Target Vacancy / Transfer Destination">
                     <group>
-                        <group string="Candidate Information">
-                            <field name="employee_id"/>
-                            <field name="current_position"/>
-                            <field name="current_grade"/>
-                            <field name="current_work_unit"/>
-                            <field name="current_department"/>
-                        </group>
-                        <group string="Track Record &amp; Vacancy">
-                            <field name="job_position"/>
-                            <field name="service_in_company"/>
-                            <field name="pms_score"/>
-                            <field name="supervisor_id"/>
-                            <field name="evaluator_user_id"/>
-                            <field name="evaluation_date"/>
-                        </group>
+                        <field name="job_position"/>
+                        <field name="requested_operating_unit"/>
                     </group>
-
-                    <group string="Supervisor Evaluation Marks">
-                        <field name="recommendation_score" widget="float" class="oe_inline fw-bold text-primary fs-5"/>
-                        <field name="recommendation_remarks" placeholder="Provide candidate recommendation assessment, key strengths, performance history, and justification..."/>
+                    <group>
+                        <field name="vacancy_reference"/>
+                        <field name="application_date"/>
                     </group>
-                </div>
+                </group>
 
-                <!-- Batch Evaluation Form -->
-                <div invisible="is_batch == False">
-                    <div class="alert alert-info py-2" role="status">
-                        <strong><i class="fa fa-users me-1"/> Batch Supervisor Recommendation:</strong>
-                        Evaluate candidate marks (0 - 100%) and comments for all eligible subordinates below.
-                    </div>
-                    <field name="line_ids">
-                        <list editable="bottom" create="0" delete="0">
-                            <field name="employee_id"/>
-                            <field name="current_position"/>
-                            <field name="current_work_unit"/>
-                            <field name="service_in_company"/>
-                            <field name="pms_score"/>
-                            <field name="recommendation_score" widget="float"/>
-                            <field name="recommendation_remarks" placeholder="Remarks..."/>
-                        </list>
-                    </field>
-                </div>
+                <group string="Supervisor Evaluation &amp; Marks">
+                    <group>
+                        <field name="supervisor_id"/>
+                        <field name="evaluator_user_id"/>
+                        <field name="evaluation_date"/>
+                    </group>
+                    <group>
+                        <field name="recommendation_score" widget="float" class="oe_inline fw-bold text-primary fs-4"/>
+                    </group>
+                </group>
+
+                <group string="Supervisor Justification / Remarks">
+                    <field name="recommendation_remarks" nolabel="1" placeholder="Provide detailed justification regarding the employee's performance, suitability for transfer, branch operational impact, and recommendation remarks..."/>
+                </group>
 
                 <footer>
                     <button name="action_submit_recommendation"
-                            string="Save &amp; Submit Marks"
+                            string="Save &amp; Submit Recommendation"
                             type="object"
                             class="btn-primary"
                             icon="fa-check-circle"/>
+                    <button name="action_save_and_next"
+                            string="Save &amp; Next Candidate"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="has_next_candidate == False"
+                            icon="fa-arrow-right"/>
                     <button string="Cancel"
                             class="btn-secondary"
                             special="cancel"/>
@@ -73,7 +98,7 @@
     </record>
 
     <record id="action_supervisor_recommendation_wizard" model="ir.actions.act_window">
-        <field name="name">Grant Supervisor Recommendation Marks</field>
+        <field name="name">Provide Supervisor Recommendation Score</field>
         <field name="res_model">supervisor.recommendation.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>

@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ======================================================= -->
+    <!-- CBS BULK & POSTING SEARCH VIEW                          -->
+    <!-- ======================================================= -->
+    <record id="view_payroll_cbs_bulk_search" model="ir.ui.view">
+        <field name="name">payroll.cbs.bulk.search</field>
+        <field name="model">payroll.cbs.bulk</field>
+        <field name="arch" type="xml">
+            <search string="Search CBS Bulk Batches">
+                <field name="bulk_code" string="Bulk Code"/>
+                <field name="group_code"/>
+                <field name="period_id"/>
+                <field name="status"/>
+                <field name="submitted_by"/>
+
+                <filter string="Active Open Period" name="filter_open_period" domain="[('period_state', '=', 'open')]"/>
+                <separator/>
+                <filter string="Submitted" name="filter_submitted" domain="[('status', '=', 'SUBMITTED')]"/>
+                <filter string="In Progress" name="filter_in_progress" domain="[('status', '=', 'IN_PROGRESS')]"/>
+                <filter string="Completed / Posted" name="filter_completed" domain="[('status', 'in', ('COMPLETED', 'POSTED'))]"/>
+                <filter string="Failed" name="filter_failed" domain="[('status', '=', 'FAILED')]"/>
+                <separator/>
+                <filter string="Group 10 - Base" name="filter_grp_10" domain="[('group_code', '=', '10')]"/>
+                <filter string="Group 20 - Net Salary" name="filter_grp_20" domain="[('group_code', '=', '20')]"/>
+                <filter string="Group 30 - Overdraft" name="filter_grp_30" domain="[('group_code', '=', '30')]"/>
+                <filter string="Group 40 - Provident Fund" name="filter_grp_40" domain="[('group_code', '=', '40')]"/>
+                <filter string="Group 50 - Cash Indemnity" name="filter_grp_50" domain="[('group_code', '=', '50')]"/>
+                <filter string="Group 60 - ASBEZA" name="filter_grp_60" domain="[('group_code', '=', '60')]"/>
+                <filter string="Group 70 - Labour Union" name="filter_grp_70" domain="[('group_code', '=', '70')]"/>
+
+                <group>
+                    <filter string="Payroll Period" name="group_by_period" context="{'group_by': 'period_id'}"/>
+                    <filter string="Group Code" name="group_by_group_code" context="{'group_by': 'group_code'}"/>
+                    <filter string="Status" name="group_by_status" context="{'group_by': 'status'}"/>
+                    <filter string="Submitted By" name="group_by_submitted_by" context="{'group_by': 'submitted_by'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- ======================================================= -->
+    <!-- CBS BULK & POSTING LIST VIEW                            -->
+    <!-- ======================================================= -->
+    <record id="view_payroll_cbs_bulk_tree" model="ir.ui.view">
+        <field name="name">payroll.cbs.bulk.list</field>
+        <field name="model">payroll.cbs.bulk</field>
+        <field name="arch" type="xml">
+            <list string="CBS Bulk &amp; Posting" class="bunna-process-view bunna-cbs-bulk-list" create="false"
+                  decoration-success="status in ('COMPLETED', 'POSTED')"
+                  decoration-warning="status in ('SUBMITTED', 'IN_PROGRESS')"
+                  decoration-danger="status == 'FAILED'">
+                <header>
+                    <button name="action_bulk_generate"
+                            string="Bulk Generate"
+                            type="object"
+                            display="always"
+                            class="btn-primary"
+                            icon="fa-cubes"/>
+                </header>
+                <field name="period_id"/>
+                <field name="group_code" widget="badge"/>
+                <field name="bulk_code" class="fw-bold"/>
+                <field name="total_rows" sum="Total Rows"/>
+                <field name="total_debit" sum="Total Debit"/>
+                <field name="total_credit" sum="Total Credit"/>
+                <field name="posted_rows" sum="Total Posted"/>
+                <field name="failed_rows" sum="Total Failed" decoration-danger="failed_rows &gt; 0"/>
+                <field name="status" widget="badge"
+                       decoration-success="status in ('COMPLETED', 'POSTED')"
+                       decoration-warning="status in ('SUBMITTED', 'IN_PROGRESS')"
+                       decoration-danger="status == 'FAILED'"/>
+                <field name="submitted_by" optional="show"/>
+                <field name="submitted_at" optional="show"/>
+                <field name="completed_at" optional="hide"/>
+                <field name="remark" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- ======================================================= -->
+    <!-- CBS BULK & POSTING FORM VIEW                            -->
+    <!-- ======================================================= -->
+    <record id="view_payroll_cbs_bulk_form" model="ir.ui.view">
+        <field name="name">payroll.cbs.bulk.form</field>
+        <field name="model">payroll.cbs.bulk</field>
+        <field name="arch" type="xml">
+            <form string="CBS Bulk Upload Batch" create="false">
+                <header>
+                    <button name="action_bulk_generate"
+                            string="Bulk Generate"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-cubes"/>
+                    <field name="status" widget="statusbar" statusbar_visible="SUBMITTED,IN_PROGRESS,COMPLETED"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_entries" type="object" class="oe_stat_button" icon="fa-list-ol">
+                            <field name="entry_count" widget="statinfo" string="Journal Entries"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="bulk_code" string="Finacle Bulk Code"/>
+                        <h1>
+                            <field name="bulk_code" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Batch Information">
+                            <field name="period_id" readonly="1"/>
+                            <field name="group_code" readonly="1"/>
+                            <field name="submitted_by" readonly="1"/>
+                            <field name="submitted_at" readonly="1"/>
+                        </group>
+                        <group string="Financials &amp; Counts">
+                            <field name="total_rows" readonly="1"/>
+                            <field name="total_debit" readonly="1"/>
+                            <field name="total_credit" readonly="1"/>
+                            <field name="posted_rows" readonly="1"/>
+                            <field name="failed_rows" readonly="1" decoration-danger="failed_rows &gt; 0"/>
+                        </group>
+                    </group>
+                    <group string="Sync &amp; Posting Audit">
+                        <group>
+                            <field name="posting_started_at" readonly="1"/>
+                            <field name="last_synced_at" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="completed_at" readonly="1"/>
+                            <field name="remark"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Bulk Details" name="bulk_details">
+                            <field name="entry_ids" readonly="1">
+                                <list string="Bulk Detail Entries" create="false" edit="false" delete="false">
+                                    <field name="sol_id" string="SOL"/>
+                                    <field name="ou_name" string="Branch / Unit" optional="show"/>
+                                    <field name="account" string="Account Number"/>
+                                    <field name="account_name" string="Account Name"/>
+                                    <field name="flag" widget="badge" string="D/C"
+                                           decoration-info="flag == 'D'"
+                                           decoration-success="flag == 'C'"/>
+                                    <field name="amount" sum="Total Amount"/>
+                                    <field name="particular" string="Particulars / Narrative"/>
+                                    <field name="employee_identification" string="Staff ID" optional="show"/>
+                                    <field name="employee_id" string="Employee" optional="show"/>
+                                    <field name="group_code" widget="badge" optional="show"/>
+                                    <field name="banking_type_label" widget="badge" optional="show"/>
+                                    <field name="validation_status" widget="badge" optional="show"
+                                           decoration-danger="validation_status == 'INVALID'"
+                                           decoration-success="validation_status == 'VALID'"/>
+                                    <field name="remarks" optional="hide"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- ======================================================= -->
+    <!-- WINDOW ACTION                                           -->
+    <!-- ======================================================= -->
+    <record id="action_payroll_cbs_bulk" model="ir.actions.act_window">
+        <field name="name">CBS Bulk &amp; Posting</field>
+        <field name="res_model">payroll.cbs.bulk</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_payroll_cbs_bulk_search"/>
+        <field name="context">{'search_default_filter_open_period': 1, 'search_default_group_by_group_code': 1}</field>
+    </record>
+
+    <!-- ======================================================= -->
+    <!-- MENU ITEM                                               -->
+    <!-- ======================================================= -->
+    <menuitem id="menu_payroll_cbs_bulk"
+              name="CBS Bulk &amp; Posting"
+              action="action_payroll_cbs_bulk"
+              parent="menu_bunna_payroll_posting_process_root"
+              sequence="20"
+              groups="bunna_hr_payroll.group_hr_payroll_user"/>
+
+</odoo>

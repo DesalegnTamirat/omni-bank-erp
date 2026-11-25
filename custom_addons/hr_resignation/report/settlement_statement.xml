@@ -10,6 +10,7 @@
         <field name="report_file">hr_resignation.report_settlement_statement</field>
         <field name="binding_model_id" ref="model_hr_resignation_settlement"/>
         <field name="binding_type">report</field>
+        <field name="group_ids" eval="[(4, ref('hr_resignation.group_pomd_officer')), (4, ref('hr_resignation.group_resignation_hr_manager')), (4, ref('hr_resignation.group_resignation_admin')), (4, ref('base.group_system'))]"/>
     </record>
 
     <!-- QWeb Template -->
@@ -25,6 +26,9 @@
                                 <td style="width: 30%; vertical-align: middle;">
                                     <t t-if="doc.employee_id.company_id.logo">
                                         <img t-att-src="image_data_uri(doc.employee_id.company_id.logo)" style="max-height: 70px;" alt="Logo"/>
+                                    </t>
+                                    <t t-else="">
+                                        <img src="/hr_resignation/static/src/img/bunna_logo.png" style="max-height: 70px;" alt="Logo"/>
                                     </t>
                                 </td>
                                 <td style="width: 70%; text-align: right; vertical-align: middle;">

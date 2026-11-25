@@ -9,7 +9,7 @@
                 <group>
                     <group>
                         <field name="employee_id"/>
-                        <field name="report_type"/>
+                        <field name="report_type" readonly="1"/>
                     </group>
                 </group>
                 <footer>
@@ -27,7 +27,7 @@
         <field name="view_mode">form</field>
         <field name="view_id" ref="print_employee_report_form_view"/>
         <field name="target">new</field>
-        <field name="context">{'default_report_type': 'standard'}</field>
+        <field name="context">{'default_report_type': 'experience'}</field>
     </record>
 
     <!-- Action for Print Employee Experience Report -->

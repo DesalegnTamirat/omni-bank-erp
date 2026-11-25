@@ -65,3 +65,58 @@ class HrEmployeeCustom(models.Model):
         dashboard_data['accrued_leave_balance'] = balances.get('accrued', 0.0)
         dashboard_data['scheduled_leave_balance'] = balances.get('scheduled', 0.0)
         return dashboard_data
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        employees = super().create(vals_list)
+        employees._sync_coach_manager_approval_group()
+        return employees
+
+    def write(self, vals):
+        res = super().write(vals)
+        if any(f in vals for f in ('coach_id', 'parent_id', 'user_id')):
+            self._sync_coach_manager_approval_group()
+        return res
+
+    def _sync_coach_manager_approval_group(self):
+        """Ensure any user who is a coach (Priority 1) or manager (Priority 2)
+        has the Time Off Manager Approver security group automatically.
+        """
+        try:
+            group = self.env.ref('hr_leave_request_custom.group_hr_holidays_manager_approver', raise_if_not_found=False)
+            if not group:
+                return
+
+            # Collect coach and manager employees from current records
+            target_emp_ids = set()
+            for emp in self:
+                if emp.coach_id:
+                    target_emp_ids.add(emp.coach_id.id)
+                if emp.parent_id:
+                    target_emp_ids.add(emp.parent_id.id)
+                if emp.id:
+                    target_emp_ids.add(emp.id)
+
+            if not target_emp_ids:
+                return
+
+            # Find all relevant employees and their linked users
+            target_employees = self.sudo().browse(list(target_emp_ids)).exists()
+            for leader in target_employees:
+                user = leader.user_id
+                if not user:
+                    user = self.env['res.users'].sudo().search([('employee_ids', 'in', [leader.id])], limit=1)
+                if not user:
+                    continue
+
+                # Check Priority 1: Coach of any employee; Priority 2: Manager of any employee
+                is_coach = bool(self.sudo().search_count([('coach_id', '=', leader.id)]))
+                is_manager = bool(self.sudo().search_count([('parent_id', '=', leader.id)]))
+
+                if is_coach or is_manager:
+                    if group not in user.group_ids:
+                        user.sudo().write({'group_ids': [(4, group.id)]})
+                        _logger.info("Automatically granted Time Off Manager Approver group to user %s (%s) [Coach: %s, Manager: %s]",
+                                     user.login, leader.name, is_coach, is_manager)
+        except Exception as e:
+            _logger.warning("Failed to auto-sync Time Off Manager Approver group: %s", e)

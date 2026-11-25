@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-inherit="web.ListRenderer.GroupRow" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_group_buttons')]" position="attributes">
+            <attribute name="t-if">(groupByButtons[group.groupByField.name] and group.record.resId and ((props.list and props.list.resModel and props.list.resModel.startsWith('pbms.')) or !group.isFolded))</attribute>
+        </xpath>
+    </t>
+</templates>

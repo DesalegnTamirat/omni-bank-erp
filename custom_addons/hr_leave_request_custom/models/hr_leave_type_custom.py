@@ -111,10 +111,15 @@ class HrLeaveTypeCustom(models.Model):
             user.has_group('hr.group_hr_manager')
         )
         emp = (user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)).sudo() if user else False
-        is_manager = is_hr or is_admin or (
+        is_coach_of_any = False
+        is_manager_of_any = False
+        if emp:
+            is_coach_of_any = bool(self.env['hr.employee'].sudo().search_count([('coach_id', '=', emp.id)]))
+            is_manager_of_any = bool(emp.child_ids)
+
+        is_manager = is_hr or is_admin or is_coach_of_any or is_manager_of_any or (
             user.has_group('hr_leave_request_custom.group_hr_holidays_manager_approver') or
-            user.has_group('hr_holidays.group_hr_holidays_responsible') or
-            bool(emp and emp.child_ids)
+            user.has_group('hr_holidays.group_hr_holidays_responsible')
         )
         return {
             'is_admin': is_admin,

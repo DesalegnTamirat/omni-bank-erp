@@ -23,7 +23,7 @@
         <!-- 1. PLANNING & TNA                                             -->
         <!-- ══════════════════════════════════════════════════════════════ -->
         <menuitem id="menu_eds_planning"
-                  name="Planning &amp; TNA"
+                  name="Training Needs &amp; Plans"
                   parent="menu_eds_root"
                   sequence="10"
                   groups="employee_development_system.group_eds_employee"/>
@@ -39,7 +39,17 @@
                   parent="menu_eds_planning"
                   action="action_eds_tna_entry"
                   sequence="20"
-                  groups="employee_development_system.group_eds_line_manager"/>
+                  groups="employee_development_system.group_eds_officer"/>
+        <!-- Keep the existing XML ID for upgrades, but use My Training Needs
+             as the single entry point for both individual and work-unit requests. -->
+        <record id="menu_eds_tna_work_unit_requests" model="ir.ui.menu">
+            <field name="name">Work Unit Requests</field>
+            <field name="parent_id" ref="menu_eds_planning"/>
+            <field name="action" ref="action_eds_tna_entry_work_unit"/>
+            <field name="sequence">25</field>
+            <field name="group_ids" eval="[(6, 0, [ref('employee_development_system.group_eds_line_manager')])]"/>
+            <field name="active" eval="False"/>
+        </record>
         <menuitem id="menu_eds_tna_my_submissions"
                   name="My Training Needs"
                   parent="menu_eds_planning"
@@ -58,27 +68,46 @@
                   action="action_eds_annual_plan"
                   sequence="50"
                   groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_annual_plan_courses"
+                  name="Plan Courses &amp; Completion"
+                  parent="menu_eds_planning"
+                  action="action_eds_report_course_completion"
+                  sequence="55"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_sourcing" name="Sourcing"
+                  parent="menu_eds_planning" sequence="70"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_course_vendor_selection"
+                  name="Providers" parent="menu_eds_sourcing"
+                  action="action_eds_course_vendor_selection" sequence="10"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_local_hotels"
+                  name="Hotels" parent="menu_eds_sourcing"
+                  action="action_eds_hotel_selection" sequence="20"
+                  groups="employee_development_system.group_eds_officer"/>
+        <record id="menu_eds_international_vendors" model="ir.ui.menu">
+            <field name="name">International Training Vendors</field>
+            <field name="parent_id" ref="menu_eds_sourcing"/>
+            <field name="active" eval="False"/>
+        </record>
+        <record id="menu_eds_international_hotels" model="ir.ui.menu">
+            <field name="name">International Hotels</field>
+            <field name="parent_id" ref="menu_eds_sourcing"/>
+            <field name="active" eval="False"/>
+        </record>
         <menuitem id="menu_eds_budgets"
                   name="Annual L&amp;D Budgets"
                   parent="menu_eds_planning"
                   action="action_eds_budget"
-                  sequence="60"
+                  sequence="80"
                   groups="employee_development_system.group_eds_officer"/>
-        <menuitem id="menu_eds_template_import"
-                  name="Import L&amp;D Templates"
-                  parent="menu_eds_planning"
-                  action="action_eds_template_import_wizard"
-                  sequence="70"
-                  groups="employee_development_system.group_eds_officer"/>
-
-
         <!-- ══════════════════════════════════════════════════════════════ -->
         <!-- 2. COURSES & CURRICULA                                        -->
         <!-- ══════════════════════════════════════════════════════════════ -->
         <menuitem id="menu_eds_curricula_root"
                   name="Courses &amp; Curricula"
-                  parent="menu_eds_root"
-                  sequence="20"
+                  parent="menu_eds_planning"
+                  sequence="60"
                   groups="employee_development_system.group_eds_officer"/>
 
         <menuitem id="menu_eds_courses"
@@ -86,6 +115,12 @@
                   parent="menu_eds_curricula_root"
                   action="action_eds_course"
                   sequence="10"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_courses_import"
+                  name="Import Courses"
+                  parent="menu_eds_curricula_root"
+                  action="action_eds_course_import"
+                  sequence="15"
                   groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_curriculums"
                   name="Curriculums"
@@ -122,48 +157,54 @@
                   action="action_eds_session"
                   sequence="10"
                   groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_my_trainer_sessions"
+                  name="My Assigned Sessions"
+                  parent="menu_eds_delivery"
+                  action="action_eds_session_trainer"
+                  sequence="12"
+                  groups="employee_development_system.group_eds_trainer"/>
         <menuitem id="menu_eds_batches"
                   name="Batches / Cohorts"
                   parent="menu_eds_delivery"
                   action="action_eds_batch"
                   sequence="20"
                   groups="employee_development_system.group_eds_officer"/>
-        <menuitem id="menu_eds_nominations"
-                  name="Nominations &amp; Rosters"
+        <menuitem id="menu_eds_session_attendance_summary"
+                  name="Attendance Summary &amp; Roster"
                   parent="menu_eds_delivery"
-                  action="action_eds_nomination"
-                  sequence="30"
+                  action="action_eds_session_attendance_summary"
+                  sequence="25"
                   groups="employee_development_system.group_eds_officer"/>
+        <record id="menu_eds_nominations" model="ir.ui.menu">
+            <field name="name">Nominations</field>
+            <field name="active" eval="False"/>
+        </record>
         <menuitem id="menu_eds_my_nominations"
-                  name="My Nominations"
+                  name="My Training Invitations"
                   parent="menu_eds_delivery"
-                  action="action_eds_nomination_my"
+                  action="action_eds_enrollment_my"
                   sequence="40"
                   groups="employee_development_system.group_eds_employee"/>
         <menuitem id="menu_eds_unscheduled_requests"
                   name="Unscheduled Training Requests"
-                  parent="menu_eds_delivery"
+                  parent="menu_eds_planning"
                   action="action_eds_unscheduled_request"
-                  sequence="50"
-                  groups="employee_development_system.group_eds_officer"/>
-        <menuitem id="menu_eds_international_training"
-                  name="International Training"
-                  parent="menu_eds_delivery"
-                  action="action_eds_international_training"
-                  sequence="60"
-                  groups="employee_development_system.group_eds_officer"/>
+                  sequence="55"
+                  groups="employee_development_system.group_eds_employee"/>
+        <record id="menu_eds_international_training" model="ir.ui.menu">
+            <field name="name">International Training</field>
+            <field name="active" eval="False"/>
+        </record>
         <menuitem id="menu_eds_knowledge_sharing"
-                  name="Knowledge Sharing Debriefs (EDS-F-12)"
+                  name="Knowledge Sharing Debriefs"
                   parent="menu_eds_delivery"
                   action="action_eds_knowledge_sharing"
                   sequence="65"
                   groups="employee_development_system.group_eds_employee"/>
-        <menuitem id="menu_eds_attendance"
-                  name="Attendance &amp; Materials"
-                  parent="menu_eds_delivery"
-                  action="action_eds_session_attendance"
-                  sequence="70"
-                  groups="employee_development_system.group_eds_trainer"/>
+        <record id="menu_eds_attendance" model="ir.ui.menu">
+            <field name="name">Attendance</field>
+            <field name="active" eval="False"/>
+        </record>
         <menuitem id="menu_eds_delivery_certificates"
                   name="Issued Certificates"
                   parent="menu_eds_delivery"
@@ -183,8 +224,8 @@
         <!-- ══════════════════════════════════════════════════════════════ -->
         <menuitem id="menu_eds_evaluations_root"
                   name="Evaluations &amp; Certificates"
-                  parent="menu_eds_root"
-                  sequence="40"
+                  parent="menu_eds_delivery"
+                  sequence="80"
                   groups="employee_development_system.group_eds_employee"/>
 
         <menuitem id="menu_eds_level1"
@@ -193,24 +234,61 @@
                   action="action_eds_evaluation_level1"
                   sequence="10"
                   groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_my_feedback"
+                  name="My Training Feedback"
+                  parent="menu_eds_evaluations_root"
+                  action="action_eds_evaluation_level1_own"
+                  sequence="12"
+                  groups="employee_development_system.group_eds_employee"/>
+        <menuitem id="menu_eds_my_assessments"
+                  name="My Pre/Post Scores"
+                  parent="menu_eds_evaluations_root"
+                  action="action_eds_my_prepost_scores"
+                  sequence="15"
+                  groups="employee_development_system.group_eds_employee"/>
         <menuitem id="menu_eds_post_assessment"
-                  name="Assessment Scores (Level 2)"
+                  name="Training Assessments and Answers"
+                  parent="menu_eds_evaluations_root"
+                  action="action_eds_assessment"
+                  sequence="20"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_assessment_import"
+                  name="Export / Import Assessment Answers"
+                  parent="menu_eds_evaluations_root"
+                  action="action_eds_assessment_import"
+                  sequence="22"
+                  groups="employee_development_system.group_eds_officer"/>
+        <!-- Historical question records remain stored, but question entry is retired. -->
+        <record id="menu_eds_post_assessment" model="ir.ui.menu">
+            <field name="active" eval="False"/>
+        </record>
+        <record id="menu_eds_assessment_import" model="ir.ui.menu">
+            <field name="active" eval="False"/>
+        </record>
+        <menuitem id="menu_eds_level2_learning_gain"
+                  name="Learning Gain (Level 2)"
                   parent="menu_eds_evaluations_root"
                   action="action_eds_evaluation_level2"
-                  sequence="20"
-                  groups="employee_development_system.group_eds_trainer"/>
+                  sequence="25"
+                  groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_level3"
                   name="Behavior Application (Level 3)"
                   parent="menu_eds_evaluations_root"
                   action="action_eds_evaluation_level3"
                   sequence="30"
                   groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_my_team_reviews"
+                  name="My Assigned Behavior Reviews"
+                  parent="menu_eds_evaluations_root"
+                  action="action_eds_evaluation_level3_assigned"
+                  sequence="32"
+                  groups="base.group_user"/>
         <menuitem id="menu_eds_level4"
                   name="Business Results &amp; ROI (Level 4)"
                   parent="menu_eds_evaluations_root"
                   action="action_eds_evaluation_level4"
                   sequence="40"
-                  groups="employee_development_system.group_eds_officer"/>
+                  groups="employee_development_system.group_eds_admin"/>
         <menuitem id="menu_eds_certificates"
                   name="Issued Certificates"
                   parent="menu_eds_evaluations_root"
@@ -235,34 +313,22 @@
                   groups="employee_development_system.group_eds_employee"/>
 
         <menuitem id="menu_eds_sponsorship"
-                  name="Certification Sponsorship &amp; Bonds"
+                  name="Bonded Sponsorships"
                   parent="menu_eds_sponsorship_mgmt"
                   action="action_eds_sponsorship"
                   sequence="10"
-                  groups="employee_development_system.group_eds_employee"/>
-        <menuitem id="menu_eds_education_assistance"
-                  name="Staff Higher Education Assistance"
-                  parent="menu_eds_sponsorship_mgmt"
-                  action="action_eds_education_assistance"
-                  sequence="20"
                   groups="employee_development_system.group_eds_employee"/>
         <menuitem id="menu_eds_internship_applications"
                   name="Internship Applications"
                   parent="menu_eds_sponsorship_mgmt"
                   action="action_eds_internship_application"
                   sequence="30"
-                  groups="employee_development_system.group_eds_officer"/>
+                  groups="employee_development_system.group_eds_employee"/>
         <menuitem id="menu_eds_workplace_learning"
                   name="Workplace Learning &amp; Coaching"
                   parent="menu_eds_sponsorship_mgmt"
                   action="action_eds_workplace_assignment"
                   sequence="40"
-                  groups="employee_development_system.group_eds_employee"/>
-        <menuitem id="menu_eds_idp"
-                  name="Individual Development Plans (IDP)"
-                  parent="menu_eds_sponsorship_mgmt"
-                  action="action_eds_idp"
-                  sequence="50"
                   groups="employee_development_system.group_eds_employee"/>
         <menuitem id="menu_eds_assessment_centers"
                   name="Assessment Center Batches"
@@ -281,17 +347,17 @@
                   sequence="60"
                   groups="employee_development_system.group_eds_officer"/>
 
-        <menuitem id="menu_eds_report_tna"
-                  name="Bank-wide TNA Report"
-                  parent="menu_eds_reporting_root"
-                  action="action_eds_report_tna"
-                  sequence="10"
-                  groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_report_annual_plan"
                   name="Plan Execution &amp; Variance"
                   parent="menu_eds_reporting_root"
                   action="action_eds_report_annual_plan"
                   sequence="20"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_report_course_completion"
+                  name="Course Completion &amp; Sessions Report"
+                  parent="menu_eds_reporting_root"
+                  action="action_eds_report_course_completion"
+                  sequence="25"
                   groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_report_delivery"
                   name="Delivery &amp; Attendance"
@@ -300,22 +366,56 @@
                   sequence="30"
                   groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_report_eval"
-                  name="Consolidated L1-L4 Evaluation Impact"
+                  name="Learning Evaluation Summary"
                   parent="menu_eds_reporting_root"
                   action="action_eds_report_evaluation"
                   sequence="40"
+                  active="False"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_report_level1_generate"
+                  name="Generate Reaction Session Report"
+                  parent="menu_eds_reporting_root"
+                  action="action_eds_level1_question_report_wizard"
+                  sequence="41"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_report_level1_questions"
+                  name="Reaction Question Results"
+                  parent="menu_eds_reporting_root"
+                  action="action_eds_level1_question_report"
+                  sequence="42"
+                  active="False"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_report_level1_ratings"
+                  name="Vendor Reporting"
+                  parent="menu_eds_reporting_root"
+                  action="action_eds_vendor_rating_overview"
+                  sequence="43"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_report_hotel_ratings"
+                  name="Hotel Reporting"
+                  parent="menu_eds_reporting_root"
+                  action="action_eds_hotel_rating_overview"
+                  sequence="44"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_report_course_ratings"
+                  name="Course Reporting"
+                  parent="menu_eds_reporting_root"
+                  action="action_eds_course_rating_overview"
+                  sequence="45"
                   groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_report_transcript"
                   name="Employee Learning Transcripts"
                   parent="menu_eds_reporting_root"
                   action="action_eds_report_transcript"
                   sequence="50"
+                  active="False"
                   groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_integration_logs"
                   name="Integration Logs"
                   parent="menu_eds_reporting_root"
                   action="action_eds_integration_log"
                   sequence="60"
+                  active="False"
                   groups="employee_development_system.group_eds_admin"/>
 
 
@@ -331,9 +431,12 @@
         <menuitem id="menu_eds_settings"
                   name="Settings"
                   parent="menu_eds_configuration_root"
-                  action="action_eds_configuration"
+                  action="action_eds_configuration_open"
                   sequence="10"
-                  groups="employee_development_system.group_eds_officer"/>
+                  groups="employee_development_system.group_eds_admin"/>
+        <record id="menu_eds_settings" model="ir.ui.menu">
+            <field name="group_ids" eval="[(6, 0, [ref('employee_development_system.group_eds_admin')])]"/>
+        </record>
         <menuitem id="menu_eds_tna_priority_rules"
                   name="TNA Priority Rules"
                   parent="menu_eds_configuration_root"
@@ -347,16 +450,28 @@
                   sequence="30"
                   groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_instruments"
-                  name="Evaluation Questionnaires"
+                  name="Level 1 Reaction Questions"
                   parent="menu_eds_configuration_root"
                   action="action_eds_evaluation_instrument"
                   sequence="40"
                   groups="employee_development_system.group_eds_officer"/>
-        <menuitem id="menu_eds_trainers"
-                  name="Trainer Directory"
+        <menuitem id="menu_eds_level3_instruments"
+                  name="Level 3 Behavioral Questions"
                   parent="menu_eds_configuration_root"
-                  action="action_eds_trainer"
+                  action="action_eds_evaluation_level3_instrument"
+                  sequence="41"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_trainers"
+                  name="Internal ToT Trainers"
+                  parent="menu_eds_configuration_root"
+                  action="action_eds_internal_trainer"
                   sequence="50"
+                  groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_external_trainers"
+                  name="External Trainers"
+                  parent="menu_eds_configuration_root"
+                  action="action_eds_external_trainer"
+                  sequence="55"
                   groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_providers"
                   name="Training Providers"
@@ -365,10 +480,26 @@
                   sequence="60"
                   groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_provider_appraisals"
-                  name="Provider Appraisals (EDS-F-13)"
-                  parent="menu_eds_configuration_root"
+                  name="Provider Appraisals"
+                  parent="menu_eds_delivery"
                   action="action_eds_provider_performance_appraisal"
                   sequence="65"
+                  groups="employee_development_system.group_eds_officer"/>
+        <record id="action_eds_internal_venue" model="ir.actions.act_window">
+            <field name="name">Internal Venues</field>
+            <field name="res_model">eds.venue</field>
+            <field name="view_mode">list,form</field>
+            <field name="domain">[('venue_type', '=', 'internal_hall')]</field>
+            <field name="context">{'default_venue_type': 'internal_hall', 'default_location_scope': 'local'}</field>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">Register a Bunna Bank Internal Venue / Facility</p>
+            </field>
+        </record>
+        <menuitem id="menu_eds_internal_venues"
+                  name="Internal Venues"
+                  parent="menu_eds_configuration_root"
+                  action="action_eds_internal_venue"
+                  sequence="69"
                   groups="employee_development_system.group_eds_officer"/>
         <menuitem id="menu_eds_venues"
                   name="Training Venues"
@@ -382,6 +513,20 @@
                   action="action_eds_lms_routing"
                   sequence="80"
                   groups="employee_development_system.group_eds_admin"/>
+
+        <!-- Retain XML IDs and existing bookmarks while hiding duplicate routes. -->
+        <record id="menu_eds_dashboard" model="ir.ui.menu">
+            <field name="active" eval="False"/>
+        </record>
+        <record id="menu_eds_tna_consolidations" model="ir.ui.menu">
+            <field name="active" eval="False"/>
+        </record>
+        <record id="menu_eds_delivery_certificates" model="ir.ui.menu">
+            <field name="active" eval="False"/>
+        </record>
+        <record id="menu_eds_my_certificates_delivery" model="ir.ui.menu">
+            <field name="active" eval="False"/>
+        </record>
 
     </data>
 </odoo>

@@ -21,9 +21,9 @@ services:
       - '8069:8069'
       - '8072:8072'
     environment:
-      HOST: 10.1.11.53
-      USER: odoo19
-      PASSWORD: odoo19
+      HOST: db
+      USER: odoo
+      PASSWORD: odoo
     volumes:
       - odoo-web-data:/var/lib/odoo
       - ./config:/etc/odoo

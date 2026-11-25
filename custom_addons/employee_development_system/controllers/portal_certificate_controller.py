@@ -30,7 +30,7 @@ class PortalCertificateController(http.Controller):
         """Secure download endpoint for PDF or PNG certificate assets."""
         user = request.env.user
         cert = request.env['eds.certificate'].sudo().browse(cert_id)
-        if not cert.exists():
+        if not cert.exists() or cert.state != 'issued' or file_type not in ('pdf', 'image'):
             return request.not_found()
 
         # Security check: User must own the certificate or belong to EDS Officer/Manager/Admin/Executive group
@@ -40,21 +40,34 @@ class PortalCertificateController(http.Controller):
         is_admin = user.has_group('employee_development_system.group_eds_admin')
         is_executive = user.has_group('employee_development_system.group_eds_executive')
 
-        if not (is_owner or is_officer or is_manager or is_admin or is_executive):
+        same_company = cert.employee_id.company_id in user.company_ids
+        if not same_company or not (is_owner or is_officer or is_manager or is_admin or is_executive):
             raise AccessError(_("You are not authorized to download this certificate."))
 
         if file_type == 'image':
-            if not cert.certificate_image:
-                cert.generate_certificate_image()
-            data = base64.b64decode(cert.certificate_image)
+            try:
+                if not cert.certificate_image:
+                    cert.generate_certificate_image()
+                data = base64.b64decode(cert.certificate_image) if cert.certificate_image else b''
+            except Exception:
+                data = b''
             filename = cert.certificate_image_filename or f"{cert.code}.png"
             mimetype = 'image/png'
         else:
-            if not cert.file:
-                cert.generate_certificate_pdf()
-            data = base64.b64decode(cert.file) if cert.file else b''
+            try:
+                if not cert.file:
+                    cert.generate_certificate_pdf()
+                data = base64.b64decode(cert.file) if cert.file else b''
+            except Exception:
+                data = b''
             filename = cert.file_name or f"{cert.code}.pdf"
             mimetype = 'application/pdf'
+
+        if not data:
+            return request.make_response(
+                _('The certificate file is temporarily unavailable. Please contact L&D.'),
+                headers=[('Content-Type', 'text/plain; charset=utf-8')],
+                status=503)
 
         return request.make_response(
             data,

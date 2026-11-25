@@ -24,7 +24,10 @@ try:
                 if isinstance(data, dict):
                     model = data.get("model", "")
 
-            # Apply official Bunna Bank branding (#541718) to all Excel exports
+            if not model or not model.startswith("pbms."):
+                return
+
+            # Apply official Bunna Bank branding (#541718) strictly to PBMS Excel exports
             if hasattr(self, "worksheet"):
                 self.worksheet.set_tab_color('#541718')
                 self.worksheet.set_row(0, 26)

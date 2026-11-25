@@ -50,13 +50,13 @@
                             <field name="end_date"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_eds_notebook">
                         <page string="Partnership Scope &amp; Cooperation" name="scope">
                             <field name="scope_of_partnership" placeholder="Describe the educational, training, accreditation, or research cooperation areas..."/>
                         </page>
                         <page string="Signed MoU Attachment" name="attachment">
                             <group>
-                                <field name="mou_document" filename="mou_document_name"/>
+                                <field name="mou_document" filename="mou_document_name" options="{'accepted_file_extensions': '.pdf,image/*'}"/>
                                 <field name="mou_document_name" invisible="1"/>
                             </group>
                         </page>

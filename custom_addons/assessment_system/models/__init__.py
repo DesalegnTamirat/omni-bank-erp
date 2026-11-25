@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from . import db_performance_indexes
 from . import assessment_rules_config
 from . import cbis_competency
 from . import exam_question_bank
@@ -20,3 +21,4 @@ from . import assessment_criteria
 from . import applicant_assessment
 from . import interview_assessment
 from . import interview_rate_sheet
+from . import panel_invitation

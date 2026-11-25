@@ -1,0 +1,6 @@
+/* Hide duplicate inner group header checkboxes inside Assessment System list views */
+.o_assessment_list_view .o_pbms_group_checkbox,
+.o_list_renderer.o_assessment_list_view .o_pbms_group_checkbox,
+.o_assessment_list_view tr.o_group_header .o_pbms_group_checkbox {
+    display: none !important;
+}

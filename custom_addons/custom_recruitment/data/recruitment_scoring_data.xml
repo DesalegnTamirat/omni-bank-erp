@@ -21,12 +21,23 @@
             <field name="active">True</field>
         </record>
 
-        <!-- Cron: expire pending offers after 3 days (Section 11.2.2) -->
+        <!-- Cron: expire pending offers (FRS 11.2.2) -->
         <record id="cron_expire_pending_offers" model="ir.cron">
             <field name="name">Expire Pending Offer Letters (FRS 11.2.2)</field>
             <field name="model_id" ref="model_recruitment_offer_letter"/>
             <field name="state">code</field>
-            <field name="code">model._cron_expire_pending_offers</field>
+            <field name="code">model._cron_expire_pending_offers()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="active">True</field>
+        </record>
+
+        <!-- Cron: expire pending internal offers (FRS 11.2.2) -->
+        <record id="cron_expire_pending_internal_offers" model="ir.cron">
+            <field name="name">Expire Pending Internal Offers &amp; Auto-Escalate Reserve</field>
+            <field name="model_id" ref="model_new_internal_recruitment_selected_candidates"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_expire_pending_internal_offers()</field>
             <field name="interval_number">1</field>
             <field name="interval_type">days</field>
             <field name="active">True</field>

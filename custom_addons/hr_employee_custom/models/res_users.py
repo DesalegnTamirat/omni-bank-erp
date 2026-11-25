@@ -7,6 +7,10 @@ from odoo import models, fields, api, _
 from odoo import api, models, SUPERUSER_ID
 from odoo.exceptions import AccessDenied
 from odoo.modules.registry import Registry
+import logging
+from .employee_profile import _clean_b64
+
+_logger = logging.getLogger(__name__)
 
 class User(models.Model):
     _inherit = 'res.users'
@@ -16,6 +20,49 @@ class User(models.Model):
     @property
     def SELF_READABLE_FIELDS(self):
         return super().SELF_READABLE_FIELDS + ['vehicle']
+
+    def read(self, fields=None, load='_classic_read'):
+        records = super().read(fields=fields, load=load)
+        image_fields = {
+            'image_1920', 'image_1024', 'image_512', 'image_256', 'image_128',
+            'avatar_1920', 'avatar_1024', 'avatar_512', 'avatar_256', 'avatar_128'
+        }
+        requested_img_fields = [f for f in image_fields if not fields or f in fields]
+        if requested_img_fields and records:
+            user_ids = [r['id'] for r in records if isinstance(r, dict) and r.get('id')]
+            if user_ids:
+                try:
+                    with self.env.cr.savepoint(flush=False):
+                        self.env.cr.execute("""
+                            SELECT e.user_id, p.profile_picture 
+                            FROM employee_profile_photo p
+                            JOIN hr_employee e ON e.id = p.employee_id
+                            WHERE e.user_id = ANY(%s) 
+                              AND p.profile_picture IS NOT NULL 
+                              AND length(p.profile_picture) > 0
+                        """, (user_ids,))
+                        photos_by_user = {}
+                        for uid, pic_data in self.env.cr.fetchall():
+                            pic_b64 = _clean_b64(pic_data)
+                            if pic_b64:
+                                photos_by_user[uid] = pic_b64
+
+                        if photos_by_user:
+                            for u_dict in records:
+                                if not isinstance(u_dict, dict):
+                                    continue
+                                uid = u_dict.get('id')
+                                pic_b64 = photos_by_user.get(uid)
+                                if pic_b64:
+                                    for img_f in requested_img_fields:
+                                        if img_f in u_dict:
+                                            val = u_dict.get(img_f)
+                                            is_svg = isinstance(val, str) and (val.startswith(('PHN2', 'PD94')) or '<svg' in val[:60])
+                                            if not val or is_svg or img_f.startswith('avatar_') or not u_dict.get('image_1920'):
+                                                u_dict[img_f] = pic_b64
+                except Exception as e:
+                    _logger.warning("Error loading profile pictures in read() for users: %s", e)
+        return records
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -168,16 +215,27 @@ class Users(models.Model):
             'missing_contract': not bool(has_contract),
         }
 
+    @api.model
+    def _get_login_domain(self, login):
+        clean_login = (login or '').strip()
+        return [('login', '=ilike', clean_login)]
+
+    @api.model
+    def _get_login_order(self):
+        return 'active desc, id desc'
+
     def _login(self, credential, user_agent_env=None):
+        # Resolve username case-insensitively to canonical registered login
+        if isinstance(credential, dict) and credential.get('login'):
+            raw_login = credential['login'].strip()
+            matched_user = self.sudo().search([('login', '=ilike', raw_login)], order='active desc, id desc', limit=1)
+            if matched_user:
+                credential['login'] = matched_user.login
+
         try:
             return super()._login(credential, user_agent_env=user_agent_env)
         except AccessDenied:
-            login = credential.get('login', '')
-            self.env.cr.execute("SELECT id FROM res_users WHERE lower(login)=%s", (login.lower().strip(),))
-            res = self.env.cr.fetchone()
-            if res:
-                raise
-
+            login = credential.get('login', '') if isinstance(credential, dict) else ''
             Ldap = self.env['res.company.ldap'].sudo()
             for conf in Ldap._get_ldap_dicts():
                 entry = Ldap._authenticate(conf, login, credential.get('password'))
@@ -236,21 +294,81 @@ class Users(models.Model):
         if base_group and user_group and user_group not in base_group.implied_ids:
             base_group.sudo().write({'implied_ids': [(4, user_group.id)]})
 
+    role = fields.Selection(inverse='_inverse_role')
+
+    def _inverse_role(self):
+        group_admin = self.env.ref('base.group_system', raise_if_not_found=False)
+        group_user = self.env.ref('base.group_user', raise_if_not_found=False)
+        for user in self:
+            if not user.role:
+                continue
+            if user.role == 'group_system' and group_admin:
+                user.sudo().write({'group_ids': [(4, group_admin.id)]})
+            elif user.role == 'group_user' and group_user:
+                cmds = [(4, group_user.id)]
+                if group_admin and group_admin in user.group_ids:
+                    cmds.append((3, group_admin.id))
+                user.sudo().write({'group_ids': cmds})
+
+    @api.onchange('role')
+    def _onchange_role(self):
+        group_admin = self.env['res.groups'].new(origin=self.env.ref('base.group_system'))
+        group_user = self.env['res.groups'].new(origin=self.env.ref('base.group_user'))
+        for user in self:
+            if user.role:
+                groups = user.group_ids - (group_admin + group_user)
+                user.group_ids = groups + (group_admin if user.role == 'group_system' else group_user)
+                if not user.company_id:
+                    user.company_id = self.env.company
+                if not user.company_ids and user.company_id:
+                    user.company_ids = user.company_id
+
     @api.model_create_multi
     def create(self, vals_list):
+        default_company = self.env.company or self.env['res.company'].sudo().search([], limit=1)
+        for vals in vals_list:
+            if 'is_redirect_home' not in vals:
+                vals['is_redirect_home'] = True
+            if default_company:
+                if not vals.get('company_id'):
+                    vals['company_id'] = default_company.id
+                if not vals.get('company_ids') and vals.get('company_id'):
+                    vals['company_ids'] = [(4, vals['company_id'])]
         users = super().create(vals_list)
         user_group = self.env.ref('hr_employee_custom.group_hr_employee_user', raise_if_not_found=False)
-        if user_group:
-            for user in users:
-                if user.has_group('base.group_user') and not user.has_group('hr_employee_custom.group_hr_employee_user'):
-                    user.sudo().write({'group_ids': [(4, user_group.id)]})
+        for user in users:
+            if user.company_id and not user.company_ids:
+                user.sudo().write({'company_ids': [(4, user.company_id.id)]})
+            if user_group and user.has_group('base.group_user') and not user.has_group('hr_employee_custom.group_hr_employee_user'):
+                user.sudo().write({'group_ids': [(4, user_group.id)]})
         return users
 
     def write(self, vals):
         res = super().write(vals)
         user_group = self.env.ref('hr_employee_custom.group_hr_employee_user', raise_if_not_found=False)
-        if user_group and ('group_ids' in vals or 'groups_id' in vals):
-            for user in self:
+        for user in self:
+            if user.company_id and not user.company_ids:
+                user.sudo().write({'company_ids': [(4, user.company_id.id)]})
+            if user_group and ('group_ids' in vals or 'groups_id' in vals):
                 if user.has_group('base.group_user') and not user.has_group('hr_employee_custom.group_hr_employee_user'):
                     user.sudo().write({'group_ids': [(4, user_group.id)]})
         return res
+
+    def init(self):
+        super().init()
+        # ——Home menu ——
+        # Ensure users are redirected to Home menu instead of Apps upon module install or upgrade
+        self.env.cr.execute("""
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1 
+                    FROM information_schema.columns 
+                    WHERE table_name = 'res_users' AND column_name = 'is_redirect_home'
+                ) THEN
+                    UPDATE res_users
+                    SET is_redirect_home = TRUE
+                    WHERE (is_redirect_home IS NULL OR is_redirect_home = FALSE) AND action_id IS NULL;
+                END IF;
+            END $$;
+        """)

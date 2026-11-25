@@ -46,19 +46,20 @@ class HrEmployeeAttendanceCounters(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         employees = super().create(vals_list)
-        managers = employees.mapped('parent_id')
+        managers = (employees.mapped('parent_id') | employees.mapped('coach_id')).filtered(lambda m: m.user_id)
         if managers:
             managers.mapped('user_id')._sync_attendance_manager_groups()
         return employees
 
     def write(self, vals):
-        old_parents = self.mapped('parent_id')
+        sync_needed = any(k in vals for k in ('parent_id', 'coach_id', 'user_id', 'active'))
+        old_parents = (self.mapped('parent_id') | self.mapped('coach_id')).filtered(lambda m: m.user_id) if sync_needed else self.env['hr.employee']
         res = super().write(vals)
-        if 'parent_id' in vals or 'user_id' in vals:
-            new_parents = self.mapped('parent_id')
-            all_managers = (old_parents | new_parents)
-            all_managers.mapped('user_id')._sync_attendance_manager_groups()
-            self.mapped('user_id')._sync_attendance_manager_groups()
+        if sync_needed:
+            new_parents = (self.mapped('parent_id') | self.mapped('coach_id')).filtered(lambda m: m.user_id)
+            users_to_sync = (old_parents | new_parents).mapped('user_id') | self.mapped('user_id')
+            if users_to_sync:
+                users_to_sync._sync_attendance_manager_groups()
         return res
 
 

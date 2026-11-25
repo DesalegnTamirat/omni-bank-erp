@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ==============================================================
+         DEDICATED CANDIDATE INVITATION & SOURCING WIZARD
+    ============================================================== -->
+    <record id="view_succession_candidate_nomination_wizard_form" model="ir.ui.view">
+        <field name="name">succession.candidate.nomination.wizard.form</field>
+        <field name="model">succession.candidate.nomination.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Auto-Match Candidates - Recruitment Criteria">
+                <sheet>
+                    <!-- Target Critical Position selector -->
+                    <div class="oe_title mb-3">
+                        <label for="critical_position_id" string="Target Critical Position" class="fw-bold fs-5 text-dark"/>
+                        <div class="d-flex align-items-center gap-2">
+                            <field name="critical_position_id"
+                                   placeholder="Select an approved Critical Position to review &amp; invite candidates..."
+                                   options="{'no_create': True, 'no_open': True}"
+                                   class="fw-bold text-primary flex-grow-1"/>
+                            <button name="action_refresh_candidates" string="Re-Scan" type="object"
+                                    class="btn btn-outline-primary btn-sm" icon="fa-refresh"
+                                    invisible="not critical_position_id"/>
+                        </div>
+                    </div>
+
+                    <!-- Initial state when no Critical Position is selected -->
+                    <div class="alert alert-light border d-flex align-items-center mt-3" role="alert" invisible="critical_position_id">
+                        <i class="fa fa-hand-o-up fa-2x me-3 text-primary" title="Select"/>
+                        <div>
+                            <strong>Please select a Target Critical Position above</strong>
+                            <p class="mb-0 small text-muted">Choose an approved critical position to review candidate invitation statuses and dispatch invitations.</p>
+                        </div>
+                    </div>
+
+                    <div invisible="not critical_position_id">
+                        <field name="is_critical_pos_leadership" invisible="1"/>
+
+                        <!-- Search & Process Candidate Card -->
+                        <div class="card p-3 mb-3 bg-light border shadow-sm">
+                            <label for="search_employee_id" class="fw-bold text-primary mb-1">
+                                <i class="fa fa-search me-1"/>Search &amp; Evaluate Bank Employee
+                            </label>
+                            <div class="row align-items-center g-2">
+                                <div class="col-md-8 col-lg-9">
+                                    <field name="search_employee_id"
+                                           placeholder="Search any bank employee by name..."
+                                           options="{'no_create': True}"
+                                           context="{'succession_sudo_search': True, 'succession_employee_select': True}"
+                                           class="w-100"/>
+                                </div>
+                                <div class="col-md-4 col-lg-3 text-end">
+                                    <button name="action_send_single_invitation_searched"
+                                            string="Send Invitation"
+                                            type="object"
+                                            class="btn btn-primary w-100 fw-bold"
+                                            icon="fa-paper-plane"
+                                            invisible="not search_employee_id or not is_critical_pos_leadership"/>
+                                    <button name="action_send_single_invitation_searched"
+                                            string="Nominate Candidate"
+                                            type="object"
+                                            class="btn btn-success w-100 fw-bold"
+                                            icon="fa-user-plus"
+                                            invisible="not search_employee_id or is_critical_pos_leadership"/>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Professional Dual-Group Action Bar -->
+                        <div class="card p-2 mb-3 bg-body border shadow-sm">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <!-- Group 1: Core Workflow Actions -->
+                                <div class="d-flex gap-2 align-items-center flex-wrap">
+                                    <span class="text-uppercase small fw-bold text-muted me-1">Actions:</span>
+                                    <button name="action_send_invitations" string="Send Invitation"
+                                            type="object" class="btn btn-sm btn-primary fw-bold shadow-sm"
+                                            icon="fa-paper-plane"
+                                            invisible="not is_critical_pos_leadership"/>
+                                    <button name="action_nominate_selected" string="Nominate Selected Candidates"
+                                            type="object" class="btn btn-sm btn-success fw-bold shadow-sm"
+                                            icon="fa-user-plus"/>
+                                    
+                                    <div class="border-start mx-2 my-1" style="height: 24px; border-color: #dee2e6 !important;"/>
+                                    
+                                    <!-- Group 2: Table Selection Utilities -->
+                                    <span class="text-uppercase small fw-bold text-muted me-1">Select:</span>
+                                    <button name="action_select_all" string="Select All"
+                                            type="object" class="btn btn-sm btn-outline-secondary shadow-sm" icon="fa-check-square-o"/>
+                                    <button name="action_deselect_all" string="Deselect All"
+                                            type="object" class="btn btn-sm btn-outline-secondary shadow-sm" icon="fa-square-o"/>
+                                    <button name="action_select_accepted" string="Select All Accepted"
+                                            type="object" class="btn btn-sm btn-outline-success shadow-sm" icon="fa-check-square-o"
+                                            invisible="not is_critical_pos_leadership"/>
+                                </div>
+
+                                <!-- Group 3: Real-Time Metrics & Counters -->
+                                <div class="d-flex gap-2 align-items-center">
+                                    <span class="badge bg-success-subtle text-success border border-success px-2 py-1">
+                                        <i class="fa fa-check-circle me-1" title="Ready"/><field name="accepted_count" readonly="1"/> Ready to Nominate
+                                    </span>
+                                    <span class="badge bg-primary-subtle text-primary border border-primary px-2 py-1">
+                                        <i class="fa fa-users me-1" title="Candidates"/><field name="total_count" readonly="1"/> Total Candidates
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Candidates List -->
+                        <field name="line_ids">
+                            <list string="Eligible Candidates" default_order="service_in_company desc"
+                                  create="false" delete="false" edit="true" editable="bottom">
+                                <field name="is_director_level" column_invisible="1"/>
+                                <field name="already_nominated" column_invisible="1"/>
+                                <field name="is_selected" widget="boolean" nolabel="1" string=""/>
+                                <field name="employee_id" string="Name" class="fw-bold" readonly="1" force_save="1"/>
+                                <field name="invitation_id" column_invisible="1" force_save="1"/>
+                                <field name="grade_name" string="Grade" readonly="1" force_save="1"/>
+                                <field name="succession_track" string="Track" widget="badge"
+                                       decoration-warning="is_director_level"
+                                       decoration-success="not is_director_level"
+                                       readonly="1" force_save="1" optional="hide"/>
+                                <field name="job_title" string="Current Position" readonly="1" force_save="1"/>
+                                <field name="latest_pms_score" string="Latest PMS" readonly="1" force_save="1"/>
+                                <field name="category" string="Category" readonly="1" optional="hide" force_save="1"/>
+                                <field name="gender" string="Gender" readonly="1" optional="show" force_save="1"/>
+                                <field name="current_location" string="Location" readonly="1" optional="show" force_save="1"/>
+                                <field name="current_department" string="Department" readonly="1" optional="show" force_save="1"/>
+                                <field name="educational_qualification" string="Education" readonly="1" optional="show" force_save="1"/>
+                                <field name="service_in_company" string="Bank Service (Yrs)" readonly="1" force_save="1"/>
+                                <field name="total_experience" string="Total Exp (Yrs)" readonly="1" force_save="1"/>
+                                <field name="acceptance_end_date" string="Deadline" readonly="1" force_save="1"/>
+                                <field name="invitation_status" string="Status" widget="badge"
+                                       decoration-success="invitation_status == 'accepted'"
+                                       decoration-info="invitation_status == 'invited'"
+                                       decoration-danger="invitation_status == 'declined'"
+                                       decoration-warning="invitation_status == 'expired'"
+                                       decoration-primary="invitation_status in ('nominated', 'already_in_pipeline')"
+                                       decoration-muted="invitation_status in ('cancelled', 'none')"
+                                       readonly="1" force_save="1"/>
+                                <button name="action_nominate" type="object"
+                                        string="Nominate" class="btn btn-success btn-sm fw-bold" icon="fa-user-plus"
+                                        invisible="already_nominated or (is_director_level and invitation_status != 'accepted')"/>
+                                <button name="action_send_single_invite" type="object"
+                                        string="Send Invite" class="btn btn-outline-primary btn-sm" icon="fa-paper-plane"
+                                        invisible="not is_director_level or invitation_status not in ('none', 'declined', 'expired')"/>
+                            </list>
+                        </field>
+
+                        <!-- Empty state banner when no candidates exist -->
+                        <div class="alert alert-info d-flex align-items-center mt-3" role="alert" invisible="line_ids">
+                            <i class="fa fa-info-circle fa-2x me-3 text-info" title="Info"/>
+                            <div>
+                                <strong>No eligible candidates met the matching criteria for this position.</strong>
+                                <p class="mb-0 small text-muted">Use the search box above to evaluate any bank employee, or verify recruitment feeder positions on the job configuration.</p>
+                            </div>
+                        </div>
+                    </div>
+                </sheet>
+                <footer>
+                    <button string="Close" class="btn btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- Window Action: Open Candidate Nomination / Invitation Wizard -->
+    <record id="action_succession_candidate_nomination_wizard" model="ir.actions.act_window">
+        <field name="name">Auto-Match Candidates - Recruitment Criteria</field>
+        <field name="res_model">succession.candidate.nomination.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="context">{'dialog_size': 'extra-large', 'succession_sudo_search': True, 'succession_employee_select': True}</field>
+    </record>
+</odoo>

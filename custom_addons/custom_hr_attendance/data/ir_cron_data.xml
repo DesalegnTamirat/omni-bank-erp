@@ -60,6 +60,21 @@
             <field name="active" eval="True"/>
         </record>
 
+        <!--
+            Sync Manager & Coach Security Groups based on Hierarchy: runs every 6 hours.
+            Ensures any employee assigned as Manager, Coach, or Unit Manager automatically
+            receives the 'Manager' role to view/approve requests and access the Manager menu.
+        -->
+        <record id="ir_cron_sync_attendance_manager_groups" model="ir.cron">
+            <field name="name">Attendance: Sync Manager &amp; Coach Groups by Hierarchy</field>
+            <field name="model_id" ref="base.model_res_users"/>
+            <field name="state">code</field>
+            <field name="code">model.sync_all_attendance_managers()</field>
+            <field name="interval_number">6</field>
+            <field name="interval_type">hours</field>
+            <field name="active" eval="True"/>
+        </record>
+
         <!-- Deactivate redundant standard Odoo core crons -->
         <record id="hr_attendance.hr_attendance_check_out_cron" model="ir.cron">
             <field name="active" eval="False"/>

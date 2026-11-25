@@ -15,7 +15,9 @@
         <template id="report_tna_register">
             <t t-call="web.html_container">
                 <t t-foreach="docs" t-as="cycle">
-                    <t t-call="web.external_layout">
+                    <t t-set="eds_access_checked" t-value="cycle.check_access('read')"/>
+                    <t t-set="o" t-value="cycle"/>
+                    <t t-call="employee_development_system.report_eds_brand_layout">
                         <div class="page">
                             <div class="row">
                                 <div class="col-12">
@@ -26,7 +28,7 @@
                             <div class="row mt16 mb16">
                                 <div class="col-4"><strong>Cycle Start:</strong> <span t-field="cycle.start_date"/></div>
                                 <div class="col-4"><strong>Submission End:</strong> <span t-field="cycle.submission_end_date"/></div>
-                                <div class="col-4"><strong>Approval Deadline:</strong> <span t-field="cycle.approval_deadline"/></div>
+                                <div class="col-4"><strong>Submission Deadline:</strong> <span t-field="cycle.submission_end_date"/></div>
                             </div>
 
                             <t t-set="units" t-value="cycle.entry_ids.mapped('work_unit_id')"/>
@@ -50,7 +52,7 @@
                                         <t t-foreach="unit_entries.sorted(key=lambda e: e.priority_score, reverse=True)" t-as="entry">
                                             <tr>
                                                 <td t-esc="entry.name"/>
-                                                <td t-esc="entry.employee_id.name or ''"/>
+                                                <td t-esc="entry.employee_id.sudo().name or ''"/>
                                                 <td t-esc="entry.competency_id.name or ''"/>
                                                 <td t-esc="entry.source"/>
                                                 <td t-esc="entry.delivery_mode"/>
