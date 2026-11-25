@@ -333,6 +333,96 @@ def query_cbs_check_phone(env, phone_10digit):
     return False, f"Phone {phone_10digit} not verified in CBS.", diag
 
 
+def query_cbs_accounts_by_phone(env, phone_10digit):
+    """Query all Bunna Bank accounts linked to a phone number via
+    GET /api/v1/account-search?phoneNum=...
+    Returns: (accounts_list: list, diag: dict)
+    """
+    diag = {
+        "identifier": phone_10digit,
+        "endpoint": None,
+        "auth_ok": False,
+        "http_status": None,
+        "error": None,
+    }
+    if not phone_10digit:
+        diag["error"] = "No phone number supplied."
+        return [], diag
+
+    cbs_config = _get_cbs_credentials(env)
+    endpoint = cbs_config.get("endpoint") or "http://10.1.11.242:7001"
+    username = cbs_config.get("username") or "erp1.bunna"
+    password = cbs_config.get("password") or "Bib@ERp@admi"
+
+    base_url = endpoint
+    for suffix in ("/api/cbs/customer-details", "/customer", "/api"):
+        if base_url.endswith(suffix):
+            base_url = base_url[:-len(suffix)]
+            break
+    base_url = base_url.rstrip("/")
+    req_url = f"{base_url}/api/v1/account-search"
+    diag["endpoint"] = f"{req_url}?phoneNum={phone_10digit}"
+
+    token = _get_cbs_access_token(env, username, password, base_url)
+    if not token:
+        diag["error"] = f"CBS authentication failed or unreachable at {base_url}/api/auth/login"
+        return [], diag
+    diag["auth_ok"] = True
+
+    headers = {
+        "Accept": "application/json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "BunnaATS-FinacleConnector/1.0",
+    }
+
+    try:
+        resp = requests.get(req_url, headers=headers, params={"phoneNum": phone_10digit}, timeout=4.0)
+        if resp.status_code == 401:
+            token = _get_cbs_access_token(env, username, password, base_url, force_refresh=True)
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+                resp = requests.get(req_url, headers=headers, params={"phoneNum": phone_10digit}, timeout=4.0)
+
+        diag["http_status"] = resp.status_code
+        if resp.status_code == 200:
+            raw = resp.json() if resp.text else []
+            items = raw if isinstance(raw, list) else (raw.get("data") or raw.get("accounts") or [])
+            accounts = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                foracid = str(item.get("foracid") or item.get("accountNumber") or "").strip()
+                if not foracid:
+                    continue
+                frez = str(item.get("frezCode") or "").strip().upper()
+                cls_flg = str(item.get("acctClsFlg") or "").strip().upper()
+                if cls_flg == "Y":
+                    status_str = "Closed"
+                elif frez in ("D", "T", "F"):
+                    status_str = "Frozen"
+                else:
+                    status_str = "Active"
+                accounts.append({
+                    "account_number": foracid,
+                    "account_name": str(item.get("acctName") or "").strip(),
+                    "branch_name": str(item.get("branchName") or "BIB Main Branch").strip(),
+                    "sol_id": str(item.get("solId") or "").strip(),
+                    "account_type": str(item.get("schmCode") or item.get("schmType") or "Saving Account").strip(),
+                    "account_status": status_str,
+                    "open_date": str(item.get("acctOpnDate") or "").strip(),
+                })
+            return accounts, diag
+        elif resp.status_code == 403:
+            diag["error"] = f"Permission denied (HTTP 403) for user '{username}' on /api/v1/account-search."
+        else:
+            diag["error"] = f"HTTP {resp.status_code}"
+    except Exception as exc:
+        _logger.warning("CBS account-search error for %s: %s", phone_10digit, str(exc))
+        diag["error"] = str(exc)
+
+    return [], diag
+
+
 class AtsCandidateApiController(http.Controller):
     """External REST API to check if an employee/candidate has a Bunna Bank account
     by phone number or account number, returning detailed user info from Core Banking
@@ -502,7 +592,9 @@ class AtsCandidateApiController(http.Controller):
 
             # ── 4. QUERY LIVE CORE BANKING SYSTEM (FINACLE CBS API) ────────────────
             cbs_data = None
+            cbs_accounts = []
             cbs_phone_verified = False
+            cbs_account_search_forbidden = False
             cbs_attempts = []
 
             # 4a. If we have a 13-digit account number (foracid), query full customer details
@@ -513,21 +605,44 @@ class AtsCandidateApiController(http.Controller):
                     cbs_attempts.append(diag)
                     if success and data:
                         cbs_data = data
+                        cbs_accounts.append(data)
                 except Exception as cbs_err:
                     _logger.warning("CBS account query error: %s", cbs_err)
                     cbs_attempts.append({"identifier": clean_acct, "error": str(cbs_err)})
 
-            # 4b. If we have a phone number and no full CBS account details yet, check via /api/cbs/check-phone
+            # 4b. If we have a phone number and no full CBS account details yet:
+            #     1) Try GET /api/v1/account-search?phoneNum=09... to retrieve ALL accounts & branch details
+            #     2) Fallback to POST /api/cbs/check-phone to verify customer existence
             if not cbs_data and core9 and len(core9) == 9 and core9[0] in ('9', '7'):
                 phone_10 = f"0{core9}"
                 try:
-                    is_cust, _pmsg, pdiag = query_cbs_check_phone(request.env, phone_10)
-                    cbs_attempts.append(pdiag)
-                    if is_cust:
-                        cbs_phone_verified = True
-                except Exception as p_err:
-                    _logger.warning("CBS check-phone error: %s", p_err)
-                    cbs_attempts.append({"identifier": phone_10, "error": str(p_err)})
+                    found_accts, sdiag = query_cbs_accounts_by_phone(request.env, phone_10)
+                    cbs_attempts.append(sdiag)
+                    if sdiag.get("http_status") == 403:
+                        cbs_account_search_forbidden = True
+                    if found_accts:
+                        for acct in found_accts[:10]:
+                            ok_det, det_data, _m, d_diag = query_live_cbs_api(request.env, acct["account_number"])
+                            if ok_det and det_data:
+                                merged = dict(acct)
+                                merged.update({k: v for k, v in det_data.items() if v})
+                                cbs_accounts.append(merged)
+                            else:
+                                cbs_accounts.append(acct)
+                        cbs_data = cbs_accounts[0]
+                except Exception as s_err:
+                    _logger.warning("CBS account-search error: %s", s_err)
+                    cbs_attempts.append({"identifier": phone_10, "error": str(s_err)})
+
+                if not cbs_data:
+                    try:
+                        is_cust, _pmsg, pdiag = query_cbs_check_phone(request.env, phone_10)
+                        cbs_attempts.append(pdiag)
+                        if is_cust:
+                            cbs_phone_verified = True
+                    except Exception as p_err:
+                        _logger.warning("CBS check-phone error: %s", p_err)
+                        cbs_attempts.append({"identifier": phone_10, "error": str(p_err)})
 
             # ── 5. ASSEMBLE COMBINED RESPONSE ──────────────────────────────────────
             has_account = bool(
@@ -653,14 +768,22 @@ class AtsCandidateApiController(http.Controller):
                     "stage": applicant.stage_id.name if applicant.stage_id else "",
                 }
 
-            return self._json_response({
+            response_payload = {
                 "status": "success",
                 "has_bunna_account": True,
                 "account_status": bank_info["account_status"],
                 "message": "Bunna Bank Account verified successfully.",
                 "bunna_bank_account": bank_info,
+                "accounts": cbs_accounts,
                 "user_details": user_profile,
-            }, status=200)
+            }
+            if cbs_account_search_forbidden and not cbs_accounts:
+                response_payload["cbs_note"] = (
+                    "Phone confirmed in Finacle CBS (/api/cbs/check-phone), but listing all account numbers, "
+                    "holder name, and branch by phone requires granting 'erp1.bunna' permission on "
+                    "GET /api/v1/account-search in the CBS Gateway (10.1.11.242:7001)."
+                )
+            return self._json_response(response_payload, status=200)
 
         except Exception as exc:
             _logger.exception("Unexpected error in candidate lookup API: %s", str(exc))
