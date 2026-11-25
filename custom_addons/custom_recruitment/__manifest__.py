@@ -45,7 +45,7 @@ Employee/Job/Applicant extensions that are not recruitment-specific
 hr_new_department_info_job). Moving them here would create a circular module
 dependency, so they were intentionally left in place.
     """,
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'category': 'Human Resources',
     'author': 'Natnael',
     'license': 'LGPL-3',

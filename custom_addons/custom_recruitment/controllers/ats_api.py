@@ -1,0 +1,531 @@
+# -*- coding: utf-8 -*-
+import json
+import logging
+import re
+import time
+import requests
+from odoo import http, fields
+from odoo.http import request
+
+_logger = logging.getLogger(__name__)
+
+DEFAULT_API_SECRET_KEY = "Bunna_ATS_Secret_2026"
+DEFAULT_ONBOARDING_URL = "https://onboardingportal.bunnabanksc.com/"
+
+# In-memory JWT token cache
+_CBS_TOKEN_CACHE = {
+    "token": None,
+    "expires_at": 0,
+}
+
+
+def _get_cbs_credentials(env):
+    """Retrieve Core Banking System (Finacle CBS) credentials safely from cbs_integration or parameters."""
+    config = {
+        "username": "erp1.bunna",
+        "password": "Bib@ERp@admi",
+        "endpoint": "http://10.1.11.242:7001",
+        "environment": "CBS",
+        "status": "true",
+    }
+    
+    # 1. Try querying cbs_integration with savepoint to prevent transaction aborts
+    try:
+        with env.cr.savepoint():
+            env.cr.execute(
+                """
+                SELECT username, cbs_decode(password), endpoint, environment, status
+                FROM cbs_integration
+                WHERE (status IS NULL OR status = 'true' OR status = 'active')
+                  AND UPPER(TRIM(environment)) IN ('CBS', 'UAT')
+                LIMIT 1
+                """
+            )
+            row = env.cr.fetchone()
+            if row:
+                config["username"] = str(row[0] or "").strip() or config["username"]
+                config["password"] = str(row[1] or "").strip() or config["password"]
+                raw_endpoint = str(row[2] or "").strip()
+                if raw_endpoint:
+                    config["endpoint"] = raw_endpoint.rstrip("/")
+                config["environment"] = str(row[3] or "CBS").strip()
+                config["status"] = str(row[4] or "true").strip()
+    except Exception as e:
+        _logger.info("Could not fetch decoded password from cbs_integration: %s", e)
+        try:
+            with env.cr.savepoint():
+                env.cr.execute(
+                    """
+                    SELECT username, password, endpoint, environment, status
+                    FROM cbs_integration
+                    WHERE (status IS NULL OR status = 'true' OR status = 'active')
+                      AND UPPER(TRIM(environment)) IN ('CBS', 'UAT')
+                    LIMIT 1
+                    """
+                )
+                row = env.cr.fetchone()
+                if row:
+                    config["username"] = str(row[0] or "").strip() or config["username"]
+                    config["password"] = str(row[1] or "").strip() or config["password"]
+                    raw_endpoint = str(row[2] or "").strip()
+                    if raw_endpoint:
+                        config["endpoint"] = raw_endpoint.rstrip("/")
+                    config["environment"] = str(row[3] or "CBS").strip()
+                    config["status"] = str(row[4] or "true").strip()
+        except Exception as exc:
+            _logger.info("cbs_integration table query fallback: %s", exc)
+
+    # 2. System parameters fallback
+    try:
+        params = env["ir.config_parameter"].sudo()
+        p_user = params.get_param("bunna_helpdesk.cbs_username") or params.get_param("cbs.username")
+        p_pass = params.get_param("bunna_helpdesk.cbs_password") or params.get_param("cbs.password")
+        p_end = params.get_param("bunna_helpdesk.cbs_endpoint") or params.get_param("cbs.endpoint")
+        if p_user: config["username"] = p_user.strip()
+        if p_pass: config["password"] = p_pass.strip()
+        if p_end: config["endpoint"] = p_end.strip().rstrip("/")
+    except Exception:
+        pass
+
+    return config
+
+
+def _get_cbs_access_token(env, username, password, base_url, force_refresh=False):
+    """Authenticate with Bunna Bank CBS Gateway and cache JWT Bearer token."""
+    global _CBS_TOKEN_CACHE
+    now = time.time()
+
+    if not force_refresh and _CBS_TOKEN_CACHE.get("token") and _CBS_TOKEN_CACHE.get("expires_at", 0) > (now + 60):
+        return _CBS_TOKEN_CACHE["token"]
+
+    if not username or not password:
+        return None
+
+    login_url = f"{base_url}/api/auth/login"
+    try:
+        resp = requests.post(
+            login_url,
+            params={"username": username, "password": password},
+            headers={"Accept": "application/json", "User-Agent": "BunnaATS-FinacleConnector/1.0"},
+            timeout=3.0,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            token = data.get("accessToken") or data.get("token") or data.get("jwt")
+            if token:
+                _CBS_TOKEN_CACHE["token"] = token
+                _CBS_TOKEN_CACHE["expires_at"] = now + 3000
+                _logger.info("Authenticated with Bunna Bank CBS Gateway successfully.")
+                return token
+        _logger.warning("CBS auth response status: %s", resp.status_code)
+    except Exception as exc:
+        _logger.warning("CBS login connection: %s", str(exc))
+
+    return None
+
+
+def _parse_cbs_customer_response(raw_data, query_identifier=None):
+    """Map raw Finacle CBS customer details response into standardized dictionary."""
+    if not raw_data:
+        return None
+
+    if isinstance(raw_data, list):
+        data = raw_data[0] if raw_data else {}
+    elif isinstance(raw_data, dict):
+        data = (
+            raw_data.get("data")
+            or raw_data.get("DATA")
+            or raw_data.get("customer")
+            or raw_data.get("CUSTOMER")
+            or raw_data
+        )
+        if isinstance(data, list):
+            data = data[0] if data else {}
+    else:
+        return None
+
+    if not isinstance(data, dict):
+        return None
+
+    def get_val(keys, default=None):
+        for k in keys:
+            if k in data and data[k] is not None:
+                return data[k]
+            k_lower = k.lower()
+            if k_lower in data and data[k_lower] is not None:
+                return data[k_lower]
+        return default
+
+    account_no = get_val(["ACCOUNT_NUMBER", "account_number", "accountNumber", "accountNo", "foracid", "acctNo"])
+    name = get_val(["NAME", "name", "customer_name", "customerName", "custName", "account_name"])
+    cif = get_val(["CIF_NUMBER", "cif_number", "cif", "cifNumber", "cifId"])
+    fayda = get_val(["FAYDA_NUMBER", "fayda_number", "faydaNumber", "nationalId", "national_id"])
+    phone = get_val(["PHONE", "phone", "phoneNumber", "mobile", "mobileNumber"])
+    branch_name = get_val(["BRANCH_NAME", "branch_name", "branchName", "branch", "solDesc"], "BIB Main Branch")
+    sol_id = get_val(["SOL_ID", "sol_id", "solId"], "")
+    account_type = get_val(["ACCOUNT_TYPE", "account_type", "accountType", "schmType", "schmCode"], "Saving Account")
+
+    raw_status = str(get_val(["ACCOUNT_STATUS", "account_status", "status"], "A")).strip().upper()
+    if raw_status in ("A", "ACTIVE", "OPEN", "O"):
+        account_status = "Active"
+    elif raw_status in ("D", "DORMANT"):
+        account_status = "Dormant"
+    elif raw_status in ("I", "INACTIVE", "F", "FROZEN", "BLOCKED", "T", "TOTAL_FREEZE"):
+        account_status = "Frozen"
+    elif raw_status in ("C", "CLOSED"):
+        account_status = "Closed"
+    else:
+        account_status = "Active"
+
+    return {
+        "account_number": str(account_no).strip() if account_no else "",
+        "account_name": str(name).strip() if name else "",
+        "cif_number": str(cif).strip() if cif else "",
+        "fayda_number": str(fayda).strip() if fayda else "",
+        "phone": str(phone).strip() if phone else "",
+        "branch_name": str(branch_name).strip() if branch_name else "BIB Main Branch",
+        "sol_id": str(sol_id).strip() if sol_id else "",
+        "account_type": str(account_type).strip() if account_type else "Saving Account",
+        "account_status": account_status,
+        "district_name": str(get_val(["DISTRICT_NAME", "district_name"], "")).strip(),
+        "customer_segment": str(get_val(["CUSTOMER_SEGMENT", "customer_segment"], "Retail")).strip(),
+    }
+
+
+def query_live_cbs_api(env, identifier):
+    """Query Finacle Core Banking System API by account number or phone number.
+    Returns: (success: bool, customer_dict: dict or None, message: str)
+    """
+    if not identifier:
+        return False, None, "No identifier supplied."
+
+    q = str(identifier).strip()
+    cbs_config = _get_cbs_credentials(env)
+    endpoint = cbs_config.get("endpoint") or "http://10.1.11.242:7001"
+    username = cbs_config.get("username") or "erp1.bunna"
+    password = cbs_config.get("password") or "Bib@ERp@admi"
+
+    base_url = endpoint
+    for suffix in ("/api/cbs/customer-details", "/customer", "/api"):
+        if base_url.endswith(suffix):
+            base_url = base_url[:-len(suffix)]
+            break
+    base_url = base_url.rstrip("/")
+
+    token = _get_cbs_access_token(env, username, password, base_url)
+    if not token:
+        return False, None, "CBS authentication offline."
+
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "BunnaATS-FinacleConnector/1.0",
+    }
+
+    try:
+        req_url = f"{base_url}/api/cbs/customer-details/{q}"
+        resp = requests.get(req_url, headers=headers, timeout=3.0)
+        if resp.status_code == 401:
+            token = _get_cbs_access_token(env, username, password, base_url, force_refresh=True)
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+                resp = requests.get(req_url, headers=headers, timeout=3.0)
+
+        if resp.status_code == 200:
+            parsed = _parse_cbs_customer_response(resp.json(), q)
+            if parsed and (parsed.get("account_number") or parsed.get("account_name")):
+                return True, parsed, "Customer account details found in Finacle CBS."
+        elif resp.status_code == 404:
+            return False, None, f"Account {q} not found in CBS."
+    except Exception as exc:
+        _logger.warning("CBS query error for %s: %s", q, str(exc))
+
+    return False, None, f"No CBS account found for {q}."
+
+
+class AtsCandidateApiController(http.Controller):
+    """External REST API to check if an employee/candidate has a Bunna Bank account
+    by phone number or account number, returning detailed user info from Core Banking
+    and Odoo onboarding/candidate profile.
+    """
+
+    def _json_response(self, data, status=200):
+        headers = [
+            ("Content-Type", "application/json; charset=utf-8"),
+            ("Access-Control-Allow-Origin", "*"),
+            ("Access-Control-Allow-Methods", "GET, POST, OPTIONS"),
+            ("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-KEY, X-Requested-With"),
+        ]
+        return request.make_response(
+            json.dumps(data, default=str),
+            headers=headers,
+            status=status,
+        )
+
+    def _extract_phone_core(self, raw_phone):
+        if not raw_phone:
+            return "", []
+        digits = re.sub(r'\D', '', str(raw_phone).strip())
+        core9 = digits[-9:] if len(digits) >= 9 else digits
+        variants = set()
+        if raw_phone: variants.add(str(raw_phone).strip())
+        if digits: variants.add(digits)
+        if core9:
+            variants.add(core9)
+            variants.add(f"0{core9}")
+            variants.add(f"+251{core9}")
+            variants.add(f"251{core9}")
+        return core9, list(variants)
+
+    def _verify_api_key(self):
+        auth_header = request.httprequest.headers.get("X-API-KEY", "").strip()
+        if not auth_header:
+            auth_header = request.httprequest.headers.get("Authorization", "").strip()
+            if auth_header.lower().startswith("bearer "):
+                auth_header = auth_header[7:].strip()
+        if not auth_header:
+            auth_header = request.params.get("api_key", "").strip()
+
+        configured_key = DEFAULT_API_SECRET_KEY
+        try:
+            configured_key = request.env['ir.config_parameter'].sudo().get_param(
+                'ats.api_secret_key', DEFAULT_API_SECRET_KEY
+            )
+        except Exception:
+            pass
+        return auth_header == configured_key
+
+    @http.route(
+        '/api/v1/ats/candidate/lookup',
+        type='http',
+        auth='public',
+        methods=['GET', 'POST', 'OPTIONS'],
+        csrf=False,
+        cors='*',
+    )
+    def lookup_candidate(self, **kwargs):
+        try:
+            # Handle CORS preflight
+            if request.httprequest.method == 'OPTIONS':
+                return self._json_response({'status': 'ok'}, status=200)
+
+            # 1. API key authentication
+            if not self._verify_api_key():
+                return self._json_response({
+                    "status": "error",
+                    "message": "Unauthorized. Missing or invalid X-API-KEY."
+                }, status=401)
+
+            # 2. Extract inputs
+            phone = kwargs.get('phone', '').strip()
+            account_number = kwargs.get('account_number', '').strip()
+            query = kwargs.get('query', '').strip()
+
+            if request.httprequest.is_json:
+                try:
+                    body = request.get_json_data() or {}
+                    phone = body.get('phone', phone)
+                    account_number = body.get('account_number', account_number)
+                    query = body.get('query', query)
+                except Exception:
+                    pass
+
+            if query and not phone and not account_number:
+                cleaned_q = re.sub(r'[\s\-]', '', query)
+                if cleaned_q.startswith(('09', '07', '+251', '251')) or (len(cleaned_q) == 9 and cleaned_q[0] in ('9', '7')):
+                    phone = query
+                else:
+                    account_number = query
+
+            if not phone and not account_number:
+                return self._json_response({
+                    "status": "error",
+                    "message": "Please provide either 'phone' or 'account_number' to search."
+                }, status=400)
+
+            core9, phone_variants = self._extract_phone_core(phone)
+
+            # ── 3. SEARCH ODOO CANDIDATE PROFILE & ONBOARDING DATA ────────────────
+            candidate = False
+            employee = False
+            applicant = False
+            known_account_number = account_number
+
+            # Check candidate.profile safely
+            try:
+                Candidate = request.env['candidate.profile'].sudo().with_context(active_test=False)
+                if known_account_number:
+                    candidate = Candidate.search([('bunna_account_number', '=', known_account_number)], limit=1)
+                if not candidate and core9:
+                    cand_domain = [
+                        '|', '|',
+                        ('phone', 'ilike', core9),
+                        ('alternative_mobile', 'ilike', core9),
+                        ('bunna_account_phone', 'ilike', core9),
+                    ]
+                    candidate = Candidate.search(cand_domain, limit=1)
+
+                if candidate and candidate.bunna_account_number and not known_account_number:
+                    known_account_number = candidate.bunna_account_number
+            except Exception as e:
+                _logger.info("candidate.profile search: %s", e)
+
+            # Check hr.employee safely
+            try:
+                Employee = request.env['hr.employee'].sudo().with_context(active_test=False)
+                if core9:
+                    emp_fields = ['mobile_phone', 'work_phone', 'phone_num', 'personal_phone']
+                    emp_domain = []
+                    for f in emp_fields:
+                        if f in Employee._fields:
+                            emp_domain.append((f, 'ilike', core9))
+                    if emp_domain:
+                        if len(emp_domain) > 1:
+                            emp_domain = ['|'] * (len(emp_domain) - 1) + emp_domain
+                        employee = Employee.search(emp_domain, limit=1)
+            except Exception as e:
+                _logger.info("hr.employee search: %s", e)
+
+            # Check hr.applicant safely
+            try:
+                Applicant = request.env['hr.applicant'].sudo().with_context(active_test=False)
+                if not candidate and core9:
+                    applicant = Applicant.search([
+                        '|', ('partner_phone', 'ilike', core9), ('bunna_account_phone', 'ilike', core9)
+                    ], limit=1)
+                    if applicant and applicant.bunna_account_number and not known_account_number:
+                        known_account_number = applicant.bunna_account_number
+            except Exception as e:
+                _logger.info("hr.applicant search: %s", e)
+
+            # ── 4. QUERY LIVE CORE BANKING SYSTEM (FINACLE CBS API) ────────────────
+            cbs_data = None
+            cbs_identifiers = []
+            if known_account_number:
+                cbs_identifiers.append(known_account_number)
+            if phone:
+                cbs_identifiers.extend([phone, f"251{core9}", f"0{core9}", core9])
+
+            for ident in cbs_identifiers:
+                if not ident: continue
+                clean_ident = re.sub(r'[\s\-]', '', str(ident))
+                try:
+                    success, data, _msg = query_live_cbs_api(request.env, clean_ident)
+                    if success and data:
+                        cbs_data = data
+                        break
+                except Exception as cbs_err:
+                    _logger.warning("CBS query error: %s", cbs_err)
+
+            # ── 5. ASSEMBLE COMBINED RESPONSE ──────────────────────────────────────
+            has_account = bool(cbs_data or (candidate and candidate.has_bunna_account) or (applicant and applicant.bunna_account_number))
+
+            # Case: No Bunna Bank Account
+            if not has_account:
+                return self._json_response({
+                    "status": "success",
+                    "has_bunna_account": False,
+                    "account_status": "No Bunna Account",
+                    "message": f"The phone number '{phone or account_number}' does not have an active Bunna Bank account.",
+                    "onboarding_action": {
+                        "action_required": "Please open a Bunna Bank account first to complete onboarding.",
+                        "onboarding_portal_url": DEFAULT_ONBOARDING_URL,
+                    },
+                    "registered_in_odoo": bool(candidate or employee or applicant),
+                    "odoo_info": {
+                        "full_name": (candidate.name if candidate else (employee.name if employee else (applicant.partner_name if applicant else ""))),
+                        "email": (candidate.email if candidate else (employee.work_email if employee else (applicant.email_from if applicant else ""))),
+                        "phone": phone,
+                    } if (candidate or employee or applicant) else None
+                }, status=200)
+
+            # Case: Has Bunna Bank Account
+            bank_info = {
+                "account_number": (cbs_data.get("account_number") if cbs_data else False) or known_account_number or (candidate.bunna_account_number if candidate else ""),
+                "account_name": (cbs_data.get("account_name") if cbs_data else False) or (candidate.bunna_account_name if candidate else (employee.name if employee else "")),
+                "account_type": (cbs_data.get("account_type") if cbs_data else "Saving Account"),
+                "account_status": (cbs_data.get("account_status") if cbs_data else "Active"),
+                "branch_name": (cbs_data.get("branch_name") if cbs_data else False) or (candidate.bunna_branch_name if candidate else "BIB Main Branch"),
+                "cif_number": (cbs_data.get("cif_number") if cbs_data else "") or "",
+                "fayda_national_id": (cbs_data.get("fayda_number") if cbs_data else "") or (candidate.national_id if candidate else ""),
+                "phone_on_account": (cbs_data.get("phone") if cbs_data else "") or phone,
+                "district": (cbs_data.get("district_name") if cbs_data else "") or "",
+                "verified_via": "Core Banking System (Finacle API)" if cbs_data else "Odoo ATS Verified Snapshot",
+            }
+
+            user_profile = None
+            if candidate:
+                education_list = []
+                for edu in candidate.education_ids:
+                    education_list.append({
+                        "institution": edu.institution or edu.university_name or "",
+                        "qualification": edu.qualification_name or (edu.qualification.qualification if edu.qualification else ""),
+                        "field_of_study": edu.field_of_study or "",
+                        "gpa": edu.gpa or "",
+                        "graduation_year": edu.graduation_year or "",
+                    })
+
+                experience_list = []
+                for exp in candidate.experience_ids:
+                    experience_list.append({
+                        "company": exp.company_name or (exp.company.name if exp.company else ""),
+                        "position": exp.position_title or (exp.position.name if exp.position else ""),
+                        "start_date": str(exp.start_date) if exp.start_date else "",
+                        "end_date": str(exp.end_date) if exp.end_date else ("Present" if exp.is_current else ""),
+                        "is_banking": exp.is_banking_experience,
+                    })
+
+                user_profile = {
+                    "source": "ats_candidate_profile",
+                    "full_name": candidate.name,
+                    "first_name": candidate.first_name,
+                    "father_name": candidate.father_name,
+                    "gender": candidate.gender,
+                    "dob": str(candidate.dob or candidate.birth_date or ""),
+                    "age": candidate.age,
+                    "email": candidate.email,
+                    "phone": candidate.phone,
+                    "address": {
+                        "region": candidate.region,
+                        "sub_city": candidate.sub_city,
+                        "woreda": candidate.woreda,
+                        "kebele": candidate.kebele,
+                    },
+                    "educations": education_list,
+                    "experiences": experience_list,
+                }
+            elif employee:
+                user_profile = {
+                    "source": "internal_employee_master",
+                    "full_name": employee.name,
+                    "work_email": employee.work_email,
+                    "phone": employee.mobile_phone or employee.work_phone,
+                    "job_title": employee.job_title or (employee.job_id.name if employee.job_id else ""),
+                    "department": employee.department_id.name if employee.department_id else "",
+                }
+            elif applicant:
+                user_profile = {
+                    "source": "job_application",
+                    "full_name": applicant.partner_name,
+                    "email": applicant.email_from,
+                    "phone": applicant.partner_phone,
+                    "job_applied": applicant.job_id.name if applicant.job_id else "",
+                    "stage": applicant.stage_id.name if applicant.stage_id else "",
+                }
+
+            return self._json_response({
+                "status": "success",
+                "has_bunna_account": True,
+                "account_status": bank_info["account_status"],
+                "message": "Bunna Bank Account verified successfully.",
+                "bunna_bank_account": bank_info,
+                "user_details": user_profile,
+            }, status=200)
+
+        except Exception as exc:
+            _logger.exception("Unexpected error in candidate lookup API: %s", str(exc))
+            return self._json_response({
+                "status": "error",
+                "message": f"Server processing error: {str(exc)}"
+            }, status=500)

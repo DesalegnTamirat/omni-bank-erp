@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import api, fields, models, _
-from odoo.osv import expression
+from odoo.fields import Domain
 
 
 _EDS_SELECTOR_DOMAIN_FIELDS = frozenset({
@@ -213,7 +213,7 @@ class HrEmployeeEds(models.Model):
         requested_domain = list(domain or [])
         if requested_domain:
             try:
-                requested_domain = expression.normalize_domain(requested_domain)
+                requested_domain = Domain(requested_domain)
             except (TypeError, ValueError):
                 return super().name_search(
                     name=name, domain=domain, operator=operator, limit=limit, **kwargs)
@@ -230,7 +230,7 @@ class HrEmployeeEds(models.Model):
         managed_domain = (
             [] if (has_id_in or self.env.user.has_group('employee_development_system.group_eds_officer'))
             else self.env['eds.hr.compat'].get_managed_employee_read_domain())
-        employee_domain = expression.AND([
+        employee_domain = Domain.AND([
             [('active', '=', True)], requested_domain, managed_domain,
             [('name', operator, name)] if name else [],
         ])
@@ -268,7 +268,7 @@ class HrEmployeeEds(models.Model):
         clean_domain = list(domain or [])
         if clean_domain:
             try:
-                clean_domain = expression.normalize_domain(clean_domain)
+                clean_domain = Domain(clean_domain)
             except (TypeError, ValueError):
                 return super().web_search_read(
                     domain=domain, specification=specification, offset=offset,
@@ -284,7 +284,7 @@ class HrEmployeeEds(models.Model):
         managed_domain = (
             [] if (has_id_in or self.env.user.has_group('employee_development_system.group_eds_officer'))
             else self.env['eds.hr.compat'].get_managed_employee_read_domain())
-        full_domain = expression.AND([[('active', '=', True)], clean_domain, managed_domain])
+        full_domain = Domain.AND([[('active', '=', True)], clean_domain, managed_domain])
         requested_fields = set(specification or {})
         if requested_fields.issubset(_EDS_SELECTOR_READ_FIELDS):
             return self.sudo().web_search_read(
@@ -311,7 +311,7 @@ class HrEmployeeEds(models.Model):
         clean_domain = list(domain or [])
         if clean_domain:
             try:
-                clean_domain = expression.normalize_domain(clean_domain)
+                clean_domain = Domain(clean_domain)
             except (TypeError, ValueError):
                 return super().search_read(
                     domain=domain, fields=fields, offset=offset, limit=limit, order=order)
@@ -325,7 +325,7 @@ class HrEmployeeEds(models.Model):
         managed_domain = (
             [] if (has_id_in or self.env.user.has_group('employee_development_system.group_eds_officer'))
             else self.env['eds.hr.compat'].get_managed_employee_read_domain())
-        full_domain = expression.AND([[('active', '=', True)], clean_domain, managed_domain])
+        full_domain = Domain.AND([[('active', '=', True)], clean_domain, managed_domain])
         requested_fields = set(fields or [])
         if requested_fields and requested_fields.issubset(_EDS_SELECTOR_READ_FIELDS):
             return self.sudo().search_read(
