@@ -194,10 +194,19 @@ def _parse_cbs_customer_response(raw_data, query_identifier=None):
 
 def query_live_cbs_api(env, identifier):
     """Query Finacle Core Banking System API by account number or phone number.
-    Returns: (success: bool, customer_dict: dict or None, message: str)
+    Returns: (success: bool, customer_dict: dict or None, message: str, diag: dict)
     """
+    diag = {
+        "identifier": identifier,
+        "endpoint": None,
+        "auth_ok": False,
+        "http_status": None,
+        "error": None,
+        "raw_preview": None,
+    }
     if not identifier:
-        return False, None, "No identifier supplied."
+        diag["error"] = "No identifier supplied."
+        return False, None, "No identifier supplied.", diag
 
     q = str(identifier).strip()
     cbs_config = _get_cbs_credentials(env)
@@ -211,10 +220,13 @@ def query_live_cbs_api(env, identifier):
             base_url = base_url[:-len(suffix)]
             break
     base_url = base_url.rstrip("/")
+    diag["endpoint"] = f"{base_url}/api/cbs/customer-details/{q}"
 
     token = _get_cbs_access_token(env, username, password, base_url)
     if not token:
-        return False, None, "CBS authentication offline."
+        diag["error"] = f"CBS authentication failed or unreachable at {base_url}/api/auth/login (user={username})"
+        return False, None, "CBS authentication offline.", diag
+    diag["auth_ok"] = True
 
     headers = {
         "Accept": "application/json",
@@ -232,16 +244,25 @@ def query_live_cbs_api(env, identifier):
                 headers["Authorization"] = f"Bearer {token}"
                 resp = requests.get(req_url, headers=headers, timeout=3.0)
 
+        diag["http_status"] = resp.status_code
+        diag["raw_preview"] = (resp.text or "")[:300]
+
         if resp.status_code == 200:
-            parsed = _parse_cbs_customer_response(resp.json(), q)
-            if parsed and (parsed.get("account_number") or parsed.get("account_name")):
-                return True, parsed, "Customer account details found in Finacle CBS."
+            raw_json = resp.json()
+            parsed = _parse_cbs_customer_response(raw_json, q)
+            if parsed and (parsed.get("account_number") or parsed.get("account_name") or parsed.get("cif_number")):
+                return True, parsed, "Customer account details found in Finacle CBS.", diag
+            diag["error"] = "HTTP 200 returned, but response did not contain recognizable account_number/account_name fields."
         elif resp.status_code == 404:
-            return False, None, f"Account {q} not found in CBS."
+            diag["error"] = f"Finacle CBS returned 404 for {q}"
+            return False, None, f"Account {q} not found in CBS.", diag
+        else:
+            diag["error"] = f"Finacle CBS returned HTTP {resp.status_code}"
     except Exception as exc:
         _logger.warning("CBS query error for %s: %s", q, str(exc))
+        diag["error"] = str(exc)
 
-    return False, None, f"No CBS account found for {q}."
+    return False, None, f"No CBS account found for {q}.", diag
 
 
 class AtsCandidateApiController(http.Controller):
@@ -385,6 +406,13 @@ class AtsCandidateApiController(http.Controller):
                                 (f, 'ilike', core9) for f in emp_fields
                             ]
                             employee = Employee.search(emp_domain, limit=1)
+                            if employee and not known_account_number:
+                                known_account_number = (
+                                    getattr(employee, 'salary_account', False)
+                                    or (employee.primary_bank_account_id.acc_number if getattr(employee, 'primary_bank_account_id', False) else False)
+                                    or (employee.bank_account_id.acc_number if getattr(employee, 'bank_account_id', False) else False)
+                                    or ""
+                                )
             except Exception as e:
                 _logger.info("hr.employee search: %s", e)
 
@@ -406,25 +434,40 @@ class AtsCandidateApiController(http.Controller):
 
             # ── 4. QUERY LIVE CORE BANKING SYSTEM (FINACLE CBS API) ────────────────
             cbs_data = None
+            cbs_attempts = []
             cbs_identifiers = []
             if known_account_number:
                 cbs_identifiers.append(known_account_number)
             if phone:
-                cbs_identifiers.extend([phone, f"251{core9}", f"0{core9}", core9])
+                for p_cand in (phone, f"0{core9}", f"251{core9}", f"+251{core9}", core9):
+                    clean_p = re.sub(r'[\s\-]', '', str(p_cand or ''))
+                    if clean_p and clean_p not in cbs_identifiers:
+                        cbs_identifiers.append(clean_p)
 
             for ident in cbs_identifiers:
-                if not ident: continue
+                if not ident:
+                    continue
                 clean_ident = re.sub(r'[\s\-]', '', str(ident))
                 try:
-                    success, data, _msg = query_live_cbs_api(request.env, clean_ident)
+                    success, data, _msg, diag = query_live_cbs_api(request.env, clean_ident)
+                    cbs_attempts.append(diag)
                     if success and data:
                         cbs_data = data
                         break
+                    if not diag.get("auth_ok"):
+                        # CBS gateway unreachable or auth failed; no need to retry other phone formats
+                        break
                 except Exception as cbs_err:
                     _logger.warning("CBS query error: %s", cbs_err)
+                    cbs_attempts.append({"identifier": clean_ident, "error": str(cbs_err)})
 
             # ── 5. ASSEMBLE COMBINED RESPONSE ──────────────────────────────────────
-            has_account = bool(cbs_data or (candidate and candidate.has_bunna_account) or (applicant and applicant.bunna_account_number))
+            has_account = bool(
+                cbs_data
+                or known_account_number
+                or (candidate and getattr(candidate, 'has_bunna_account', False))
+                or (applicant and getattr(applicant, 'bunna_account_number', False))
+            )
 
             # Case: No Bunna Bank Account
             if not has_account:
@@ -442,7 +485,8 @@ class AtsCandidateApiController(http.Controller):
                         "full_name": (candidate.name if candidate else (employee.name if employee else (applicant.partner_name if applicant else ""))),
                         "email": (candidate.email if candidate else (employee.work_email if employee else (applicant.email_from if applicant else ""))),
                         "phone": phone,
-                    } if (candidate or employee or applicant) else None
+                    } if (candidate or employee or applicant) else None,
+                    "cbs_diagnostics": cbs_attempts,
                 }, status=200)
 
             # Case: Has Bunna Bank Account
