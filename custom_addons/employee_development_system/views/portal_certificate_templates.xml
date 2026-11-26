@@ -9,7 +9,7 @@
                 <div class="d-flex justify-content-between align-items-center mb-4 pb-2 border-bottom">
                     <div>
                         <h2 class="font-weight-bold" style="color: #721c24;">
-                            <i class="fa fa-graduation-cap me-2"/> My Training Certificates
+                            <i class="fa fa-graduation-cap me-2" title="Certificates" aria-hidden="true"/> My Training Certificates
                         </h2>
                         <p class="text-muted mb-0">
                             Official certificates of participation issued by Bunna Bank People Performance &amp; Development Directorate (PPDD).
@@ -120,7 +120,7 @@
                                        placeholder="Enter Certificate Number (e.g. CERT/2026/0001)..."
                                        t-att-value="token or ''"/>
                                 <button class="btn btn-danger btn-lg" type="submit" style="background-color: #721c24;">
-                                    <i class="fa fa-search me-1"/> Verify Certificate
+                                    <i class="fa fa-search me-1" title="Search" aria-hidden="true"/> Verify Certificate
                                 </button>
                             </div>
                         </form>
@@ -165,7 +165,7 @@
                                             </tr>
                                             <tr>
                                                 <th class="text-muted">Verification Status:</th>
-                                                <td><span class="badge bg-success"><i class="fa fa-shield me-1"/> Active &amp; Valid</span></td>
+                                                <td><span class="badge bg-success"><i class="fa fa-shield me-1" title="Valid" aria-hidden="true"/> Active &amp; Valid</span></td>
                                             </tr>
                                         </tbody>
                                     </table>
@@ -176,10 +176,10 @@
                                              class="img-fluid rounded" alt="Certificate Image"/>
                                         <div class="mt-2">
                                             <a t-att-href="'/my/certificates/download/' + str(cert.id) + '/image'" class="btn btn-sm btn-outline-danger me-1">
-                                                <i class="fa fa-picture-o"/> Download Image
+                                                <i class="fa fa-picture-o me-1" title="Image" aria-hidden="true"/> Download Image
                                             </a>
                                             <a t-att-href="'/my/certificates/download/' + str(cert.id) + '/pdf'" class="btn btn-sm btn-outline-info">
-                                                <i class="fa fa-file-pdf-o"/> Download PDF
+                                                <i class="fa fa-file-pdf-o me-1" title="PDF" aria-hidden="true"/> Download PDF
                                             </a>
                                         </div>
                                     </div>

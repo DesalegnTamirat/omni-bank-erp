@@ -231,8 +231,8 @@
                                     invisible="not can_edit_ratings">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <h4 style="color: #726732; margin: 0; font-size: 15px; font-weight: bold;">🟡 Level 1 — Basic</h4>
-                                    <span class="badge rounded-pill bg-warning text-dark" invisible="not has_next_line"><i class="fa fa-arrow-right me-1"/>Select Level 1 &amp; Next</span>
-                                    <span class="badge rounded-pill bg-warning text-dark" invisible="has_next_line"><i class="fa fa-check me-1"/>Select Level 1 &amp; Finish</span>
+                                    <span class="badge rounded-pill bg-warning text-dark" invisible="not has_next_line"><i class="fa fa-arrow-right me-1" title="Next" aria-hidden="true"/>Select Level 1 &amp; Next</span>
+                                    <span class="badge rounded-pill bg-warning text-dark" invisible="has_next_line"><i class="fa fa-check me-1" title="Finish" aria-hidden="true"/>Select Level 1 &amp; Finish</span>
                                 </div>
                                 <field name="indicator_level_1" readonly="1" nolabel="1"/>
                             </button>
@@ -248,8 +248,8 @@
                                     invisible="not can_edit_ratings">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <h4 style="color: #1d2b32; margin: 0; font-size: 15px; font-weight: bold;">🔵 Level 2 — Intermediate</h4>
-                                    <span class="badge rounded-pill bg-primary" invisible="not has_next_line"><i class="fa fa-arrow-right me-1"/>Select Level 2 &amp; Next</span>
-                                    <span class="badge rounded-pill bg-primary" invisible="has_next_line"><i class="fa fa-check me-1"/>Select Level 2 &amp; Finish</span>
+                                    <span class="badge rounded-pill bg-primary" invisible="not has_next_line"><i class="fa fa-arrow-right me-1" title="Next" aria-hidden="true"/>Select Level 2 &amp; Next</span>
+                                    <span class="badge rounded-pill bg-primary" invisible="has_next_line"><i class="fa fa-check me-1" title="Finish" aria-hidden="true"/>Select Level 2 &amp; Finish</span>
                                 </div>
                                 <field name="indicator_level_2" readonly="1" nolabel="1"/>
                             </button>
@@ -265,8 +265,8 @@
                                     invisible="not can_edit_ratings">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <h4 style="color: #c17540; margin: 0; font-size: 15px; font-weight: bold;">🟠 Level 3 — Advanced</h4>
-                                    <span class="badge rounded-pill bg-warning text-dark" invisible="not has_next_line"><i class="fa fa-arrow-right me-1"/>Select Level 3 &amp; Next</span>
-                                    <span class="badge rounded-pill bg-warning text-dark" invisible="has_next_line"><i class="fa fa-check me-1"/>Select Level 3 &amp; Finish</span>
+                                    <span class="badge rounded-pill bg-warning text-dark" invisible="not has_next_line"><i class="fa fa-arrow-right me-1" title="Next" aria-hidden="true"/>Select Level 3 &amp; Next</span>
+                                    <span class="badge rounded-pill bg-warning text-dark" invisible="has_next_line"><i class="fa fa-check me-1" title="Finish" aria-hidden="true"/>Select Level 3 &amp; Finish</span>
                                 </div>
                                 <field name="indicator_level_3" readonly="1" nolabel="1"/>
                             </button>
@@ -282,8 +282,8 @@
                                     invisible="not can_edit_ratings">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <h4 style="color: #541718; margin: 0; font-size: 15px; font-weight: bold;">🔴 Level 4 — Expert</h4>
-                                    <span class="badge rounded-pill bg-danger" invisible="not has_next_line"><i class="fa fa-arrow-right me-1"/>Select Level 4 &amp; Next</span>
-                                    <span class="badge rounded-pill bg-danger" invisible="has_next_line"><i class="fa fa-check me-1"/>Select Level 4 &amp; Finish</span>
+                                    <span class="badge rounded-pill bg-danger" invisible="not has_next_line"><i class="fa fa-arrow-right me-1" title="Next" aria-hidden="true"/>Select Level 4 &amp; Next</span>
+                                    <span class="badge rounded-pill bg-danger" invisible="has_next_line"><i class="fa fa-check me-1" title="Finish" aria-hidden="true"/>Select Level 4 &amp; Finish</span>
                                 </div>
                                 <field name="indicator_level_4" readonly="1" nolabel="1"/>
                             </button>

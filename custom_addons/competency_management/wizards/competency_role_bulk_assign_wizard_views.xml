@@ -9,7 +9,7 @@
                     <sheet>
                         <div class="alert alert-info" role="alert" style="background-color: #fdf8f4; border-left: 5px solid #541718; padding: 14px 18px; margin-bottom: 15px;">
                             <h5 style="color: #541718; margin-bottom: 4px;">
-                                <i class="fa fa-cubes"></i> Bulk Competency Assignment across Roles
+                                <i class="fa fa-cubes" title="Bulk Assign" aria-hidden="true"/> Bulk Competency Assignment across Roles
                             </h5>
                             <p class="mb-0 text-muted" style="font-size: 13px;">
                                 Select multiple Job Positions and define the competencies to assign. If a role already has an <strong>Approved</strong> profile, it will be safely skipped to preserve governance.

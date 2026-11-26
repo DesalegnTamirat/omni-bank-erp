@@ -4,7 +4,7 @@
         <div t-if="totalCount" class="o_eds_action_heads">
             <div t-if="state.isOpen" class="o_eds_alert_panel" role="dialog" aria-label="Employee Development notifications">
                 <div class="o_eds_alert_panel_header">
-                    <strong><i class="fa fa-graduation-cap me-1 text-primary"/>EDS Notifications</strong>
+                    <strong><i class="fa fa-graduation-cap me-1 text-primary" title="EDS" aria-hidden="true"/>EDS Notifications</strong>
                     <button type="button" class="btn-close" aria-label="Close notifications" t-on-click="close"/>
                 </div>
                 <div t-foreach="activeAlerts" t-as="alert" t-key="alert.uid" class="o_eds_alert_item">
@@ -25,7 +25,7 @@
                 <button type="button" class="o_eds_head" title="Employee Development Actions"
                         t-att-aria-label="totalCount + ' EDS notifications'"
                         t-on-click="toggle">
-                    <i class="fa fa-graduation-cap"/>
+                    <i class="fa fa-graduation-cap" aria-hidden="true"/>
                     <span class="o_eds_head_count" t-esc="totalCount"/>
                 </button>
             </div>

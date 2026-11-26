@@ -634,7 +634,7 @@
                                 </div>
                                 <details class="mt-4 pt-3 border-top">
                                     <summary class="fw-bold text-muted cursor-pointer mb-2">
-                                        <i class="fa fa-list me-1"/>View Detailed Per-Day Attendance Records &amp; Absence Remarks
+                                        <i class="fa fa-list me-1" title="Attendance Records" aria-hidden="true"/>View Detailed Per-Day Attendance Records &amp; Absence Remarks
                                     </summary>
                                     <field name="attendance_ids">
                                         <list editable="bottom" delete="false">

@@ -9,7 +9,7 @@
                     <sheet>
                         <div class="alert alert-info" role="alert" style="background-color: #fdf8f4; border-left: 5px solid #541718; padding: 12px 18px;">
                             <h5 style="color: #541718; margin-bottom: 4px;">
-                                <i class="fa fa-clone"></i> Replicate &amp; Adapt Role Profile
+                                <i class="fa fa-clone" title="Clone" aria-hidden="true"/> Replicate &amp; Adapt Role Profile
                             </h5>
                             <p class="mb-0 text-muted" style="font-size: 13px;">
                                 This copies all competencies from <strong style="color: #541718;"><field name="source_job_id" readonly="1" class="oe_inline"/></strong> to your selected target role. You can review and adapt the required proficiency levels below before creating the profile.
