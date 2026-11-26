@@ -155,7 +155,7 @@ class CompetencyReportWizard(models.TransientModel):
             or self.env.is_admin()
         )
         emp = user.employee_id
-        is_supervisor = user.has_group('competency_management.group_competency_supervisor') or (emp and bool(emp.child_ids))
+        is_supervisor = user.is_competency_supervisor()
 
         # Check if user is a Department Leader / Manager
         is_dept_manager = False
@@ -218,7 +218,7 @@ class CompetencyReportWizard(models.TransientModel):
             if user_ou_ids and 'operating_unit_ids' in fields_list:
                 res['operating_unit_ids'] = [(6, 0, user_ou_ids)]
 
-            is_supervisor = user.has_group('competency_management.group_competency_supervisor') or bool(emp.child_ids)
+            is_supervisor = user.is_competency_supervisor()
             if not is_supervisor and 'employee_ids' in fields_list:
                 res['employee_ids'] = [(6, 0, [emp.id])]
 
@@ -400,7 +400,7 @@ class CompetencyReportWizard(models.TransientModel):
                 domain.append(('department_id', 'in', depts.ids))
             else:
                 user_ou_ids = self._get_user_scope_ou_ids(user)
-                is_supervisor = user.has_group('competency_management.group_competency_supervisor') or bool(emp.child_ids)
+                is_supervisor = user.is_competency_supervisor()
                 if is_supervisor:
                     # Scoped to their operating unit or team
                     if user_ou_ids:

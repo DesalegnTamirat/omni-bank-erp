@@ -125,13 +125,18 @@ class CompetencyDashboardSnapshot(models.Model):
     def _cron_send_scheduled_competency_reports(self):
         """Cron: generate and email the organizational capability report to admins and supervisors."""
         admin_group = self.env.ref('competency_management.group_competency_admin', raise_if_not_found=False)
-        supervisor_group = self.env.ref('competency_management.group_competency_supervisor', raise_if_not_found=False)
 
         recipients = self.env['res.users']
         if admin_group:
             recipients |= getattr(admin_group, 'users_ids', getattr(admin_group, 'users', self.env['res.users']))
-        if supervisor_group:
-            recipients |= getattr(supervisor_group, 'users_ids', getattr(supervisor_group, 'users', self.env['res.users']))
+
+        # Dynamically include coaches and managers
+        coaches_and_parents = self.env['hr.employee'].sudo().search([
+            ('active', '=', True),
+            '|', ('coach_id', '!=', False), ('parent_id', '!=', False)
+        ])
+        mgr_emps = coaches_and_parents.mapped('coach_id') | coaches_and_parents.mapped('parent_id')
+        recipients |= mgr_emps.mapped('user_id').filtered(lambda u: u and u.active)
 
         if not recipients:
             return False

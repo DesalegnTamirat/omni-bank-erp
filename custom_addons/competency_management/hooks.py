@@ -41,7 +41,7 @@ def post_init_hook(env):
         'competency_management.menu_competency_role_mapping': ['competency_management.group_competency_employee'],
         'competency_management.menu_my_competency_assessments': ['competency_management.group_competency_employee'],
         'competency_management.menu_my_competency_evaluations': ['competency_management.group_competency_employee'],
-        'competency_management.menu_competency_assessments': ['competency_management.group_competency_supervisor'],
+        'competency_management.menu_competency_assessments': ['competency_management.group_competency_employee'],
         'competency_management.menu_competency_assessment_cycles': ['competency_management.group_competency_officer'],
         'competency_management.menu_competency_reports_categ': ['competency_management.group_competency_officer'],
         'competency_management.menu_competency_report_wizard': ['competency_management.group_competency_officer'],
@@ -51,7 +51,7 @@ def post_init_hook(env):
         'competency_management.menu_competency_360_config': ['competency_management.group_competency_officer'],
         'competency_management.menu_competency_director_peer_config': ['competency_management.group_competency_officer'],
         'competency_management.menu_competency_rating_models': ['competency_management.group_competency_officer'],
-        'competency_management.menu_competency_skills_test': ['competency_management.group_competency_supervisor'],
+        'competency_management.menu_competency_skills_test': ['competency_management.group_competency_employee'],
         'competency_management.menu_competency_dashboard_snapshot': ['competency_management.group_competency_officer'],
     }
     for xml_id, group_xml_ids in menu_map.items():

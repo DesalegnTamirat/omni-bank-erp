@@ -25,34 +25,32 @@
         </record>
 
         <record id="base.group_user" model="res.groups">
-            <field name="implied_ids" eval="[(4, ref('group_competency_employee'))]"/>
+            <field name="implied_ids" eval="[(4, ref('competency_management.group_competency_employee'))]"/>
         </record>
 
-        <!-- 2. Group: Supervisor / Manager (Coaches & Team Managers) -->
-        <record id="group_competency_supervisor" model="res.groups">
-            <field name="name">Supervisor / Manager</field>
+        <!-- 2. Group: HR / People Solution Officer -->
+        <record id="group_competency_officer" model="res.groups">
+            <field name="name">HR / People Solution Officer</field>
             <field name="sequence">20</field>
             <field name="privilege_id" ref="competency_management.res_groups_privilege_competency"/>
             <field name="implied_ids" eval="[(4, ref('competency_management.group_competency_employee'))]"/>
-            <field name="comment">Can view own job mapping and team job mappings, assess team members, and generate team reporting within assigned Operating Units.</field>
-        </record>
-
-        <!-- 3. Group: HR / People Solution Officer -->
-        <record id="group_competency_officer" model="res.groups">
-            <field name="name">HR / People Solution Officer</field>
-            <field name="sequence">30</field>
-            <field name="privilege_id" ref="competency_management.res_groups_privilege_competency"/>
-            <field name="implied_ids" eval="[(4, ref('competency_management.group_competency_supervisor'))]"/>
             <field name="comment">Can view all competencies and role mappings, draft/edit competencies and mappings for approval, manage cycles (extend deadline, start cycle), edit matrix configuration, and view all assessments.</field>
         </record>
 
-        <!-- 4. Group: Competency Administrator (People Solution Director / Chief) -->
+        <!-- 3. Group: Competency Administrator (People Solution Director / Chief) -->
         <record id="group_competency_admin" model="res.groups">
             <field name="name">Competency Administrator</field>
-            <field name="sequence">40</field>
+            <field name="sequence">30</field>
             <field name="privilege_id" ref="competency_management.res_groups_privilege_competency"/>
             <field name="implied_ids" eval="[(4, ref('competency_management.group_competency_officer'))]"/>
             <field name="comment">Full admin access: create assessment cycles, approve competency dictionary entries and job mappings, close cycles, and full system configuration.</field>
+        </record>
+
+        <!-- Legacy Internal Group: Supervisor / Manager (No privilege_id so it is hidden from UI; coach permissions are handled dynamically in code) -->
+        <record id="group_competency_supervisor" model="res.groups">
+            <field name="name">Supervisor / Manager (Internal)</field>
+            <field name="implied_ids" eval="[(4, ref('competency_management.group_competency_employee'))]"/>
+            <field name="comment">Internal group kept for legacy compatibility. Supervisor/Coach permissions are now detected dynamically at code level.</field>
         </record>
 
     </data>
@@ -60,11 +58,11 @@
     <!-- Record Rules -->
     <data noupdate="0">
 
-        <!-- Assessment: employee sees only own records where they are the assessor (self-assessment or assigned evaluations) -->
+        <!-- Assessment: employee sees own assessments (and coach/supervisor sees team assessments) -->
         <record id="rule_competency_assessment_employee_own" model="ir.rule">
-            <field name="name">Employee Own Competency Assessments</field>
+            <field name="name">Employee Own &amp; Team Competency Assessments</field>
             <field name="model_id" ref="competency_management.model_competency_assessment"/>
-            <field name="domain_force">[('assessor_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.coach_id.user_id', '=', user.id), ('assessor_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('competency_management.group_competency_employee'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>
@@ -72,7 +70,7 @@
             <field name="perm_unlink" eval="False"/>
         </record>
 
-        <!-- Assessment: supervisor sees assessments of employees they directly manage or coach -->
+        <!-- Assessment: supervisor team rule deactivated (consolidated into rule_competency_assessment_employee_own) -->
         <record id="rule_competency_assessment_supervisor_team" model="ir.rule">
             <field name="name">Supervisor Team Competency Assessments</field>
             <field name="model_id" ref="competency_management.model_competency_assessment"/>
@@ -82,14 +80,15 @@
             <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
             <field name="perm_unlink" eval="False"/>
+            <field name="active" eval="False"/>
         </record>
 
-        <!-- Assessment: employees & supervisors can only write their own assigned assessments -->
+        <!-- Assessment: employees & assessors can only write their own assigned assessments -->
         <record id="rule_competency_assessment_assessor_write" model="ir.rule">
             <field name="name">Assessor Competency Assessment Write</field>
             <field name="model_id" ref="competency_management.model_competency_assessment"/>
             <field name="domain_force">[('assessor_id', '=', user.id)]</field>
-            <field name="groups" eval="[(4, ref('competency_management.group_competency_employee')), (4, ref('competency_management.group_competency_supervisor'))]"/>
+            <field name="groups" eval="[(4, ref('competency_management.group_competency_employee'))]"/>
             <field name="perm_read" eval="False"/>
             <field name="perm_write" eval="True"/>
             <field name="perm_create" eval="False"/>
@@ -129,7 +128,7 @@
             <field name="model_id" ref="hr.model_hr_employee"/>
             <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('id', 'child_of', user.employee_id.id), ('coach_id.user_id', '=', user.id)]</field>
             <field name="global" eval="False"/>
-            <field name="groups" eval="[(4, ref('competency_management.group_competency_employee')), (4, ref('competency_management.group_competency_supervisor'))]"/>
+            <field name="groups" eval="[(4, ref('competency_management.group_competency_employee'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
@@ -155,9 +154,9 @@
 
         <!-- Assessment lines: mirror parent assessment rules -->
         <record id="rule_competency_assessment_line_employee_own" model="ir.rule">
-            <field name="name">Employee Own Assessment Lines Read</field>
+            <field name="name">Employee Own &amp; Team Assessment Lines Read</field>
             <field name="model_id" ref="competency_management.model_competency_assessment_line"/>
-            <field name="domain_force">[('assessment_id.assessor_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', ('assessment_id.employee_id.parent_id.user_id', '=', user.id), ('assessment_id.employee_id.coach_id.user_id', '=', user.id), ('assessment_id.assessor_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('competency_management.group_competency_employee'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>
@@ -173,12 +172,13 @@
             <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
             <field name="perm_unlink" eval="False"/>
+            <field name="active" eval="False"/>
         </record>
         <record id="rule_competency_assessment_line_assessor_write" model="ir.rule">
             <field name="name">Assessor Assessment Lines Write</field>
             <field name="model_id" ref="competency_management.model_competency_assessment_line"/>
             <field name="domain_force">[('assessment_id.assessor_id', '=', user.id)]</field>
-            <field name="groups" eval="[(4, ref('competency_management.group_competency_employee')), (4, ref('competency_management.group_competency_supervisor'))]"/>
+            <field name="groups" eval="[(4, ref('competency_management.group_competency_employee'))]"/>
             <field name="perm_read" eval="False"/>
             <field name="perm_write" eval="True"/>
             <field name="perm_create" eval="True"/>
@@ -238,6 +238,7 @@
             <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
             <field name="perm_unlink" eval="False"/>
+            <field name="active" eval="False"/>
         </record>
 
         <record id="rule_competency_role_mapping_supervisor_own" model="ir.rule">
@@ -249,6 +250,7 @@
             <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
             <field name="perm_unlink" eval="False"/>
+            <field name="active" eval="False"/>
         </record>
 
         <record id="rule_competency_role_mapping_officer_all" model="ir.rule">

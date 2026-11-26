@@ -16,7 +16,7 @@
                                 invisible="not has_open_cycle"
                                 icon="fa-refresh"
                                 confirm="Synchronizing will update peer assignments in the open cycle. Any draft assessments for removed peers will be deleted. Are you sure you want to proceed?"
-                                groups="competency_management.group_competency_admin,competency_management.group_competency_supervisor"/>
+                                groups="competency_management.group_competency_admin,competency_management.group_competency_employee"/>
                     </header>
                     <sheet>
                         <field name="has_open_cycle" invisible="1"/>
@@ -91,7 +91,7 @@
                     <field name="peer_ids" widget="many2many_tags" optional="hide"/>
                     <button name="action_sync_cycle_peers" string="Sync Peers" type="object"
                             class="btn-sm btn-outline-primary" icon="fa-refresh"
-                            invisible="not has_open_cycle" groups="competency_management.group_competency_admin,competency_management.group_competency_supervisor"/>
+                            invisible="not has_open_cycle" groups="competency_management.group_competency_admin,competency_management.group_competency_employee"/>
                 </list>
             </field>
         </record>

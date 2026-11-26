@@ -57,7 +57,7 @@ class CompetencyDashboard(models.TransientModel):
     def _compute_user_access(self):
         user = self.env.user
         is_admin = user.has_group('competency_management.group_competency_admin')
-        is_supervisor = user.has_group('competency_management.group_competency_supervisor')
+        is_supervisor = user.is_competency_supervisor()
         has_reports = self.env['hr.employee'].search_count([('parent_id.user_id', '=', user.id)]) > 0
 
         if is_admin:
@@ -514,7 +514,7 @@ class CompetencyDashboard(models.TransientModel):
 
         has_subordinates = bool(emp and self.env['hr.employee'].sudo().search_count([('parent_id', '=', emp.id)]) > 0)
         is_supervisor = bool(
-            user.has_group('competency_management.group_competency_supervisor')
+            user.is_competency_supervisor()
             or (emp and bool(emp.child_ids))
             or has_subordinates
             or is_dept_manager

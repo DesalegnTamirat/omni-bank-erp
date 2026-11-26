@@ -319,90 +319,24 @@ class HrEmployeeCompetency(models.Model):
             'domain': [('employee_id', '=', self.id)],
         }
 
-    # ── Coach Supervisor Role Auto-Assignment ─────────────────────────────────
+    # ── Coach Supervisor Role Auto-Assignment (Deprecated - now dynamic in code) ────────
 
     @api.model
     def _sync_coach_supervisor_group(self, coach_ids=None):
-        """Automatically grant group_competency_supervisor to users whose employee is a coach/manager."""
-        sup_group = self.env.ref('competency_management.group_competency_supervisor', raise_if_not_found=False)
-        if not sup_group:
-            return
-
-        domain = [('active', '=', True), ('user_id', '!=', False)]
-        if coach_ids:
-            domain.append(('id', 'in', list(coach_ids)))
-        else:
-            # All coaches/managers of active employees
-            self.env.cr.execute("""
-                SELECT DISTINCT coach.id
-                FROM hr_employee sub
-                JOIN hr_employee coach ON (coach.id = sub.coach_id OR coach.id = sub.parent_id)
-                WHERE sub.active = TRUE AND coach.active = TRUE AND coach.user_id IS NOT NULL;
-            """)
-            c_ids = [r[0] for r in self.env.cr.fetchall() if r[0]]
-            if not c_ids:
-                return
-            domain.append(('id', 'in', c_ids))
-
-        coaches = self.sudo().search(domain)
-        for coach in coaches:
-            user = coach.user_id
-            if user:
-                user_groups = user.group_ids if 'group_ids' in user._fields else getattr(user, 'groups_id', self.env['res.groups'])
-                if sup_group not in user_groups:
-                    field_name = 'group_ids' if 'group_ids' in user._fields else 'groups_id'
-                    user.sudo().write({field_name: [(4, sup_group.id)]})
+        """Deprecated: Supervisor access is now dynamically detected via user.is_competency_supervisor()."""
+        pass
 
     @api.model
     def _sync_all_coach_supervisor_groups(self):
-        """Batch maintenance cron / upgrade hook: Ensures all active coaches have Supervisor access."""
-        self._sync_coach_supervisor_group()
+        """Deprecated: Supervisor access is now dynamically detected via user.is_competency_supervisor()."""
+        pass
 
     @api.model_create_multi
     def create(self, vals_list):
-        records = super().create(vals_list)
-        coach_ids = set()
-        for vals in vals_list:
-            if vals.get('coach_id'):
-                coach_ids.add(vals['coach_id'])
-            if vals.get('parent_id'):
-                coach_ids.add(vals['parent_id'])
-        user_emp_ids = [rec.id for rec in records if rec.user_id]
-        if user_emp_ids:
-            found = self.sudo().search([
-                ('active', '=', True),
-                '|', ('coach_id', 'in', user_emp_ids), ('parent_id', 'in', user_emp_ids)
-            ])
-            coach_ids.update(found.mapped('coach_id').ids + found.mapped('parent_id').ids)
-        if coach_ids:
-            self._sync_coach_supervisor_group(coach_ids)
-        return records
+        return super().create(vals_list)
 
     def write(self, vals):
-        res = super().write(vals)
-        trigger_fields = {'coach_id', 'parent_id', 'user_id', 'active'}
-        if trigger_fields.intersection(vals.keys()):
-            coach_ids = set()
-            if vals.get('coach_id'):
-                coach_ids.add(vals['coach_id'])
-            if vals.get('parent_id'):
-                coach_ids.add(vals['parent_id'])
-            for emp in self:
-                if emp.coach_id:
-                    coach_ids.add(emp.coach_id.id)
-                if emp.parent_id:
-                    coach_ids.add(emp.parent_id.id)
-            if 'user_id' in vals:
-                u_emp_ids = [emp.id for emp in self if emp.user_id]
-                if u_emp_ids:
-                    found = self.sudo().search([
-                        ('active', '=', True),
-                        '|', ('coach_id', 'in', u_emp_ids), ('parent_id', 'in', u_emp_ids)
-                    ])
-                    coach_ids.update(found.mapped('coach_id').ids + found.mapped('parent_id').ids)
-            if coach_ids:
-                self._sync_coach_supervisor_group(coach_ids)
-        return res
+        return super().write(vals)
 
 
 

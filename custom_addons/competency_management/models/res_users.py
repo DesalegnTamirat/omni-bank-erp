@@ -127,35 +127,51 @@ class ResUsers(models.Model):
 
         return self.env['hr.job'].sudo().browse(list(allowed_job_ids))
 
+    def is_competency_supervisor(self):
+        """Dynamically detect if a user has supervisor/manager permissions:
+        - Admin, HR Officer, or System Admin automatically have supervisor rights.
+        - Any internal user who is a coach, direct manager (parent_id), or department manager
+          automatically has supervisor rights for team dashboards, assessments, and reports.
+        """
+        self.ensure_one()
+        if (
+            self.has_group('competency_management.group_competency_admin')
+            or self.has_group('competency_management.group_competency_officer')
+            or self.has_group('base.group_system')
+            or self._is_admin()
+        ):
+            return True
+        emp = self.employee_id
+        if not emp:
+            return False
+        return bool(
+            emp.child_ids
+            or self.env['hr.employee'].sudo().search_count([
+                ('active', '=', True),
+                '|', ('coach_id', '=', emp.id), ('parent_id', '=', emp.id)
+            ]) > 0
+            or self.env['hr.department'].sudo().search_count([('manager_id', '=', emp.id)]) > 0
+        )
+
     @api.model_create_multi
     def create(self, vals_list):
         users = super().create(vals_list)
-        self._sync_supervisor_group(users)
+        # Ensure default Employee competency group for all internal users
+        emp_group = self.env.ref('competency_management.group_competency_employee', raise_if_not_found=False)
+        if emp_group:
+            field_name = 'group_ids' if 'group_ids' in self._fields else 'groups_id'
+            for user in users:
+                if user.has_group('base.group_user'):
+                    user_groups = user.group_ids if 'group_ids' in user._fields else getattr(user, 'groups_id', self.env['res.groups'])
+                    if emp_group not in user_groups:
+                        user.sudo().write({field_name: [(4, emp_group.id)]})
         return users
 
     def write(self, vals):
-        res = super().write(vals)
-        if 'employee_id' in vals or 'employee_ids' in vals:
-            self._sync_supervisor_group(self)
-        return res
+        return super().write(vals)
 
     @api.model
     def _sync_supervisor_group(self, users):
-        sup_group = self.env.ref('competency_management.group_competency_supervisor', raise_if_not_found=False)
-        if not sup_group or not users:
-            return
-        emp_ids = [u.employee_id.id for u in users if u.employee_id]
-        if not emp_ids:
-            return
-        coaches_and_parents = self.env['hr.employee'].sudo().search([
-            ('active', '=', True),
-            '|', ('coach_id', 'in', emp_ids), ('parent_id', 'in', emp_ids)
-        ])
-        supervisor_emp_ids = set(coaches_and_parents.mapped('coach_id').ids + coaches_and_parents.mapped('parent_id').ids)
-        for user in users:
-            if user.employee_id and user.employee_id.id in supervisor_emp_ids:
-                user_groups = user.group_ids if 'group_ids' in user._fields else getattr(user, 'groups_id', self.env['res.groups'])
-                if sup_group not in user_groups:
-                    field_name = 'group_ids' if 'group_ids' in user._fields else 'groups_id'
-                    user.sudo().write({field_name: [(4, sup_group.id)]})
+        """Deprecated: Supervisor role is now dynamically detected via is_competency_supervisor()."""
+        pass
 

@@ -661,7 +661,8 @@
                     <field name="gap" string="Weighted Gap" column_invisible="context.get('assessment_type_filter') in ('self', 'peer', 'subordinate', 'supervisor')" decoration-danger="gap &lt; 0" decoration-success="gap == 0" decoration-info="gap &gt; 0"/>
                     <field name="tna_measure" widget="badge" decoration-danger="tna_measure == 'below'" decoration-success="tna_measure == 'meets'" decoration-info="tna_measure == 'exceeds'"/>
                     <field name="state" widget="badge"/>
-                    <button name="action_view_360_breakdown" string="📊 Breakdown" type="object" class="btn-sm btn-outline-primary" groups="competency_management.group_competency_supervisor"/>
+                    <field name="is_supervisor_user" column_invisible="True"/>
+                    <button name="action_view_360_breakdown" string="📊 Breakdown" type="object" class="btn-sm btn-outline-primary" invisible="not is_supervisor_user" groups="competency_management.group_competency_employee"/>
                 </list>
             </field>
         </record>
@@ -674,9 +675,11 @@
             <field name="arch" type="xml">
                 <form string="Competency Evaluation Line Details" create="false" edit="false" delete="false">
                     <header>
+                        <field name="is_supervisor_user" invisible="1"/>
                         <button name="action_view_360_breakdown" string="🔍 View 360 Rater Score Breakdown"
                                 type="object" class="oe_highlight"
-                                groups="competency_management.group_competency_supervisor"/>
+                                invisible="not is_supervisor_user"
+                                groups="competency_management.group_competency_employee"/>
                     </header>
                     <sheet>
                         <div class="oe_title" style="margin-bottom: 15px;">

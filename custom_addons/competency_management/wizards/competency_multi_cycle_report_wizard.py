@@ -128,7 +128,7 @@ class CompetencyMultiCycleReportWizard(models.TransientModel):
                 depts = managed_depts or emp.department_id
                 domain.append(('department_id', 'in', depts.ids))
             else:
-                is_supervisor = user.has_group('competency_management.group_competency_supervisor') or bool(emp.child_ids)
+                is_supervisor = user.is_competency_supervisor()
                 if not is_supervisor:
                     domain.append(('employee_id', '=', emp.id))
 

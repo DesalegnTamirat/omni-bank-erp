@@ -3547,10 +3547,20 @@ class CompetencyAssessmentLine(models.Model):
                 if line.assessment_id.is_deadline_passed and line.assessment_id.state == 'draft':
                     deadline_str = line.assessment_id.cycle_id.assessment_deadline.strftime('%b %d, %Y') if line.assessment_id.cycle_id and line.assessment_id.cycle_id.assessment_deadline else 'N/A'
                     raise UserError(_("The submission deadline (%s) for cycle '%s' has passed. Rating lines cannot be deleted.") % (deadline_str, line.assessment_id.cycle_id.name))
+    is_supervisor_user = fields.Boolean(
+        string='Is Supervisor User',
+        compute='_compute_is_supervisor_user',
+    )
+
+    def _compute_is_supervisor_user(self):
+        is_sup = self.env.user.is_competency_supervisor()
+        for rec in self:
+            rec.is_supervisor_user = is_sup
+
     def action_view_360_breakdown(self):
         """Action button to open the 360° Rater Score Breakdown pop-up modal wizard."""
         self.ensure_one()
-        is_supervisor = self.env.user.has_group('competency_management.group_competency_supervisor')
+        is_supervisor = self.env.user.is_competency_supervisor()
         is_officer = self.env.user.has_group('competency_management.group_competency_officer')
         if not is_supervisor and not is_officer and not self.env.su:
             raise UserError(_("Individual multi-rater score breakdowns are restricted to Supervisors and HR Officers to maintain 360-degree feedback anonymity."))
