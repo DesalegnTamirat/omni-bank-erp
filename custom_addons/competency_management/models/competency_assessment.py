@@ -1611,10 +1611,6 @@ class CompetencyAssessment(models.Model):
     state = fields.Selection([
         ('draft', 'Draft'),
         ('submitted', 'Submitted'),
-        ('supervisor_review', 'Supervisor Review'),
-        ('hr_verified', 'HR Verified'),
-        ('approved', 'Approved'),
-        ('locked', 'Locked'),
     ], string='Status', default='draft', tracking=True)
     line_ids = fields.One2many('competency.assessment.line', 'assessment_id', string='Competency Ratings')
     core_line_ids = fields.One2many('competency.assessment.line', 'assessment_id', string='Core Competencies', domain=[('pillar', '=', 'core')])
@@ -1710,9 +1706,6 @@ class CompetencyAssessment(models.Model):
             if not is_elevated:
                 rec.can_override = False
                 continue
-            if rec.state == 'locked' or rec.is_locked:
-                rec.can_override = False
-                continue
             if rec.cycle_id and rec.cycle_id.state == 'closed':
                 rec.can_override = False
                 continue
@@ -1742,8 +1735,8 @@ class CompetencyAssessment(models.Model):
         is_elevated = self._is_elevated_evaluator(user)
 
         for rec in self:
-            # 1. Approved or locked assessments can NEVER be edited by anyone
-            if rec.state in ('approved', 'locked') or rec.is_locked or (rec.cycle_id and rec.cycle_id.state == 'closed'):
+            # 1. Closed cycle assessments can NEVER be edited by anyone
+            if rec.cycle_id and rec.cycle_id.state == 'closed':
                 rec.can_edit_ratings = False
                 continue
 
@@ -1815,7 +1808,7 @@ class CompetencyAssessment(models.Model):
             competency_reqs = {}
 
             # 1. Child 360 raters, weighted by rater/assessment type
-            for child in parent.child_assessment_ids.filtered(lambda c: c.state in ('submitted', 'supervisor_review', 'hr_verified', 'approved', 'locked')):
+            for child in parent.child_assessment_ids.filtered(lambda c: c.state == 'submitted'):
                 rater_weight = weight_by_type.get(child.assessment_type, 1.0)
                 for line in child.line_ids:
                     if not line.current_level:
@@ -1859,10 +1852,10 @@ class CompetencyAssessment(models.Model):
             gaps = [line.gap for line in rated_lines if line.gap is not False and line.gap is not None]
             rec.average_gap = round(sum(gaps) / len(gaps), 2) if gaps else 0.0
 
-    @api.depends('state')
+    @api.depends('cycle_id.state')
     def _compute_is_locked(self):
         for rec in self:
-            rec.is_locked = rec.state == 'locked'
+            rec.is_locked = bool(rec.cycle_id and rec.cycle_id.state == 'closed')
 
     @api.depends('line_ids')
     def _compute_has_lines(self):
@@ -2273,8 +2266,6 @@ class CompetencyAssessment(models.Model):
                 "Another HR / People Solution Officer or Competency Administrator must perform this adjustment."
             ))
 
-        if self.state == 'locked' or self.is_locked:
-            raise UserError(_("Cannot override a locked assessment. Locked assessment results are permanently protected from modification."))
         if self.cycle_id and self.cycle_id.state == 'closed':
             raise UserError(_("Cannot override assessments in a closed cycle."))
 
@@ -2362,12 +2353,12 @@ class CompetencyAssessment(models.Model):
                     ) % target_cycle.name)
 
         for rec in self:
-            # 1. Approved or locked assessment immutability check (cannot be modified by anyone)
-            if (rec.state in ('approved', 'locked') or rec.is_locked) and not force_write:
+            # 1. Closed cycle assessment immutability check (cannot be modified by anyone)
+            if (rec.cycle_id and rec.cycle_id.state == 'closed') and not force_write:
                 protected_fields = {'employee_id', 'cycle_id', 'assessment_type', 'assessor_id', 'line_ids',
                                     'core_line_ids', 'leadership_line_ids', 'technical_line_ids', 'notes'}
                 if set(vals.keys()) & protected_fields:
-                    raise ValidationError(_("Assessment %s is approved/locked. Already approved assessment results cannot be modified by anyone.") % rec.name)
+                    raise ValidationError(_("Assessment %s belongs to a closed cycle. Assessments in a closed cycle cannot be modified.") % rec.name)
 
             # 2. Check if modifying assessment content when user is not assessor or assessment is submitted/past deadline
             touching_content = bool(set(vals.keys()) & {'line_ids', 'core_line_ids', 'leadership_line_ids', 'technical_line_ids', 'notes'})
@@ -2696,109 +2687,29 @@ class CompetencyAssessment(models.Model):
                             )
 
                         all_emp_asms.with_context(force_write=True).write({'is_fully_assessed_notified': True})
-
+                        # Auto-feed TNA entry into EDS cycle if EDS is available
+                        if 'eds.tna.entry' in self.env:
+                            eds_cycle = self.env['eds.tna.cycle'].search([('state', 'in', ['draft', 'collecting'])], limit=1)
+                            if eds_cycle:
+                                for emp_asm in all_emp_asms:
+                                    gap_lines = emp_asm.line_ids.filtered(lambda l: int(l.current_level or 1) < int(l.required_level or 1))
+                                    for line in gap_lines:
+                                        existing_tna = self.env['eds.tna.entry'].search([
+                                            ('cycle_id', '=', eds_cycle.id),
+                                            ('employee_id', '=', emp_asm.employee_id.id),
+                                            ('competency_id', '=', line.competency_id.id),
+                                        ], limit=1)
+                                        if not existing_tna:
+                                            self.env['eds.tna.entry'].create({
+                                                'cycle_id': eds_cycle.id,
+                                                'employee_id': emp_asm.employee_id.id,
+                                                'competency_id': line.competency_id.id,
+                                                'source': 'competency_gap',
+                                                'justification': _('Auto-generated from Competency Assessment %s gap.') % emp_asm.name,
+                                            })
 
     def compute_aggregate_360_ratings(self):
         return self.action_consolidate_multi_source()
-
-    def _check_segregation_of_duties(self):
-        """Block self-approval by the assessed subject, assessor, or record creator."""
-        for rec in self:
-            subject_user = rec.sudo().employee_id.user_id if rec.employee_id else False
-            assessor_user = rec.assessor_id or False
-            creator_user = rec.create_uid or False
-            current_user = self.env.user
-
-            if not self.env.su:
-                if (subject_user and current_user == subject_user) or \
-                   (assessor_user and current_user == assessor_user) or \
-                   (creator_user and current_user == creator_user):
-                    raise ValidationError(_("You cannot approve your own assessment/IDP. This action must be performed by a different authorized user."))
-
-    def action_supervisor_review(self):
-        """Transition assessment to Supervisor Review state and notify supervisor."""
-        for rec in self:
-            subject = rec.sudo().employee_id
-            supervisor_users = (subject.parent_id.user_id | subject.coach_id.user_id) if subject else self.env['res.users']
-            if not (self.env.su or rec._is_elevated_evaluator() or self.env.user in supervisor_users):
-                raise AccessError(_("Only the assigned supervisor or a Competency Officer/Administrator can request supervisor review."))
-            if rec.state != 'submitted':
-                raise UserError(_("Only submitted assessments can enter supervisor review."))
-            rec.with_context(force_write=True).sudo().write({'state': 'supervisor_review'})
-            supervisor_user = rec.sudo().employee_id.parent_id.user_id if (rec.employee_id and rec.sudo().employee_id.parent_id) else False
-            if supervisor_user:
-                try:
-                    rec.sudo().activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        summary=_('Supervisor Review Needed: Assessment %s') % rec.name,
-                        note=_('Please review and complete assessment for %s.') % (rec.sudo().employee_id.name or 'Employee'),
-                        user_id=supervisor_user.id,
-                        date_deadline=rec.cycle_id.assessment_deadline or fields.Date.context_today(self),
-                    )
-                except Exception:
-                    pass
-
-    def action_hr_verify(self):
-        for rec in self:
-            if not (self.env.su or rec._is_elevated_evaluator()):
-                raise AccessError(_("Only a Competency Officer or Administrator can verify an assessment."))
-            if rec.state not in ('submitted', 'supervisor_review'):
-                raise UserError(_("Only submitted assessments can be verified."))
-            rec._check_segregation_of_duties()
-            rec.with_context(force_write=True).sudo().write({'state': 'hr_verified'})
-
-    def action_approve(self):
-        """Approve assessment with Segregation of Duties guard."""
-        for rec in self:
-            if not (self.env.su or rec._is_elevated_evaluator()):
-                raise AccessError(_("Only a Competency Officer or Administrator can approve an assessment."))
-            if rec.state != 'hr_verified':
-                raise UserError(_("Only HR-verified assessments can be approved."))
-            rec._check_segregation_of_duties()
-            rec.with_context(force_write=True).sudo().write({'state': 'approved'})
-            rec.message_post(body=_('Assessment %s approved.') % rec.name)
-            
-            gap_lines = rec.line_ids.filtered(lambda l: int(l.current_level or 1) < int(l.required_level or 1))
-            # Auto-feed TNA entry into EDS cycle if EDS is available
-            if 'eds.tna.entry' in self.env:
-                cycle = self.env['eds.tna.cycle'].search([('state', 'in', ['draft', 'collecting'])], limit=1)
-                if cycle:
-                    for line in gap_lines:
-                        existing_tna = self.env['eds.tna.entry'].search([
-                            ('cycle_id', '=', cycle.id),
-                            ('employee_id', '=', rec.employee_id.id),
-                            ('competency_id', '=', line.competency_id.id),
-                        ], limit=1)
-                        if not existing_tna:
-                            self.env['eds.tna.entry'].create({
-                                'cycle_id': cycle.id,
-                                'employee_id': rec.employee_id.id,
-                                'competency_id': line.competency_id.id,
-                                'source': 'competency_gap',
-                                'justification': _('Auto-generated from Competency Assessment %s gap.') % rec.name,
-                            })
-
-    def action_lock(self):
-        """Lock finalized assessment against further modification."""
-        for rec in self:
-            if not (self.env.su or rec._is_elevated_evaluator()):
-                raise AccessError(_("Only a Competency Officer or Administrator can lock an assessment."))
-            if rec.state != 'approved':
-                raise UserError(_("Only approved assessments can be locked."))
-            rec.with_context(force_write=True).sudo().write({'state': 'locked'})
-            rec.message_post(body=_('Assessment %s locked.') % rec.name)
-
-    def action_unlock(self):
-        """Authorized override with justification."""
-        self.ensure_one()
-        if not (self.env.su or self.env.user.has_group('competency_management.group_competency_admin')):
-            raise UserError(_('Only Competency Administrators can unlock finalized assessments.'))
-        if self.state != 'locked':
-            raise UserError(_("Only locked assessments can be unlocked."))
-        if not self.notes:
-            raise UserError(_('Provide a justification in Notes before unlocking.'))
-        self.with_context(force_write=True).sudo().write({'state': 'approved'})
-        self.message_post(body=_('Assessment %s unlocked by %s.') % (self.name, self.env.user.name))
 
 
 
@@ -2953,10 +2864,10 @@ class CompetencyAssessmentLine(models.Model):
     is_admin_user = fields.Boolean(related='assessment_id.is_admin_user', string='Is Competency Admin', readonly=True)
     can_edit_ratings = fields.Boolean(compute='_compute_can_edit_ratings', string='Can Edit Ratings', readonly=True)
 
-    @api.depends('assessment_id.can_edit_ratings', 'assessment_id.state', 'assessment_id.is_locked')
+    @api.depends('assessment_id.can_edit_ratings', 'assessment_id.cycle_id.state')
     def _compute_can_edit_ratings(self):
         for line in self:
-            if line.assessment_id and (line.assessment_id.state in ('approved', 'locked') or line.assessment_id.is_locked):
+            if line.assessment_id and (line.assessment_id.cycle_id and line.assessment_id.cycle_id.state == 'closed'):
                 line.can_edit_ratings = False
             elif line.assessment_id:
                 line.can_edit_ratings = line.assessment_id.can_edit_ratings
@@ -3373,9 +3284,9 @@ class CompetencyAssessmentLine(models.Model):
             if touching_ratings and not force_write:
                 if line.assessment_id:
                     asm = line.assessment_id
-                    # 2. Approved or locked assessment results can NEVER be changed
-                    if asm.state in ('approved', 'locked') or asm.is_locked:
-                        raise ValidationError(_("Cannot modify rating lines on approved or locked assessment %s. Approved results are permanent.") % asm.name)
+                    # 2. Closed cycle assessment results can NEVER be changed
+                    if asm.cycle_id and asm.cycle_id.state == 'closed':
+                        raise ValidationError(_("Cannot modify rating lines on assessment %s because the cycle is closed.") % asm.name)
 
                     # 3. Check authorization & override mode
                     is_assessor = bool(asm.assessor_id and asm.assessor_id == user)
@@ -3631,8 +3542,8 @@ class CompetencyAssessmentLine(models.Model):
         )
         for line in self:
             if line.assessment_id and not force_write and not self.env.su:
-                if line.assessment_id.state == 'locked':
-                    raise ValidationError(_("Cannot delete rating lines from locked assessment %s.") % line.assessment_id.name)
+                if line.assessment_id.cycle_id and line.assessment_id.cycle_id.state == 'closed':
+                    raise ValidationError(_("Cannot delete rating lines from closed cycle assessment %s.") % line.assessment_id.name)
                 if line.assessment_id.is_deadline_passed and line.assessment_id.state == 'draft':
                     deadline_str = line.assessment_id.cycle_id.assessment_deadline.strftime('%b %d, %Y') if line.assessment_id.cycle_id and line.assessment_id.cycle_id.assessment_deadline else 'N/A'
                     raise UserError(_("The submission deadline (%s) for cycle '%s' has passed. Rating lines cannot be deleted.") % (deadline_str, line.assessment_id.cycle_id.name))

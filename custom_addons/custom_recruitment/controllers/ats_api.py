@@ -478,6 +478,149 @@ class AtsCandidateApiController(http.Controller):
             pass
         return auth_header == configured_key
 
+    def _find_caller_profile(self, phone):
+        """
+        Unified phone resolver for Call Center integration.
+        Searches across:
+        1. candidate.profile (Recruitment Candidates)
+        2. hr.applicant (Job Applicants)
+        3. hr.employee (Bank Employees)
+        4. res.partner (Bank Contacts / Customers)
+        5. Finacle CBS API (Core Banking Account Holder)
+        Returns a normalized profile dict or None.
+        """
+        if not phone:
+            return None
+
+        core9, phone_variants = self._extract_phone_core(phone)
+        if not core9:
+            return None
+
+        # 1. Candidate Profile (ATS)
+        try:
+            with request.env.cr.savepoint():
+                Candidate = request.env['candidate.profile'].sudo().with_context(active_test=False)
+                cand_fields = [f for f in ('phone', 'alternative_mobile', 'bunna_account_phone') if f in Candidate._fields]
+                if cand_fields:
+                    cand_domain = (['|'] * (len(cand_fields) - 1) if len(cand_fields) > 1 else []) + [
+                        (f, 'ilike', core9) for f in cand_fields
+                    ]
+                    cand = Candidate.search(cand_domain, limit=1)
+                    if cand:
+                        cand_name = cand.name or (f"{getattr(cand, 'first_name', '')} {getattr(cand, 'father_name', '')}").strip() or phone
+                        return {
+                            "found": True,
+                            "phone": phone,
+                            "customer_name": cand_name,
+                            "caller_type": "Recruitment Candidate",
+                            "account_number": getattr(cand, 'bunna_account_number', '') or "",
+                            "branch_name": getattr(cand, 'bunna_branch_name', '') or "",
+                            "email": getattr(cand, 'email', '') or "",
+                            "gender": getattr(cand, 'gender', '') or "",
+                            "source_model": "candidate.profile",
+                            "source_id": cand.id,
+                        }
+        except Exception as e:
+            _logger.info("Call center caller lookup candidate.profile search: %s", e)
+
+        # 2. Job Applicant (hr.applicant)
+        try:
+            with request.env.cr.savepoint():
+                Applicant = request.env['hr.applicant'].sudo().with_context(active_test=False)
+                app_fields = [f for f in ('partner_phone', 'partner_mobile') if f in Applicant._fields]
+                if app_fields:
+                    app_domain = (['|'] * (len(app_fields) - 1) if len(app_fields) > 1 else []) + [
+                        (f, 'ilike', core9) for f in app_fields
+                    ]
+                    appl = Applicant.search(app_domain, limit=1)
+                    if appl:
+                        return {
+                            "found": True,
+                            "phone": phone,
+                            "customer_name": appl.partner_name or appl.name or phone,
+                            "caller_type": "Job Applicant",
+                            "job_applied": appl.job_id.name if appl.job_id else "",
+                            "stage": appl.stage_id.name if appl.stage_id else "",
+                            "email": appl.email_from or "",
+                            "account_number": getattr(appl, 'bunna_account_number', '') or "",
+                            "source_model": "hr.applicant",
+                            "source_id": appl.id,
+                        }
+        except Exception as e:
+            _logger.info("Call center caller lookup hr.applicant search: %s", e)
+
+        # 3. Bank Employee (hr.employee)
+        try:
+            with request.env.cr.savepoint():
+                Employee = request.env['hr.employee'].sudo().with_context(active_test=False)
+                emp_fields = [f for f in ('mobile_phone', 'work_phone', 'phone_num', 'personal_phone') if f in Employee._fields]
+                if emp_fields:
+                    emp_domain = (['|'] * (len(emp_fields) - 1) if len(emp_fields) > 1 else []) + [
+                        (f, 'ilike', core9) for f in emp_fields
+                    ]
+                    emp = Employee.search(emp_domain, limit=1)
+                    if emp:
+                        job_name = emp.job_title or (emp.job_position.name if hasattr(emp, 'job_position') and emp.job_position else (emp.job_id.name if hasattr(emp, 'job_id') and emp.job_id else ""))
+                        return {
+                            "found": True,
+                            "phone": phone,
+                            "customer_name": emp.name,
+                            "caller_type": "Bank Employee",
+                            "job_title": job_name,
+                            "department": emp.department_id.name if emp.department_id else "",
+                            "email": emp.work_email or "",
+                            "account_number": getattr(emp, 'salary_account', '') or "",
+                            "source_model": "hr.employee",
+                            "source_id": emp.id,
+                        }
+        except Exception as e:
+            _logger.info("Call center caller lookup hr.employee search: %s", e)
+
+        # 4. Bank Customer / Contact (res.partner)
+        try:
+            with request.env.cr.savepoint():
+                Partner = request.env['res.partner'].sudo().with_context(active_test=False)
+                part_domain = ['|', ('phone', 'ilike', core9), ('mobile', 'ilike', core9)]
+                part = Partner.search(part_domain, limit=1)
+                if part and part.name:
+                    return {
+                        "found": True,
+                        "phone": phone,
+                        "customer_name": part.name,
+                        "caller_type": "Bank Customer",
+                        "email": part.email or "",
+                        "source_model": "res.partner",
+                        "source_id": part.id,
+                    }
+        except Exception as e:
+            _logger.info("Call center caller lookup res.partner search: %s", e)
+
+        # 5. Core Banking System (Finacle CBS)
+        try:
+            with request.env.cr.savepoint():
+                cbs_ok, cbs_data, msg, diag = query_live_cbs_api(request.env, phone)
+                if cbs_ok and cbs_data and cbs_data.get("account_name"):
+                    return {
+                        "found": True,
+                        "phone": phone,
+                        "customer_name": cbs_data.get("account_name"),
+                        "caller_type": "Account Holder",
+                        "account_number": cbs_data.get("account_number") or "",
+                        "branch_name": cbs_data.get("branch_name") or "",
+                        "customer_segment": cbs_data.get("customer_segment") or "Retail",
+                        "source_model": "finacle_cbs",
+                    }
+        except Exception as e:
+            _logger.info("Call center caller lookup CBS query: %s", e)
+
+        # Not found
+        return {
+            "found": False,
+            "phone": phone,
+            "customer_name": phone,
+            "caller_type": "Unregistered Caller",
+        }
+
     @http.route(
         '/api/v1/ats/candidate/lookup',
         type='http',
@@ -655,8 +798,20 @@ class AtsCandidateApiController(http.Controller):
 
             # Case: No Bunna Bank Account
             if not has_account:
+                cust_name = (
+                    candidate.name if candidate
+                    else (employee.name if employee
+                    else (applicant.partner_name if applicant else phone))
+                )
+                c_type = (
+                    "Recruitment Candidate" if candidate
+                    else ("Bank Employee" if employee
+                    else ("Job Applicant" if applicant else "Unregistered Caller"))
+                )
                 return self._json_response({
                     "status": "success",
+                    "customer_name": cust_name,
+                    "caller_type": c_type,
                     "has_bunna_account": False,
                     "account_status": "No Bunna Account",
                     "message": f"The phone number '{phone or account_number}' does not have an active Bunna Bank account.",
@@ -773,6 +928,13 @@ class AtsCandidateApiController(http.Controller):
                 "has_bunna_account": True,
                 "account_status": bank_info["account_status"],
                 "message": "Bunna Bank Account verified successfully.",
+                "customer_name": bank_info.get("account_name") or (user_profile.get("full_name") if user_profile else phone),
+                "caller_type": (
+                    "Recruitment Candidate" if candidate
+                    else ("Bank Employee" if employee
+                    else ("Job Applicant" if applicant
+                    else "Account Holder"))
+                ),
                 "bunna_bank_account": bank_info,
                 "accounts": cbs_accounts,
                 "user_details": user_profile,
@@ -794,4 +956,69 @@ class AtsCandidateApiController(http.Controller):
             return self._json_response({
                 "status": "error",
                 "message": f"Server processing error: {str(exc)}"
+            }, status=500)
+
+    @http.route(
+        ['/api/v1/callcenter/caller-lookup', '/api/v1/callcenter/lookup'],
+        type='http',
+        auth='public',
+        methods=['GET', 'POST', 'OPTIONS'],
+        csrf=False,
+        cors='*',
+    )
+    def callcenter_caller_lookup(self, **kwargs):
+        """
+        Dedicated high-speed endpoint for FreePBX / Asterisk Call Center Integration.
+        Accepts: GET or POST with ?phone=... or ?caller_id=...
+        Returns flat JSON with:
+          - customer_name
+          - caller_type (Recruitment Candidate, Job Applicant, Bank Employee, Account Holder, Unregistered Caller)
+          - account_number, branch_name, email, job_applied, etc.
+        """
+        try:
+            if request.httprequest.method == 'OPTIONS':
+                return self._json_response({'status': 'ok'}, status=200)
+
+            if not self._verify_api_key():
+                return self._json_response({
+                    "status": "error",
+                    "message": "Unauthorized. Missing or invalid X-API-KEY."
+                }, status=401)
+
+            phone = kwargs.get('phone', '') or kwargs.get('caller_id', '') or kwargs.get('number', '')
+            if request.httprequest.is_json:
+                try:
+                    body = request.httprequest.get_json(silent=True) or {}
+                    phone = body.get('phone') or body.get('caller_id') or body.get('number') or phone
+                except Exception:
+                    pass
+
+            phone = str(phone).strip() if phone else ""
+            if not phone:
+                return self._json_response({
+                    "status": "error",
+                    "message": "Phone number or caller_id parameter is required."
+                }, status=400)
+
+            profile = self._find_caller_profile(phone)
+            if not profile:
+                profile = {
+                    "found": False,
+                    "phone": phone,
+                    "customer_name": phone,
+                    "caller_type": "Unregistered Caller",
+                }
+
+            return self._json_response({
+                "status": "success",
+                **profile
+            }, status=200)
+
+        except Exception as exc:
+            _logger.exception("Call center caller lookup error: %s", exc)
+            return self._json_response({
+                "status": "error",
+                "message": str(exc),
+                "customer_name": kwargs.get('phone', ''),
+                "caller_type": "Unregistered Caller"
             }, status=500)

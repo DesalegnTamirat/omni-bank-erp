@@ -824,21 +824,15 @@ class CompetencyReportWizard(models.TransientModel):
                 dept_map.setdefault(dept_name, []).append(a)
 
             writer.writerow([
-                'Cycle', 'Department', 'Total Assessments', 'Draft', 'Submitted',
-                'Supervisor Review', 'HR Verified', 'Approved', 'Locked', 'Completion Rate %'
+                'Cycle', 'Department', 'Total Assessments', 'Draft', 'Submitted', 'Completion Rate %'
             ])
             for d_name, items in sorted(dept_map.items()):
                 draft_cnt = sum(1 for x in items if x.state == 'draft')
                 sub_cnt = sum(1 for x in items if x.state == 'submitted')
-                sup_cnt = sum(1 for x in items if x.state == 'supervisor_review')
-                hr_cnt = sum(1 for x in items if x.state == 'hr_verified')
-                app_cnt = sum(1 for x in items if x.state == 'approved')
-                lock_cnt = sum(1 for x in items if x.state == 'locked')
-                done_cnt = app_cnt + lock_cnt
+                done_cnt = sub_cnt
                 rate = round((done_cnt / len(items)) * 100, 1) if items else 0.0
                 writer.writerow([
-                    self.cycle_id.name, d_name, len(items), draft_cnt, sub_cnt,
-                    sup_cnt, hr_cnt, app_cnt, lock_cnt, f"{rate}%"
+                    self.cycle_id.name, d_name, len(items), draft_cnt, sub_cnt, f"{rate}%"
                 ])
 
         csv_bytes = output.getvalue().encode('utf-8-sig')
@@ -1299,8 +1293,7 @@ class CompetencyReportWizard(models.TransientModel):
                 dept_map.setdefault(dept_name, []).append(a)
 
             headers = [
-                'Cycle', 'Department', 'Total Assessments', 'Draft', 'Submitted',
-                'Supervisor Review', 'HR Verified', 'Approved', 'Locked', 'Completion Rate %'
+                'Cycle', 'Department', 'Total Assessments', 'Draft', 'Submitted', 'Completion Rate %'
             ]
             for col_num, header in enumerate(headers):
                 worksheet.write(start_row, col_num, header, header_format)
@@ -1309,22 +1302,14 @@ class CompetencyReportWizard(models.TransientModel):
             for row_num, (d_name, items) in enumerate(sorted(dept_map.items()), start=start_row + 1):
                 draft_cnt = sum(1 for x in items if x.state == 'draft')
                 sub_cnt = sum(1 for x in items if x.state == 'submitted')
-                sup_cnt = sum(1 for x in items if x.state == 'supervisor_review')
-                hr_cnt = sum(1 for x in items if x.state == 'hr_verified')
-                app_cnt = sum(1 for x in items if x.state == 'approved')
-                lock_cnt = sum(1 for x in items if x.state == 'locked')
-                done_cnt = app_cnt + lock_cnt
+                done_cnt = sub_cnt
                 rate = round((done_cnt / len(items)) * 100, 1) if items else 0.0
                 worksheet.write(row_num, 0, self.cycle_id.name, cell_format)
                 worksheet.write(row_num, 1, d_name, cell_format)
                 worksheet.write(row_num, 2, len(items), cell_format)
                 worksheet.write(row_num, 3, draft_cnt, cell_format)
                 worksheet.write(row_num, 4, sub_cnt, cell_format)
-                worksheet.write(row_num, 5, sup_cnt, cell_format)
-                worksheet.write(row_num, 6, hr_cnt, cell_format)
-                worksheet.write(row_num, 7, app_cnt, cell_format)
-                worksheet.write(row_num, 8, lock_cnt, cell_format)
-                worksheet.write(row_num, 9, f"{rate}%", cell_format)
+                worksheet.write(row_num, 5, f"{rate}%", cell_format)
 
         workbook.close()
         xlsx_bytes = output.getvalue()
@@ -1454,7 +1439,7 @@ class CompetencyReportWizard(models.TransientModel):
         for dept in departments:
             dept_asms = self.env['competency.assessment'].search([('cycle_id', '=', cycle.id), ('department_id', '=', dept.id)])
             total_d = len(dept_asms)
-            approved_d = len(dept_asms.filtered(lambda a: a.state in ('approved', 'locked')))
+            approved_d = len(dept_asms.filtered(lambda a: a.state == 'submitted'))
             pct_d = round((approved_d / total_d * 100), 1) if total_d else 0.0
             dept_completion.append({
                 'name': dept.name,

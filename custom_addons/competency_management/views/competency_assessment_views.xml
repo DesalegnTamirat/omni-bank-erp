@@ -164,7 +164,7 @@
                     <field name="assessor_job_id" string="Assessor Job Position" optional="hide" options="{'no_open': True, 'no_create': True}"/>
                     <field name="assessor_grade_id" string="Assessor Job Grade" optional="hide" options="{'no_open': True, 'no_create': True}"/>
                     <field name="average_gap"/>
-                    <field name="state" widget="badge"/>
+                    <field name="state" widget="badge" decoration-warning="state == 'draft'" decoration-success="state == 'submitted'"/>
                 </list>
             </field>
         </record>
@@ -308,10 +308,10 @@
 
                         <group string="Proficiency Rating &amp; Supporting Remarks" style="margin-top: 20px;">
                             <group>
-                                <field name="required_level" readonly="1" invisible="state in ('draft', 'submitted', 'supervisor_review')"/>
+                                <field name="required_level" readonly="1" invisible="state == 'draft'"/>
                                 <field name="current_level" string="Select Current Proficiency Level" readonly="not can_edit_ratings"/>
-                                <field name="gap" readonly="1" invisible="state in ('draft', 'submitted', 'supervisor_review')"/>
-                                <field name="achievement_status" widget="badge" readonly="1" invisible="state in ('draft', 'submitted', 'supervisor_review')"/>
+                                <field name="gap" readonly="1" invisible="state == 'draft'"/>
+                                <field name="achievement_status" widget="badge" readonly="1" invisible="state == 'draft'"/>
                             </group>
                             <group>
                                 <field name="comments" placeholder="Enter remarks or justification for your rating..." readonly="not can_edit_ratings"/>
@@ -401,8 +401,8 @@
                             </group>
                             <group string="Assessor &amp; Status">
                                 <field name="assessor_id" readonly="1" force_save="1" options="{'no_open': True, 'no_create': True}"/>
-                                <field name="average_gap" invisible="state in ('draft', 'submitted', 'supervisor_review')"/>
-                                <field name="is_locked"/>
+                                <field name="average_gap" invisible="state == 'draft'"/>
+                                <field name="is_locked" invisible="not is_locked"/>
                             </group>
                         </group>
                         <notebook>
@@ -413,10 +413,10 @@
                                         <field name="state" column_invisible="True"/>
                                         <field name="competency_id" readonly="1" string="Core Competency"/>
                                         <button name="action_open_guide" type="object" icon="fa-info-circle" title="View Behavioral Indicators &amp; Level Guidance" class="btn-link"/>
-                                        <field name="required_level" readonly="1" column_invisible="parent.state in ('draft', 'submitted', 'supervisor_review')"/>
+                                        <field name="required_level" readonly="1" column_invisible="parent.state == 'draft'"/>
                                         <field name="current_level" readonly="1"/>
-                                        <field name="gap" readonly="1" column_invisible="parent.state in ('draft', 'submitted', 'supervisor_review')" decoration-danger="gap &lt; 0" decoration-success="gap == 0" decoration-info="gap &gt; 0"/>
-                                        <field name="achievement_status" widget="badge" decoration-danger="achievement_status == 'below'" decoration-success="achievement_status == 'meets'" decoration-info="achievement_status == 'exceeds'" readonly="1" column_invisible="parent.state in ('draft', 'submitted', 'supervisor_review')"/>
+                                        <field name="gap" readonly="1" column_invisible="parent.state == 'draft'" decoration-danger="gap &lt; 0" decoration-success="gap == 0" decoration-info="gap &gt; 0"/>
+                                        <field name="achievement_status" widget="badge" decoration-danger="achievement_status == 'below'" decoration-success="achievement_status == 'meets'" decoration-info="achievement_status == 'exceeds'" readonly="1" column_invisible="parent.state == 'draft'"/>
                                         <field name="comments" string="Remarks / Comments"/>
                                         <field name="evidence_attachment_ids" widget="many2many_binary" string="Supporting Documents"/>
                                     </list>
@@ -429,10 +429,10 @@
                                         <field name="state" column_invisible="True"/>
                                         <field name="competency_id" readonly="1" string="Leadership Competency"/>
                                         <button name="action_open_guide" type="object" icon="fa-info-circle" title="View Behavioral Indicators &amp; Level Guidance" class="btn-link"/>
-                                        <field name="required_level" readonly="1" column_invisible="parent.state in ('draft', 'submitted', 'supervisor_review')"/>
+                                        <field name="required_level" readonly="1" column_invisible="parent.state == 'draft'"/>
                                         <field name="current_level" readonly="1"/>
-                                        <field name="gap" readonly="1" column_invisible="parent.state in ('draft', 'submitted', 'supervisor_review')" decoration-danger="gap &lt; 0" decoration-success="gap == 0" decoration-info="gap &gt; 0"/>
-                                        <field name="achievement_status" widget="badge" decoration-danger="achievement_status == 'below'" decoration-success="achievement_status == 'meets'" decoration-info="achievement_status == 'exceeds'" readonly="1" column_invisible="parent.state in ('draft', 'submitted', 'supervisor_review')"/>
+                                        <field name="gap" readonly="1" column_invisible="parent.state == 'draft'" decoration-danger="gap &lt; 0" decoration-success="gap == 0" decoration-info="gap &gt; 0"/>
+                                        <field name="achievement_status" widget="badge" decoration-danger="achievement_status == 'below'" decoration-success="achievement_status == 'meets'" decoration-info="achievement_status == 'exceeds'" readonly="1" column_invisible="parent.state == 'draft'"/>
                                         <field name="comments" string="Remarks / Comments"/>
                                         <field name="evidence_attachment_ids" widget="many2many_binary" string="Supporting Documents"/>
                                     </list>
@@ -445,10 +445,10 @@
                                         <field name="state" column_invisible="True"/>
                                         <field name="competency_id" readonly="1" string="Technical Competency"/>
                                         <button name="action_open_guide" type="object" icon="fa-info-circle" title="View Behavioral Indicators &amp; Level Guidance" class="btn-link"/>
-                                        <field name="required_level" readonly="1" column_invisible="parent.state in ('draft', 'submitted', 'supervisor_review')"/>
+                                        <field name="required_level" readonly="1" column_invisible="parent.state == 'draft'"/>
                                         <field name="current_level" readonly="1"/>
-                                        <field name="gap" readonly="1" column_invisible="parent.state in ('draft', 'submitted', 'supervisor_review')" decoration-danger="gap &lt; 0" decoration-success="gap == 0" decoration-info="gap &gt; 0"/>
-                                        <field name="achievement_status" widget="badge" decoration-danger="achievement_status == 'below'" decoration-success="achievement_status == 'meets'" decoration-info="achievement_status == 'exceeds'" readonly="1" column_invisible="parent.state in ('draft', 'submitted', 'supervisor_review')"/>
+                                        <field name="gap" readonly="1" column_invisible="parent.state == 'draft'" decoration-danger="gap &lt; 0" decoration-success="gap == 0" decoration-info="gap &gt; 0"/>
+                                        <field name="achievement_status" widget="badge" decoration-danger="achievement_status == 'below'" decoration-success="achievement_status == 'meets'" decoration-info="achievement_status == 'exceeds'" readonly="1" column_invisible="parent.state == 'draft'"/>
                                         <field name="comments" string="Remarks / Comments"/>
                                         <field name="evidence_attachment_ids" widget="many2many_binary" string="Supporting Documents"/>
                                     </list>
@@ -480,7 +480,7 @@
                     <field name="assessor_id" options="{'no_open': True, 'no_create': True}"/>
                     <field name="assessor_job_id" string="Assessor Job Position" optional="hide" options="{'no_open': True, 'no_create': True}"/>
                     <field name="assessor_grade_id" string="Assessor Job Grade" optional="hide" options="{'no_open': True, 'no_create': True}"/>
-                    <field name="state" widget="badge"/>
+                    <field name="state" widget="badge" decoration-warning="state == 'draft'" decoration-success="state == 'submitted'"/>
                 </list>
             </field>
         </record>
@@ -500,7 +500,6 @@
                     <separator/>
                     <filter string="Draft" name="state_draft" domain="[('state','=','draft')]"/>
                     <filter string="Submitted" name="state_submitted" domain="[('state','=','submitted')]"/>
-                    <filter string="Approved" name="state_approved" domain="[('state','=','approved')]"/>
                     <separator/>
                     <filter string="Self Assessments" name="type_self" domain="[('assessment_type','=','self')]"/>
                     <filter string="Team Assessments" name="type_team" domain="[('assessment_type','=','team')]"/>
@@ -556,7 +555,7 @@
                     <field name="required_level"/>
                     <field name="gap" decoration-danger="gap &lt; 0" decoration-success="gap == 0" decoration-info="gap &gt; 0"/>
                     <field name="tna_measure" widget="badge" decoration-danger="tna_measure == 'below'" decoration-success="tna_measure == 'meets'" decoration-info="tna_measure == 'exceeds'"/>
-                    <field name="state" widget="badge"/>
+                    <field name="state" widget="badge" decoration-warning="state == 'draft'" decoration-success="state == 'submitted'"/>
                 </list>
             </field>
         </record>
@@ -768,7 +767,7 @@
                     <field name="tna_measure"/>
                     <field name="state"/>
                     <filter string="🎯 Consolidated 360 (1 Line / Competency)" name="filter_primary_reporting" domain="[('is_primary_reporting_line', '=', True)]"/>
-                    <filter string="Approved Assessments" name="filter_approved" domain="[('state', 'in', ['approved', 'locked'])]"/>
+                    <filter string="Submitted Assessments" name="filter_submitted" domain="[('state', '=', 'submitted')]"/>
                     <separator/>
                     <filter string="Core Pillar" name="filter_core" domain="[('pillar', '=', 'core')]"/>
                     <filter string="Leadership Pillar" name="filter_leadership" domain="[('pillar', '=', 'leadership')]"/>
