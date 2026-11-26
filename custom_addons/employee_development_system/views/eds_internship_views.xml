@@ -46,11 +46,16 @@
                             groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                     <button name="action_reject" string="Reject with Reason" type="object" invisible="not can_reject"
                             groups="employee_development_system.group_eds_line_manager,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                    <field name="status" widget="statusbar" statusbar_visible="received,notified,accepted,placed,ongoing,completed,rejected" readonly="1"/>
+                    <button name="action_withdraw" string="Withdraw" type="object" invisible="status in ('completed', 'rejected', 'withdrawn')"
+                            groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <field name="status" widget="statusbar" statusbar_visible="received,notified,accepted,placed,ongoing,completed,rejected,withdrawn" readonly="1"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
                         <h1><field name="name" readonly="1" invisible="name == 'New'"/></h1>
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="not duplicate_warning">
+                        <field name="duplicate_warning" readonly="1"/>
                     </div>
                     <group>
                         <group string="Applicant Information">
@@ -59,15 +64,20 @@
                                    options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"
                                    domain="[('department_id', '=', department_id)] if department_id else []"/>
                             <field name="applicant_name" readonly="is_internal or not can_edit_work_unit" force_save="1"/>
+                            <field name="national_id_passport" invisible="is_internal" readonly="not can_edit_work_unit"/>
                             <field name="email" readonly="is_internal or not can_edit_work_unit" force_save="1"/>
                             <field name="phone" readonly="is_internal or not can_edit_work_unit" force_save="1"/>
                             <field name="institution" invisible="is_internal" required="not is_internal" readonly="not can_edit_work_unit"/>
                             <field name="field_of_study" invisible="is_internal" required="not is_internal" readonly="not can_edit_work_unit"/>
+                            <field name="education_level" invisible="is_internal" readonly="not can_edit_work_unit"/>
+                            <field name="requested_duration_weeks" readonly="not can_edit_work_unit"/>
                             <field name="submitted_date" readonly="not can_edit_work_unit"/>
                         </group>
                         <group string="Placement &amp; Supervision">
                             <field name="department_id" options="{'no_create': True}" readonly="not can_edit_work_unit" force_save="1"/>
                             <field name="work_unit_id" options="{'no_create': True}" readonly="not can_edit_work_unit" force_save="1"/>
+                            <field name="work_unit_slots"/>
+                            <field name="response_deadline" readonly="not can_edit_work_unit"/>
                             <field name="supervisor_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}" readonly="not can_manage_host"/>
                             <field name="start_date" readonly="not can_manage_host"/>
                             <field name="end_date" readonly="not can_manage_host"/>
@@ -85,6 +95,23 @@
                                 <field name="scanned_application" filename="scanned_filename" string="Application / Attachment"
                                        options="{'accepted_file_extensions': '.pdf,image/*'}" readonly="not can_edit_work_unit"/>
                                 <field name="scanned_filename" invisible="1"/>
+                            </group>
+                        </page>
+                        <page string="Screening, Attendance &amp; Outcome" name="screening_attendance">
+                            <group>
+                                <group string="Eligibility Screening">
+                                    <field name="screening_status"/>
+                                    <field name="screening_remarks"/>
+                                    <field name="letter_sent_date"/>
+                                    <field name="completion_certificate_issued"/>
+                                </group>
+                                <group string="Attendance &amp; Feedback">
+                                    <field name="attendance_days_present"/>
+                                    <field name="attendance_days_total"/>
+                                    <field name="progress_notes"/>
+                                    <field name="outcome_report"/>
+                                    <field name="intern_feedback"/>
+                                </group>
                             </group>
                         </page>
                     </notebook>

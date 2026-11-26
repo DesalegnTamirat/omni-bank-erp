@@ -28,7 +28,9 @@
                     <button name="action_verify_eligibility" string="Verify Service Eligibility" type="object" class="oe_highlight" invisible="state != 'draft'" groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                     <button name="action_approve" string="Approve Sponsorship" type="object" class="oe_highlight" invisible="state != 'eligibility_check'" groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                     <button name="action_activate_bond" string="Activate Bond Agreement" type="object" class="oe_highlight" invisible="state != 'approved'" groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <button name="action_release_disbursement" string="Release Disbursement" type="object" class="btn-secondary" invisible="state not in ('approved', 'active') or disbursement_released" groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                     <button name="action_mark_breached" string="Mark Bond Breached" type="object" class="btn-danger" invisible="state != 'active'" groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <button name="action_waive_bond" string="Waive Bond (CEO)" type="object" class="btn-warning" invisible="state != 'active'" groups="employee_development_system.group_eds_executive,employee_development_system.group_eds_admin"/>
                     <button name="action_complete_bond" string="Mark Bond Fulfilled" type="object" invisible="state != 'active'" groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                     <button name="action_print_application_form" string="Print Application &amp; Matrix" type="object" icon="fa-print"
                             groups="employee_development_system.group_eds_employee,employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
@@ -49,6 +51,8 @@
                         </group>
                         <group string="Sponsorship &amp; Bond Terms">
                             <field name="program_name" readonly="state not in ('draft', 'eligibility_check')"/>
+                            <field name="provider_name" readonly="state not in ('draft', 'eligibility_check')"/>
+                            <field name="exam_date" readonly="state not in ('draft', 'eligibility_check')"/>
                             <field name="currency_id" invisible="1" readonly="state not in ('draft', 'eligibility_check')"/>
                             <field name="approved_amount" readonly="state not in ('draft', 'eligibility_check')"/>
                             <field name="bond_duration_months" readonly="state not in ('draft', 'eligibility_check')"/>
@@ -97,10 +101,33 @@
                                 </group>
                             </group>
                         </page>
-                        <page string="Signed Bond Document">
+                        <page string="Signed Bond &amp; Disbursement">
                             <group>
-                                <field name="bond_agreement" filename="bond_filename" options="{'accepted_file_extensions': '.pdf,image/*'}" readonly="state != 'approved'"/>
-                                <field name="bond_filename" invisible="1" readonly="state != 'approved'"/>
+                                <group string="Sponsorship &amp; Service Bond Agreement">
+                                    <field name="bond_agreement" filename="bond_filename" options="{'accepted_file_extensions': '.pdf,image/*'}" readonly="state != 'approved'"/>
+                                    <field name="bond_filename" invisible="1" readonly="state != 'approved'"/>
+                                    <field name="employee_signed_date" readonly="state not in ('approved', 'active')"/>
+                                    <field name="bank_signed_date" readonly="state not in ('approved', 'active')"/>
+                                    <field name="bank_signatory_name" readonly="state not in ('approved', 'active')"/>
+                                </group>
+                                <group string="Budget, Disbursement &amp; Completion">
+                                    <field name="budget_checked"/>
+                                    <field name="budget_reference"/>
+                                    <field name="disbursement_released" readonly="1"/>
+                                    <field name="disbursement_date"/>
+                                    <field name="disbursement_ref"/>
+                                    <field name="exam_result"/>
+                                    <field name="completion_date"/>
+                                    <field name="certificate_attachment" filename="certificate_filename"/>
+                                    <field name="certificate_filename" invisible="1"/>
+                                </group>
+                            </group>
+                            <group string="CEO Bond Waiver (If Applicable)" invisible="state not in ('active', 'waived')">
+                                <field name="waiver_reason" readonly="state == 'waived'"/>
+                                <field name="waiver_approved_by" readonly="state == 'waived'"/>
+                                <field name="waiver_approved_date" readonly="state == 'waived'"/>
+                                <field name="waiver_document" filename="waiver_filename" readonly="state == 'waived'"/>
+                                <field name="waiver_filename" invisible="1"/>
                             </group>
                         </page>
                         <page string="Repayment / Cost Recovery Lines">

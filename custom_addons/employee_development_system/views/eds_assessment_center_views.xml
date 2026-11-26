@@ -28,7 +28,9 @@
                             groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
                     <button name="action_finalize" string="Finalize Evaluations" type="object" class="oe_highlight" invisible="state != 'ongoing'"
                             groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
-                    <field name="state" widget="statusbar" statusbar_visible="draft,scheduled,ongoing,evaluated"/>
+                    <button name="action_close" string="Close &amp; Lock Batch" type="object" class="oe_highlight" invisible="state != 'evaluated'"
+                            groups="employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,scheduled,ongoing,evaluated,closed"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -37,27 +39,52 @@
                     </div>
                     <group>
                         <group string="Cohort Information">
+                            <field name="purpose"/>
                             <field name="target_role_level"/>
+                            <field name="venue"/>
+                            <field name="pass_mark"/>
                             <field name="lead_assessor_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
+                            <field name="assessor_ids" widget="many2many_tags" options="{'no_create': True}" context="{'eds_employee_select': True}"/>
                         </group>
-                        <group string="Schedule">
+                        <group string="Schedule &amp; Capacity">
                             <field name="date_start"/>
                             <field name="date_end"/>
+                            <field name="max_capacity"/>
                             <field name="candidate_count"/>
+                            <field name="waitlist_count"/>
                         </group>
                     </group>
                     <notebook class="o_eds_notebook">
-                        <page string="Candidate Assessments &amp; Readiness" name="candidates">
-                            <field name="candidate_line_ids">
+                        <page string="Candidate Assessments &amp; Consensus" name="candidates">
+                            <field name="candidate_line_ids" readonly="state == 'closed'">
                                 <list editable="bottom">
                                     <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
+                                    <field name="nomination_status" widget="badge"/>
+                                    <field name="attendance_status" optional="show"/>
                                     <field name="department_id" optional="show"/>
                                     <field name="job_id" optional="show"/>
                                     <field name="overall_score"/>
+                                    <field name="consensus_score"/>
                                     <field name="readiness_rating" widget="badge"/>
+                                    <field name="management_approved" optional="show"/>
+                                    <field name="released_to_candidate" optional="show"/>
                                     <field name="strengths"/>
                                     <field name="development_needs"/>
+                                    <field name="consensus_reason" optional="hide"/>
                                     <field name="assessor_notes" optional="hide"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Independent Assessor Scores" name="independent_scores">
+                            <field name="independent_score_ids" readonly="state == 'closed'">
+                                <list editable="bottom">
+                                    <field name="candidate_line_id"/>
+                                    <field name="assessor_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
+                                    <field name="competency_name"/>
+                                    <field name="score"/>
+                                    <field name="comments"/>
+                                    <field name="is_submitted"/>
+                                    <button name="action_submit_score" string="Submit &amp; Lock" type="object" class="btn-secondary" invisible="is_submitted"/>
                                 </list>
                             </field>
                         </page>

@@ -38,21 +38,67 @@
                     <group>
                         <group string="Program &amp; Assignees">
                             <field name="program_type" widget="badge"/>
+                            <field name="trigger_event"/>
                             <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
                             <field name="mentor_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
                             <field name="department_id"/>
                             <field name="job_id"/>
+                            <field name="idp_id"/>
                         </group>
                         <group string="Timeline &amp; Objectives">
                             <field name="start_date"/>
                             <field name="end_date"/>
                             <field name="focus_areas"/>
+                            <field name="checklist_progress" widget="progressbar"/>
+                            <field name="completed_session_count"/>
+                            <field name="total_hours"/>
+                            <field name="min_required_sessions"/>
                         </group>
                     </group>
-                    <group string="Objectives, Guidance &amp; Expectations">
-                        <field name="notes" placeholder="Enter key guidance, expectations, orientation topics, or check-in rhythm..."/>
-                        <field name="decision_remark" placeholder="Explain a cancellation or material assignment decision..."/>
-                    </group>
+                    <notebook class="o_eds_notebook">
+                        <page string="OJT / Learning Checklist" name="checklist">
+                            <field name="checklist_item_ids">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="title"/>
+                                    <field name="is_completed"/>
+                                    <field name="completed_date"/>
+                                    <field name="remarks"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Coaching / Mentoring Sessions" name="sessions">
+                            <group>
+                                <field name="share_notes_with_manager"/>
+                            </group>
+                            <field name="session_ids">
+                                <list editable="bottom">
+                                    <field name="session_date"/>
+                                    <field name="topic"/>
+                                    <field name="duration_hours"/>
+                                    <field name="status" widget="badge"/>
+                                    <field name="action_items"/>
+                                    <field name="notes" optional="hide"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Objectives, Outcome &amp; External Coach" name="notes_external">
+                            <group>
+                                <group string="Guidance &amp; Outcome">
+                                    <field name="notes" placeholder="Enter key guidance, expectations, orientation topics, or check-in rhythm..."/>
+                                    <field name="outcome_feedback" placeholder="Final coaching/mentoring/OJT outcomes and feedback..."/>
+                                    <field name="decision_remark" placeholder="Explain a cancellation or material assignment decision..."/>
+                                </group>
+                                <group string="External Coach / Provider (If Applicable)">
+                                    <field name="is_external_coach"/>
+                                    <field name="external_coach_name" invisible="not is_external_coach"/>
+                                    <field name="external_contract_ref" invisible="not is_external_coach"/>
+                                    <field name="currency_id" invisible="1"/>
+                                    <field name="external_cost" invisible="not is_external_coach"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
                 </sheet>
                 <chatter/>
             </form>

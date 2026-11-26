@@ -11,7 +11,7 @@ class EdsSponsorship(models.Model):
     _description = 'EDS Certification Sponsorship & Bond Management'
     _inherit = ['mail.thread', 'mail.activity.mixin']
     _order = 'create_date desc, id desc'
-    _approved_states = frozenset({'approved', 'active', 'completed', 'breached'})
+    _approved_states = frozenset({'approved', 'active', 'completed', 'breached', 'waived'})
     _approved_terms = frozenset({
         'name', 'employee_id', 'sponsorship_type', 'program_name',
         'currency_id', 'approved_amount', 'bond_start_date', 'bond_end_date',
@@ -31,6 +31,13 @@ class EdsSponsorship(models.Model):
     name = fields.Char(string='Sponsorship Ref', required=True, copy=False, default=lambda self: _('New'))
     employee_id = fields.Many2one('hr.employee', string='Employee', required=True, tracking=True)
     program_name = fields.Char(string='Sponsored Program / Certification', required=True, tracking=True)
+    provider_name = fields.Char(string='Certification / Training Provider', tracking=True)
+    exam_date = fields.Date(string='Target Exam / Start Date', tracking=True)
+    business_justification = fields.Text(string='Business Justification')
+    quotation_attachment = fields.Binary(string='Quotation / Fee Structure', attachment=True)
+    quotation_filename = fields.Char(string='Quotation File Name')
+    budget_checked = fields.Boolean(string='Budget Verified by Finance', tracking=True)
+    budget_reference = fields.Char(string='Budget / Cost Center Reference')
     sponsorship_type = fields.Selection([
         ('certification', 'Professional Certification'),
         ('education', 'Bonded Higher Education'),
@@ -45,6 +52,33 @@ class EdsSponsorship(models.Model):
     approved_amount = fields.Monetary(string='Sponsored Amount', currency_field='currency_id', required=True, tracking=True)
     bond_agreement = fields.Binary(string='Signed Service Bond Agreement', attachment=True)
     bond_filename = fields.Char(string='Bond File Name')
+    employee_signed_date = fields.Date(string='Employee E-Signature / Sign Date', tracking=True)
+    bank_signed_date = fields.Date(string='Bank Signatory Date', tracking=True)
+    bank_signatory_name = fields.Char(string='Authorized Bank Signatory')
+    disbursement_released = fields.Boolean(string='Disbursement Released', default=False, tracking=True)
+    disbursement_date = fields.Date(string='Disbursement Date', tracking=True)
+    disbursement_ref = fields.Char(string='Finance Payment / Disbursement Ref')
+    exam_result = fields.Selection([
+        ('pending', 'Pending / In Progress'),
+        ('passed', 'Passed / Certified'),
+        ('failed', 'Failed'),
+        ('withdrawn', 'Withdrawn'),
+    ], string='Exam / Completion Result', default='pending', tracking=True)
+    certificate_attachment = fields.Binary(string='Exam Result / Certificate', attachment=True)
+    certificate_filename = fields.Char(string='Certificate File Name')
+    completion_date = fields.Date(string='Certification Completion Date', tracking=True)
+    rejection_comment = fields.Text(string='Rejection / Return Comment', tracking=True)
+    waiver_reason = fields.Selection([
+        ('redundancy', 'Redundancy / Restructuring'),
+        ('medical_incapacity', 'Certified Medical Incapacity'),
+        ('bank_termination', 'Bank-Initiated Termination Without Fault'),
+        ('other', 'Other CEO-Approved Reason'),
+    ], string='CEO Waiver Reason', tracking=True)
+    waiver_document = fields.Binary(string='CEO Waiver Approval Document', attachment=True)
+    waiver_filename = fields.Char(string='Waiver File Name')
+    waiver_approved_by = fields.Char(string='Waiver Approved By (CEO)')
+    waiver_approved_date = fields.Date(string='Waiver Approval Date')
+    bond_expiry_alert_sent = fields.Boolean(string='Bond Expiry Alert Sent', default=False, copy=False)
     bond_start_date = fields.Date(string='Bond Start Date', tracking=True)
     bond_end_date = fields.Date(string='Bond End Date', tracking=True)
     bond_duration_months = fields.Integer(
@@ -226,6 +260,23 @@ class EdsSponsorship(models.Model):
             if rec.pms_override and not (rec.pms_override_justification or '').strip():
                 raise ValidationError(_('Enter a justification for the PMS score override.'))
 
+    @api.constrains('employee_id', 'program_name', 'state')
+    def _check_duplicate_active_request(self):
+        active_states = ('draft', 'eligibility_check', 'approved', 'active')
+        for rec in self:
+            if not rec.employee_id or not rec.program_name or rec.state not in active_states:
+                continue
+            dup = self.search([
+                ('id', '!=', rec.id),
+                ('employee_id', '=', rec.employee_id.id),
+                ('program_name', '=ilike', rec.program_name.strip()),
+                ('state', 'in', active_states),
+            ], limit=1)
+            if dup:
+                raise ValidationError(_(
+                    'An active or pending sponsorship request (%s) already exists for %s on "%s".')
+                    % (dup.name, rec.employee_id.name, rec.program_name))
+
     def action_print_application_form(self):
         """Prints official Form Staff Sponsorship Application & Scoring Matrix PDF."""
         self.ensure_one()
@@ -238,6 +289,7 @@ class EdsSponsorship(models.Model):
         ('active', 'Active Bond'),
         ('completed', 'Bond Obligation Fulfilled'),
         ('breached', 'Bond Breached'),
+        ('waived', 'Bond Waived'),
     ], string='Status', default='draft', required=True, tracking=True)
 
     def _require_group(self, group_xml_id):
@@ -274,12 +326,12 @@ class EdsSponsorship(models.Model):
         target_state = vals.get('state')
         locked_terms = requested & self._approved_terms
         for rec in self:
-            if (rec.state in ('completed', 'breached') and target_state
+            if (rec.state in ('completed', 'breached', 'waived') and target_state
                     and target_state != rec.state):
-                raise UserError(_('A completed or breached bond cannot change status.'))
+                raise UserError(_('A completed, breached, or waived bond cannot change status.'))
             if rec.state in self._approved_states and target_state in ('draft', 'eligibility_check'):
                 raise UserError(_('An approved sponsorship cannot be returned to draft or eligibility review.'))
-            if (rec.state in ('active', 'completed', 'breached')
+            if (rec.state in ('active', 'completed', 'breached', 'waived')
                     and target_state == 'approved'):
                 raise UserError(_('An activated or closed bond cannot return to approval.'))
             if locked_terms and (rec.state in self._approved_states
@@ -454,7 +506,7 @@ class EdsSponsorship(models.Model):
                     rec.outstanding_obligation = rec.approved_amount * remaining_ratio
             elif rec.state == 'breached':
                 rec.outstanding_obligation = rec.recovery_amount
-            elif rec.state == 'completed':
+            elif rec.state in ('completed', 'waived'):
                 rec.outstanding_obligation = 0.0
             else:
                 rec.outstanding_obligation = 0.0
@@ -600,6 +652,81 @@ class EdsSponsorship(models.Model):
                           _('Your sponsorship bond for %s was marked breached. Recorded recovery: %s %s. Contact L&D for details.')
                           % (rec.program_name, rec.currency_id.name, recovery_amt),
                           action_required=False)
+
+    def action_release_disbursement(self):
+        """CSB-05: Release fund disbursement only after approval and signed bond agreement."""
+        for rec in self:
+            rec._require_group('group_eds_officer')
+            if rec.state not in ('approved', 'active'):
+                raise UserError(_('Disbursement can only be released for approved or active sponsorships.'))
+            if not rec.bond_agreement:
+                raise ValidationError(_(
+                    'Payment/disbursement is blocked until the signed Sponsorship & Service Bond Agreement is uploaded.'))
+            rec.write({
+                'disbursement_released': True,
+                'disbursement_date': rec.disbursement_date or fields.Date.context_today(rec),
+            })
+            rec.message_post(body=_('Sponsorship fund disbursement released (Ref: %s).') % (rec.disbursement_ref or rec.name))
+
+    def action_waive_bond(self):
+        """CSB-09: Record a CEO-approved bond waiver with mandatory reason and document."""
+        for rec in self:
+            if not (self.env.su
+                    or self.env.user.has_group('employee_development_system.group_eds_executive')
+                    or self.env.user.has_group('employee_development_system.group_eds_admin')):
+                raise UserError(_('Only Executive / CEO authority or EDS Admin may record a bond waiver.'))
+            if rec.state != 'active':
+                raise UserError(_('Only active bonds can be waived.'))
+            if not rec.waiver_reason or not rec.waiver_document:
+                raise ValidationError(_(
+                    'Both the waiver reason and the signed CEO waiver approval document are mandatory.'))
+            today = fields.Date.context_today(rec)
+            self.env['eds.sponsorship.repayment.line'].create({
+                'sponsorship_id': rec.id,
+                'date': today,
+                'amount': 0.0,
+                'schedule_type': 'waiver',
+                'waiver_authority': '%s — %s' % (
+                    dict(rec._fields['waiver_reason'].selection).get(rec.waiver_reason, rec.waiver_reason),
+                    rec.waiver_approved_by or self.env.user.name,
+                ),
+            })
+            super(EdsSponsorship, rec).write({
+                'recovery_amount': 0.0,
+                'waiver_approved_date': rec.waiver_approved_date or today,
+                'waiver_approved_by': rec.waiver_approved_by or self.env.user.name,
+                'state': 'waived',
+            })
+            clear_action_activities(rec)
+            rec.message_post(body=_('Service bond waived (Reason: %s). Outstanding recovery set to 0.0.') % rec.waiver_reason)
+            notify_action(rec, rec.employee_id.sudo().user_id,
+                          _('Sponsorship bond waived'),
+                          _('Your sponsorship bond for %s has been officially waived.') % rec.program_name,
+                          action_required=False)
+
+    @api.model
+    def _cron_check_bond_expiry_alerts(self):
+        """CSB-12: Notify L&D and line managers 90/30 days before active bond end dates."""
+        today = fields.Date.context_today(self)
+        alert_window = today + relativedelta(days=90)
+        expiring = self.search([
+            ('state', '=', 'active'),
+            ('bond_end_date', '!=', False),
+            ('bond_end_date', '<=', alert_window),
+            ('bond_end_date', '>=', today),
+            ('bond_expiry_alert_sent', '=', False),
+        ])
+        for rec in expiring:
+            recipients = role_users(rec, 'group_eds_officer')
+            mgr_user = rec.employee_id.sudo().parent_id.user_id
+            if mgr_user and mgr_user.active:
+                recipients = recipients | mgr_user
+            notify_action(
+                rec, recipients,
+                _('Sponsorship bond nearing completion'),
+                _('Bond %s for %s ends on %s.') % (rec.name, rec.employee_id.sudo().name, rec.bond_end_date),
+                action_required=False)
+            super(EdsSponsorship, rec).write({'bond_expiry_alert_sent': True})
 
 class EdsSponsorshipRepaymentLine(models.Model):
     _name = 'eds.sponsorship.repayment.line'

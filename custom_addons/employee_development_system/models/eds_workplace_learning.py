@@ -56,6 +56,53 @@ class EdsWorkplaceAssignment(models.Model):
     ], string='Status', default='draft', required=True, tracking=True)
     company_id = fields.Many2one(
         'res.company', string='Company', default=lambda self: self.env.company)
+    currency_id = fields.Many2one(
+        'res.currency', related='company_id.currency_id', readonly=True)
+
+    # WLC-02 / WLC-03: OJT Checklist & Progress
+    checklist_item_ids = fields.One2many(
+        'eds.workplace.checklist.item', 'assignment_id', string='OJT / Learning Checklist')
+    checklist_progress = fields.Float(
+        string='Checklist Progress (%)', compute='_compute_learning_metrics')
+
+    # WLC-04 / WLC-05 / WLC-06: Coaching & Mentoring Sessions & Confidentiality
+    session_ids = fields.One2many(
+        'eds.workplace.session', 'assignment_id', string='Coaching / Mentoring Sessions')
+    session_count = fields.Integer(string='Total Sessions', compute='_compute_learning_metrics')
+    completed_session_count = fields.Integer(string='Completed Sessions', compute='_compute_learning_metrics')
+    total_hours = fields.Float(string='Total Session Hours', compute='_compute_learning_metrics')
+    min_required_sessions = fields.Integer(
+        string='Minimum Required Sessions', default=0,
+        help='If > 0, completion requires at least this many completed sessions and outcome feedback.')
+    share_notes_with_manager = fields.Boolean(
+        string='Participant Consented to Share Session Notes with Manager', default=False)
+    outcome_feedback = fields.Text(string='Completion Outcome & Feedback')
+
+    # WLC-08 / WLC-09: External Coach & IDP Linkage
+    is_external_coach = fields.Boolean(string='External Coach / Mentor', default=False)
+    external_coach_name = fields.Char(string='External Coach / Provider Name')
+    external_contract_ref = fields.Char(string='External Contract Reference')
+    external_cost = fields.Monetary(string='External Coaching Cost', currency_field='currency_id')
+    idp_id = fields.Many2one('eds.idp', string='Linked IDP', tracking=True)
+    trigger_event = fields.Selection([
+        ('manual', 'Manual Assignment'),
+        ('new_hire', 'New Hire'),
+        ('transfer', 'Transfer'),
+        ('promotion', 'Promotion'),
+        ('reassignment', 'Reassignment'),
+        ('idp_pms', 'IDP / PMS / Succession'),
+    ], string='Trigger Source', default='manual', tracking=True)
+
+    @api.depends('checklist_item_ids.is_completed', 'session_ids.status', 'session_ids.duration_hours')
+    def _compute_learning_metrics(self):
+        for rec in self:
+            total_items = len(rec.checklist_item_ids)
+            done_items = len(rec.checklist_item_ids.filtered('is_completed'))
+            rec.checklist_progress = round((done_items / float(total_items)) * 100.0, 1) if total_items else 0.0
+            rec.session_count = len(rec.session_ids)
+            completed = rec.session_ids.filtered(lambda s: s.status == 'completed')
+            rec.completed_session_count = len(completed)
+            rec.total_hours = round(sum(completed.mapped('duration_hours')), 2)
 
     @api.constrains('employee_id', 'mentor_id')
     def _check_mentor_not_self(self):
@@ -138,8 +185,19 @@ class EdsWorkplaceAssignment(models.Model):
             rec._require_assignment_actor()
             if rec.state != 'active':
                 raise UserError(_("Only active assignments can be marked as completed."))
+            if rec.min_required_sessions > 0:
+                if rec.completed_session_count < rec.min_required_sessions:
+                    raise ValidationError(_(
+                        'At least %s completed session(s) are required before completing this program (current: %s).')
+                        % (rec.min_required_sessions, rec.completed_session_count))
+                if not (rec.outcome_feedback or '').strip():
+                    raise ValidationError(_('Enter outcome feedback before completing this program.'))
             rec._workflow_write({'state': 'completed'})
             rec.message_post(body=_("Workplace learning assignment '%s' completed successfully.") % rec.name)
+            if rec.idp_id:
+                rec.idp_id.message_post(body=_(
+                    "Linked workplace learning assignment '%s' (%s) completed for %s (%s hrs).") % (
+                        rec.name, rec.program_type, rec.employee_id.sudo().name, rec.total_hours))
             notify_action(rec, rec.employee_id.sudo().user_id | rec.mentor_id.sudo().user_id,
                           _('Workplace learning completed'),
                           _('Workplace learning assignment %s is complete.') % rec.name,
@@ -158,3 +216,45 @@ class EdsWorkplaceAssignment(models.Model):
                           _('Workplace learning cancelled'),
                           _('Workplace learning assignment %s was cancelled: %s')
                           % (rec.name, rec.decision_remark), action_required=False)
+
+
+class EdsWorkplaceChecklistItem(models.Model):
+    _name = 'eds.workplace.checklist.item'
+    _description = 'Workplace OJT / Learning Checklist Item'
+    _order = 'sequence, id'
+
+    assignment_id = fields.Many2one(
+        'eds.workplace.assignment', string='Assignment', required=True, ondelete='cascade')
+    sequence = fields.Integer(string='Sequence', default=10)
+    title = fields.Char(string='Checklist Item / Competency Task', required=True)
+    is_completed = fields.Boolean(string='Completed', default=False)
+    completed_date = fields.Date(string='Completed Date')
+    completed_by_id = fields.Many2one('res.users', string='Verified By', readonly=True)
+    remarks = fields.Char(string='Buddy / Supervisor Feedback')
+
+    @api.onchange('is_completed')
+    def _onchange_is_completed(self):
+        if self.is_completed and not self.completed_date:
+            self.completed_date = fields.Date.context_today(self)
+
+
+class EdsWorkplaceSession(models.Model):
+    _name = 'eds.workplace.session'
+    _description = 'Coaching & Mentoring Session Log'
+    _order = 'session_date desc, id desc'
+
+    assignment_id = fields.Many2one(
+        'eds.workplace.assignment', string='Assignment', required=True, ondelete='cascade')
+    session_date = fields.Datetime(
+        string='Session Date & Time', required=True, default=fields.Datetime.now)
+    topic = fields.Char(string='Session Topic / Goal', required=True)
+    duration_hours = fields.Float(string='Duration (Hours)', default=1.0)
+    status = fields.Selection([
+        ('scheduled', 'Scheduled'),
+        ('completed', 'Completed'),
+        ('missed', 'Missed'),
+        ('cancelled', 'Cancelled'),
+    ], string='Status', default='scheduled', required=True)
+    notes = fields.Text(string='Confidential Session Notes (Coach & Coachee)')
+    action_items = fields.Text(string='Action Items')
+    reminder_sent = fields.Boolean(string='24h Reminder Sent', default=False, copy=False)

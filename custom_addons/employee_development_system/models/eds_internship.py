@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from dateutil.relativedelta import relativedelta
 from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 from .eds_action_notification import clear_action_activities, notify_action, role_users
@@ -18,13 +19,39 @@ class EdsInternshipApplication(models.Model):
     employee_id = fields.Many2one('hr.employee', string='Internal Employee', tracking=True)
     name = fields.Char(string='Application Ref', required=True, copy=False, default=lambda self: _('New'))
     applicant_name = fields.Char(string='Intern Applicant Name', required=True, tracking=True)
+    national_id_passport = fields.Char(string='National ID / Passport No.', tracking=True)
     email = fields.Char(string='Email Address')
     phone = fields.Char(string='Phone Number')
     institution = fields.Char(string='University / Institution')
     field_of_study = fields.Char(string='Field of Study / Specialization')
+    education_level = fields.Selection([
+        ('diploma', 'Diploma / TVET'),
+        ('bachelor', 'Bachelor Degree'),
+        ('master', 'Master Degree'),
+        ('phd', 'PhD'),
+        ('other', 'Other'),
+    ], string='Education Level', default='bachelor')
+    requested_duration_weeks = fields.Integer(string='Requested Duration (Weeks)', default=8)
+    screening_status = fields.Selection([
+        ('pending', 'Pending Screening'),
+        ('eligible', 'Eligible / Screened'),
+        ('ineligible', 'Ineligible'),
+    ], string='Screening Status', default='pending', tracking=True)
+    screening_remarks = fields.Text(string='Screening Remarks')
+    duplicate_warning = fields.Char(string='Duplicate Application Warning', compute='_compute_duplicate_warning')
     scanned_application = fields.Binary(string='Scanned Letter / Application', attachment=True)
     scanned_filename = fields.Char(string='Document File Name')
     submitted_date = fields.Date(string='Received Date', default=fields.Date.context_today, required=True)
+    notified_date = fields.Date(string='Work Unit Notified Date', readonly=True, copy=False)
+    response_deadline = fields.Date(string='Work Unit Response Deadline', tracking=True)
+    escalation_sent = fields.Boolean(string='Overdue Escalation Sent', default=False, copy=False)
+    work_unit_slots = fields.Integer(string='Declared Work Unit Slots', default=1,
+                                     help='Maximum concurrent intern slots declared by the host work unit.')
+    attendance_days_present = fields.Integer(string='Attendance Days Present', default=0)
+    attendance_days_total = fields.Integer(string='Total Scheduled Days', default=0)
+    intern_feedback = fields.Text(string='Intern Feedback (Optional)')
+    letter_sent_date = fields.Date(string='Acceptance / Regret Letter Sent Date')
+    completion_certificate_issued = fields.Boolean(string='Completion Certificate Issued', default=False)
     start_date = fields.Date(string='Internship Start Date', tracking=True)
     end_date = fields.Date(string='Internship End Date', tracking=True)
     completion_due = fields.Boolean(compute='_compute_completion_due')
@@ -200,7 +227,47 @@ class EdsInternshipApplication(models.Model):
         ('ongoing', 'Internship Ongoing'),
         ('completed', 'Internship Completed'),
         ('rejected', 'Application Rejected'),
+        ('withdrawn', 'Application Withdrawn'),
     ], string='Status', default='received', required=True, tracking=True)
+
+    @api.depends('applicant_name', 'national_id_passport', 'institution')
+    def _compute_duplicate_warning(self):
+        for rec in self:
+            warning = False
+            domain = [('id', '!=', rec._origin.id or 0), ('status', 'not in', ('rejected', 'withdrawn'))]
+            if rec.national_id_passport:
+                dup = self.search(domain + [('national_id_passport', '=ilike', rec.national_id_passport.strip())], limit=1)
+                if dup:
+                    warning = _('Duplicate alert: %s already has application %s (%s).') % (
+                        rec.national_id_passport, dup.name, dup.status)
+            elif rec.applicant_name and rec.institution:
+                dup = self.search(domain + [
+                    ('applicant_name', '=ilike', rec.applicant_name.strip()),
+                    ('institution', '=ilike', rec.institution.strip()),
+                ], limit=1)
+                if dup:
+                    warning = _('Possible duplicate: %s from %s already has application %s (%s).') % (
+                        rec.applicant_name, rec.institution, dup.name, dup.status)
+            rec.duplicate_warning = warning
+
+    @api.constrains('scanned_application', 'scanned_filename')
+    def _check_scanned_application_file(self):
+        allowed_exts = {'pdf', 'jpg', 'jpeg', 'png'}
+        max_mb_raw = self.env['ir.config_parameter'].sudo().get_param('eds.internship_max_file_mb', '10')
+        try:
+            max_mb = max(1, int(max_mb_raw))
+        except (TypeError, ValueError):
+            max_mb = 10
+        max_b64_len = max_mb * 1024 * 1024 * 4 // 3 + 1024
+        for rec in self:
+            if rec.scanned_application and rec.scanned_filename:
+                ext = rec.scanned_filename.rsplit('.', 1)[-1].lower() if '.' in rec.scanned_filename else ''
+                if ext not in allowed_exts:
+                    raise ValidationError(_(
+                        'Unsupported scanned document format (.%s). Allowed formats: PDF, JPG, JPEG, PNG.') % ext)
+            if rec.scanned_application and len(rec.scanned_application) > max_b64_len:
+                raise ValidationError(_(
+                    'Scanned application exceeds the maximum allowed file size of %s MB.') % max_mb)
 
     def _require_group(self, group_xml_id):
         if not (self.env.su or self.env.user.has_group('employee_development_system.' + group_xml_id)
@@ -310,7 +377,12 @@ class EdsInternshipApplication(models.Model):
                 raise ValidationError(_('The host work unit needs an active manager user to review this application.'))
             if not manager_user.has_group('employee_development_system.group_eds_line_manager'):
                 raise ValidationError(_('The host work unit manager needs the EDS Line Manager role.'))
-            rec.sudo().write({'status': 'notified'})
+            today = fields.Date.context_today(rec)
+            rec.sudo().write({
+                'status': 'notified',
+                'notified_date': today,
+                'response_deadline': rec.response_deadline or (today + relativedelta(days=7)),
+            })
             notify_action(rec, manager_user, _('Review internship application'),
                           _('Internship application %s needs a host work unit decision.') % rec.name)
 
@@ -347,6 +419,16 @@ class EdsInternshipApplication(models.Model):
             if not supervisor_user or not supervisor_user.active:
                 raise ValidationError(_(
                     'The assigned internship supervisor needs an active Odoo account.'))
+            if rec.work_unit_id and rec.work_unit_slots > 0:
+                active_count = self.search_count([
+                    ('id', '!=', rec.id),
+                    ('work_unit_id', '=', rec.work_unit_id.id),
+                    ('status', 'in', ('placed', 'ongoing')),
+                ])
+                if active_count >= rec.work_unit_slots:
+                    raise ValidationError(_(
+                        'Host work unit %s has already filled all %s declared intern slot(s).')
+                        % (rec.work_unit_id.name, rec.work_unit_slots))
             rec.sudo().write({'status': 'placed'})
             clear_action_activities(rec)
             notify_action(rec, supervisor_user,
@@ -433,6 +515,35 @@ class EdsInternshipApplication(models.Model):
                 _('Internship application %s was rejected by %s. Reason: %s')
                 % (rec.name, self.env.user.name, rec.rejection_reason),
                 action_required=False)
+
+    def action_withdraw(self):
+        """INT-10: Mark an internship application as withdrawn by the applicant/institution."""
+        for rec in self:
+            rec._require_group('group_eds_officer')
+            if rec.status in ('completed', 'rejected', 'withdrawn'):
+                raise UserError(_('Closed internship applications cannot be withdrawn.'))
+            rec.sudo().write({'status': 'withdrawn'})
+            clear_action_activities(rec)
+            rec.message_post(body=_('Internship application withdrawn.'))
+
+    @api.model
+    def _cron_escalate_overdue_internships(self):
+        """INT-11: Escalate to L&D when a host work unit does not respond by the deadline."""
+        today = fields.Date.context_today(self)
+        overdue = self.search([
+            ('status', '=', 'notified'),
+            ('response_deadline', '!=', False),
+            ('response_deadline', '<', today),
+            ('escalation_sent', '=', False),
+        ])
+        for rec in overdue:
+            notify_action(
+                rec, role_users(rec, 'group_eds_officer'),
+                _('Overdue internship response'),
+                _('Host work unit %s has not responded to internship %s by %s.')
+                % (rec.work_unit_id.name or _('Unknown'), rec.name, rec.response_deadline),
+                action_required=True)
+            rec.sudo().write({'escalation_sent': True})
 
     # Clearance & Final Appraisal Fields
     clearance_library = fields.Boolean(string='Bank Library / Resource Clearance')
