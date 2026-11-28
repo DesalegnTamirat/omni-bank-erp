@@ -36,7 +36,7 @@ class CompetencyDashboard(models.TransientModel):
         )
         open_cycles = cycles.filtered(lambda cycle: cycle.state == 'open')
         user = self.env.user
-        if user.has_group('competency_management.group_competency_admin') or user.has_group('base.group_system'):
+        if user.has_group('competency_management.group_competency_admin'):
             return open_cycles[:1] or cycles[:1]
         employee = user.sudo().employee_id
         if employee:
@@ -496,10 +496,7 @@ class CompetencyDashboard(models.TransientModel):
         user = self.env.user.sudo()
         emp = user.employee_id
         is_admin = bool(
-            user.has_group('competency_management.group_competency_admin')
-            or user.has_group('base.group_system')
-            or self.env.su
-            or self.env.is_admin()
+            self.env.user.has_group('competency_management.group_competency_admin')
         )
 
         # Check if user is a Department Leader
