@@ -49,6 +49,7 @@
         <!-- Legacy Internal Group: Supervisor / Manager (No privilege_id so it is hidden from UI; coach permissions are handled dynamically in code) -->
         <record id="group_competency_supervisor" model="res.groups">
             <field name="name">Supervisor / Manager (Internal)</field>
+            <field name="privilege_id" eval="False"/>
             <field name="implied_ids" eval="[(4, ref('competency_management.group_competency_employee'))]"/>
             <field name="comment">Internal group kept for legacy compatibility. Supervisor/Coach permissions are now detected dynamically at code level.</field>
         </record>
