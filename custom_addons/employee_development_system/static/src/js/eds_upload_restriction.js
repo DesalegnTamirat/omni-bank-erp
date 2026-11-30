@@ -15,6 +15,10 @@ function isEdsModel(resModel) {
     if (!resModel || typeof resModel !== "string") {
         return false;
     }
+    // Do not restrict bulk import wizards designed for spreadsheets (.xlsx, .csv)
+    if (resModel.endsWith(".import") || resModel.includes("import")) {
+        return false;
+    }
     return resModel.startsWith("eds.") || resModel === "training.commitment";
 }
 

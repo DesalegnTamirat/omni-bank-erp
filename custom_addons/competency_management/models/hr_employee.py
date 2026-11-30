@@ -45,9 +45,11 @@ class HrEmployeeCompetency(models.Model):
         self.ensure_one()
         if not self.active:
             return False
-        j_name = (self.job_id.name or '').strip().lower()
-        if any(k in j_name for k in ['director', 'chief', 'vp', 'vice president', 'president']):
-            return True
+        if 'competency.director.peer.config' in self.env:
+            try:
+                return self.env['competency.director.peer.config']._is_director_or_chief(self)
+            except Exception:
+                pass
 
         raw_str = ''
         grade_rec = getattr(self, 'grade_id', False) or getattr(self, 'job_grade', False) or getattr(self, 'grade', False)
@@ -71,13 +73,14 @@ class HrEmployeeCompetency(models.Model):
                 )
 
         g_str = str(raw_str).lower().strip()
+        g_num = 0
         if g_str:
             tokens = g_str.replace('-', ' ').replace('_', ' ').split()
             roman_map = {
-                'xvii': 17, 'xvi': 16, 'xv': 15, 'xiv': 14, 'xiii': 13, 'xii': 12, 'xi': 11,
-                'x': 10, 'ix': 9, 'viii': 8, 'vii': 7, 'vi': 6, 'v': 5, 'iv': 4, 'iii': 3, 'ii': 2, 'i': 1
+                'xx': 20, 'xix': 19, 'xviii': 18, 'xvii': 17, 'xvi': 16, 'xv': 15, 'xiv': 14,
+                'xiii': 13, 'xii': 12, 'xi': 11, 'x': 10, 'ix': 9, 'viii': 8, 'vii': 7,
+                'vi': 6, 'v': 5, 'iv': 4, 'iii': 3, 'ii': 2, 'i': 1
             }
-            g_num = 0
             for token in tokens:
                 if token in roman_map:
                     g_num = roman_map[token]
@@ -88,8 +91,17 @@ class HrEmployeeCompetency(models.Model):
                 nums = re.findall(r'\d+', g_str)
                 if nums:
                     g_num = int(nums[0])
-            if g_num in (15, 16, 17):
-                return True
+
+        if g_num == 17:
+            return True
+        j_name = (self.job_id.name or '').strip().lower()
+        if g_num == 16 and 'deputy' in j_name and 'chief' in j_name:
+            return True
+        if g_num == 16:
+            return True
+        if g_num >= 15 and 'director' in j_name:
+            return True
+
         return False
 
     def _search_is_director_or_chief(self, operator, value):

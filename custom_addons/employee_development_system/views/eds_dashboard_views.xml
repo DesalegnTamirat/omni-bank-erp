@@ -5,27 +5,55 @@
             <field name="name">eds.dashboard.form</field>
             <field name="model">eds.dashboard</field>
             <field name="arch" type="xml">
-                <form string="Employee Development Dashboard" create="false" edit="false" delete="false">
+                <form string="Employee Development Dashboard" create="false" delete="false">
                     <sheet class="o_eds_dashboard">
                         <field name="is_admin" invisible="1"/>
                         <field name="is_manager" invisible="1"/>
                         <field name="is_employee" invisible="1"/>
 
-                        <div class="eds-dashboard-header">
-                            <div>
-                                <span class="eds-eyebrow">Employee development</span>
-                                <h1>Learning at a glance</h1>
-                                <p class="eds-dashboard-meta">
-                                    <field name="reporting_company" readonly="1"/>
-                                    <span aria-hidden="true">·</span>
-                                    Reporting year <field name="reporting_year" readonly="1"/>
-                                </p>
+                        <div class="eds-dashboard-header eds-dashboard-filter-bar">
+                            <div class="row g-2 align-items-end w-100 m-0">
+                                <div class="col-12 col-md-3">
+                                    <label class="eds-header-filter-label" for="cycle_id">
+                                        <i class="fa fa-calendar-o me-1" aria-hidden="true"/> TNA Cycle
+                                    </label>
+                                    <field name="cycle_id"
+                                           options="{'no_create': True, 'no_open': True}"
+                                           placeholder="All TNA Cycles"
+                                           class="eds-header-filter-field"/>
+                                </div>
+                                <div invisible="not is_admin" class="col-12 col-md-4">
+                                    <label class="eds-header-filter-label" for="department_id">
+                                        <i class="fa fa-sitemap me-1" aria-hidden="true"/> Department
+                                    </label>
+                                    <field name="department_id"
+                                           options="{'no_create': True, 'no_open': True}"
+                                           placeholder="All Departments"
+                                           class="eds-header-filter-field"/>
+                                </div>
+                                <div invisible="not is_admin" class="col-12 col-md-3">
+                                    <label class="eds-header-filter-label" for="work_unit_id">
+                                        <i class="fa fa-building-o me-1" aria-hidden="true"/> Work Unit / Branch
+                                    </label>
+                                    <field name="available_work_unit_ids" invisible="1"/>
+                                    <field name="work_unit_id"
+                                           domain="[('id', 'in', available_work_unit_ids)]"
+                                           options="{'no_create': True, 'no_open': True}"
+                                           placeholder="All Work Units / Branches"
+                                           class="eds-header-filter-field"/>
+                                </div>
+                                <div class="col-12 col-md-2 d-flex align-items-end">
+                                    <button name="action_reset_filters" type="object"
+                                            string="Reset Filters" icon="fa-refresh"
+                                            class="btn btn-sm eds-btn-header-reset w-100"
+                                            title="Clear all filters to view all records"/>
+                                </div>
                             </div>
-                            <span class="eds-live-label" title="Dashboard counts refresh when opened">
-                                <i class="fa fa-circle" aria-hidden="true"/> Updated when opened
-                            </span>
                         </div>
 
+                        <!-- ═══════════════════════════════════════════════════════ -->
+                        <!-- L&D Admin & Executive Overview                          -->
+                        <!-- ═══════════════════════════════════════════════════════ -->
                         <div invisible="not is_admin" class="eds-dashboard-section">
                             <div class="eds-section-heading">
                                 <div>
@@ -34,18 +62,104 @@
                                 </div>
                                 <p>Plan figures use fiscal years starting in <field name="reporting_fiscal_year" readonly="1"/>.</p>
                             </div>
-                            <div class="row g-3">
-                                <div class="col-12 col-sm-6 col-xl-3">
-                                    <div class="eds-kpi-card">
-                                        <span class="eds-kpi-icon" title="Training needs"><i class="fa fa-list-alt" aria-hidden="true"/></span>
-                                        <span class="eds-kpi-label">Training needs received</span>
-                                        <div class="eds-kpi-value"><field name="total_tna_entries" readonly="1"/></div>
-                                        <p>Submitted for this year's TNA cycles</p>
+
+                            <!-- Training Requests Demand Grouping -->
+                            <div class="eds-demand-group-panel mb-4">
+                                <div class="eds-demand-group-header">
+                                    <div class="d-flex align-items-center gap-3">
+                                        <span class="eds-grouping-icon" title="Training Needs Breakdown">
+                                            <i class="fa fa-th-large" aria-hidden="true"/>
+                                        </span>
+                                        <div>
+                                            <h3 class="eds-demand-heading">Training Requests Breakdown</h3>
+                                            <p class="eds-demand-subheading">Breakdown by request level (individual vs work unit) and gap origin source</p>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-3">
+                                        <div class="eds-total-count-box">
+                                            <span class="eds-total-count-label">Total Needs</span>
+                                            <span class="eds-total-count-num"><field name="total_tna_entries" readonly="1"/></span>
+                                        </div>
                                         <button name="action_open_tna_entries" type="object"
-                                                string="Review needs" class="btn eds-card-link"/>
+                                                string="View All Needs" icon="fa-list-ul"
+                                                class="btn eds-btn-primary-action"/>
                                     </div>
                                 </div>
-                                <div class="col-12 col-sm-6 col-xl-3">
+
+                                <div class="row g-3 eds-demand-subcards-row mt-1">
+                                    <!-- 1. Individual Requests -->
+                                    <div class="col-12 col-sm-6 col-xl-3">
+                                        <div class="eds-subkpi-card eds-card-individual">
+                                            <div class="eds-subkpi-top">
+                                                <span class="eds-subkpi-badge badge-individual">
+                                                    <i class="fa fa-user me-1" aria-hidden="true"/> Request Level
+                                                </span>
+                                                <span class="eds-subkpi-icon"><i class="fa fa-user" aria-hidden="true"/></span>
+                                            </div>
+                                            <span class="eds-subkpi-label">Individual Requests</span>
+                                            <div class="eds-subkpi-value"><field name="tna_individual_count" readonly="1"/></div>
+                                            <p class="eds-subkpi-desc">Self-requested by employee</p>
+                                            <button name="action_open_tna_individual" type="object"
+                                                    string="Review Individual" class="btn eds-card-link"/>
+                                        </div>
+                                    </div>
+
+                                    <!-- 2. Work Unit Requests -->
+                                    <div class="col-12 col-sm-6 col-xl-3">
+                                        <div class="eds-subkpi-card eds-card-workunit">
+                                            <div class="eds-subkpi-top">
+                                                <span class="eds-subkpi-badge badge-workunit">
+                                                    <i class="fa fa-sitemap me-1" aria-hidden="true"/> Request Level
+                                                </span>
+                                                <span class="eds-subkpi-icon"><i class="fa fa-building-o" aria-hidden="true"/></span>
+                                            </div>
+                                            <span class="eds-subkpi-label">Work Unit Requests</span>
+                                            <div class="eds-subkpi-value"><field name="tna_work_unit_count" readonly="1"/></div>
+                                            <p class="eds-subkpi-desc">Branch &amp; department unit requests</p>
+                                            <button name="action_open_tna_work_unit" type="object"
+                                                    string="Review Work Unit" class="btn eds-card-link"/>
+                                        </div>
+                                    </div>
+
+                                    <!-- 3. Competency Gaps -->
+                                    <div class="col-12 col-sm-6 col-xl-3">
+                                        <div class="eds-subkpi-card eds-card-competency">
+                                            <div class="eds-subkpi-top">
+                                                <span class="eds-subkpi-badge badge-competency">
+                                                    <i class="fa fa-crosshairs me-1" aria-hidden="true"/> Gap Source
+                                                </span>
+                                                <span class="eds-subkpi-icon"><i class="fa fa-bullseye" aria-hidden="true"/></span>
+                                            </div>
+                                            <span class="eds-subkpi-label">Competency Gaps</span>
+                                            <div class="eds-subkpi-value"><field name="tna_competency_gap_count" readonly="1"/></div>
+                                            <p class="eds-subkpi-desc">From baseline competency assessments</p>
+                                            <button name="action_open_tna_competency" type="object"
+                                                    string="Review Competency" class="btn eds-card-link"/>
+                                        </div>
+                                    </div>
+
+                                    <!-- 4. PMS Gaps -->
+                                    <div class="col-12 col-sm-6 col-xl-3">
+                                        <div class="eds-subkpi-card eds-card-pms">
+                                            <div class="eds-subkpi-top">
+                                                <span class="eds-subkpi-badge badge-pms">
+                                                    <i class="fa fa-line-chart me-1" aria-hidden="true"/> Gap Source
+                                                </span>
+                                                <span class="eds-subkpi-icon"><i class="fa fa-star-half-o" aria-hidden="true"/></span>
+                                            </div>
+                                            <span class="eds-subkpi-label">PMS Gaps</span>
+                                            <div class="eds-subkpi-value"><field name="tna_pms_gap_count" readonly="1"/></div>
+                                            <p class="eds-subkpi-desc">From performance appraisal reviews</p>
+                                            <button name="action_open_tna_pms" type="object"
+                                                    string="Review PMS Gaps" class="btn eds-card-link"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Plans and Delivery Cards Row -->
+                            <div class="row g-3">
+                                <div class="col-12 col-sm-6 col-xl-4">
                                     <div class="eds-kpi-card">
                                         <span class="eds-kpi-icon" title="Approved plans"><i class="fa fa-calendar-check-o" aria-hidden="true"/></span>
                                         <span class="eds-kpi-label">Approved annual plans</span>
@@ -55,7 +169,7 @@
                                                 string="Open plans" class="btn eds-card-link"/>
                                     </div>
                                 </div>
-                                <div class="col-12 col-sm-6 col-xl-3">
+                                <div class="col-12 col-sm-6 col-xl-4">
                                     <div class="eds-kpi-card">
                                         <span class="eds-kpi-icon" title="Current and upcoming sessions"><i class="fa fa-calendar" aria-hidden="true"/></span>
                                         <span class="eds-kpi-label">Current &amp; upcoming</span>
@@ -65,7 +179,7 @@
                                                 string="Open sessions" class="btn eds-card-link"/>
                                     </div>
                                 </div>
-                                <div class="col-12 col-sm-6 col-xl-3">
+                                <div class="col-12 col-sm-6 col-xl-4">
                                     <div class="eds-kpi-card">
                                         <span class="eds-kpi-icon" title="Completed sessions"><i class="fa fa-check-circle-o" aria-hidden="true"/></span>
                                         <span class="eds-kpi-label">Completed sessions</span>
@@ -78,6 +192,9 @@
                             </div>
                         </div>
 
+                        <!-- ═══════════════════════════════════════════════════════ -->
+                        <!-- Line Manager Section                                    -->
+                        <!-- ═══════════════════════════════════════════════════════ -->
                         <div invisible="not is_manager" class="eds-dashboard-section">
                             <div class="eds-section-heading">
                                 <div>
@@ -86,6 +203,81 @@
                                 </div>
                                 <p><field name="team_members_count" readonly="1"/> direct reports</p>
                             </div>
+
+                            <!-- Team Demand Grouping -->
+                            <div class="eds-demand-group-panel mb-4">
+                                <div class="eds-demand-group-header">
+                                    <div class="d-flex align-items-center gap-3">
+                                        <span class="eds-grouping-icon" title="Team Training Needs Breakdown">
+                                            <i class="fa fa-users" aria-hidden="true"/>
+                                        </span>
+                                        <div>
+                                            <h3 class="eds-demand-heading">Team Training Requests Breakdown</h3>
+                                            <p class="eds-demand-subheading">Direct reports and unit submissions</p>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-3">
+                                        <div class="eds-total-count-box">
+                                            <span class="eds-total-count-label">Team Needs</span>
+                                            <span class="eds-total-count-num"><field name="team_tna_submissions" readonly="1"/></span>
+                                        </div>
+                                        <button name="action_open_tna_entries" type="object"
+                                                string="View Team Needs" icon="fa-list-ul"
+                                                class="btn eds-btn-primary-action"/>
+                                    </div>
+                                </div>
+                                <div class="row g-3 eds-demand-subcards-row mt-1">
+                                    <div class="col-12 col-sm-6 col-xl-3">
+                                        <div class="eds-subkpi-card eds-card-individual">
+                                            <div class="eds-subkpi-top">
+                                                <span class="eds-subkpi-badge badge-individual">Individual</span>
+                                                <span class="eds-subkpi-icon"><i class="fa fa-user"/></span>
+                                            </div>
+                                            <span class="eds-subkpi-label">Individual Requests</span>
+                                            <div class="eds-subkpi-value"><field name="tna_individual_count" readonly="1"/></div>
+                                            <button name="action_open_tna_individual" type="object"
+                                                    string="Review Individual" class="btn eds-card-link"/>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-xl-3">
+                                        <div class="eds-subkpi-card eds-card-workunit">
+                                            <div class="eds-subkpi-top">
+                                                <span class="eds-subkpi-badge badge-workunit">Work Unit</span>
+                                                <span class="eds-subkpi-icon"><i class="fa fa-building-o"/></span>
+                                            </div>
+                                            <span class="eds-subkpi-label">Work Unit Requests</span>
+                                            <div class="eds-subkpi-value"><field name="tna_work_unit_count" readonly="1"/></div>
+                                            <button name="action_open_tna_work_unit" type="object"
+                                                    string="Review Work Unit" class="btn eds-card-link"/>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-xl-3">
+                                        <div class="eds-subkpi-card eds-card-competency">
+                                            <div class="eds-subkpi-top">
+                                                <span class="eds-subkpi-badge badge-competency">Competency</span>
+                                                <span class="eds-subkpi-icon"><i class="fa fa-crosshairs"/></span>
+                                            </div>
+                                            <span class="eds-subkpi-label">Competency Gaps</span>
+                                            <div class="eds-subkpi-value"><field name="tna_competency_gap_count" readonly="1"/></div>
+                                            <button name="action_open_tna_competency" type="object"
+                                                    string="Review Competency" class="btn eds-card-link"/>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-xl-3">
+                                        <div class="eds-subkpi-card eds-card-pms">
+                                            <div class="eds-subkpi-top">
+                                                <span class="eds-subkpi-badge badge-pms">PMS</span>
+                                                <span class="eds-subkpi-icon"><i class="fa fa-star-half-o"/></span>
+                                            </div>
+                                            <span class="eds-subkpi-label">PMS Gaps</span>
+                                            <div class="eds-subkpi-value"><field name="tna_pms_gap_count" readonly="1"/></div>
+                                            <button name="action_open_tna_pms" type="object"
+                                                    string="Review PMS Gaps" class="btn eds-card-link"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
                             <div class="row g-3">
                                 <div class="col-12 col-md-4">
                                     <div class="eds-kpi-card">

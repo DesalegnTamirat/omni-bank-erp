@@ -689,10 +689,12 @@ class CompetencyAssessmentCycle(models.Model):
             is_dir = False
             if hasattr(emp, 'is_director_or_chief') and emp.is_director_or_chief:
                 is_dir = True
+            elif hasattr(peer_cfg, '_is_director_or_chief'):
+                is_dir = peer_cfg._is_director_or_chief(emp)
             elif hasattr(self.env['competency.assessment'], '_is_director_or_chief'):
                 is_dir = self.env['competency.assessment']._is_director_or_chief(emp)
 
-            is_chief = is_dir and ('chief' in j_name or 'president' in j_name or 'vp' in j_name)
+            is_chief = peer_cfg._is_chief(emp) if hasattr(peer_cfg, '_is_chief') else (peer_cfg._get_grade_number(emp) == 17)
             is_mgr_title = any(k in j_name for k in ['manager', 'head', 'lead', 'leader', 'supervisor', 'controller'])
             is_mgr = is_dir or is_mgr_title or (getattr(ou, 'manager_id', False) and ou.manager_id.id == emp.id)
 
@@ -1400,11 +1402,16 @@ class CompetencyAssessment(models.Model):
 
     @api.model
     def _is_director_or_chief(self, emp):
-        """Strictly classify as Executive: Grade 15, Director (Grade 16) or Chief (Grade 17). Exclude Grade II, III, IV, etc."""
+        """Strictly classify as Executive: Grade 15, Director, Deputy Chief, or Chief."""
         if not emp or not emp.active:
             return False
+        if 'competency.director.peer.config' in self.env:
+            try:
+                return self.env['competency.director.peer.config']._is_director_or_chief(emp)
+            except Exception:
+                pass
         g_num = self._get_grade_number(emp)
-        if g_num in (15, 16, 17):
+        if g_num in (15, 16, 17, 18):
             return True
         return False
 
@@ -1435,6 +1442,11 @@ class CompetencyAssessment(models.Model):
 
     @api.model
     def _is_director_emp(self, emp):
+        if 'competency.director.peer.config' in self.env:
+            try:
+                return self.env['competency.director.peer.config']._is_director(emp)
+            except Exception:
+                pass
         return self._is_director_or_chief(emp)
 
     @api.model

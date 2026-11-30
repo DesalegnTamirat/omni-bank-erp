@@ -27,8 +27,9 @@ class CompetencyDirectorPeerConfig(models.Model):
         domain="[('active', '=', True)]",
         index=True)
     config_tier = fields.Selection([
-        ('chief', 'Chief (Grade XVII)'),
-        ('director', 'Director (Grade XVI)'),
+        ('chief', 'Chief Officer'),
+        ('deputy_chief', 'Deputy Chief Officer'),
+        ('director', 'Director / Work Unit Manager'),
         ('executive_15', 'Executive (Grade XV)'),
         ('branch_manager', 'Branch Manager'),
     ], string='Configuration Tier', compute='_compute_config_tier', store=True, index=True)
@@ -62,24 +63,19 @@ class CompetencyDirectorPeerConfig(models.Model):
     # ---------------------------------------------------------
     # Accurate Classification Helpers
     # ---------------------------------------------------------
+    _cached_hierarchy = None
+
     @api.model
     def _get_job_name(self, emp):
         if not emp:
             return ''
         candidates = []
-        if getattr(emp, 'job_id', False) and emp.job_id.name:
-            candidates.append(str(emp.job_id.name).strip().lower())
         if getattr(emp, 'job_position', False) and emp.job_position.name:
             candidates.append(str(emp.job_position.name).strip().lower())
+        if getattr(emp, 'job_id', False) and emp.job_id.name:
+            candidates.append(str(emp.job_id.name).strip().lower())
         if getattr(emp, 'job_name', False) and emp.job_name:
             candidates.append(str(emp.job_name).strip().lower())
-        if not candidates and 'hr.version' in self.env:
-            v = self.env['hr.version'].sudo().search([
-                ('employee_id', '=', emp.id),
-                ('state', 'in', ['open', 'probation', 'draft'])
-            ], order='id desc', limit=1)
-            if v and v.job_id and v.job_id.name:
-                candidates.append(str(v.job_id.name).strip().lower())
 
         for c in candidates:
             if any(k in c for k in ('acting', 'chief', 'director', 'branch manager', 'branch manger')):
@@ -87,85 +83,235 @@ class CompetencyDirectorPeerConfig(models.Model):
         return candidates[0] if candidates else ''
 
     @api.model
+    def _get_executive_grade_hierarchy(self):
+        """Discover executive grade levels dynamically based on active organization structure."""
+        if CompetencyDirectorPeerConfig._cached_hierarchy:
+            return CompetencyDirectorPeerConfig._cached_hierarchy
+
+        self.env.cr.execute("""
+            SELECT DISTINCT eg.grade_name, eg.grade_code 
+            FROM employee_grade eg 
+            JOIN hr_employee e ON (e.job_grade = eg.id OR e.grade_id = eg.id)
+            WHERE e.active = true
+        """)
+        rows = self.env.cr.fetchall()
+
+        roman_map = {
+            'xx': 20, 'xix': 19, 'xviii': 18, 'xvii': 17, 'xvi': 16, 'xv': 15, 'xiv': 14,
+            'xiii': 13, 'xii': 12, 'xi': 11, 'x': 10, 'ix': 9, 'viii': 8, 'vii': 7,
+            'vi': 6, 'v': 5, 'iv': 4, 'iii': 3, 'ii': 2, 'i': 1
+        }
+        grades = set()
+        for r_name, r_code in rows:
+            for val in (r_name, r_code):
+                if val:
+                    val_str = str(val).lower().strip()
+                    if val_str in roman_map:
+                        grades.add(roman_map[val_str])
+                    else:
+                        m = re.findall(r'\d+', val_str)
+                        if m:
+                            grades.add(int(m[0]))
+        sorted_grades = sorted(grades, reverse=True)
+
+        ceo_grade = sorted_grades[0] if sorted_grades else 18
+        chief_grade = sorted_grades[1] if len(sorted_grades) > 1 else 17
+
+        # Discover Deputy Chief grade dynamically: all deputy chiefs have the same grade
+        self.env.cr.execute("""
+            SELECT eg.grade_name, eg.grade_code, e.job_name, j.name->>'en_US'
+            FROM hr_employee e
+            LEFT JOIN hr_job j ON e.job_position = j.id
+            LEFT JOIN employee_grade eg ON (e.job_grade = eg.id OR e.grade_id = eg.id)
+            WHERE e.active = true
+              AND (
+                  LOWER(COALESCE(e.job_name, '')) ~ 'deputy'
+                  OR LOWER(COALESCE(j.name->>'en_US', '')) ~ 'deputy'
+              )
+        """)
+        deputy_chief_grades = []
+        for r_gname, r_gcode, j_name_1, j_name_2 in self.env.cr.fetchall():
+            combined_title = f"{j_name_1 or ''} {j_name_2 or ''}".lower()
+            if 'chief' in combined_title and not any(ex in combined_title for ex in ['assistant', 'support', 'driver', 'cashier']):
+                for g_val in (r_gname, r_gcode):
+                    if g_val:
+                        g_str = str(g_val).lower().strip()
+                        g_num = roman_map.get(g_str)
+                        if not g_num:
+                            m = re.findall(r'\d+', g_str)
+                            if m:
+                                g_num = int(m[0])
+                        if g_num:
+                            deputy_chief_grades.append(g_num)
+                            break
+
+        deputy_chief_grade = None
+        if deputy_chief_grades:
+            from collections import Counter
+            c = Counter(deputy_chief_grades)
+            deputy_chief_grade = c.most_common(1)[0][0]
+
+        # Step down to director grade from chief or deputy chief
+        grades_below_chief = [g for g in sorted_grades if g < chief_grade]
+        next_grade_to_chief = grades_below_chief[0] if grades_below_chief else 16
+
+        if deputy_chief_grade and next_grade_to_chief < deputy_chief_grade < chief_grade:
+            grades_below_deputy = [g for g in sorted_grades if g < deputy_chief_grade]
+            director_grade = grades_below_deputy[0] if grades_below_deputy else 16
+        else:
+            director_grade = next_grade_to_chief
+
+        # If deputy_chief_grade not yet set or not in valid range, default to director_grade
+        if not deputy_chief_grade or not (min(director_grade, chief_grade) <= deputy_chief_grade <= max(director_grade, chief_grade)):
+            deputy_chief_grade = director_grade
+
+        res = {
+            'ceo_grade': ceo_grade,
+            'chief_grade': chief_grade,
+            'deputy_chief_grade': deputy_chief_grade,
+            'director_grade': director_grade,
+        }
+        CompetencyDirectorPeerConfig._cached_hierarchy = res
+        return res
+
+    @api.model
     def _is_ceo(self, emp):
         """Identify CEO by job title or hierarchy."""
         if not emp or not emp.active:
             return False
         j = self._get_job_name(emp)
-        if not j:
+        exclusions = ('vice president', 'deputy', 'assistant', 'assistance', 'support')
+        if j and any(w in j for w in exclusions):
             return False
-        if any(w in j for w in ('vice president', 'deputy', 'assistant', 'assistance', 'support')):
-            return False
-        return (
+        hierarchy = self._get_executive_grade_hierarchy()
+        ceo_grade = hierarchy.get('ceo_grade', 18)
+        emp_grade = self._get_grade_number(emp)
+        if emp_grade and emp_grade >= ceo_grade:
+            return True
+        if j and (
             'chief executive officer' in j
             or j.strip() in ('ceo', 'president')
             or 'group president' in j
-        )
-
-    @api.model
-    def _is_branch_manager(self, emp):
-        """Strictly classify as Branch Manager based on actual managerial position."""
-        if not emp or not emp.active:
-            return False
-        j = self._get_job_name(emp)
-        if not j:
-            return False
-        exclusions = (
-            'chief', 'director', 'supervisor', 'officer', 'team leader', 'division',
-            'compliance', 'support manager', 'operations manager', 'coordination',
-            'assistant', 'associate'
-        )
-        if any(ex in j for ex in exclusions):
-            return False
-        return bool(
-            re.search(r'\b(branch\s+man[a-z]*ger|basic\s+branch\s+man[a-z]*ger|sub\s+branch\s+man[a-z]*ger|relief\s+branch\s+man[a-z]*ger)\b', j)
-            or j.startswith('bm ') or j.startswith('bm-') or j.endswith(' bm') or ' bm ' in j
-        )
+        ):
+            chief_grade = hierarchy.get('chief_grade', 17)
+            if emp_grade == 0 or emp_grade >= chief_grade:
+                return True
+        return False
 
     @api.model
     def _is_chief(self, emp):
-        """Strictly classify as C-Suite Executive (exclude Chief Cashier, Chief Driver, assistants, deputies)."""
+        """Classify C-suite chiefs strictly by executive grade level."""
+        if not emp or not emp.active:
+            return False
+        if self._is_ceo(emp):
+            return False
+
+        hierarchy = self._get_executive_grade_hierarchy()
+        chief_grade = hierarchy.get('chief_grade', 17)
+        emp_grade = self._get_grade_number(emp)
+
+        return emp_grade == chief_grade
+
+    @api.model
+    def _is_deputy_chief(self, emp):
+        """Classify deputy chief officers by title and verified executive grade tier."""
         if not emp or not emp.active:
             return False
         if self._is_ceo(emp) or self._is_branch_manager(emp):
             return False
+
+        hierarchy = self._get_executive_grade_hierarchy()
+        deputy_grade = hierarchy.get('deputy_chief_grade')
+        chief_grade = hierarchy.get('chief_grade', 17)
+        director_grade = hierarchy.get('director_grade', 16)
+
+        if not deputy_grade:
+            return False
+
+        min_allowed = min(director_grade, chief_grade)
+        max_allowed = max(director_grade, chief_grade)
+        if not (min_allowed <= deputy_grade <= max_allowed):
+            return False
+
+        emp_grade = self._get_grade_number(emp)
+        if emp_grade != deputy_grade:
+            return False
+
         j = self._get_job_name(emp)
         if not j:
             return False
         exclusions = (
             'assistant', 'assistance', 'support manager', 'special assistant',
-            'cashier', 'driver', 'security', 'clerk', 'deputy'
+            'cashier', 'driver', 'security', 'clerk', 'branch manager'
         )
         if any(ex in j for ex in exclusions):
             return False
-        # Must have 'chief' as distinct word and contain 'officer' or 'c-level'
-        if re.search(r'\b(acting[\s\-]*)?chief\b', j) and ('officer' in j or 'c-level' in j):
-            return True
-        return False
+        return bool('deputy' in j and 'chief' in j)
 
     @api.model
     def _is_director(self, emp):
-        """Strictly classify as Directorate Director (exclude District Manager, Branch Manager, Chief, Directorate officers)."""
+        """Classify directorate directors, district directors, and work unit heads."""
         if not emp or not emp.active:
             return False
-        if self._is_chief(emp) or self._is_ceo(emp) or self._is_branch_manager(emp):
+        if self._is_ceo(emp) or self._is_chief(emp) or self._is_deputy_chief(emp) or self._is_branch_manager(emp):
+            return False
+
+        hierarchy = self._get_executive_grade_hierarchy()
+        director_grade = hierarchy.get('director_grade', 16)
+        emp_grade = self._get_grade_number(emp)
+
+        if emp_grade == director_grade:
+            j = self._get_job_name(emp)
+            junior_exclusions = (
+                'assistant', 'assistance', 'cashier', 'driver', 'security', 'clerk',
+                'junior', 'trainee', 'intern', 'branch manager'
+            )
+            if j and any(ex in j for ex in junior_exclusions):
+                return False
+            return True
+
+        if emp_grade >= 15:
+            j = self._get_job_name(emp)
+            if j and re.search(r'\b(acting[\s\-]+director|senior[\s\-]+director|director\s+i\b|director\s+ii\b|director)\b', j):
+                exclusions = ('assistant', 'assistance', 'support manager', 'special assistant', 'branch manager')
+                if not any(ex in j for ex in exclusions):
+                    return True
+            if emp.department_id and emp.department_id.manager_id and emp.department_id.manager_id.id == emp.id:
+                dept_name = (emp.department_id.name or '').lower()
+                if 'directorate' in dept_name or 'district' in dept_name:
+                    return True
+
+        return False
+
+    @api.model
+    def _is_branch_manager(self, emp):
+        """Strictly classify as Branch Manager based on operating unit role and title (excluding Head Office)."""
+        if not emp or not emp.active:
             return False
         j = self._get_job_name(emp)
-        if not j:
-            return False
         exclusions = (
-            'assistant', 'assistance', 'deputy', 'secretary', 'support manager',
-            'special assistant', 'cashier', 'driver', 'security', 'clerk',
-            'officer', 'specialist', 'analyst', 'team leader'
+            'chief', 'director', 'supervisor', 'officer', 'team leader', 'division',
+            'compliance', 'support manager', 'operations manager', 'coordination',
+            'assistant', 'associate'
         )
-        if any(ex in j for ex in exclusions):
+        if j and any(ex in j for ex in exclusions):
             return False
-        # Must be Director (not merely an officer whose dept is '... Directorate')
-        if re.search(r'\b(acting[\s\-]+director|senior[\s\-]+director|director)\b', j):
+
+        ou = getattr(emp, 'default_operating_unit_id', False) or (emp.department_id.operating_unit_id if emp.department_id else False)
+        ou_type = getattr(ou, 'work_unit_type', False) if ou else False
+
+        if ou_type == 'head_office':
+            return False
+
+        if ou and ou_type == 'branch' and getattr(ou, 'manager_id', False) == emp:
             return True
-        g_num = self._get_grade_number(emp)
-        if g_num == 16 and 'director' in j:
+
+        if j and (
+            re.search(r'\b(branch\s+man[a-z]*ger|basic\s+branch\s+man[a-z]*ger|sub\s+branch\s+man[a-z]*ger|relief\s+branch\s+man[a-z]*ger)\b', j)
+            or j.startswith('bm ') or j.startswith('bm-') or j.endswith(' bm') or ' bm ' in j
+        ):
             return True
+
         return False
 
     @api.model
@@ -173,18 +319,23 @@ class CompetencyDirectorPeerConfig(models.Model):
         """Strictly classify as Grade 15 Executive."""
         if not emp or not emp.active:
             return False
-        if self._is_chief(emp) or self._is_director(emp) or self._is_ceo(emp) or self._is_branch_manager(emp):
+        if self._is_chief(emp) or self._is_deputy_chief(emp) or self._is_director(emp) or self._is_ceo(emp) or self._is_branch_manager(emp):
             return False
         g_num = self._get_grade_number(emp)
         return g_num == 15
 
     @api.model
     def _is_director_or_chief(self, emp):
-        """Classify as Executive: Grade 15, Director (Grade 16) or Chief (Grade 17)."""
+        """Classify as Executive: Grade 15, Director, Deputy Chief, or Chief."""
         if not emp or not emp.active:
             return False
         emp_sudo = emp.sudo()
-        return self._is_chief(emp_sudo) or self._is_director(emp_sudo) or self._is_grade_15(emp_sudo)
+        return (
+            self._is_chief(emp_sudo)
+            or self._is_deputy_chief(emp_sudo)
+            or self._is_director(emp_sudo)
+            or self._is_grade_15(emp_sudo)
+        )
 
     # ---------------------------------------------------------
     # Access Scoping & Search Filters
@@ -196,14 +347,14 @@ class CompetencyDirectorPeerConfig(models.Model):
         - CEO: returns all active Chiefs (Grade 17)
         - Chief: returns Directors directly under them + Grade 15s directly under them
         - Director: returns Branch Managers directly under them + Grade 15s directly under them
+        - Coach of Branch Managers / Directors / Chiefs / Grade 15s: returns those configurable subordinates
         - Others: returns [] (no access)
         """
         user = user or self.env.user
-        is_admin = (
+        is_admin = bool(
             user.has_group('competency_management.group_competency_admin')
             or user.has_group('competency_management.group_competency_officer')
-            or self.env.su
-            or self.env.is_admin()
+            or (user._is_superuser() and not user.employee_id)
         )
         if is_admin:
             return None
@@ -215,19 +366,13 @@ class CompetencyDirectorPeerConfig(models.Model):
         user_emp_id = user_emp.id
         emp_model = self.env['hr.employee'].sudo()
 
-        # 1. CEO -> manages all Chiefs
+        # 1. CEO -> manages all Chiefs and Deputy Chiefs
         if self._is_ceo(user_emp):
-            possible = emp_model.search([
-                ('active', '=', True),
-                ('id', '!=', user_emp_id),
-                '|',
-                ('job_position.name', 'ilike', 'chief'),
-                ('job_id.name', 'ilike', 'chief'),
-            ])
-            chiefs = possible.filtered(lambda e: self._is_chief(e))
-            return chiefs.ids
+            possible = emp_model.search([('active', '=', True), ('id', '!=', user_emp_id)])
+            chiefs_and_deputies = possible.filtered(lambda e: self._is_chief(e) or self._is_deputy_chief(e))
+            return chiefs_and_deputies.ids
 
-        # 2. Chief / Director -> manages direct subordinates
+        # 2. Subordinates directly under this coach/supervisor (coach_id or parent_id)
         subordinates = emp_model.search([
             ('active', '=', True),
             '|',
@@ -235,21 +380,47 @@ class CompetencyDirectorPeerConfig(models.Model):
             ('parent_id', '=', user_emp_id),
         ])
 
-        # Chief -> manages Directors under them + Grade 15s under them
+        managed = emp_model.browse()
         if self._is_chief(user_emp):
-            managed = subordinates.filtered(
-                lambda e: self._is_director(e) or self._is_grade_15(e)
+            managed |= subordinates.filtered(
+                lambda e: self._is_deputy_chief(e) or self._is_director(e) or self._is_grade_15(e)
             )
-            return managed.ids
+        elif self._is_deputy_chief(user_emp) or self._is_director(user_emp):
+            managed |= subordinates.filtered(
+                lambda e: self._is_branch_manager(e) or self._is_grade_15(e) or self._is_director(e)
+            )
+        else:
+            # Any coach/supervisor directly supervising configurable positions:
+            # Branch Managers, Directors, Deputy Chiefs, Chiefs, or Grade 15s
+            managed |= subordinates.filtered(
+                lambda e: (
+                    self._is_branch_manager(e)
+                    or self._is_director(e)
+                    or self._is_deputy_chief(e)
+                    or self._is_chief(e)
+                    or self._is_grade_15(e)
+                )
+            )
 
-        # Director -> manages Branch Managers under them + Grade 15s under them
-        if self._is_director(user_emp):
-            managed = subordinates.filtered(
-                lambda e: self._is_branch_manager(e) or self._is_grade_15(e)
-            )
+        if managed:
             return managed.ids
 
         return []
+
+    @api.model
+    def user_has_manageable_peers(self, user=None):
+        """Check if user has any subordinates to configure peers for,
+        or is a Competency Administrator / Officer."""
+        user = user or self.env.user
+        if (user.has_group('competency_management.group_competency_admin')
+                or user.has_group('competency_management.group_competency_officer')
+                or (user._is_superuser() and not user.employee_id)):
+            return True
+        emp = user.employee_id
+        if not emp or not emp.active:
+            return False
+        manageable = self._get_manageable_employee_ids(user)
+        return bool(manageable)
 
     @api.model
     def _search(self, domain, offset=0, limit=None, order=None, *, active_test=True, bypass_access=False):
@@ -261,8 +432,7 @@ class CompetencyDirectorPeerConfig(models.Model):
     def check_access_rule(self, operation):
         if (self.env.user.has_group('competency_management.group_competency_admin')
                 or self.env.user.has_group('competency_management.group_competency_officer')
-                or self.env.su
-                or self.env.is_admin()):
+                or (self.env.user._is_superuser() and not self.env.user.employee_id)):
             return super().check_access_rule(operation)
 
         manageable_ids = self._get_manageable_employee_ids()
@@ -310,6 +480,8 @@ class CompetencyDirectorPeerConfig(models.Model):
             emp = rec.sudo().director_id
             if self._is_chief(emp):
                 rec.config_tier = 'chief'
+            elif self._is_deputy_chief(emp):
+                rec.config_tier = 'deputy_chief'
             elif self._is_branch_manager(emp):
                 rec.config_tier = 'branch_manager'
             elif self._is_director(emp):
@@ -432,22 +604,23 @@ class CompetencyDirectorPeerConfig(models.Model):
 
     @api.model
     def _get_grade_number(self, emp):
-        """Extract numeric grade level (1..17) from employee's assigned job grade or position."""
+        """Extract numeric grade level (1..20) from employee's assigned job grade or position."""
         if not emp:
             return 0
-        grade_rec = self._resolve_employee_grade(emp)
         raw_str = ''
-        if grade_rec:
-            raw_str = getattr(grade_rec, 'grade_name', False) or getattr(grade_rec, 'grade_code', False) or ''
+        g = getattr(emp, 'job_grade', False) or getattr(emp, 'grade_id', False) or getattr(emp, 'grade', False)
+        if g:
+            raw_str = getattr(g, 'grade_name', False) or getattr(g, 'grade_code', False) or getattr(g, 'name', False) or ''
         if not raw_str:
-            raw = getattr(emp, 'grade_id', False) or getattr(emp, 'job_grade', False) or getattr(emp, 'grade', False)
-            if raw:
-                raw_str = getattr(raw, 'name', False) or getattr(raw, 'code', False) or getattr(raw, 'grade_name', False) or str(raw)
-        job = self._get_employee_job(emp)
-        if not raw_str and job:
-            raw = getattr(job, 'grade', False) or getattr(job, 'grade_id', False)
-            if raw:
-                raw_str = getattr(raw, 'name', False) or getattr(raw, 'code', False) or getattr(raw, 'grade_name', False) or str(raw)
+            grade_rec = self._resolve_employee_grade(emp)
+            if grade_rec:
+                raw_str = getattr(grade_rec, 'grade_name', False) or getattr(grade_rec, 'grade_code', False) or ''
+        if not raw_str:
+            job = self._get_employee_job(emp)
+            if job:
+                raw = getattr(job, 'grade', False) or getattr(job, 'grade_id', False)
+                if raw:
+                    raw_str = getattr(raw, 'name', False) or getattr(raw, 'code', False) or getattr(raw, 'grade_name', False) or str(raw)
 
         g_str = str(raw_str).lower().strip()
         if not g_str:
@@ -455,8 +628,9 @@ class CompetencyDirectorPeerConfig(models.Model):
 
         tokens = g_str.replace('-', ' ').replace('_', ' ').split()
         roman_map = {
-            'xvii': 17, 'xvi': 16, 'xv': 15, 'xiv': 14, 'xiii': 13, 'xii': 12, 'xi': 11,
-            'x': 10, 'ix': 9, 'viii': 8, 'vii': 7, 'vi': 6, 'v': 5, 'iv': 4, 'iii': 3, 'ii': 2, 'i': 1
+            'xx': 20, 'xix': 19, 'xviii': 18, 'xvii': 17, 'xvi': 16, 'xv': 15, 'xiv': 14,
+            'xiii': 13, 'xii': 12, 'xi': 11, 'x': 10, 'ix': 9, 'viii': 8, 'vii': 7,
+            'vi': 6, 'v': 5, 'iv': 4, 'iii': 3, 'ii': 2, 'i': 1
         }
         for token in tokens:
             if token in roman_map:
@@ -492,6 +666,8 @@ class CompetencyDirectorPeerConfig(models.Model):
             if not tier:
                 if peer_config._is_chief(emp):
                     tier = 'chief'
+                elif peer_config._is_deputy_chief(emp):
+                    tier = 'deputy_chief'
                 elif peer_config._is_branch_manager(emp):
                     tier = 'branch_manager'
                 elif peer_config._is_director(emp):
@@ -500,36 +676,27 @@ class CompetencyDirectorPeerConfig(models.Model):
                     tier = 'executive_15'
 
             if tier == 'chief':
-                possible = emp_model.search([
-                    ('active', '=', True),
-                    ('id', '!=', emp.id),
-                    '|',
-                    ('job_position.name', 'ilike', 'chief'),
-                    ('job_id.name', 'ilike', 'chief'),
-                ])
-                rec.candidate_peer_ids = possible.filtered(lambda e: peer_config._is_chief(e))
+                all_active = emp_model.search([('active', '=', True), ('id', '!=', emp.id)])
+                rec.candidate_peer_ids = all_active.filtered(lambda e: peer_config._is_chief(e))
+            elif tier == 'deputy_chief':
+                all_active = emp_model.search([('active', '=', True), ('id', '!=', emp.id)])
+                rec.candidate_peer_ids = all_active.filtered(lambda e: peer_config._is_deputy_chief(e) or peer_config._is_director(e))
             elif tier == 'branch_manager':
                 emp_coach = getattr(emp, 'coach_id', False) or emp.parent_id or rec.coach_id
+                emp_ou = getattr(emp, 'default_operating_unit_id', False)
+                emp_district = getattr(emp_ou, 'district', False) or getattr(emp_ou, 'parent_unit', False)
+
+                domain = [('active', '=', True), ('id', '!=', emp.id)]
                 if emp_coach:
-                    possible = emp_model.search([
-                        ('active', '=', True),
-                        ('id', '!=', emp.id),
-                        '|',
-                        ('coach_id', '=', emp_coach.id),
-                        ('parent_id', '=', emp_coach.id),
-                    ])
-                    rec.candidate_peer_ids = possible.filtered(lambda e: peer_config._is_branch_manager(e))
-                else:
-                    rec.candidate_peer_ids = self.env['hr.employee']
+                    domain += ['|', ('coach_id', '=', emp_coach.id), ('parent_id', '=', emp_coach.id)]
+                elif emp_district:
+                    domain += [('default_operating_unit_id.district', '=', emp_district.id)]
+
+                possible = emp_model.search(domain)
+                rec.candidate_peer_ids = possible.filtered(lambda e: peer_config._is_branch_manager(e))
             elif tier == 'director':
-                possible = emp_model.search([
-                    ('active', '=', True),
-                    ('id', '!=', emp.id),
-                    '|',
-                    ('job_position.name', 'ilike', 'director'),
-                    ('job_id.name', 'ilike', 'director'),
-                ])
-                rec.candidate_peer_ids = possible.filtered(lambda e: peer_config._is_director(e))
+                all_active = emp_model.search([('active', '=', True), ('id', '!=', emp.id)])
+                rec.candidate_peer_ids = all_active.filtered(lambda e: peer_config._is_director(e))
             elif tier == 'executive_15':
                 all_active = emp_model.search([
                     ('active', '=', True),
@@ -562,6 +729,10 @@ class CompetencyDirectorPeerConfig(models.Model):
                 for peer in rec.sudo().peer_ids:
                     if not self._is_chief(peer):
                         raise ValidationError(_("Invalid Peer '%s': Peers for a Chief must also be Chiefs.") % peer.name)
+            elif self._is_deputy_chief(emp) or rec.config_tier == 'deputy_chief':
+                for peer in rec.sudo().peer_ids:
+                    if not (self._is_deputy_chief(peer) or self._is_director(peer)):
+                        raise ValidationError(_("Invalid Peer '%s': Peers for a Deputy Chief must be Deputy Chiefs or Directors.") % peer.name)
             elif self._is_director(emp) or rec.config_tier == 'director':
                 for peer in rec.sudo().peer_ids:
                     if not self._is_director(peer):
@@ -618,12 +789,11 @@ class CompetencyDirectorPeerConfig(models.Model):
         if manageable_ids is None:
             return self.action_generate_director_records()
 
-        created_count = 0
         existing_ids = set(self.sudo().search([('director_id', 'in', manageable_ids)]).mapped('director_id.id'))
-        for emp_id in manageable_ids:
-            if emp_id not in existing_ids:
-                self.sudo().create({'director_id': emp_id})
-                created_count += 1
+        missing_ids = [eid for eid in manageable_ids if eid not in existing_ids]
+        if missing_ids:
+            self.sudo().create([{'director_id': eid} for eid in missing_ids])
+        created_count = len(missing_ids)
 
         total_count = len(manageable_ids)
         user_emp = self.env.user.employee_id
@@ -801,24 +971,61 @@ class CompetencyDirectorPeerConfig(models.Model):
         }
 
     def action_generate_director_records(self, *args, **kwargs):
-        """Scan active hr.employee records for Chiefs, Directors, Grade 15s, and Branch Managers."""
-        all_employees = self.env['hr.employee'].sudo().search([('active', '=', True)])
-        eligible_emps = all_employees.filtered(
+        """Synchronize peer evaluation configuration records for active executives and branch managers."""
+        candidate_emps = self.env['hr.employee'].sudo().search([
+            ('active', '=', True),
+            '|', '|', '|', '|', '|',
+            ('job_grade.grade_code', 'in', ['XVII', 'XVI', 'XV', 'XVIII', 'XIX', 'XX']),
+            ('grade_id.grade_code', 'in', ['XVII', 'XVI', 'XV', 'XVIII', 'XIX', 'XX']),
+            ('job_position.name', '=ilike', '%director%'),
+            ('job_position.name', '=ilike', '%branch%manager%'),
+            ('job_position.name', '=ilike', '%bm%'),
+            ('default_operating_unit_id.work_unit_type', '=', 'branch'),
+        ])
+        eligible_emps = candidate_emps.filtered(
             lambda e: self._is_director_or_chief(e) or self._is_branch_manager(e)
         )
         eligible_emp_ids = set(eligible_emps.ids)
 
+        # 1. Purge any invalid / stale configs that are not eligible executives or branch managers
+        all_configs = self.sudo().search([])
+        to_delete = all_configs.filtered(lambda c: not c.director_id or c.director_id.id not in eligible_emp_ids)
+        deleted_count = len(to_delete)
+        if to_delete:
+            to_delete.unlink()
+
+        # 2. Deduplicate configs (keep one config per employee)
+        remaining_configs = self.sudo().search([])
+        seen_emps = set()
+        duplicates = self.env['competency.director.peer.config']
+        for c in remaining_configs:
+            if c.director_id.id in seen_emps:
+                duplicates |= c
+            else:
+                seen_emps.add(c.director_id.id)
+        if duplicates:
+            duplicates.unlink()
+
+        # 3. Create missing configs for newly eligible employees
         existing_emp_ids = set(self.sudo().search([]).mapped('director_id.id'))
-        created_count = 0
+        missing_ids = [eid for eid in eligible_emp_ids if eid not in existing_emp_ids]
+        if missing_ids:
+            self.sudo().create([{'director_id': eid} for eid in missing_ids])
+        created_count = len(missing_ids)
 
-        for emp_id in eligible_emp_ids:
-            if emp_id not in existing_emp_ids:
-                self.sudo().create({'director_id': emp_id})
-                existing_emp_ids.add(emp_id)
-                created_count += 1
+        # 4. Force recompute stored profile fields for all valid configs
+        final_configs = self.sudo().search([])
+        final_configs._compute_config_tier()
+        final_configs._compute_job_id()
+        final_configs._compute_grade_id()
+        final_configs._compute_department_id()
+        final_configs._compute_operating_unit_id()
+        final_configs._compute_coach_id()
 
-        msg = _("Successfully synchronized Peer Configurations.\nCreated: %d, Total Active Configured Positions: %d.") % (
-            created_count, len(existing_emp_ids)
+        total_count = len(final_configs)
+
+        msg = _("Successfully synchronized Peer Configurations.\nCreated: %d, Cleaned: %d, Total Active Configured Positions: %d.") % (
+            created_count, deleted_count, total_count
         )
         return {
             'type': 'ir.actions.client',
@@ -844,6 +1051,9 @@ class CompetencyDirectorPeerConfig(models.Model):
     @api.model
     def action_open_scoped_peer_config(self):
         """Entry point for CEO, Chiefs, and Directors to assign peers for their subordinates."""
+        if not self.user_has_manageable_peers():
+            raise AccessError(_("You do not have any subordinates in configurable peer evaluation positions (Branch Managers, Directors, Chiefs, or Grade XV Executives)."))
+
         # 1. Auto-populate eligible subordinates for current user
         self.action_populate_my_team()
 
@@ -857,6 +1067,8 @@ class CompetencyDirectorPeerConfig(models.Model):
                 action_name = _('Director Peer Configuration (Chief Scope)')
             elif self._is_director(user_emp):
                 action_name = _('Branch Manager Peer Configuration (Director Scope)')
+            else:
+                action_name = _('My Team Peer Configuration')
 
         action = self.env['ir.actions.act_window']._for_xml_id('competency_management.action_competency_director_peer_config_scoped')
         action['name'] = action_name

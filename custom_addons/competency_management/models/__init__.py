@@ -13,6 +13,7 @@ from . import competency_dashboard_snapshot
 from . import competency_matrix_config
 from . import competency_director_peer_config
 from . import res_users
+from . import ir_ui_menu
 from ..wizards import competency_role_mapping_clone_wizard
 
 

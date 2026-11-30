@@ -15,7 +15,6 @@
     background: #fcfbfa;
 }
 
-.o_eds_dashboard .eds-dashboard-header,
 .o_eds_dashboard .eds-section-heading {
     display: flex;
     align-items: flex-end;
@@ -24,12 +23,15 @@
 }
 
 .o_eds_dashboard .eds-dashboard-header {
-    padding: 24px 27px;
-    margin-bottom: 21px;
+    display: flex;
+    align-items: center;
+    padding: 14px 20px 16px;
+    margin-bottom: 22px;
     color: #fff;
     background: var(--eds-dashboard-accent);
-    border-top: 4px solid var(--eds-dashboard-bronze);
+    border-top: 3px solid var(--eds-dashboard-bronze);
     border-radius: 12px;
+    box-shadow: 0 4px 14px rgb(45 34 31 / 8%);
 }
 
 .o_eds_dashboard .eds-dashboard-header .eds-eyebrow {
@@ -182,12 +184,283 @@
     text-decoration: underline;
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+   Integrated Compact Header Filter Bar
+   ══════════════════════════════════════════════════════════════════════════ */
+.o_eds_dashboard .eds-dashboard-filter-bar {
+    width: 100%;
+}
+
+.o_eds_dashboard .eds-header-filter-label {
+    display: block;
+    margin-bottom: 4px;
+    color: #f1c8a2;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.o_eds_dashboard .eds-header-filter-field {
+    width: 100%;
+}
+
+.o_eds_dashboard .eds-header-filter-field .o_input,
+.o_eds_dashboard .eds-header-filter-field select,
+.o_eds_dashboard .eds-header-filter-field input {
+    background: #ffffff !important;
+    color: #1d2b32 !important;
+    border: 1px solid rgba(255, 255, 255, 0.3) !important;
+    border-radius: 8px !important;
+    padding: 6px 12px !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    height: 35px !important;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.12) !important;
+}
+
+.o_eds_dashboard .eds-header-filter-field .o_input::placeholder {
+    color: #8b959e !important;
+    opacity: 1;
+}
+
+.o_eds_dashboard .eds-header-filter-field .o_dropdown_button {
+    color: #541718 !important;
+}
+
+.o_eds_dashboard button.eds-btn-header-reset {
+    height: 35px;
+    padding: 6px 14px;
+    color: #fce8e6;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.32);
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 650;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: all 0.15s ease-in-out;
+}
+
+.o_eds_dashboard button.eds-btn-header-reset:hover {
+    color: #541718 !important;
+    background: #ffffff !important;
+    border-color: #ffffff !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Training Demand Grouping Panel & Sub-Cards
+   ══════════════════════════════════════════════════════════════════════════ */
+.o_eds_dashboard .eds-demand-group-panel {
+    padding: 22px 24px;
+    background: #fff;
+    border: 1px solid var(--eds-dashboard-border);
+    border-top: 3px solid var(--eds-dashboard-bronze);
+    border-radius: 14px;
+    box-shadow: 0 5px 18px rgb(45 34 31 / 4%);
+}
+
+.o_eds_dashboard .eds-demand-group-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid #f2efec;
+}
+
+.o_eds_dashboard .eds-grouping-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    color: var(--eds-dashboard-accent);
+    background: #f7eeee;
+    border-radius: 10px;
+    font-size: 18px;
+}
+
+.o_eds_dashboard .eds-demand-heading {
+    margin: 0;
+    color: var(--eds-dashboard-ink);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.o_eds_dashboard .eds-demand-subheading {
+    margin: 3px 0 0;
+    color: var(--eds-dashboard-muted);
+    font-size: 12px;
+}
+
+.o_eds_dashboard .eds-total-count-box {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    padding-right: 14px;
+    border-right: 1px solid #e8e4df;
+}
+
+.o_eds_dashboard .eds-total-count-label {
+    color: var(--eds-dashboard-muted);
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.o_eds_dashboard .eds-total-count-num {
+    color: var(--eds-dashboard-accent);
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+}
+
+.o_eds_dashboard button.eds-btn-primary-action {
+    padding: 7px 16px;
+    color: #fff !important;
+    background: var(--eds-dashboard-accent);
+    border: none;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 650;
+    box-shadow: 0 3px 8px rgb(84 23 24 / 20%);
+    transition: all 0.15s ease;
+}
+
+.o_eds_dashboard button.eds-btn-primary-action:hover {
+    background: #3b0f10;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgb(84 23 24 / 30%);
+}
+
+.o_eds_dashboard .eds-subkpi-card {
+    display: flex;
+    flex-direction: column;
+    min-height: 188px;
+    height: 100%;
+    padding: 18px 20px 16px;
+    background: #faf9f8;
+    border: 1px solid var(--eds-dashboard-border);
+    border-radius: 12px;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.o_eds_dashboard .eds-subkpi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgb(45 34 31 / 6%);
+}
+
+.o_eds_dashboard .eds-card-individual {
+    border-top: 3px solid #2563eb;
+}
+
+.o_eds_dashboard .eds-card-workunit {
+    border-top: 3px solid #7c3aed;
+}
+
+.o_eds_dashboard .eds-card-competency {
+    border-top: 3px solid #b91c1c;
+}
+
+.o_eds_dashboard .eds-card-pms {
+    border-top: 3px solid #d97706;
+}
+
+.o_eds_dashboard .eds-subkpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.o_eds_dashboard .eds-subkpi-badge {
+    padding: 3px 8px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border-radius: 20px;
+}
+
+.o_eds_dashboard .badge-individual {
+    color: #1d4ed8;
+    background: #eff6ff;
+}
+
+.o_eds_dashboard .badge-workunit {
+    color: #6d28d9;
+    background: #f5f3ff;
+}
+
+.o_eds_dashboard .badge-competency {
+    color: #b91c1c;
+    background: #fef2f2;
+}
+
+.o_eds_dashboard .badge-pms {
+    color: #b45309;
+    background: #fffbeb;
+}
+
+.o_eds_dashboard .eds-subkpi-icon {
+    color: var(--eds-dashboard-muted);
+    font-size: 16px;
+}
+
+.o_eds_dashboard .eds-subkpi-label {
+    color: var(--eds-dashboard-muted);
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+}
+
+.o_eds_dashboard .eds-subkpi-value {
+    margin: 5px 0 4px;
+    font-size: 32px;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+}
+
+.o_eds_dashboard .eds-card-individual .eds-subkpi-value {
+    color: #1d4ed8;
+}
+
+.o_eds_dashboard .eds-card-workunit .eds-subkpi-value {
+    color: #6d28d9;
+}
+
+.o_eds_dashboard .eds-card-competency .eds-subkpi-value {
+    color: #b91c1c;
+}
+
+.o_eds_dashboard .eds-card-pms .eds-subkpi-value {
+    color: #b45309;
+}
+
+.o_eds_dashboard .eds-subkpi-desc {
+    margin-bottom: 12px;
+    color: var(--eds-dashboard-muted);
+    font-size: 11px;
+    line-height: 1.4;
+}
+
 @media (max-width: 767px) {
     .o_eds_dashboard {
         padding: 14px 16px 28px !important;
     }
 
-    .o_eds_dashboard .eds-dashboard-header,
+    .o_eds_dashboard .eds-dashboard-header-top,
     .o_eds_dashboard .eds-section-heading {
         align-items: flex-start;
         flex-direction: column;
@@ -195,5 +468,16 @@
 
     .o_eds_dashboard .eds-kpi-card {
         min-height: 175px;
+    }
+
+    .o_eds_dashboard .eds-demand-group-header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .o_eds_dashboard .eds-total-count-box {
+        align-items: flex-start;
+        padding-right: 0;
+        border-right: none;
     }
 }

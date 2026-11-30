@@ -22,6 +22,7 @@
                         <field name="has_open_cycle" invisible="1"/>
                         <field name="config_tier" invisible="1"/>
                         <widget name="web_ribbon" title="Chief" bg_color="bg-primary" invisible="config_tier != 'chief'"/>
+                        <widget name="web_ribbon" title="Deputy Chief" bg_color="bg-warning" invisible="config_tier != 'deputy_chief'"/>
                         <widget name="web_ribbon" title="Director" bg_color="bg-info" invisible="config_tier != 'director'"/>
                         <widget name="web_ribbon" title="Executive XV" bg_color="bg-secondary" invisible="config_tier != 'executive_15'"/>
                         <widget name="web_ribbon" title="Branch Manager" bg_color="bg-success" invisible="config_tier != 'branch_manager'"/>
@@ -109,8 +110,9 @@
                     <field name="department_id"/>
                     <field name="operating_unit_id"/>
                     <field name="coach_id"/>
-                    <filter string="Chiefs (Grade XVII)" name="tier_chief" domain="[('config_tier', '=', 'chief')]"/>
-                    <filter string="Directors (Grade XVI)" name="tier_director" domain="[('config_tier', '=', 'director')]"/>
+                    <filter string="Chiefs" name="tier_chief" domain="[('config_tier', '=', 'chief')]"/>
+                    <filter string="Deputy Chiefs" name="tier_deputy_chief" domain="[('config_tier', '=', 'deputy_chief')]"/>
+                    <filter string="Directors" name="tier_director" domain="[('config_tier', '=', 'director')]"/>
                     <filter string="Executives (Grade XV)" name="tier_exec15" domain="[('config_tier', '=', 'executive_15')]"/>
                     <filter string="Branch Managers" name="tier_bm" domain="[('config_tier', '=', 'branch_manager')]"/>
                     <separator/>

@@ -2416,17 +2416,12 @@ class EdsSession(models.Model):
 
     def action_start(self):
         """Scheduled -> Ongoing: open the attendance roster for L&D staff."""
-        today = fields.Date.today()
         for rec in self:
             rec._expire_pending_invitations()
             if rec.status != 'scheduled':
                 raise UserError(_('Only scheduled sessions can be started.'))
             if not rec.date_start:
                 raise UserError(_('Session start date is not defined.'))
-            if not self.env.context.get('test_skip_date_check') and fields.Date.to_date(rec.date_start) > today:
-                raise UserError(_(
-                    'Cannot start session %s before its scheduled start date (%s). Today is %s.'
-                ) % (rec.name, fields.Date.to_date(rec.date_start), today))
             enrolled = rec._accepted_attendance_enrollments().filtered(
                 lambda row: row.state == 'enrolled')
             if not enrolled:
