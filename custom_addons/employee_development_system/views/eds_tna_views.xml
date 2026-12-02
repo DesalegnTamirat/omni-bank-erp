@@ -69,6 +69,26 @@
                                 <field name="responsible_team_id"/>
                                 <field name="announcement_state"/>
                                 <field name="announcement_sent_count"/>
+                                <field name="comp_gap_pull_message" invisible="1"/>
+                                <field name="pms_gap_pull_message" invisible="1"/>
+                                <label for="comp_gap_pull_state" invisible="comp_gap_pull_state == 'idle'"/>
+                                <div class="d-flex align-items-center gap-1" invisible="comp_gap_pull_state == 'idle'">
+                                    <field name="comp_gap_pull_state" widget="badge" nolabel="1"
+                                           decoration-info="comp_gap_pull_state == 'running'"
+                                           decoration-success="comp_gap_pull_state == 'done'"
+                                           decoration-danger="comp_gap_pull_state == 'failed'"/>
+                                    <field name="comp_gap_pull_info" nolabel="1" readonly="1"
+                                           invisible="not comp_gap_pull_message"/>
+                                </div>
+                                <label for="pms_gap_pull_state" invisible="pms_gap_pull_state == 'idle'"/>
+                                <div class="d-flex align-items-center gap-1" invisible="pms_gap_pull_state == 'idle'">
+                                    <field name="pms_gap_pull_state" widget="badge" nolabel="1"
+                                           decoration-info="pms_gap_pull_state == 'running'"
+                                           decoration-success="pms_gap_pull_state == 'done'"
+                                           decoration-danger="pms_gap_pull_state == 'failed'"/>
+                                    <field name="pms_gap_pull_info" nolabel="1" readonly="1"
+                                           invisible="not pms_gap_pull_message"/>
+                                </div>
                             </group>
                         </group>
                         <group string="Courses Available in This Cycle">

@@ -60,6 +60,26 @@ class EdsTnaCycle(models.Model):
     announcement_cursor = fields.Integer(readonly=True, copy=False, default=0)
     announcement_sent_count = fields.Integer(
         string='Employees Notified', readonly=True, copy=False, default=0)
+    comp_gap_pull_state = fields.Selection([
+        ('idle', 'Idle'),
+        ('running', 'Running'),
+        ('done', 'Completed'),
+        ('failed', 'Failed'),
+    ], default='idle', readonly=True, copy=False, string='Competency Pull Status')
+    comp_gap_pull_message = fields.Char(
+        string='Competency Pull Summary', readonly=True, copy=False)
+    comp_gap_pull_info = fields.Html(
+        compute='_compute_gap_pull_info', sanitize=False)
+    pms_gap_pull_state = fields.Selection([
+        ('idle', 'Idle'),
+        ('running', 'Running'),
+        ('done', 'Completed'),
+        ('failed', 'Failed'),
+    ], default='idle', readonly=True, copy=False, string='PMS Pull Status')
+    pms_gap_pull_message = fields.Char(
+        string='PMS Pull Summary', readonly=True, copy=False)
+    pms_gap_pull_info = fields.Html(
+        compute='_compute_gap_pull_info', sanitize=False)
     collection_opened_by_id = fields.Many2one(
         'res.users', readonly=True, copy=False, string='Opened By')
     restrict_tna_courses = fields.Boolean(
@@ -286,8 +306,499 @@ class EdsTnaCycle(models.Model):
         self.ensure_one()
         return courses & self.request_course_ids if self.restrict_tna_courses else courses
 
+    @api.depends('comp_gap_pull_state', 'comp_gap_pull_message', 'pms_gap_pull_state', 'pms_gap_pull_message')
+    def _compute_gap_pull_info(self):
+        Entry = self.env['eds.tna.entry'].sudo()
+        for rec in self:
+            if rec.comp_gap_pull_state == 'done' and rec.id:
+                comp_total = Entry.search_count([('cycle_id', '=', rec.id), ('source', '=', 'competency_gap')])
+                comp_title = _('%d competency gaps in this cycle.') % comp_total
+            else:
+                comp_title = rec.comp_gap_pull_message
+
+            if comp_title:
+                rec.comp_gap_pull_info = Markup(
+                    '<span class="fa fa-info-circle text-muted ms-1" style="cursor: help;" title="%s"></span>'
+                ) % escape(comp_title)
+            else:
+                rec.comp_gap_pull_info = False
+
+            if rec.pms_gap_pull_state == 'done' and rec.id:
+                pms_total = Entry.search_count([('cycle_id', '=', rec.id), ('source', '=', 'pms')])
+                pms_title = _('%d PMS gaps in this cycle.') % pms_total
+            else:
+                pms_title = rec.pms_gap_pull_message
+
+            if pms_title:
+                rec.pms_gap_pull_info = Markup(
+                    '<span class="fa fa-info-circle text-muted ms-1" style="cursor: help;" title="%s"></span>'
+                ) % escape(pms_title)
+            else:
+                rec.pms_gap_pull_info = False
+
+    def _launch_gap_pull_async(self, pull_kind, job_fn, title, start_message):
+        """Run a diagnostic gap ingestion job in a background thread with its own cursor."""
+        self.ensure_one()
+        if pull_kind not in ('competency', 'pms'):
+            raise ValueError(f"Unsupported pull_kind: {pull_kind}")
+        state_field = 'comp_gap_pull_state' if pull_kind == 'competency' else 'pms_gap_pull_state'
+        msg_field = 'comp_gap_pull_message' if pull_kind == 'competency' else 'pms_gap_pull_message'
+
+        if getattr(self, state_field) == 'running':
+            label = _('Competency') if pull_kind == 'competency' else _('PMS')
+            raise UserError(_('A %s gap ingestion job is already running for this TNA cycle. Please wait for it to finish.') % label)
+
+        self.sudo().write({
+            state_field: 'running',
+            msg_field: start_message,
+        })
+        self.env.cr.commit()
+
+        cycle_id = self.id
+        dbname = self.env.cr.dbname
+        user_id = self.env.user.id
+
+        import logging
+        import threading
+        from odoo.modules.registry import Registry
+
+        def _worker():
+            _logger = logging.getLogger(__name__)
+            try:
+                registry = Registry(dbname)
+                with registry.cursor() as new_cr:
+                    new_env = api.Environment(new_cr, user_id, {})
+                    cycle_rec = new_env['eds.tna.cycle'].sudo().browse(cycle_id)
+                    if not cycle_rec.exists():
+                        return
+                    summary_msg = job_fn(new_env, cycle_rec)
+                    cycle_rec.sudo().write({
+                        state_field: 'done',
+                        msg_field: summary_msg,
+                    })
+                    new_cr.commit()
+                    _logger.info("Background %s gap ingestion finished for TNA cycle %s: %s", pull_kind, cycle_rec.name, summary_msg)
+            except Exception as exc:
+                _logger.exception("Background %s gap ingestion failed for TNA cycle %d: %s", pull_kind, cycle_id, exc)
+                try:
+                    registry = Registry(dbname)
+                    with registry.cursor() as err_cr:
+                        err_env = api.Environment(err_cr, user_id, {})
+                        cycle_rec = err_env['eds.tna.cycle'].sudo().browse(cycle_id)
+                        if cycle_rec.exists():
+                            err_msg = _('Gap ingestion failed: %s') % str(exc)
+                            cycle_rec.sudo().write({
+                                state_field: 'failed',
+                                msg_field: err_msg[:250],
+                            })
+                            cycle_rec.message_post(body=err_msg)
+                            err_cr.commit()
+                except Exception:
+                    _logger.exception("Failed to record error state for TNA cycle %d", cycle_id)
+
+        thread = threading.Thread(target=_worker, daemon=True)
+        thread.start()
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': title,
+                'message': start_message,
+                'type': 'info',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
+        }
+
+    def _bulk_create_tna_entries(self, vals_list, chunk_size=500):
+        """Create TNA entries in batches without triggering per-record demand syncs."""
+        if not vals_list:
+            return 0
+        TnaEntry = self.env['eds.tna.entry'].sudo().with_context(
+            eds_bulk_gap_import=True,
+            mail_notrack=True,
+            tracking_disable=True,
+        )
+        created = 0
+        for start in range(0, len(vals_list), chunk_size):
+            batch = vals_list[start:start + chunk_size]
+            TnaEntry.create(batch)
+            created += len(batch)
+        return created
+
+    def _ingest_competency_gaps(self, competency_cycle, min_gap=1, operating_unit_id=False, department_id=False):
+        """Batch-ingest competency assessment gaps from a closed competency cycle."""
+        self.ensure_one()
+        domain = [
+            ('cycle_id', '=', competency_cycle.id),
+            ('is_primary_reporting_line', '=', True),
+            ('gap', '<=', -min_gap),
+            ('active', '=', True),
+            ('tna_measure', '=', 'below'),
+            ('employee_id.active', '=', True),
+        ]
+        if operating_unit_id:
+            domain.append(('operating_unit_id', '=', operating_unit_id))
+        if department_id:
+            domain.append(('department_id', '=', department_id))
+        domain += self._target_relation_domain()
+
+        assessment_lines = self.env['competency.assessment.line'].sudo().search(domain)
+        scanned_count = len(assessment_lines)
+        if not assessment_lines:
+            self.message_post(body=_(
+                "Diagnostic Ingestion: No competency gaps matched in closed cycle '%s' (min gap >= %d)."
+            ) % (competency_cycle.name, min_gap))
+            return 0, 0, 0
+
+        self.env.cr.execute(
+            """
+            SELECT employee_id, competency_id
+            FROM eds_tna_entry
+            WHERE cycle_id = %s
+              AND employee_id IS NOT NULL
+              AND competency_id IS NOT NULL
+              AND state != 'excluded'
+            """,
+            (self.id,),
+        )
+        existing_keys = set(self.env.cr.fetchall())
+
+        # Pre-load course mappings once to avoid N+1 queries per line
+        allowed_course_ids = set(self.request_course_ids.ids) if self.restrict_tna_courses else None
+        comp_course_lines = self.env['eds.course.competency.line'].sudo().search([
+            ('course_id.status', 'in', ('active', 'draft')),
+        ])
+        courses_by_comp_level = {}
+        courses_by_comp = {}
+        for ccl in comp_course_lines:
+            cid = ccl.competency_id.id
+            course = ccl.course_id
+            if not cid or not course:
+                continue
+            if allowed_course_ids is not None and course.id not in allowed_course_ids:
+                continue
+            courses_by_comp.setdefault(cid, []).append(course)
+            req = str(ccl.required_level or '1')
+            courses_by_comp_level.setdefault((cid, req), []).append(course)
+
+        all_courses = self.env['eds.course'].sudo().search([('status', 'in', ('active', 'draft'))])
+        course_by_name = {}
+        for c in all_courses:
+            if allowed_course_ids is not None and c.id not in allowed_course_ids:
+                continue
+            if c.name:
+                course_by_name.setdefault(c.name.strip().casefold(), c)
+
+        compat = self.env['eds.hr.compat']
+        emp_ou_cache = {}
+        emp_job_cache = {}
+
+        level_map = {'1': 'basic', '2': 'intermediate', '3': 'advanced', '4': 'expert'}
+        vals_list = []
+        skipped_count = 0
+        cycle_name = competency_cycle.name
+
+        for line in assessment_lines:
+            emp = line.employee_id
+            comp = line.competency_id
+            if not emp or not comp:
+                continue
+            key = (emp.id, comp.id)
+            if key in existing_keys:
+                skipped_count += 1
+                continue
+            existing_keys.add(key)
+
+            gap_val = abs(line.gap) if line.gap is not None else max(
+                int(line.required_level or 2) - int(line.current_level or 1), 0
+            )
+            if gap_val < min_gap:
+                continue
+
+            severity = 'critical' if gap_val >= 3 else ('high' if gap_val == 2 else 'medium')
+
+            if line.operating_unit_id:
+                ou_id = line.operating_unit_id.id
+            else:
+                if emp.id not in emp_ou_cache:
+                    ou = compat.get_employee_operating_unit(emp)
+                    emp_ou_cache[emp.id] = ou.id if ou else False
+                ou_id = emp_ou_cache[emp.id]
+
+            if line.job_id:
+                job_id = line.job_id.id
+            else:
+                if emp.id not in emp_job_cache:
+                    job = compat.get_employee_job(emp)
+                    emp_job_cache[emp.id] = job.id if job else False
+                job_id = emp_job_cache[emp.id]
+
+            req_level_str = str(line.required_level or '1')
+            matched_courses = []
+            # Match courses with required_level >= line.required_level
+            for lvl in ('1', '2', '3', '4'):
+                if lvl >= req_level_str:
+                    matched_courses.extend(courses_by_comp_level.get((comp.id, lvl), []))
+            if not matched_courses:
+                matched_courses = list(courses_by_comp.get(comp.id, []))
+            if not matched_courses and comp.name:
+                fallback_course = course_by_name.get(comp.name.strip().casefold())
+                if fallback_course:
+                    matched_courses = [fallback_course]
+
+            # Deduplicate preserving order
+            seen_cids = set()
+            unique_courses = []
+            for c in matched_courses:
+                if c.id not in seen_cids:
+                    seen_cids.add(c.id)
+                    unique_courses.append(c)
+
+            course_ids = [c.id for c in unique_courses]
+            prog_name = unique_courses[0].name if unique_courses else False
+
+            vals_list.append({
+                'cycle_id': self.id,
+                'request_level': 'individual',
+                'employee_id': emp.id,
+                'work_unit_id': ou_id,
+                'department_id': line.department_id.id if line.department_id else (emp.department_id.id if emp.department_id else False),
+                'job_position_id': job_id,
+                'competency_id': comp.id,
+                'competency_level': level_map.get(str(line.required_level), 'intermediate'),
+                'competency_gap_level_diff': gap_val,
+                'course_id': course_ids[0] if course_ids else False,
+                'suggested_course_ids': [(6, 0, course_ids)] if course_ids else False,
+                'gap_severity': severity,
+                'urgency': severity,
+                'source': 'competency_gap',
+                'delivery_mode': 'classroom',
+                'proposed_program': prog_name,
+                'justification': _(
+                    "Competency Gap diagnostic from Closed Assessment Cycle '%s'. Required Level: %s, Current Level: %s (Gap: %d)."
+                ) % (cycle_name, line.required_level or '2', line.current_level or '1', gap_val),
+                'state': 'submitted',
+            })
+
+        created_count = self._bulk_create_tna_entries(vals_list)
+        if created_count:
+            self._mark_course_demand_dirty()
+            self._sync_course_demand()
+
+        self.message_post(body=_(
+            "Diagnostic Ingestion: %d competency gap entries pulled from closed cycle '%s' (scanned: %d, skipped existing: %d)."
+        ) % (created_count, cycle_name, scanned_count, skipped_count))
+
+        return scanned_count, created_count, skipped_count
+
+    def _ingest_pms_gaps(self, fiscal_year_id=False, appraisal_period_id=False,
+                         max_score_threshold=75.0, state_filter='all_evaluated',
+                         operating_unit_id=False, department_id=False):
+        """Batch-ingest PMS performance appraisal gaps into this TNA cycle."""
+        self.ensure_one()
+        domain = [('employee_id.active', '=', True)]
+        if state_filter == 'confirmed':
+            domain.append(('state', '=', 'confirmed'))
+        else:
+            domain.append(('state', 'in', ('notified', 'accepted', 'confirmed')))
+        if fiscal_year_id:
+            domain.append(('fiscal_year_id', '=', fiscal_year_id))
+        if appraisal_period_id:
+            domain.append(('appraisal_period_id', '=', appraisal_period_id))
+        if operating_unit_id:
+            domain.append(('operating_unit_id', '=', operating_unit_id))
+        if department_id:
+            domain.append(('department_id', '=', department_id))
+        domain += self._target_relation_domain()
+
+        appraisals = self.env['t3.appraisal'].sudo().search(domain)
+        scanned_count = len(appraisals)
+        if not appraisals:
+            self.message_post(body=_(
+                "Diagnostic Ingestion: No PMS appraisals found matching the selected criteria (%s)."
+            ) % state_filter)
+            return 0, 0, 0
+
+        self.env.cr.execute(
+            """
+            SELECT employee_id,
+                   CASE
+                       WHEN pms_measure_id IS NOT NULL THEN pms_measure_id::text
+                       ELSE LOWER(TRIM(COALESCE(pms_kpi_reference, '')))
+                   END
+            FROM eds_tna_entry
+            WHERE cycle_id = %s
+              AND source = 'pms'
+              AND employee_id IS NOT NULL
+              AND state != 'excluded'
+            """,
+            (self.id,),
+        )
+        existing_keys = set()
+        for emp_id, ref in self.env.cr.fetchall():
+            # Normalize integer-string vs lower-text keys consistently
+            existing_keys.add((emp_id, int(ref) if ref and ref.isdigit() else (ref or '')))
+
+        # Bulk-fetch all appraised lines across all appraisals in 1 query
+        all_lines = self.env['t3.appraisal.line'].sudo().search([
+            ('appraisal_id', 'in', appraisals.ids),
+            ('appraised', '=', 'yes'),
+            '|', ('job_measure_id', '!=', False), ('appraisal_criteria', '!=', False),
+        ])
+        lines_by_appraisal = {}
+        for ln in all_lines:
+            lines_by_appraisal.setdefault(ln.appraisal_id.id, []).append(ln)
+
+        # Pre-load all PMS course mappings
+        allowed_course_ids = set(self.request_course_ids.ids) if self.restrict_tna_courses else None
+        pms_course_lines = self.env['eds.course.pms.line'].sudo().search([
+            ('course_id.status', 'in', ('active', 'draft')),
+        ])
+        mappings_by_measure = {}
+        for pcl in pms_course_lines:
+            if not pcl.job_measure_id or not pcl.course_id:
+                continue
+            mappings_by_measure.setdefault(pcl.job_measure_id.id, []).append(pcl)
+
+        # Pre-load job measures for fallback name lookup
+        measure_cache = {}
+        JobMeasure = self.env['performance.job.measure'].sudo()
+
+        compat = self.env['eds.hr.compat']
+        emp_ou_cache = {}
+        emp_job_cache = {}
+
+        vals_list = []
+        skipped_count = 0
+
+        for appraisal in appraisals:
+            emp = appraisal.employee_id
+            if not emp:
+                continue
+            appraised_lines = lines_by_appraisal.get(appraisal.id, [])
+            if not appraised_lines:
+                continue
+
+            if appraisal.operating_unit_id:
+                work_unit_id = appraisal.operating_unit_id.id
+            else:
+                if emp.id not in emp_ou_cache:
+                    ou = compat.get_employee_operating_unit(emp)
+                    emp_ou_cache[emp.id] = ou.id if ou else False
+                work_unit_id = emp_ou_cache[emp.id]
+
+            if appraisal.job_id:
+                job_id = appraisal.job_id.id
+            else:
+                if emp.id not in emp_job_cache:
+                    job = compat.get_employee_job(emp)
+                    emp_job_cache[emp.id] = job.id if job else False
+                job_id = emp_job_cache[emp.id]
+
+            fy_name = appraisal.fiscal_year_id.name if appraisal.fiscal_year_id else 'N/A'
+            period_name = appraisal.appraisal_period_id.name if appraisal.appraisal_period_id else 'N/A'
+            dept_id = appraisal.department_id.id if appraisal.department_id else (emp.department_id.id if emp.department_id else False)
+
+            for line in appraised_lines:
+                measure = line.job_measure_id
+                measure_name = measure.name if measure else (line.appraisal_criteria or '').strip()
+                if not measure and measure_name:
+                    m_key = (measure_name.casefold(), job_id or 0, work_unit_id or 0)
+                    if m_key not in measure_cache:
+                        measure_domain = [('name', '=ilike', measure_name)]
+                        if job_id:
+                            measure_domain.append(('job_id', '=', job_id))
+                        if work_unit_id:
+                            measure_domain.append(('operating_unit_id', '=', work_unit_id))
+                        measure_cache[m_key] = JobMeasure.search(measure_domain, limit=1)
+                    measure = measure_cache[m_key]
+
+                mappings = mappings_by_measure.get(measure.id, []) if measure else []
+                line_score = round(line.accomplishment_percent, 1)
+                rating = (line.appraisal_rating or '').strip()
+                unsatisfactory = rating.casefold() == 'unsatisfactory'
+                applicable = [m for m in mappings if unsatisfactory or line_score < m.min_threshold]
+                if not unsatisfactory and line_score >= max_score_threshold and not applicable:
+                    continue
+
+                key = (emp.id, measure.id if measure else measure_name.lower())
+                if key in existing_keys:
+                    skipped_count += 1
+                    continue
+                existing_keys.add(key)
+
+                seen_cids = set()
+                pms_courses = []
+                for m in applicable:
+                    c = m.course_id
+                    if allowed_course_ids is not None and c.id not in allowed_course_ids:
+                        continue
+                    if c.id not in seen_cids:
+                        seen_cids.add(c.id)
+                        pms_courses.append(c)
+
+                course_ids = [c.id for c in pms_courses]
+                prog_name = pms_courses[0].name if pms_courses else False
+                severity = 'critical' if line_score < 50.0 else ('high' if line_score < 65.0 else 'medium')
+
+                recom_text = line.recommendations.strip() if line.recommendations else ""
+                recom_part = _(" Recommendations: %s.") % recom_text if recom_text else ""
+
+                justification = _(
+                    "PMS Individual Measurement Gap from Appraisal '%s' (FY: %s, Period: %s). "
+                    "Metric: %s (Accomplishment: %.1f%%, Target: %.1f).%s"
+                ) % (
+                    appraisal.name,
+                    fy_name,
+                    period_name,
+                    measure_name,
+                    line_score,
+                    line.target or 0.0,
+                    recom_part,
+                )
+
+                vals_list.append({
+                    'cycle_id': self.id,
+                    'request_level': 'individual',
+                    'employee_id': emp.id,
+                    'work_unit_id': work_unit_id,
+                    'department_id': dept_id,
+                    'job_position_id': job_id,
+                    'pms_measure_id': measure.id if measure else False,
+                    'pms_measurement_name': measure_name,
+                    'pms_kpi_reference': measure_name,
+                    'pms_appraisal_score': line_score,
+                    'pms_appraisal_rating': rating,
+                    'pms_target_type': line.appraisal_type or (measure.target_type if measure else ''),
+                    'pms_target_value': line.target or 0.0,
+                    'pms_actual_value': line.uploaded_value or 0.0,
+                    'course_id': course_ids[0] if course_ids else False,
+                    'suggested_course_ids': [(6, 0, course_ids)] if course_ids else False,
+                    'proposed_program': prog_name,
+                    'urgency': severity,
+                    'gap_severity': severity,
+                    'priority_score': max(1.0, round(100.0 - line_score, 1)),
+                    'source': 'pms',
+                    'delivery_mode': 'classroom',
+                    'justification': justification,
+                    'state': 'submitted',
+                })
+
+        created_count = self._bulk_create_tna_entries(vals_list)
+        if created_count:
+            self._mark_course_demand_dirty()
+            self._sync_course_demand()
+
+        self.message_post(body=_(
+            "Diagnostic Ingestion: %d PMS performance gap entries pulled into cycle '%s' (scanned appraisals: %d, skipped existing: %d)."
+        ) % (created_count, self.name, scanned_count, skipped_count))
+
+        return scanned_count, created_count, skipped_count
+
     def action_pull_competency_gaps(self):
-        """Auto-pull diagnosed gaps from the Competency Assessment framework into this TNA cycle."""
+        """Auto-pull diagnosed gaps from the latest closed Competency Assessment cycle in the background."""
         self.ensure_one()
         if self.state not in ('draft', 'collecting'):
             raise UserError(_('Competency gaps can only be pulled into Draft or Collecting cycles.'))
@@ -295,11 +806,6 @@ class EdsTnaCycle(models.Model):
         if 'competency.assessment.line' not in self.env:
             raise UserError(_('Competency Management module is not installed.'))
 
-        AssessmentLine = self.env['competency.assessment.line']
-
-        # Use the latest closed competency cycle and its consolidated line for
-        # each employee/competency. Raw 360 rater lines can disagree on the gap
-        # and must not independently create training needs.
         AssessmentCycle = self.env['competency.assessment.cycle'].sudo()
         latest_cycle = AssessmentCycle.search([
             ('state', '=', 'closed'),
@@ -311,119 +817,22 @@ class EdsTnaCycle(models.Model):
                 ('state', '=', 'closed'),
                 ('active', '=', True),
             ], order='id desc', limit=1)
+        if not latest_cycle:
+            raise UserError(_('No closed Competency Assessment Cycle found to pull gaps from.'))
 
-        gap_lines = AssessmentLine.sudo().search([
-            ('cycle_id', '=', latest_cycle.id if latest_cycle else 0),
-            ('is_primary_reporting_line', '=', True),
-            ('active', '=', True),
-            ('tna_measure', '=', 'below'),
-            ('gap', '<', 0),
-            ('employee_id.active', '=', True),
-        ] + self._target_relation_domain())
+        comp_cycle_id = latest_cycle.id
 
-        created_count = 0
-        existing_keys = set(
-            self.entry_ids.filtered(lambda e: e.employee_id and e.competency_id).mapped(
-                lambda e: (e.employee_id.id, e.competency_id.id)
-            )
+        def _job(new_env, cycle_rec):
+            comp_cycle = new_env['competency.assessment.cycle'].sudo().browse(comp_cycle_id)
+            _scanned, created, _skipped = cycle_rec._ingest_competency_gaps(comp_cycle, min_gap=1)
+            return _("%d competency gaps added.") % created
+
+        return self._launch_gap_pull_async(
+            'competency',
+            _job,
+            _('Competency Gap Pull Started'),
+            _("Pulling competency gaps from '%s' in the background. You can continue working.") % latest_cycle.name,
         )
-
-        new_entries = []
-        for line in gap_lines:
-            if not line.employee_id or not line.competency_id:
-                continue
-            key = (line.employee_id.id, line.competency_id.id)
-            if key in existing_keys:
-                continue
-            existing_keys.add(key)
-
-            gap_val = abs(line.gap) if line.gap is not None else max(int(line.required_level or 2) - int(line.current_level or 1), 0)
-            if gap_val <= 0:
-                continue
-            severity = 'critical' if gap_val >= 3 else ('high' if gap_val == 2 else 'medium')
-
-            comp_courses = self.env['eds.course.competency.line'].sudo().search([
-                ('competency_id', '=', line.competency_id.id),
-                ('required_level', '>=', str(line.required_level or '1')),
-                ('course_id.status', 'in', ('active', 'draft'))
-            ]).mapped('course_id')
-            comp_courses = self._filter_cycle_courses(comp_courses)
-            if not comp_courses:
-                comp_courses = self.env['eds.course.competency.line'].sudo().search([
-                    ('competency_id', '=', line.competency_id.id),
-                    ('course_id.status', 'in', ('active', 'draft'))
-                ]).mapped('course_id')
-                comp_courses = self._filter_cycle_courses(comp_courses)
-            if not comp_courses:
-                fallback_prog = (_("%s Mastery Program") % line.competency_id.name).strip()
-                matched_c = self.env['eds.course'].sudo().search([
-                    ('name', '=ilike', fallback_prog),
-                    ('status', 'in', ('active', 'draft')),
-                ], limit=1)
-                if not matched_c:
-                    matched_c = self.env['eds.course'].sudo().search([
-                        ('name', '=ilike', line.competency_id.name.strip()),
-                        ('status', 'in', ('active', 'draft')),
-                    ], limit=1)
-                if matched_c:
-                    comp_courses = self._filter_cycle_courses(matched_c)
-            prog_name = comp_courses[0].name if len(comp_courses) == 1 else (_("%s Mastery Program") % line.competency_id.name)
-
-            emp = line.employee_id
-            new_entries.append({
-                'cycle_id': self.id,
-                'request_level': 'individual',
-                'employee_id': emp.id,
-                'work_unit_id': getattr(emp, 'default_operating_unit_id', False) and emp.default_operating_unit_id.id or False,
-                'department_id': emp.department_id.id if emp.department_id else False,
-                'job_position_id': emp.job_position.id if getattr(emp, 'job_position', False) else (emp.job_id.id if emp.job_id else False),
-                'competency_id': line.competency_id.id,
-                'competency_level': {
-                    '1': 'basic', '2': 'intermediate', '3': 'advanced', '4': 'expert',
-                }.get(str(line.required_level), 'intermediate'),
-                'competency_gap_level_diff': gap_val,
-                'course_id': comp_courses[0].id if len(comp_courses) == 1 else False,
-                'suggested_course_ids': [(6, 0, comp_courses.ids)],
-                'gap_severity': severity,
-                'source': 'competency_gap',
-                'delivery_mode': 'classroom',
-                'proposed_program': prog_name,
-                'justification': _(
-                    "Automated diagnostic from Competency Assessment (%s). Required Level: %s, Current Level: %s (Gap: %d)."
-                ) % (line.assessment_id.name if line.assessment_id else 'Direct Assessment', line.required_level or '2', line.current_level or '1', gap_val),
-                'state': 'submitted',
-            })
-
-        if new_entries:
-            self.env['eds.tna.entry'].sudo().create(new_entries)
-            created_count = len(new_entries)
-
-        self.message_post(body=_(
-            "Diagnostic sync: Successfully ingested %d competency assessment gaps into cycle %s."
-        ) % (created_count, self.name))
-
-        if created_count == 0:
-            return {
-                'type': 'ir.actions.client',
-                'tag': 'display_notification',
-                'params': {
-                    'title': _('Competency Scan Complete'),
-                    'message': _('Scan completed. No new competency assessment gaps found to ingest into cycle %s (or all diagnosed gaps already exist).') % self.name,
-                    'type': 'warning',
-                    'sticky': False,
-                }
-            }
-
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Competency Gaps Ingested'),
-                'message': _('Successfully pulled %d diagnosed competency gaps into TNA Cycle %s.') % (created_count, self.name),
-                'type': 'success',
-                'sticky': False,
-            }
-        }
 
     @api.depends('consolidation_ids')
     def _compute_consolidation_count(self):
@@ -458,6 +867,10 @@ class EdsTnaCycle(models.Model):
     def _sync_course_demand(self):
         """Persist course demand from eligible needs without changing planning choices."""
         self.ensure_one()
+        self.env.cr.execute(
+            "SELECT pg_advisory_xact_lock(hashtext('eds_sync_demand_' || %s::text))",
+            (self.id,),
+        )
         CourseLine = self.env['eds.tna.cycle.course.line']
         Demand = self.env['eds.tna.cycle.course.employee']
         Evidence = self.env['eds.tna.cycle.course.evidence']
@@ -2024,6 +2437,8 @@ class EdsTnaEntry(models.Model):
 
     @api.constrains('cycle_id', 'employee_id', 'competency_id', 'course_id', 'pms_measure_id', 'request_level')
     def _check_duplicate_need(self):
+        if self.env.context.get('eds_bulk_gap_import'):
+            return
         for rec in self:
             if rec.request_level == 'work_unit' or not rec.employee_id:
                 continue

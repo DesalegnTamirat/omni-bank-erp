@@ -65,7 +65,7 @@ class EdsPmsGapImport(models.TransientModel):
             self.operating_unit_id = self.department_id.operating_unit_id
 
     def action_pull_pms_gaps(self):
-        """Query PMS appraisals below threshold and generate TNA entries."""
+        """Launch batched PMS gap ingestion in a background thread."""
         self.ensure_one()
         if self.ingestion_done:
             raise ValidationError(_("This ingestion has already been completed. Close this result and open a new pull to run again."))
@@ -74,163 +74,30 @@ class EdsPmsGapImport(models.TransientModel):
         if 't3.appraisal' not in self.env:
             raise UserError(_("Performance Management (PMS) module is not installed."))
 
-        domain = [
-            ('employee_id.active', '=', True),
-        ]
-        if self.state_filter == 'confirmed':
-            domain.append(('state', '=', 'confirmed'))
-        else:
-            domain.append(('state', 'in', ('notified', 'accepted', 'confirmed')))
+        fy_id = self.fiscal_year_id.id if self.fiscal_year_id else False
+        period_id = self.appraisal_period_id.id if self.appraisal_period_id else False
+        threshold = self.max_score_threshold
+        state_filter = self.state_filter
+        ou_id = self.operating_unit_id.id if self.operating_unit_id else False
+        dept_id = self.department_id.id if self.department_id else False
 
-        if self.fiscal_year_id:
-            domain.append(('fiscal_year_id', '=', self.fiscal_year_id.id))
-        if self.appraisal_period_id:
-            domain.append(('appraisal_period_id', '=', self.appraisal_period_id.id))
-        if self.operating_unit_id:
-            domain.append(('operating_unit_id', '=', self.operating_unit_id.id))
-        if self.department_id:
-            domain.append(('department_id', '=', self.department_id.id))
-
-        appraisals = self.env['t3.appraisal'].sudo().search(
-            domain + self.cycle_id._target_relation_domain())
-        if not appraisals:
-            self.ingestion_done = True
-            self.scanned_count = 0
-            self.result_log = _(
-                "Scan complete. No PMS appraisals found for the selected period and states (%s)."
-            ) % self.state_filter
-            return self._return_view()
-
-        self.env.cr.execute("""
-            ALTER TABLE eds_tna_entry ADD COLUMN IF NOT EXISTS catalog_status varchar;
-            ALTER TABLE eds_tna_entry ADD COLUMN IF NOT EXISTS course_mapping_status varchar;
-        """)
-
-        TnaEntryModel = self.env['eds.tna.entry'].sudo()
-        PmsCourseLine = self.env['eds.course.pms.line'].sudo()
-        existing_keys = {
-            (entry.employee_id.id, entry.pms_measure_id.id if entry.pms_measure_id
-             else (entry.pms_kpi_reference or '').strip().lower())
-            for entry in self.cycle_id.entry_ids
-            if entry.source == 'pms' and entry.employee_id
-        }
-
-        success_count = 0
-        skipped_count = 0
-
-        for appraisal in appraisals:
-            emp = appraisal.employee_id
-            if not emp:
-                continue
-
-            appraised_lines = appraisal.line_ids.filtered(
-                lambda l: l.appraised == 'yes' and (l.job_measure_id or l.appraisal_criteria)
+        def _job(new_env, cycle_rec):
+            _scanned, created, _skipped = cycle_rec._ingest_pms_gaps(
+                fiscal_year_id=fy_id,
+                appraisal_period_id=period_id,
+                max_score_threshold=threshold,
+                state_filter=state_filter,
+                operating_unit_id=ou_id,
+                department_id=dept_id,
             )
+            return _("%d PMS gaps added.") % created
 
-            work_unit = appraisal.operating_unit_id or self.env['eds.hr.compat'].get_employee_operating_unit(emp)
-            job = appraisal.job_id or self.env['eds.hr.compat'].get_employee_job(emp)
-
-            for line in appraised_lines:
-                measure = line.job_measure_id
-                measure_name = measure.name if measure else (line.appraisal_criteria or '').strip()
-                if not measure and measure_name:
-                    measure_domain = [('name', '=ilike', measure_name)]
-                    if job:
-                        measure_domain.append(('job_id', '=', job.id))
-                    if work_unit:
-                        measure_domain.append(('operating_unit_id', '=', work_unit.id))
-                    measure = self.env['performance.job.measure'].sudo().search(
-                        measure_domain, limit=1)
-                mappings = PmsCourseLine.search([
-                    ('job_measure_id', '=', measure.id),
-                    ('course_id.status', 'in', ('active', 'draft')),
-                ]) if measure else PmsCourseLine.browse()
-                line_score = round(line.accomplishment_percent, 1)
-                rating = (line.appraisal_rating or '').strip()
-                unsatisfactory = rating.casefold() == 'unsatisfactory'
-                applicable = mappings.filtered(
-                    lambda mapping: unsatisfactory or line_score < mapping.min_threshold)
-                if not unsatisfactory and line_score >= self.max_score_threshold and not applicable:
-                    continue
-                key = (emp.id, measure.id if measure else measure_name.lower())
-                if key in existing_keys:
-                    skipped_count += 1
-                    continue
-                existing_keys.add(key)
-
-                # Match configured courses for this PMS measurement
-                pms_courses = self.cycle_id._filter_cycle_courses(
-                    applicable.mapped('course_id'))
-                severity = 'critical' if line_score < 50.0 else ('high' if line_score < 65.0 else 'medium')
-
-                recom_text = line.recommendations.strip() if line.recommendations else ""
-                recom_part = _(" Recommendations: %s.") % recom_text if recom_text else ""
-
-                prog_name = pms_courses[0].name if pms_courses else False
-
-                justification = _(
-                    "PMS Individual Measurement Gap from Appraisal '%s' (FY: %s, Period: %s). "
-                    "Metric: %s (Accomplishment: %.1f%%, Target: %.1f).%s"
-                ) % (
-                    appraisal.name,
-                    appraisal.fiscal_year_id.name if appraisal.fiscal_year_id else 'N/A',
-                    appraisal.appraisal_period_id.name if appraisal.appraisal_period_id else 'N/A',
-                    measure_name,
-                    line_score,
-                    line.target or 0.0,
-                    recom_part
-                )
-
-                TnaEntryModel.create({
-                    'cycle_id': self.cycle_id.id,
-                    'request_level': 'individual',
-                    'employee_id': emp.id,
-                    'work_unit_id': work_unit.id if work_unit else False,
-                    'department_id': appraisal.department_id.id if appraisal.department_id else (emp.department_id.id if emp.department_id else False),
-                    'job_position_id': job.id if job else False,
-                    'pms_measure_id': measure.id if measure else False,
-                    'pms_measurement_name': measure_name,
-                    'pms_kpi_reference': measure_name,
-                    'pms_appraisal_score': line_score,
-                    'pms_appraisal_rating': rating,
-                    'pms_target_type': line.appraisal_type or (measure.target_type if measure else ''),
-                    'pms_target_value': line.target or 0.0,
-                    'pms_actual_value': line.uploaded_value or 0.0,
-                    'course_id': pms_courses[0].id if pms_courses else False,
-                    'suggested_course_ids': [(6, 0, pms_courses.ids)],
-                    'proposed_program': prog_name,
-                    'urgency': severity,
-                    'gap_severity': severity,
-                    'priority_score': max(1.0, round(100.0 - line_score, 1)),
-                    'source': 'pms',
-                    'delivery_mode': 'classroom',
-                    'justification': justification,
-                    'state': 'submitted',
-                })
-                success_count += 1
-
-        summary = _(
-            "PMS Performance Gap Ingestion Complete:\n"
-            "- Appraisals Scanned: %d\n"
-            "- Successfully Created TNA Entries (Measurement Gaps): %d\n"
-            "- Skipped (Already Present): %d\n"
-            "- Max Score Threshold Applied: %.1f%%"
-        ) % (len(appraisals), success_count, skipped_count, self.max_score_threshold)
-
-        self.write({
-            'ingestion_done': True,
-            'scanned_count': len(appraisals),
-            'created_count': success_count,
-            'skipped_count': skipped_count,
-            'result_log': summary,
-        })
-        self.cycle_id.message_post(body=_(
-            "Diagnostic Ingestion: %d PMS performance gap entries pulled into cycle '%s'."
-        ) % (success_count, self.cycle_id.name))
-        self.cycle_id._mark_course_demand_dirty()
-        self.cycle_id._sync_course_demand()
-
-        return self._return_view()
+        return self.cycle_id._launch_gap_pull_async(
+            'pms',
+            _job,
+            _('PMS Gap Pull Started'),
+            _("Pulling PMS performance gaps in the background. You can continue working and refresh the cycle to see progress."),
+        )
 
     def _return_view(self):
         return {
