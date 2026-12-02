@@ -1483,12 +1483,31 @@ class EdsTnaEntry(models.Model):
             else:
                 rec.cycle_course_status = 'mapped' if courses else 'unmapped'
 
-    @api.depends('gap_severity', 'urgency', 'source')
+    @api.constrains('score_strategic_alignment', 'score_tom_impact', 'score_risk_level', 'score_future_capability')
+    def _check_criterion_scores_range(self):
+        for rec in self:
+            for fname, label in (
+                ('score_strategic_alignment', _('Strategic Alignment Score')),
+                ('score_tom_impact', _('TOM Impact Score')),
+                ('score_risk_level', _('Risk Level Score')),
+                ('score_future_capability', _('Future Capability Score')),
+            ):
+                val = rec[fname]
+                if val < 0.0 or val > 100.0:
+                    raise ValidationError(_('%s must be between 0 and 100 (got %.2f).') % (label, val))
+
+    @api.depends('gap_severity', 'urgency', 'source', 'competency_gap_level_diff')
     def _compute_score_gap_severity(self):
-        """Use diagnosed gap severity, or request urgency when no gap was measured."""
+        """Use diagnosed gap severity (or competency level diff), or request urgency for manual TNA."""
         weights = {'critical': 100.0, 'high': 75.0, 'medium': 50.0, 'low': 25.0}
         for rec in self:
-            severity = rec.urgency if rec.source == 'manual' else rec.gap_severity
+            if rec.source == 'manual':
+                severity = rec.urgency
+            elif rec.source == 'competency_gap' and rec.competency_gap_level_diff > 0:
+                gap = rec.competency_gap_level_diff
+                severity = 'critical' if gap >= 3 else ('high' if gap == 2 else 'medium')
+            else:
+                severity = rec.gap_severity
             rec.score_gap_severity = weights.get(severity, 50.0)
 
     @api.depends('source')
