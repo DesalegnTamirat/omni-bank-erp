@@ -2730,7 +2730,11 @@ class CompetencyAssessment(models.Model):
         """Send one Discuss reminder per pending assessor at each deadline milestone."""
         today = fields.Date.context_today(self)
         self.env.cr.execute("""
-            SELECT ca.cycle_id, ca.assessor_id, count(*), min(ca.id), cycle.assessment_deadline
+            SELECT ca.cycle_id, ca.assessor_id, count(*), min(ca.id), cycle.assessment_deadline,
+                   sum(CASE WHEN ca.assessment_type = 'self' THEN 1 ELSE 0 END) as self_count,
+                   sum(CASE WHEN ca.assessment_type IN ('supervisor', 'team') THEN 1 ELSE 0 END) as sup_count,
+                   sum(CASE WHEN ca.assessment_type = 'peer' THEN 1 ELSE 0 END) as peer_count,
+                   sum(CASE WHEN ca.assessment_type = 'subordinate' THEN 1 ELSE 0 END) as sub_count
               FROM competency_assessment ca
               JOIN competency_assessment_cycle cycle ON cycle.id = ca.cycle_id
               JOIN res_users assessor ON assessor.id = ca.assessor_id
@@ -2744,7 +2748,7 @@ class CompetencyAssessment(models.Model):
         cycle_model_id = self.env['ir.model']._get('competency.assessment.cycle').id
         system_sender = self.env.ref('base.user_admin', raise_if_not_found=False) or self.env.user
 
-        for cycle_id, assessor_id, pending_count, assessment_id, deadline in pending_rows:
+        for cycle_id, assessor_id, pending_count, assessment_id, deadline, self_cnt, sup_cnt, peer_cnt, sub_cnt in pending_rows:
             days_left = (deadline - today).days
             if days_left not in (7, 3, 1, 0, -1):
                 continue
@@ -2768,16 +2772,27 @@ class CompetencyAssessment(models.Model):
             ])
             if already_sent:
                 continue
-            note = _("You have %d pending assessment(s) in cycle '%s'. Deadline: %s. %s") % (
-                pending_count, cycle.name, deadline, guidance,
+            details = []
+            if self_cnt:
+                details.append(_("Self-Assessment"))
+            if sup_cnt:
+                details.append(_("%d Team Member Evaluation(s)") % sup_cnt)
+            if peer_cnt:
+                details.append(_("%d Peer Evaluation(s)") % peer_cnt)
+            if sub_cnt:
+                details.append(_("%d Upward Evaluation(s)") % sub_cnt)
+            details_str = ", ".join(details) if details else (_("%d pending assessment(s)") % pending_count)
+
+            note = _("You have %d pending assessment(s) (%s) in cycle '%s'. Deadline: %s. %s") % (
+                pending_count, details_str, cycle.name, deadline, guidance,
             )
             body = Markup(_(
                 "<b>Competency Assessment Deadline: %s</b><br/>"
                 "Cycle: <b>%s</b><br/>"
-                "Pending assessments: <b>%d</b><br/>"
+                "Pending assessments: <b>%d</b> (%s)<br/>"
                 "Deadline: <b>%s</b><br/>%s<br/>"
                 "<a href='/web#action=competency_management.action_my_competency_assessment'>Open My Competency Assessments</a>"
-            )) % (escape(timing), escape(cycle.name or ''), pending_count, escape(str(deadline)), escape(guidance))
+            )) % (escape(timing), escape(cycle.name or ''), pending_count, escape(details_str), escape(str(deadline)), escape(guidance))
             assessment = self.sudo().browse(assessment_id)
             assessment._notify_user_inbox_and_activity(
                 assessor, summary, note, body, target_rec=cycle, sender_user=system_sender,

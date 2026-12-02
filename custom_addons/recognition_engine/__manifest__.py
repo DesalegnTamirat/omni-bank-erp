@@ -18,6 +18,8 @@
         'security/ir.model.access.csv',
         'views/recognition_point_views.xml',
         'views/recognition_award_views.xml',
+        'views/recognition_criteria_views.xml',
+        'views/hr_employee_recognition_views.xml',
         'views/recognition_menus.xml',
     ],
     'installable': True,

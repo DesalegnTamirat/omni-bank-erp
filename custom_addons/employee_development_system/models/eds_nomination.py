@@ -282,7 +282,11 @@ class EdsNomination(models.Model):
                 title = _('Review training nomination')
                 message = _('Nomination %s for %s awaits L&D review.')
             rec.state = 'submitted'
-            rec._notify(_('Nomination %s submitted for approval.') % rec.name)
+            emp_name = rec.employee_id.sudo().name
+            rec._notify(
+                _('Your training nomination %s has been submitted for approval.') % rec.name,
+                _('Training nomination %s for your team member %s has been submitted for approval.') % (rec.name, emp_name),
+            )
             clear_action_activities(rec)
             notify_action(
                 rec, reviewers, title, message % (rec.name, rec.employee_id.sudo().name))
@@ -301,7 +305,11 @@ class EdsNomination(models.Model):
                 raise UserError(_('Only this employee’s line manager can approve the nomination.'))
             rec.write({'state': 'line_manager_approved',
                        'line_manager_approved_by': self.env.user.id})
-            rec._notify(_('Nomination %s approved by Line Manager.') % rec.name)
+            emp_name = rec.employee_id.sudo().name
+            rec._notify(
+                _('Your training nomination %s was approved by your Line Manager.') % rec.name,
+                _('Training nomination %s for your team member %s was approved by Line Manager.') % (rec.name, emp_name),
+            )
             rec._notify_review_role(
                 'group_eds_officer', _('Approve training nomination'),
                 _('Nomination %s for %s awaits L&D review.')
@@ -325,7 +333,11 @@ class EdsNomination(models.Model):
                 raise UserError(_('Segregation of Duties : the nominator cannot '
                                   'approve their own nomination at the L&D step.'))
             rec.write({'state': 'lnd_approved', 'lnd_approved_by': self.env.user.id})
-            rec._notify(_('Nomination %s approved by L&D.') % rec.name)
+            emp_name = rec.employee_id.sudo().name
+            rec._notify(
+                _('Your training nomination %s was approved by L&D.') % rec.name,
+                _('Training nomination %s for your team member %s was approved by L&D.') % (rec.name, emp_name),
+            )
             next_role = 'group_eds_manager' if rec.budget_hr_required else 'group_eds_officer'
             rec._notify_review_role(
                 next_role, _('Complete nomination approval'),
@@ -345,7 +357,11 @@ class EdsNomination(models.Model):
             rec.write({'budget_hr_approved': True,
                        'budget_hr_approved_by': self.env.user.id,
                        'budget_hr_approval_date': fields.Datetime.now()})
-            rec._notify(_('Nomination %s passed the Budget/HR gate.') % rec.name)
+            emp_name = rec.employee_id.sudo().name
+            rec._notify(
+                _('Your training nomination %s passed the Budget/HR gate.') % rec.name,
+                _('Training nomination %s for your team member %s passed the Budget/HR gate.') % (rec.name, emp_name),
+            )
             rec._notify_review_role(
                 'group_eds_officer', _('Finalize training nomination'),
                 _('Nomination %s for %s is ready for final L&D approval.')
@@ -390,7 +406,11 @@ class EdsNomination(models.Model):
                 notify_action(rec, employee_user,
                               _('Respond to approved nomination'), message)
             else:
-                rec._notify(message)
+                emp_name = rec.employee_id.sudo().name
+                rec._notify(
+                    message,
+                    _('Training nomination %s for your team member %s has been approved.') % (rec.name, emp_name),
+                )
 
     def action_reject(self):
         """Reject at any pre-approval stage (mandatory reason)."""
@@ -401,7 +421,11 @@ class EdsNomination(models.Model):
             if not rec.rejected_reason:
                 raise UserError(_('A rejection reason is required.'))
             rec.write({'state': 'rejected', 'rejected_by': self.env.user.id})
-            rec._notify(_('Nomination %s rejected: %s') % (rec.name, rec.rejected_reason))
+            emp_name = rec.employee_id.sudo().name
+            rec._notify(
+                _('Your training nomination %s was rejected: %s') % (rec.name, rec.rejected_reason),
+                _('Training nomination %s for your team member %s was rejected: %s') % (rec.name, emp_name, rec.rejected_reason),
+            )
 
     def action_withdraw(self):
         """Withdraw before the session starts - mandatory reason, frees the seat .
@@ -422,7 +446,11 @@ class EdsNomination(models.Model):
                        'withdrawn_date': fields.Datetime.now()})
             if rec.enrollment_id:
                 rec.enrollment_id.action_cancel()
-            rec._notify(_('Nomination %s withdrawn: %s') % (rec.name, rec.withdraw_reason))
+            emp_name = rec.employee_id.sudo().name
+            rec._notify(
+                _('Your training nomination %s was withdrawn: %s') % (rec.name, rec.withdraw_reason),
+                _('Training nomination %s for your team member %s was withdrawn: %s') % (rec.name, emp_name, rec.withdraw_reason),
+            )
             rec._promote_waitlisted()
 
     # ── Employee confirmation (My Nominations - accept/decline) ─────────────
@@ -450,7 +478,11 @@ class EdsNomination(models.Model):
             rec.write({'employee_confirmed': 'confirmed', 'confirmation_date': now})
             if rec.enrollment_id:
                 rec.enrollment_id.sudo().write({'response_date': now})
-            rec._notify(_('%s confirmed their participation.') % rec.employee_id.sudo().name)
+            emp_name = rec.employee_id.sudo().name
+            rec._notify(
+                _('You confirmed your participation in training nomination %s.') % rec.name,
+                _('Your team member %s confirmed their participation in training nomination %s.') % (emp_name, rec.name),
+            )
 
     def action_employee_decline(self):
         """The employee declines - frees the seat for the next waitlisted participant."""
@@ -472,8 +504,11 @@ class EdsNomination(models.Model):
                        'confirmation_date': fields.Datetime.now()})
             if rec.enrollment_id:
                 rec.enrollment_id.action_cancel()
-            rec._notify(_('%s declined the nomination: %s')
-                        % (rec.employee_id.sudo().name, rec.decline_reason))
+            emp_name = rec.employee_id.sudo().name
+            rec._notify(
+                _('You declined training nomination %s: %s') % (rec.name, rec.decline_reason),
+                _('Your team member %s declined training nomination %s: %s') % (emp_name, rec.name, rec.decline_reason),
+            )
             rec._promote_waitlisted()
 
     def _check_employee_actor(self):
@@ -542,12 +577,12 @@ class EdsNomination(models.Model):
             'view_mode': 'form',
         }
 
-    def _notify(self, body):
-        """Chatter notification to the employee (and their manager) with direct action link."""
+    def _notify(self, employee_body, manager_body=None):
+        """Chatter notification with distinct employee-facing and manager-facing content."""
         self.ensure_one()
         employee = self.employee_id.sudo()
-        partners = employee.work_contact_id | employee.parent_id.work_contact_id
-        partner_ids = partners.ids
+        emp_partner = employee.work_contact_id
+        mgr_partner = employee.parent_id.work_contact_id
 
         action_link = f"/web#id={self.id}&model=eds.nomination"
         buttons_html = f"""<div style="margin-top: 10px;">
@@ -557,12 +592,20 @@ class EdsNomination(models.Model):
             buttons_html += f""" <a href="{seat_link}" style="background-color: #541718; color: #FFFFFF; padding: 6px 14px; text-decoration: none; border-radius: 4px; font-weight: bold; font-size: 12px; display: inline-block; margin-left: 6px;">🎓 View Session Seat</a>"""
         buttons_html += "</div>"
 
-        formatted_body = Markup(f"<p>{escape(str(body))}</p>{buttons_html}")
-        self.with_context(eds_popup_managed=True).message_post(
-            body=formatted_body, partner_ids=partner_ids)
+        if emp_partner:
+            emp_formatted = Markup(f"<p>{escape(str(employee_body))}</p>{buttons_html}")
+            self.with_context(eds_popup_managed=True).message_post(
+                body=emp_formatted, partner_ids=[emp_partner.id])
+
+        if mgr_partner and mgr_partner != emp_partner:
+            mgr_text = manager_body if manager_body is not None else employee_body
+            mgr_formatted = Markup(f"<p>{escape(str(mgr_text))}</p>{buttons_html}")
+            self.with_context(eds_popup_managed=True).message_post(
+                body=mgr_formatted, partner_ids=[mgr_partner.id])
+
         users = self.employee_id.sudo().user_id.filtered(
             lambda user: user.active and not user.share)
-        push_action_popup(self, users, _('Training nomination update'), str(body))
+        push_action_popup(self, users, _('Training nomination update'), str(employee_body))
 
     def _notify_review_role(self, group_xml_id, title, message):
         self.ensure_one()

@@ -170,7 +170,10 @@ class EdsSessionLogistics(models.Model):
     def _notify_participants(self, message, *, remind_invited=False):
         result = super()._notify_participants(message, remind_invited=remind_invited)
         if not self.env.context.get('eds_coordinator_defer'):
-            self._notify_coordinator(message)
+            coord_intro = _(
+                'Participants for session %s have been notified: %s'
+            ) % (self.name, message)
+            self._notify_coordinator(coord_intro)
         return result
 
     def action_confirm(self):

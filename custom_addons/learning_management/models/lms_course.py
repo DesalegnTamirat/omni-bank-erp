@@ -237,6 +237,19 @@ class LmsLesson(models.Model):
 
     video_file = fields.Binary(string='Video File (MP4/WebM)', attachment=True)
     video_filename = fields.Char(string='Video Filename')
+    video_file_720p = fields.Binary(string='720p HD Rendition (Adaptive)', attachment=True)
+    video_file_480p = fields.Binary(string='480p SD Rendition (Adaptive)', attachment=True)
+    video_file_360p = fields.Binary(string='360p Low-Bandwidth Rendition', attachment=True)
+    enable_hls_encryption = fields.Boolean(
+        string='Enable AES-128 HLS Encryption',
+        default=False,
+        help='Encrypts HLS video segments with a per-lesson AES-128 key served only to authorized learners.'
+    )
+    hls_encryption_key = fields.Char(
+        string='HLS AES-128 Key (Hex)',
+        copy=False,
+        help='32-character hex key (16 bytes) auto-generated for AES-128 HLS segment protection.'
+    )
     video_url = fields.Char(string='Internal Streaming Endpoint URL', help='https://media.bunnabanksc.com/videos/aml_part1.mp4')
     video_duration_seconds = fields.Integer(string='Video Length (Seconds)', default=600)
 

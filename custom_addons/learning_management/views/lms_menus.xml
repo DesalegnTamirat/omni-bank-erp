@@ -192,5 +192,11 @@
                   action="action_lms_category"
                   sequence="10"/>
 
+        <menuitem id="menu_lms_notification_rules"
+                  name="Notification Rules"
+                  parent="menu_lms_config"
+                  action="action_lms_notification_rule"
+                  sequence="20"/>
+
     </data>
 </odoo>

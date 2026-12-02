@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+
+        <record id="view_employee_form_recognition" model="ir.ui.view">
+            <field name="name">hr.employee.form.recognition</field>
+            <field name="model">hr.employee</field>
+            <field name="inherit_id" ref="hr.view_employee_form"/>
+            <field name="arch" type="xml">
+                <xpath expr="//notebook" position="inside">
+                    <page string="Recognition &amp; Honors" name="recognition_honors">
+                        <group>
+                            <group>
+                                <field name="recognition_total_points"/>
+                                <field name="recognition_award_count"/>
+                            </group>
+                        </group>
+                        <field name="recognition_award_ids" readonly="1">
+                            <list string="Monthly Awards &amp; Badges">
+                                <field name="period_date"/>
+                                <field name="award_type" widget="badge"/>
+                                <field name="badge" widget="badge"/>
+                                <field name="points_total"/>
+                                <field name="citation"/>
+                            </list>
+                        </field>
+                    </page>
+                </xpath>
+            </field>
+        </record>
+
+    </data>
+</odoo>

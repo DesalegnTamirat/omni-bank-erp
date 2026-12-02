@@ -175,10 +175,18 @@ class EdsWorkplaceAssignment(models.Model):
                 raise UserError(_("Only draft assignments can be activated."))
             rec._workflow_write({'state': 'active'})
             rec.message_post(body=_("Workplace learning assignment '%s' is now active.") % rec.name)
-            notify_action(rec, rec.employee_id.sudo().user_id | rec.mentor_id.sudo().user_id,
+            emp_user = rec.employee_id.sudo().user_id
+            mentor_user = rec.mentor_id.sudo().user_id
+            emp_name = rec.employee_id.sudo().name
+            notify_action(rec, emp_user,
                           _('Workplace learning assigned'),
-                          _('Workplace learning assignment %s is active.') % rec.name,
+                          _('Your workplace learning assignment %s is now active.') % rec.name,
                           action_required=False)
+            if mentor_user and mentor_user != emp_user:
+                notify_action(rec, mentor_user,
+                              _('Team member workplace learning assigned'),
+                              _('Workplace learning assignment %s for your team member %s is now active.') % (rec.name, emp_name),
+                              action_required=False)
 
     def action_complete(self):
         for rec in self:
@@ -198,10 +206,18 @@ class EdsWorkplaceAssignment(models.Model):
                 rec.idp_id.message_post(body=_(
                     "Linked workplace learning assignment '%s' (%s) completed for %s (%s hrs).") % (
                         rec.name, rec.program_type, rec.employee_id.sudo().name, rec.total_hours))
-            notify_action(rec, rec.employee_id.sudo().user_id | rec.mentor_id.sudo().user_id,
+            emp_user = rec.employee_id.sudo().user_id
+            mentor_user = rec.mentor_id.sudo().user_id
+            emp_name = rec.employee_id.sudo().name
+            notify_action(rec, emp_user,
                           _('Workplace learning completed'),
-                          _('Workplace learning assignment %s is complete.') % rec.name,
+                          _('Your workplace learning assignment %s is complete.') % rec.name,
                           action_required=False)
+            if mentor_user and mentor_user != emp_user:
+                notify_action(rec, mentor_user,
+                              _('Team member workplace learning completed'),
+                              _('Workplace learning assignment %s for your team member %s is complete.') % (rec.name, emp_name),
+                              action_required=False)
 
     def action_cancel(self):
         for rec in self:
@@ -212,10 +228,18 @@ class EdsWorkplaceAssignment(models.Model):
                 raise ValidationError(_('Explain why this workplace assignment is cancelled.'))
             rec._workflow_write({'state': 'cancelled'})
             rec.message_post(body=_("Workplace learning assignment '%s' cancelled.") % rec.name)
-            notify_action(rec, rec.employee_id.sudo().user_id | rec.mentor_id.sudo().user_id,
+            emp_user = rec.employee_id.sudo().user_id
+            mentor_user = rec.mentor_id.sudo().user_id
+            emp_name = rec.employee_id.sudo().name
+            notify_action(rec, emp_user,
                           _('Workplace learning cancelled'),
-                          _('Workplace learning assignment %s was cancelled: %s')
+                          _('Your workplace learning assignment %s was cancelled: %s')
                           % (rec.name, rec.decision_remark), action_required=False)
+            if mentor_user and mentor_user != emp_user:
+                notify_action(rec, mentor_user,
+                              _('Team member workplace learning cancelled'),
+                              _('Workplace learning assignment %s for your team member %s was cancelled: %s')
+                              % (rec.name, emp_name, rec.decision_remark), action_required=False)
 
 
 class EdsWorkplaceChecklistItem(models.Model):

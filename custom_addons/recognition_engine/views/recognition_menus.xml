@@ -16,4 +16,11 @@
               parent="menu_recognition_root"
               action="action_recognition_points"
               sequence="20"/>
+
+    <menuitem id="menu_recognition_criteria"
+              name="Recognition Criteria"
+              parent="menu_recognition_root"
+              action="action_recognition_criteria_config"
+              groups="recognition_engine.group_recognition_manager"
+              sequence="30"/>
 </odoo>

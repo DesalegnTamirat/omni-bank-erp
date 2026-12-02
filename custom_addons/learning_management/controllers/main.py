@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import base64
+import os
 import re
 import logging
 from datetime import datetime
@@ -83,7 +84,16 @@ class LmsController(http.Controller):
         if not lesson.video_file:
             return request.not_found()
 
-        raw_data = base64.b64decode(lesson.video_file)
+        quality = kwargs.get('quality')
+        video_b64 = lesson.video_file
+        if quality == '720p' and lesson.video_file_720p:
+            video_b64 = lesson.video_file_720p
+        elif quality == '480p' and lesson.video_file_480p:
+            video_b64 = lesson.video_file_480p
+        elif quality == '360p' and lesson.video_file_360p:
+            video_b64 = lesson.video_file_360p
+
+        raw_data = base64.b64decode(video_b64)
         file_size = len(raw_data)
         range_header = request.httprequest.headers.get('Range')
 
@@ -127,7 +137,16 @@ class LmsController(http.Controller):
         if not lesson.video_file:
             return request.not_found()
 
-        raw_data = base64.b64decode(lesson.video_file)
+        quality = kwargs.get('quality')
+        video_b64 = lesson.video_file
+        if quality == '720p' and lesson.video_file_720p:
+            video_b64 = lesson.video_file_720p
+        elif quality == '480p' and lesson.video_file_480p:
+            video_b64 = lesson.video_file_480p
+        elif quality == '360p' and lesson.video_file_360p:
+            video_b64 = lesson.video_file_360p
+
+        raw_data = base64.b64decode(video_b64)
         file_size = len(raw_data)
         duration = float(lesson.video_duration_seconds or (lesson.duration_minutes * 60) or 60.0)
         target_duration = 10
@@ -136,7 +155,8 @@ class LmsController(http.Controller):
         seg_dur = duration / num_segments
 
         base_url = request.httprequest.url_root.rstrip('/')
-        stream_url = f"{base_url}/lms/video/{lesson.id}/stream"
+        q_suffix = f"?quality={quality}" if quality in ('720p', '480p', '360p') else ""
+        stream_url = f"{base_url}/lms/video/{lesson.id}/stream{q_suffix}"
 
         lines = [
             "#EXTM3U",
@@ -146,6 +166,9 @@ class LmsController(http.Controller):
             "#EXT-X-PLAYLIST-TYPE:VOD",
             "#EXT-X-INDEPENDENT-SEGMENTS",
         ]
+        if lesson.enable_hls_encryption:
+            key_url = f"{base_url}/lms/video/{lesson.id}/key"
+            lines.append(f'#EXT-X-KEY:METHOD=AES-128,URI="{key_url}"')
 
         for i in range(num_segments):
             offset = i * chunk_size
@@ -163,6 +186,73 @@ class LmsController(http.Controller):
             ('Cache-Control', 'no-cache, no-store, must-revalidate'),
         ]
         return Response(manifest_content, status=200, headers=headers)
+
+    @http.route(['/lms/video/<int:lesson_id>/master.m3u8'], type='http', auth='user', cors='*')
+    def get_video_master_manifest(self, lesson_id, **kwargs):
+        """
+        Multi-Bitrate Adaptive HLS Master Playlist (FR-LMS-005).
+        Lists available quality renditions (720p, 480p, 360p) or falls back to default stream.
+        """
+        authorized, result, enrollment = self._check_video_access(lesson_id)
+        if not authorized:
+            return result
+        lesson = result
+
+        if lesson.video_source_type == 'url' and lesson.video_url:
+            return request.redirect(lesson.video_url)
+
+        base_url = request.httprequest.url_root.rstrip('/')
+        lines = ["#EXTM3U", "#EXT-X-VERSION:4"]
+        has_variants = False
+        if lesson.video_file_720p:
+            has_variants = True
+            lines.append('#EXT-X-STREAM-INF:BANDWIDTH=2800000,RESOLUTION=1280x720,NAME="720p"')
+            lines.append(f"{base_url}/lms/video/{lesson.id}/manifest.m3u8?quality=720p")
+        if lesson.video_file_480p:
+            has_variants = True
+            lines.append('#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=854x480,NAME="480p"')
+            lines.append(f"{base_url}/lms/video/{lesson.id}/manifest.m3u8?quality=480p")
+        if lesson.video_file_360p:
+            has_variants = True
+            lines.append('#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,NAME="360p"')
+            lines.append(f"{base_url}/lms/video/{lesson.id}/manifest.m3u8?quality=360p")
+
+        if not has_variants:
+            lines.append('#EXT-X-STREAM-INF:BANDWIDTH=1400000,NAME="default"')
+            lines.append(f"{base_url}/lms/video/{lesson.id}/manifest.m3u8")
+
+        manifest_content = "\n".join(lines) + "\n"
+        headers = [
+            ('Content-Type', 'application/vnd.apple.mpegurl'),
+            ('Content-Disposition', f'inline; filename="lesson_{lesson.id}_master.m3u8"'),
+            ('Cache-Control', 'no-cache, no-store, must-revalidate'),
+        ]
+        return Response(manifest_content, status=200, headers=headers)
+
+    @http.route(['/lms/video/<int:lesson_id>/key'], type='http', auth='user')
+    def get_video_encryption_key(self, lesson_id, **kwargs):
+        """
+        Authorized AES-128 HLS Key Endpoint (FR-LMS-006).
+        Only serves the 16-byte decryption key to enrolled, authorized learners.
+        """
+        authorized, result, enrollment = self._check_video_access(lesson_id)
+        if not authorized:
+            return result
+        lesson = result
+        if not lesson.hls_encryption_key:
+            key_hex = os.urandom(16).hex()
+            lesson.sudo().write({'hls_encryption_key': key_hex})
+        else:
+            key_hex = lesson.hls_encryption_key
+        key_bytes = bytes.fromhex(key_hex[:32].ljust(32, '0'))
+        return Response(
+            key_bytes,
+            status=200,
+            headers=[
+                ('Content-Type', 'application/octet-stream'),
+                ('Cache-Control', 'no-cache, no-store, must-revalidate'),
+            ],
+        )
 
     @http.route(['/lms/video/<int:lesson_id>/player'], type='http', auth='user', website=True)
     def render_video_player(self, lesson_id, **kwargs):

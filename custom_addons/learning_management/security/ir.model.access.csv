@@ -43,3 +43,7 @@ access_lms_monthly_scorer_manager,lms.monthly.scorer.manager,model_lms_monthly_s
 access_recognition_leaderboard_line_lms_mgr,recognition.leaderboard.line.lms_mgr,knowledge_management.model_recognition_leaderboard_line,learning_management.group_lms_manager,1,1,1,1
 access_lms_engagement_report_user,lms.engagement.report.user,model_lms_engagement_report,learning_management.group_lms_learner,1,0,0,0
 access_lms_engagement_report_manager,lms.engagement.report.manager,model_lms_engagement_report,learning_management.group_lms_manager,1,0,0,0
+access_lms_notification_rule_user,lms.notification.rule.user,model_lms_notification_rule,learning_management.group_lms_learner,1,0,0,0
+access_lms_notification_rule_manager,lms.notification.rule.manager,model_lms_notification_rule,learning_management.group_lms_manager,1,1,1,1
+access_lms_mobile_device_user,lms.mobile.device.user,model_lms_mobile_device,learning_management.group_lms_learner,1,1,1,0
+access_lms_mobile_device_manager,lms.mobile.device.manager,model_lms_mobile_device,learning_management.group_lms_manager,1,1,1,1

@@ -66,8 +66,10 @@ class LmsEngagementReport(models.Model):
 
     total_enrolled = fields.Integer(string='Total Enrolled', readonly=True)
     total_completed = fields.Integer(string='Completed', readonly=True)
+    total_dropped_off = fields.Integer(string='Dropped Off (Incomplete)', readonly=True)
     total_passed = fields.Integer(string='Passed Assessment', readonly=True)
     completion_rate = fields.Float(string='Completion Rate (%)', readonly=True)
+    drop_off_rate = fields.Float(string='Drop-Off Rate (%)', readonly=True)
     pass_rate = fields.Float(string='Pass Rate (%)', readonly=True)
     avg_score = fields.Float(string='Average Score (%)', readonly=True)
     avg_time_spent_minutes = fields.Float(string='Avg Time Spent (Minutes)', readonly=True)
@@ -90,12 +92,18 @@ class LmsEngagementReport(models.Model):
                     e.default_operating_unit_id AS operating_unit_id,
                     COUNT(en.id) AS total_enrolled,
                     COUNT(CASE WHEN en.state = 'completed' THEN 1 END) AS total_completed,
+                    COUNT(CASE WHEN en.state != 'completed' AND COALESCE(en.progress_percentage, 0) > 0 THEN 1 END) AS total_dropped_off,
                     COUNT(CASE WHEN en.post_assessment_passed = true THEN 1 END) AS total_passed,
                     CASE 
                         WHEN COUNT(en.id) > 0 THEN 
                             ROUND((COUNT(CASE WHEN en.state = 'completed' THEN 1 END)::numeric / COUNT(en.id)::numeric) * 100.0, 2)
                         ELSE 0.0 
                     END AS completion_rate,
+                    CASE 
+                        WHEN COUNT(en.id) > 0 THEN 
+                            ROUND((COUNT(CASE WHEN en.state != 'completed' AND COALESCE(en.progress_percentage, 0) > 0 THEN 1 END)::numeric / COUNT(en.id)::numeric) * 100.0, 2)
+                        ELSE 0.0 
+                    END AS drop_off_rate,
                     CASE 
                         WHEN COUNT(en.id) > 0 THEN 
                             ROUND((COUNT(CASE WHEN en.post_assessment_passed = true THEN 1 END)::numeric / COUNT(en.id)::numeric) * 100.0, 2)

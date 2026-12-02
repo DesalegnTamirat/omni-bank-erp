@@ -286,6 +286,10 @@ class LmsEnrollment(models.Model):
             ('due_date', '!=', False),
         ])
 
+        Rule = self.env['lms.notification.rule'].sudo()
+        overdue_rules = Rule.search([('active', '=', True), ('trigger_event', '=', 'overdue')])
+        upcoming_rules = Rule.search([('active', '=', True), ('trigger_event', '=', 'nearing_deadline')])
+
         for enrollment in active_enrollments:
             emp = enrollment.employee_id
             mgr = emp.parent_id
@@ -298,37 +302,67 @@ class LmsEnrollment(models.Model):
 
             if enrollment.due_date < today:
                 days_overdue = (today - enrollment.due_date).days
-                msg_text = _(
-                    "MANDATORY TRAINING OVERDUE: '%(course)s' was due on %(due)s (%(days)d days overdue). "
-                    "Please complete immediately to maintain regulatory compliance."
-                ) % {
-                    'course': course_name,
-                    'due': enrollment.due_date,
-                    'days': days_overdue,
-                }
-                body = Markup(f"<p>{escape(msg_text)}</p>{button_html}")
-                partner_ids = [p.id for p in [emp.user_id.partner_id, mgr.user_id.partner_id] if p]
-                enrollment.message_post(
-                    body=body,
-                    subject=_("Mandatory Course Overdue: %s") % course_name,
-                    partner_ids=partner_ids,
+                matched_rules = overdue_rules.filtered(
+                    lambda r: (not r.course_ids or enrollment.course_id in r.course_ids)
+                    and (not r.mandatory_only or enrollment.is_mandatory)
+                    and days_overdue >= max(0, r.days_offset)
                 )
-            elif 0 <= (enrollment.due_date - today).days <= reminder_days:
+                if matched_rules:
+                    for rule in matched_rules:
+                        subj, msg_text = rule._render_message(enrollment, days=days_overdue)
+                        partner_ids = rule._get_target_partners(enrollment)
+                        enrollment.message_post(
+                            body=Markup(f"<p>{escape(msg_text)}</p>{button_html}"),
+                            subject=subj,
+                            partner_ids=partner_ids,
+                        )
+                else:
+                    msg_text = _(
+                        "MANDATORY TRAINING OVERDUE: '%(course)s' was due on %(due)s (%(days)d days overdue). "
+                        "Please complete immediately to maintain regulatory compliance."
+                    ) % {
+                        'course': course_name,
+                        'due': enrollment.due_date,
+                        'days': days_overdue,
+                    }
+                    body = Markup(f"<p>{escape(msg_text)}</p>{button_html}")
+                    partner_ids = [p.id for p in [emp.user_id.partner_id, mgr.user_id.partner_id] if p]
+                    enrollment.message_post(
+                        body=body,
+                        subject=_("Mandatory Course Overdue: %s") % course_name,
+                        partner_ids=partner_ids,
+                    )
+            else:
                 days_left = (enrollment.due_date - today).days
-                msg_text = _(
-                    "UPCOMING DEADLINE: Mandatory course '%(course)s' is due in %(days)d day(s) (deadline: %(due)s)."
-                ) % {
-                    'course': course_name,
-                    'days': days_left,
-                    'due': enrollment.due_date,
-                }
-                body = Markup(f"<p>{escape(msg_text)}</p>{button_html}")
-                partner_ids = [emp.user_id.partner_id.id] if emp.user_id.partner_id else []
-                enrollment.message_post(
-                    body=body,
-                    subject=_("Reminder: Mandatory Course Due Soon - %s") % course_name,
-                    partner_ids=partner_ids,
+                matched_rules = upcoming_rules.filtered(
+                    lambda r: (not r.course_ids or enrollment.course_id in r.course_ids)
+                    and (not r.mandatory_only or enrollment.is_mandatory)
+                    and 0 <= days_left <= r.days_offset
                 )
+                if matched_rules:
+                    for rule in matched_rules:
+                        subj, msg_text = rule._render_message(enrollment, days=days_left)
+                        partner_ids = rule._get_target_partners(enrollment)
+                        enrollment.message_post(
+                            body=Markup(f"<p>{escape(msg_text)}</p>{button_html}"),
+                            subject=subj,
+                            partner_ids=partner_ids,
+                        )
+                elif 0 <= days_left <= reminder_days:
+                    msg_text = _(
+                        "UPCOMING DEADLINE: Mandatory course '%(course)s' is due in %(days)d day(s) (deadline: %(due)s)."
+                    ) % {
+                        'course': course_name,
+                        'days': days_left,
+                        'due': enrollment.due_date,
+                    }
+                    body = Markup(f"<p>{escape(msg_text)}</p>{button_html}")
+                    partner_ids = [emp.user_id.partner_id.id] if emp.user_id.partner_id else []
+                    enrollment.message_post(
+                        body=body,
+                        subject=_("Reminder: Mandatory Course Due Soon - %s") % course_name,
+                        partner_ids=partner_ids,
+                    )
 
 
 class LmsLessonProgress(models.Model):

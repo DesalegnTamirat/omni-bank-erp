@@ -612,12 +612,21 @@ class EdsUnscheduledRequest(models.Model):
             clear_action_activities(rec)
             rec.message_post(body=_('Unscheduled request %s received final approval by Chief (%s).')
                              % (rec.name, self.env.user.name))
-            recipients = rec.create_uid | rec.employee_id.sudo().user_id | rec.lnd_reviewer_id | rec.director_reviewer_id
-            notify_action(
-                rec, recipients,
-                _('Unplanned training approved'),
-                _('Unplanned training request %s was approved by the Chief.') % rec.name,
-                action_required=False)
+            emp_user = rec.employee_id.sudo().user_id
+            emp_name = rec.employee_id.sudo().name
+            if emp_user:
+                notify_action(
+                    rec, emp_user,
+                    _('Unplanned training approved'),
+                    _('Your unplanned training request %s was approved by the Chief.') % rec.name,
+                    action_required=False)
+            other_recipients = (rec.create_uid | rec.lnd_reviewer_id | rec.director_reviewer_id) - emp_user
+            if other_recipients:
+                notify_action(
+                    rec, other_recipients,
+                    _('Unplanned training approved'),
+                    _('Unplanned training request %s for %s was approved by the Chief.') % (rec.name, emp_name),
+                    action_required=False)
 
     def action_director_approve(self):
         """Compatibility entry point."""
@@ -708,11 +717,21 @@ class EdsUnscheduledRequest(models.Model):
             clear_action_activities(rec)
             rec.message_post(body=_('Unscheduled request %s rejected: %s')
                              % (rec.name, reason))
-            notify_action(
-                rec, rec.create_uid | rec.director_reviewer_id | rec.lnd_reviewer_id,
-                _('Unplanned training rejected'),
-                _('Unplanned training request %s was rejected: %s') % (rec.name, reason),
-                action_required=False)
+            emp_user = rec.employee_id.sudo().user_id
+            emp_name = rec.employee_id.sudo().name
+            if emp_user:
+                notify_action(
+                    rec, emp_user,
+                    _('Unplanned training rejected'),
+                    _('Your unplanned training request %s was rejected: %s') % (rec.name, reason),
+                    action_required=False)
+            other_recipients = (rec.create_uid | rec.director_reviewer_id | rec.lnd_reviewer_id) - emp_user
+            if other_recipients:
+                notify_action(
+                    rec, other_recipients,
+                    _('Unplanned training rejected'),
+                    _('Unplanned training request %s for %s was rejected: %s') % (rec.name, emp_name, reason),
+                    action_required=False)
         return True
 
     def _require_approval_role(self, role_xml_id, role_name):

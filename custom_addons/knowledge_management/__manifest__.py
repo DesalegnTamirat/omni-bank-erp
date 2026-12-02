@@ -48,6 +48,7 @@ Operationalizes BRD Part 3 Module 1 requirements for institutional knowledge man
         'views/kms_audit_views.xml',
         'views/kms_gamification_views.xml',
         'views/kms_menus.xml',
+        'reports/kms_audit_report_templates.xml',
     ],
     'assets': {
         'web.assets_backend': [

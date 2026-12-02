@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+
+        <record id="action_report_kms_audit_trail" model="ir.actions.report">
+            <field name="name">KMS Compliance Audit Report (PDF)</field>
+            <field name="model">kms.audit.log</field>
+            <field name="report_type">qweb-pdf</field>
+            <field name="report_name">knowledge_management.report_kms_audit_trail_doc</field>
+            <field name="report_file">knowledge_management.report_kms_audit_trail_doc</field>
+            <field name="binding_model_id" ref="model_kms_audit_log"/>
+            <field name="binding_type">report</field>
+        </record>
+
+        <template id="report_kms_audit_trail_doc">
+            <t t-call="web.html_container">
+                <t t-call="web.external_layout">
+                    <div class="page">
+                        <div style="border-bottom: 2px solid #541718; padding-bottom: 8px; margin-bottom: 16px;">
+                            <h2 style="color: #541718; margin: 0;">Bunna Bank S.C. — KMS Compliance &amp; Audit Trail Report</h2>
+                            <p style="margin: 4px 0 0 0; color: #555; font-size: 12px;">
+                                Generated on <t t-esc="context_timestamp(datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')"/>
+                                | Records Included: <t t-esc="len(docs)"/>
+                            </p>
+                        </div>
+                        <table class="table table-sm table-bordered" style="font-size: 11px;">
+                            <thead style="background-color: #541718; color: #ffffff;">
+                                <tr>
+                                    <th>Timestamp</th>
+                                    <th>Action</th>
+                                    <th>User / Staff</th>
+                                    <th>Department</th>
+                                    <th>Branch / Unit</th>
+                                    <th>Asset Type</th>
+                                    <th>Resource</th>
+                                    <th>Details</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-foreach="docs" t-as="log">
+                                    <tr>
+                                        <td><t t-esc="log.create_date"/></td>
+                                        <td><t t-esc="dict(log._fields['action'].selection).get(log.action, log.action)"/></td>
+                                        <td><t t-esc="log.employee_id.name or log.user_id.name"/></td>
+                                        <td><t t-esc="log.department_id.name or '-'"/></td>
+                                        <td><t t-esc="log.operating_unit_id.name or '-'"/></td>
+                                        <td><t t-esc="dict(log._fields['resource_type'].selection).get(log.resource_type, log.resource_type)"/></td>
+                                        <td><t t-esc="log.resource_name or '-'"/></td>
+                                        <td><t t-esc="log.details or '-'"/></td>
+                                    </tr>
+                                </t>
+                            </tbody>
+                        </table>
+                    </div>
+                </t>
+            </t>
+        </template>
+
+    </data>
+</odoo>

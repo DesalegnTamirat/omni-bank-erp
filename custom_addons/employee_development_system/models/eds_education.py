@@ -165,10 +165,18 @@ class EdsEducationAssistance(models.Model):
             })
             clear_action_activities(rec)
             rec.message_post(body=_("Staff education assistance approved for %s (Amount: %s).") % (rec.employee_id.sudo().name, rec.approved_amount))
-            notify_action(rec, rec.employee_id.sudo().user_id | rec.create_uid,
-                          _('Education assistance approved'),
-                          _('Education assistance request %s was approved.') % rec.name,
-                          action_required=False)
+            emp_user = rec.employee_id.sudo().user_id
+            emp_name = rec.employee_id.sudo().name
+            if emp_user:
+                notify_action(rec, emp_user,
+                              _('Education assistance approved'),
+                              _('Your education assistance request %s was approved.') % rec.name,
+                              action_required=False)
+            if rec.create_uid and rec.create_uid != emp_user:
+                notify_action(rec, rec.create_uid,
+                              _('Education assistance approved'),
+                              _('Education assistance request %s for %s was approved.') % (rec.name, emp_name),
+                              action_required=False)
 
     def action_disburse(self):
         for rec in self:

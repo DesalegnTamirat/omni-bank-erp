@@ -85,7 +85,9 @@
                     <field name="department_id" type="col"/>
                     <field name="total_enrolled" type="measure"/>
                     <field name="total_completed" type="measure"/>
+                    <field name="total_dropped_off" type="measure"/>
                     <field name="completion_rate" type="measure"/>
+                    <field name="drop_off_rate" type="measure"/>
                     <field name="pass_rate" type="measure"/>
                     <field name="avg_score" type="measure"/>
                     <field name="avg_time_spent_minutes" type="measure"/>
@@ -116,8 +118,10 @@
                     <field name="operating_unit_id"/>
                     <field name="total_enrolled"/>
                     <field name="total_completed"/>
+                    <field name="total_dropped_off"/>
                     <field name="total_passed"/>
                     <field name="completion_rate" widget="progressbar"/>
+                    <field name="drop_off_rate" widget="progressbar"/>
                     <field name="pass_rate" widget="progressbar"/>
                     <field name="avg_score"/>
                     <field name="avg_time_spent_minutes"/>

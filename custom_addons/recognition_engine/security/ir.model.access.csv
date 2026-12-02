@@ -3,3 +3,5 @@ access_recognition_point_user,recognition.point.user,model_recognition_point,gro
 access_recognition_point_manager,recognition.point.manager,model_recognition_point,group_recognition_manager,1,1,1,1
 access_recognition_award_user,recognition.monthly.award.user,model_recognition_monthly_award,group_recognition_user,1,0,0,0
 access_recognition_award_manager,recognition.monthly.award.manager,model_recognition_monthly_award,group_recognition_manager,1,1,1,1
+access_recognition_criteria_user,recognition.criteria.config.user,model_recognition_criteria_config,group_recognition_user,1,0,0,0
+access_recognition_criteria_manager,recognition.criteria.config.manager,model_recognition_criteria_config,group_recognition_manager,1,1,1,1
