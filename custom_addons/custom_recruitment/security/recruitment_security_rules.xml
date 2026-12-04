@@ -11,7 +11,7 @@
             <field name="domain_force">['|', '|', '|',
                 ('employee_id.user_id', '=', user.id),
                 ('create_uid', '=', user.id),
-                '&amp;', ('state', '=', 'under_review'), '|', ('employee_id.coach_id.user_id', '=', user.id), ('employee_id.parent_id.user_id', '=', user.id),
+                '&amp;', ('state', 'in', ('under_review', 'pending_release', 'transferred')), '|', '|', ('employee_id.coach_id.user_id', '=', user.id), ('employee_id.parent_id.user_id', '=', user.id), ('releasing_manager_id.user_id', '=', user.id),
                 (1, '=', 1) if (user.has_group('custom_recruitment.group_recruitment_officer') or user.has_group('custom_recruitment.group_recruitment_manager') or user.has_group('custom_recruitment.group_recruitment_administrator') or user.has_group('custom_recruitment.group_recruitment_approval_committee')) else (0, '=', 1)
             ]</field>
         </record>
@@ -19,7 +19,7 @@
         <record id="rule_transfer_request_user_own" model="ir.rule">
             <field name="name">Transfer Request: User - Own Records</field>
             <field name="model_id" ref="model_employee_transfer_request"/>
-            <field name="domain_force">['|', ('employee_id.user_id', '=', user.id), '|', ('create_uid', '=', user.id), '&amp;', ('state', '=', 'under_review'), '|', ('employee_id.coach_id.user_id', '=', user.id), ('employee_id.parent_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', ('employee_id.user_id', '=', user.id), ('create_uid', '=', user.id), '&amp;', ('state', 'in', ('under_review', 'pending_release', 'transferred')), '|', '|', ('employee_id.coach_id.user_id', '=', user.id), ('employee_id.parent_id.user_id', '=', user.id), ('releasing_manager_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('group_recruitment_user')), (4, ref('base.group_user'))]"/>
         </record>
 
@@ -31,7 +31,7 @@
         <record id="rule_transfer_request_officer_own" model="ir.rule">
             <field name="name">Transfer Request: Officer - Own Records</field>
             <field name="model_id" ref="model_employee_transfer_request"/>
-            <field name="domain_force">['|', ('employee_id.user_id', '=', user.id), '|', ('create_uid', '=', user.id), '&amp;', ('state', '=', 'under_review'), '|', ('employee_id.coach_id.user_id', '=', user.id), ('employee_id.parent_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', ('employee_id.user_id', '=', user.id), ('create_uid', '=', user.id), '&amp;', ('state', 'in', ('under_review', 'pending_release', 'transferred')), '|', '|', ('employee_id.coach_id.user_id', '=', user.id), ('employee_id.parent_id.user_id', '=', user.id), ('releasing_manager_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('group_recruitment_officer'))]"/>
         </record>
 
@@ -252,7 +252,7 @@
             <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
             <field name="perm_unlink" eval="False"/>
-            <field name="domain_force">['|', ('id', 'in', user.env['new.internal.recruitment.selected.candidates'].sudo().search(['|', '|', '|', ('coach_id.user_id', '=', user.id), ('emp_name.parent_id.user_id', '=', user.id), ('emp_name.department_id.manager_id.user_id', '=', user.id), ('emp_name.default_operating_unit_id.manager_id.user_id', '=', user.id)]).mapped('emp_name').ids), ('id', 'in', user.env['employee.transfer.request'].sudo().search([('releasing_manager_id.user_id', '=', user.id)]).mapped('employee_id').ids)]</field>
+            <field name="domain_force">['|', ('id', 'in', user.env['new.internal.recruitment.selected.candidates'].sudo().search(['|', '|', '|', ('coach_id.user_id', '=', user.id), ('emp_name.parent_id.user_id', '=', user.id), ('emp_name.department_id.manager_id.user_id', '=', user.id), ('emp_name.default_operating_unit_id.manager_id.user_id', '=', user.id)]).mapped('emp_name').ids), ('id', 'in', user.env['employee.transfer.request'].sudo().search(['|', '|', '|', '|', ('releasing_manager_id.user_id', '=', user.id), ('employee_id.coach_id.user_id', '=', user.id), ('employee_id.parent_id.user_id', '=', user.id), ('current_operating_unit_id.manager_id.user_id', '=', user.id), ('employee_id.default_operating_unit_id.manager_id.user_id', '=', user.id)]).mapped('employee_id').ids)]</field>
         </record>
 
         <!-- Panel Member: Regular user sees ONLY their own panel invitations -->
@@ -675,6 +675,66 @@
             <field name="model_id" ref="model_recruitment_selection_minute"/>
             <field name="domain_force">['|', '|', '|', '|', '|', '|', '|', ('committee_signature_ids.user_id', '=', user.id), ('vacancy_id.responsible.user_id', '=', user.id), ('vacancy_id.memb_panel_vac.user_id', '=', user.id), ('vacancy_id.memb_panel_vac.employee_id.user_id', '=', user.id), ('committee_signature_ids.user_id.employee_id.coach_id.user_id', '=', user.id), ('create_uid', '=', user.id), ('ranking_line_ids.employee_id.coach_id.user_id', '=', user.id), ('ranking_line_ids.applicant_id.employee_id.coach_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+        </record>
+
+        <!-- ============================================ -->
+        <!-- CROSS-UNIT RECRUITMENT READ ACCESS (PLANS / EXCEPTIONAL / OU) -->
+        <!-- Read-only access to all OUs and approved manpower / exceptional plans -->
+        <!-- for authorized Recruitment/HR users initiating requests across OUs. -->
+        <!-- ============================================ -->
+        <record id="rule_recruitment_operating_unit_read" model="ir.rule">
+            <field name="name">Recruitment: Authorized HR/Recruitment - Read All Operating Units</field>
+            <field name="model_id" ref="hr_employee_custom.model_operating_unit"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('group_recruitment_officer')), (4, ref('hr.group_hr_user'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <record id="rule_recruitment_pbms_manpower_plan_read" model="ir.rule">
+            <field name="name">Recruitment: Authorized HR/Recruitment - Read Approved Manpower Plans</field>
+            <field name="model_id" ref="bunna_pbms.model_pbms_planning_category"/>
+            <field name="domain_force">[('category', '=', 'manpower'), ('state', '=', 'approved'), ('active', '=', True)]</field>
+            <field name="groups" eval="[(4, ref('group_recruitment_officer')), (4, ref('hr.group_hr_user'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <record id="rule_recruitment_pbms_manpower_plan_line_read" model="ir.rule">
+            <field name="name">Recruitment: Authorized HR/Recruitment - Read Approved Manpower Plan Lines</field>
+            <field name="model_id" ref="bunna_pbms.model_pbms_plan_category_line"/>
+            <field name="domain_force">[('line_type', '=', 'manpower'), ('plan_id.state', '=', 'approved'), ('plan_id.active', '=', True)]</field>
+            <field name="groups" eval="[(4, ref('group_recruitment_officer')), (4, ref('hr.group_hr_user'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <record id="rule_recruitment_pbms_exceptional_request_read" model="ir.rule">
+            <field name="name">Recruitment: Authorized HR/Recruitment - Read Approved Exceptional Requisitions</field>
+            <field name="model_id" ref="bunna_pbms.model_pbms_exceptional_workforce_request"/>
+            <field name="domain_force">[('state', '=', 'approved')]</field>
+            <field name="groups" eval="[(4, ref('group_recruitment_officer')), (4, ref('hr.group_hr_user'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <record id="rule_recruitment_officer_hr_job" model="ir.rule">
+            <field name="name">Recruitment: Officer - Read All Job Positions</field>
+            <field name="model_id" ref="hr.model_hr_job"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[(4, ref('group_recruitment_officer'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
         </record>
 
         <!-- ============================================ -->

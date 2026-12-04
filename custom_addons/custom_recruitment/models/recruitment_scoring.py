@@ -343,7 +343,7 @@ class RecruitmentCandidateScore(models.Model):
     def _compute_name(self):
         for rec in self:
             if rec.employee_id:
-                rec.candidate_name = rec.employee_id.name
+                rec.candidate_name = (getattr(rec.employee_id, 'name_amharic', False) or rec.employee_id.name or '').strip()
             elif rec.applicant_id:
                 rec.candidate_name = rec.applicant_id.partner_name or rec.applicant_id.name
             elif not rec.candidate_name:

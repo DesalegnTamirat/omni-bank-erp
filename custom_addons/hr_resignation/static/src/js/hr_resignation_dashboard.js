@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, onWillStart, onMounted, useState, useRef } from "@odoo/owl";
+import { Component, onWillStart, onMounted, onPatched, onWillUnmount, useState, useRef } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { loadBundle } from "@web/core/assets";
@@ -9,7 +9,16 @@ export class HrResignationDashboard extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
+        this.pieChart = null;
+        this.barChart = null;
+        this._pendingChartRender = false;
         this.state = useState({
+            period: "all",
+            dateFrom: "",
+            dateTo: "",
+            sepTypeId: "all",
+            separationTypes: [],
+            periodInfo: { key: "all", date_from: "", date_to: "", label: "All Time" },
             stats: {},
             charts: {},
             recent_resignations: [],
@@ -20,17 +29,7 @@ export class HrResignationDashboard extends Component {
         this.barChartCanvas = useRef("barChartCanvas");
 
         onWillStart(async () => {
-            try {
-                const data = await this.orm.call("hr.resignation.dashboard", "get_dashboard_data", []);
-                if (data) {
-                    this.state.stats = data.stats || {};
-                    this.state.charts = data.charts || {};
-                    this.state.recent_resignations = data.recent_resignations || [];
-                    this.state.clearance_bottlenecks = data.clearance_bottlenecks || [];
-                }
-            } catch (e) {
-                console.error("Failed to load resignation dashboard data:", e);
-            }
+            await this.fetchDashboardData();
 
             try {
                 await loadBundle("web.chartjs_lib");
@@ -40,13 +39,121 @@ export class HrResignationDashboard extends Component {
         });
 
         onMounted(() => {
+            this._pendingChartRender = false;
             this.renderCharts();
+        });
+
+        onPatched(() => {
+            if (this._pendingChartRender) {
+                this._pendingChartRender = false;
+                this.renderCharts();
+            }
+        });
+
+        onWillUnmount(() => {
+            this._destroyCharts();
         });
     }
 
+    get hasPieData() {
+        const data = this.state.charts && this.state.charts.pie && this.state.charts.pie.data;
+        return Array.isArray(data) && data.some((val) => val > 0);
+    }
+
+    get hasBarData() {
+        const data = this.state.charts && this.state.charts.bar && this.state.charts.bar.data;
+        return Array.isArray(data) && data.some((val) => val > 0);
+    }
+
+    async fetchDashboardData() {
+        try {
+            const sepTypeId = (this.state.sepTypeId && this.state.sepTypeId !== "all")
+                ? parseInt(this.state.sepTypeId, 10)
+                : false;
+            const data = await this.orm.call(
+                "hr.resignation.dashboard",
+                "get_dashboard_data",
+                [],
+                {
+                    period: this.state.period,
+                    date_from: this.state.dateFrom || false,
+                    date_to: this.state.dateTo || false,
+                    sep_type_id: sepTypeId,
+                }
+            );
+            if (data) {
+                this._pendingChartRender = true;
+                this.state.periodInfo = data.period || { key: this.state.period, date_from: "", date_to: "", label: "" };
+                if (Array.isArray(data.separation_types)) {
+                    this.state.separationTypes = data.separation_types;
+                }
+                this.state.stats = data.stats || {};
+                this.state.charts = data.charts || {};
+                this.state.recent_resignations = data.recent_resignations || [];
+                this.state.clearance_bottlenecks = data.clearance_bottlenecks || [];
+            }
+        } catch (e) {
+            console.error("Failed to load resignation dashboard data:", e);
+        }
+    }
+
+    _getLocalTodayIso() {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = String(now.getMonth() + 1).padStart(2, "0");
+        const day = String(now.getDate()).padStart(2, "0");
+        return `${year}-${month}-${day}`;
+    }
+
+    async onPeriodChange(ev) {
+        const val = ev.target.value;
+        this.state.period = val;
+        if (val !== "custom") {
+            this.state.dateFrom = "";
+            this.state.dateTo = "";
+            await this.fetchDashboardData();
+        } else {
+            if (!this.state.dateFrom && !this.state.dateTo) {
+                const today = this._getLocalTodayIso();
+                this.state.dateFrom = today;
+                this.state.dateTo = today;
+            }
+            await this.fetchDashboardData();
+        }
+    }
+
+    async onCustomDateChange(field, ev) {
+        if (field && ev && ev.target) {
+            this.state[field] = ev.target.value || "";
+        }
+        if (this.state.period === "custom") {
+            await this.fetchDashboardData();
+        }
+    }
+
+    async onSepTypeChange(ev) {
+        this.state.sepTypeId = (ev && ev.target && ev.target.value) ? ev.target.value : "all";
+        await this.fetchDashboardData();
+    }
+
+    _destroyCharts() {
+        if (this.pieChart) {
+            this.pieChart.destroy();
+            this.pieChart = null;
+        }
+        if (this.barChart) {
+            this.barChart.destroy();
+            this.barChart = null;
+        }
+    }
+
     renderCharts() {
-        if (this.pieChartCanvas.el && this.state.charts.pie && this.state.charts.pie.data.length > 0) {
-            new Chart(this.pieChartCanvas.el, {
+        this._destroyCharts();
+        if (typeof Chart === "undefined") {
+            return;
+        }
+        if (this.pieChartCanvas.el && this.hasPieData) {
+            this.pieChart = new Chart(this.pieChartCanvas.el, {
                 type: 'doughnut',
                 data: {
                     labels: this.state.charts.pie.labels,
@@ -78,7 +185,7 @@ export class HrResignationDashboard extends Component {
             });
         }
 
-        if (this.barChartCanvas.el && this.state.charts.bar && this.state.charts.bar.data.length > 0) {
+        if (this.barChartCanvas.el && this.hasBarData) {
             let barLabels = [...this.state.charts.bar.labels];
             let barData = [...this.state.charts.bar.data];
             
@@ -88,7 +195,7 @@ export class HrResignationDashboard extends Component {
                 barData.push(null);
             }
 
-            new Chart(this.barChartCanvas.el, {
+            this.barChart = new Chart(this.barChartCanvas.el, {
                 type: 'bar',
                 data: {
                     labels: barLabels,
@@ -159,12 +266,15 @@ export class HrResignationDashboard extends Component {
             domain = [['state', '=', 'clearance_in_progress']];
             name = "Clearance In Progress";
         } else if (type === 'cleared_awaiting_settlement') {
-            domain = [['state', '=', 'cleared']];
-            name = "Cleared (Awaiting Settlement)";
+            domain = [['state', '=', 'cleared'], ['settlement_id', '=', false]];
+            name = "Clearance Completed";
         } else if (type === 'settlement_in_progress') {
             res_model = "hr.resignation.settlement";
             domain = [['state', 'in', ['draft', 'waiting_audit']]];
             name = "Settlement In Progress";
+        } else if (type === 'payment_completed') {
+            domain = [['state', '=', 'settled']];
+            name = "Payment Completed";
         } else if (type === 'completed') {
             domain = [['state', '=', 'completed']];
             name = "Completed Requests";
@@ -179,6 +289,19 @@ export class HrResignationDashboard extends Component {
         } else {
             domain = [];
             name = "All Requests";
+        }
+
+        const pInfo = this.state.periodInfo || {};
+        const dateField = res_model === "hr.resignation" ? "application_date" : "resignation_id.application_date";
+        if (pInfo.date_from) {
+            domain = [...domain, [dateField, ">=", pInfo.date_from]];
+        }
+        if (pInfo.date_to) {
+            domain = [...domain, [dateField, "<=", pInfo.date_to]];
+        }
+        if (this.state.sepTypeId && this.state.sepTypeId !== "all") {
+            const sepField = res_model === "hr.resignation" ? "resignation_type_id" : "resignation_id.resignation_type_id";
+            domain = [...domain, [sepField, "=", parseInt(this.state.sepTypeId, 10)]];
         }
 
         this.action.doAction({

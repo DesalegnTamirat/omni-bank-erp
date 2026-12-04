@@ -14,8 +14,8 @@ class EmployeeRecruitmentAvailable(models.Model):
         'job.vacancy', string='Vacancy', index=True, ondelete='set null'
     )
     vacancy_reference = fields.Char(string='Vacancy Reference')
-    job_position = fields.Char(string='Job Position')
-    job_location = fields.Char(string='Work Unit / Location')
+    job_position = fields.Char(string='Job Position', readonly=True)
+    job_location = fields.Char(string='Work Unit / Location', readonly=True)
     employee_grade = fields.Char(string='Grade')
     employee_category = fields.Char(string='Category')
     type_of_employment = fields.Char(string='Type of Employment')

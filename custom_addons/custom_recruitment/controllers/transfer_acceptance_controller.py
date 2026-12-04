@@ -93,6 +93,16 @@ class TransferAcceptanceController(http.Controller):
         resp_date = candidate.acceptance_date or ''
         reason = candidate.rejection_reason or ''
 
+        # Open the native Odoo Offer Response Wizard directly when pending response
+        if status not in ('accepted', 'rejected') and not kw.get('portal'):
+            wiz = request.env['internal.selection.decline.wizard'].create({
+                'candidate_id': candidate.id,
+                'response_action': 'accept',
+            })
+            action = request.env.ref('custom_recruitment.action_internal_selection_decline_wizard', raise_if_not_found=False)
+            if action:
+                return request.redirect(f'/odoo/action-{action.id}/{wiz.id}')
+
         return request.make_response(
             self._render_portal_html(
                 candidate_id=candidate.id,

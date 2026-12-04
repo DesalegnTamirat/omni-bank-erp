@@ -188,10 +188,12 @@ class CustomWebController(http.Controller):
             err = "To apply for Career Opportunities, you must complete all required profile sections (Personal Information, at least one Educational Qualification, and your Master CV upload)."
             return request.redirect('/my/candidate/profile?error=' + urllib.parse.quote(err))
 
-        # Verify Bunna Bank Account
+        # Verify Bunna Bank Account automatically via registered profile phone
         if not candidate.has_bunna_account:
-            err = "Please verify your Bunna Bank account before proceeding with your application."
-            return request.redirect(f'/my/candidate/account_info?apply_job_id={job_id}&error=' + urllib.parse.quote(err))
+            verified, _data, msg = self._verify_candidate_by_registered_phone(candidate)
+            if not verified:
+                err = msg or "No Bunna Bank account was found matching your registered mobile phone number. Please open a Bunna Bank account using your registered phone number before proceeding."
+                return request.redirect(f'/my/candidate/account_info?apply_job_id={job_id}&phone_checked=1&error=' + urllib.parse.quote(err))
 
         # Check if vacancy requires work experience and candidate has none
         min_exp = vacancy.minimum_experience_years or 0.0
@@ -252,6 +254,13 @@ class CustomWebController(http.Controller):
         has_personal = bool(candidate and candidate.name and first_name and middle_name and candidate.phone and candidate.gender)
         if not candidate or not has_personal or not candidate.education_ids or not candidate.cv_file:
             return request.redirect('/my/candidate/profile')
+
+        # Ensure Bunna Bank Account is verified automatically via registered profile phone
+        if not candidate.has_bunna_account:
+            verified, _data, msg = self._verify_candidate_by_registered_phone(candidate)
+            if not verified:
+                err = msg or "No Bunna Bank account was found matching your registered mobile phone number. Please open a Bunna Bank account before submitting your application."
+                return request.redirect(f'/my/candidate/account_info?apply_job_id={vacancy.id}&phone_checked=1&error=' + urllib.parse.quote(err))
 
         # Check if vacancy requires work experience and candidate has none
         min_exp = vacancy.minimum_experience_years or 0.0
@@ -808,67 +817,106 @@ class CustomWebController(http.Controller):
         }
         return request.render('bunna_custom_web_page.change_password_template', values)
 
-    @http.route('/my/candidate/check_cbs_account', type='jsonrpc', auth='user', methods=['POST'])
-    def check_cbs_account(self, account_number=None, phone=None, **kw):
-        """Verifies candidate Bunna Bank account by Account Number against Finacle CBS API."""
-        identifier = str(account_number or phone or '').strip()
-        if not identifier:
-            return {'success': False, 'message': 'Please enter a valid Bunna Bank account number.'}
-
-        clean_account = re.sub(r'[\s\-]', '', identifier)
+    def _get_current_candidate_profile(self):
         user = request.env.user
         candidate = request.env['candidate.profile'].sudo().search([('user_id', '=', user.id)], limit=1)
         if not candidate:
             candidate = request.env['candidate.profile'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
+        return candidate
 
-        # Call dedicated internal CBS API service
-        try:
-            from .cbs_service import query_cbs_api
-            success, cust_data, msg = query_cbs_api(request.env, clean_account)
-            if success and cust_data:
-                vals = {
-                    'has_bunna_account': True,
-                    'bunna_account_number': cust_data.get('account_number') or clean_account,
-                    'bunna_account_name': cust_data.get('name') or '',
-                    'bunna_account_type': cust_data.get('account_type') or 'Saving Account',
-                    'bunna_account_status': str(cust_data.get('account_status') or 'active').title(),
-                    'bunna_branch_name': cust_data.get('branch_name') or 'BIB Main Branch',
-                    'bunna_account_phone': cust_data.get('phone') or '',
-                    'bunna_account_verified_at': odoo.fields.Datetime.now(),
-                }
-                if candidate:
-                    candidate.sudo().write(vals)
+    def _candidate_cbs_data_dict(self, candidate):
+        if not candidate:
+            return {}
+        return {
+            'account_number': candidate.bunna_account_number or '',
+            'name': candidate.bunna_account_name or '',
+            'account_type': candidate.bunna_account_type or 'Saving Account',
+            'account_status': str(candidate.bunna_account_status or 'Active').title(),
+            'branch_name': candidate.bunna_branch_name or 'BIB Main Branch',
+            'phone': candidate.bunna_account_phone or candidate.phone or '',
+        }
 
-                return {
-                    'success': True,
-                    'data': {
-                        'account_number': vals['bunna_account_number'],
-                        'name': vals['bunna_account_name'],
-                        'account_type': vals['bunna_account_type'],
-                        'account_status': vals['bunna_account_status'],
-                        'branch_name': vals['bunna_branch_name'],
-                        'phone': vals['bunna_account_phone'],
-                    },
-                    'message': 'Bunna Bank Account successfully verified!'
-                }
-            else:
-                return {
-                    'success': False,
-                    'message': msg or f"No Bunna Bank account found for account number {clean_account}. Please check the account number or verify your connection to the Bunna Bank internal network/VPN."
-                }
-        except Exception as e:
-            _logger.exception("Error checking CBS account %s: %s", clean_account, e)
+    def _apply_cbs_verification_to_candidate(self, candidate, cust_data, fallback_account=''):
+        vals = {
+            'has_bunna_account': True,
+            'bunna_account_number': cust_data.get('account_number') or fallback_account,
+            'bunna_account_name': cust_data.get('name') or (candidate.name if candidate else ''),
+            'bunna_account_type': cust_data.get('account_type') or 'Saving Account',
+            'bunna_account_status': str(cust_data.get('account_status') or 'active').title(),
+            'bunna_branch_name': cust_data.get('branch_name') or 'BIB Main Branch',
+            'bunna_account_phone': cust_data.get('phone') or (candidate.phone if candidate else '') or '',
+            'bunna_account_verified_at': odoo.fields.Datetime.now(),
+        }
+        if candidate:
+            candidate.sudo().write(vals)
+        return {
+            'account_number': vals['bunna_account_number'],
+            'name': vals['bunna_account_name'],
+            'account_type': vals['bunna_account_type'],
+            'account_status': vals['bunna_account_status'],
+            'branch_name': vals['bunna_branch_name'],
+            'phone': vals['bunna_account_phone'],
+        }
+
+    def _verify_candidate_by_registered_phone(self, candidate, force_recheck=False):
+        """Attempt Bunna Bank account verification using candidate.phone registered in ATS profile."""
+        if candidate and candidate.has_bunna_account and not force_recheck:
+            return True, self._candidate_cbs_data_dict(candidate), 'Bunna Bank Account is already verified.'
+
+        reg_phone = (candidate.phone or '').strip() if candidate else ''
+        if not reg_phone:
+            return False, None, 'No mobile phone number is registered in your ATS candidate profile. Please update your mobile phone number in your profile first.'
+
+        from .cbs_service import query_cbs_by_phone
+        success, cust_data, msg = query_cbs_by_phone(request.env, reg_phone)
+        if success and cust_data:
+            data = self._apply_cbs_verification_to_candidate(candidate, cust_data)
+            return True, data, 'Bunna Bank Account successfully verified using your registered phone number!'
+        return False, None, msg or 'No Bunna Bank account found matching your registered mobile phone number.'
+
+    @http.route('/my/candidate/check_cbs_account', type='jsonrpc', auth='user', methods=['POST'])
+    def check_cbs_account(self, force_recheck=False, **kw):
+        """Automatically verifies candidate Bunna Bank account using Registered Mobile Phone Number."""
+        candidate = self._get_current_candidate_profile()
+        if not candidate:
             return {
                 'success': False,
-                'message': f"Error communicating with Core Banking System: {str(e)}"
+                'verification_method': 'phone',
+                'message': 'Candidate profile not found. Please complete your profile first.',
+            }
+
+        try:
+            if candidate.has_bunna_account and not force_recheck:
+                return {
+                    'success': True,
+                    'verification_method': 'cached',
+                    'data': self._candidate_cbs_data_dict(candidate),
+                    'message': 'Bunna Bank Account is already verified!',
+                }
+
+            ok, data, msg = self._verify_candidate_by_registered_phone(candidate, force_recheck=bool(force_recheck))
+            if ok and data:
+                return {
+                    'success': True,
+                    'verification_method': 'phone',
+                    'data': data,
+                    'message': msg,
+                }
+            return {
+                'success': False,
+                'verification_method': 'phone',
+                'message': msg or 'No Bunna Bank account was found matching your registered mobile phone number.',
+            }
+        except Exception as e:
+            _logger.error("Unexpected error during CBS verification: %s", type(e).__name__)
+            return {
+                'success': False,
+                'message': 'Unable to communicate with Core Banking System at the moment. Please try again later.',
             }
 
     @http.route('/my/candidate/account_info', type='http', auth='user', website=True)
     def candidate_account_info_page(self, **kw):
-        user = request.env.user
-        candidate = request.env['candidate.profile'].sudo().search([('user_id', '=', user.id)], limit=1)
-        if not candidate:
-            candidate = request.env['candidate.profile'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
+        candidate = self._get_current_candidate_profile()
 
         apply_job_id = kw.get('apply_job_id')
         vacancy = False
@@ -884,6 +932,7 @@ class CustomWebController(http.Controller):
             'active_tab': 'account_info',
             'apply_job_id': apply_job_id,
             'vacancy': vacancy,
+            'phone_checked': kw.get('phone_checked') == '1',
             'error': kw.get('error'),
             'success': kw.get('success'),
         })

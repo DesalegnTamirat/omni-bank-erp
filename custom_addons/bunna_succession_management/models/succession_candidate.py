@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import base64
 import logging
+import math
+import re
 from dateutil.relativedelta import relativedelta
 from odoo import api, fields, models, _, SUPERUSER_ID
 from odoo.exceptions import ValidationError, UserError, AccessError
@@ -199,6 +201,7 @@ class SuccessionCandidate(models.Model):
         ('assessed', 'Assessed'),
         ('approved', 'SPMC Approved'),
         ('placed', 'Deployed / Promoted'),
+        ('promoted_other', 'Promoted (Other Role)'),
         ('resigned', 'Employee Resigned'),
         ('demoted', 'Employee Demoted'),
         ('rejected', 'Rejected'),
@@ -234,6 +237,14 @@ class SuccessionCandidate(models.Model):
     deployment_date = fields.Datetime(string='Deployment Date', readonly=True, index=True)
     resignation_detected_date = fields.Datetime(string='Resignation Recorded On', readonly=True, index=True)
     demotion_detected_date = fields.Datetime(string='Demotion Recorded On', readonly=True, index=True)
+    nominated_job_id = fields.Many2one(
+        'hr.job', string='Job Position at Nomination', readonly=True, index=True, copy=False)
+    nominated_grade_id = fields.Many2one(
+        'employee.grade', string='Job Grade at Nomination', readonly=True, index=True, copy=False)
+    promoted_to_job_id = fields.Many2one(
+        'hr.job', string='Promoted To Position', readonly=True, index=True, copy=False)
+    promotion_detected_date = fields.Datetime(
+        string='Promotion Recorded On', readonly=True, index=True, copy=False)
     can_deploy_from_pool = fields.Boolean(
         string='Can Deploy from Pool',
         compute='_compute_can_deploy_from_pool',
@@ -331,7 +342,7 @@ class SuccessionCandidate(models.Model):
         help="Employee's direct Line Manager from HR profile.")
     def _domain_spmc_users(self):
         group = self.env.ref('bunna_succession_management.group_succession_spmc', raise_if_not_found=False)
-        return [('all_group_ids', 'in', [group.id])] if group else []
+        return [('group_ids', 'in', [group.id])] if group else []
 
     spmc_assigned_user_id = fields.Many2one(
         'res.users', string='Assigned SPMC Assessor',
@@ -354,12 +365,12 @@ class SuccessionCandidate(models.Model):
     spmc_assessor_summary_html = fields.Html(
         'SPMC Assessors Breakdown', compute='_compute_spmc_summary_html')
 
-    @api.depends('employee_id', 'employee_id.coach_id', 'employee_id.parent_id')
+    @api.depends('employee_id', 'employee_id.parent_id')
     def _compute_supervisors(self):
         for rec in self:
             emp = rec.sudo().employee_id
-            rec.coach_id = emp.coach_id if emp else False
             rec.parent_id = emp.parent_id if emp else False
+            rec.coach_id = False
 
     # --- Candidate Self-Assessment ---
     self_assessment_score = fields.Float(
@@ -386,11 +397,13 @@ class SuccessionCandidate(models.Model):
         string='SPMC Assessment Notes & Observations',
         tracking=True,
         help='Key discussion points, rationale, and committee recommendations.')
+    MAX_SPMC_DOCUMENT_SIZE_BYTES = 2 * 1024 * 1024  # 2 MB
+
     spmc_assessment_document = fields.Binary(
         string='Committee Assessment Document (PDF)',
         attachment=True,
         copy=False,
-        help='Optional committee signed evaluation sheet or minutes (PDF) as supporting documentation. '
+        help='Optional committee signed evaluation sheet or minutes (PDF, max 2 MB) as supporting documentation. '
              'Evaluating all competencies remains mandatory before submission.')
     spmc_assessment_document_filename = fields.Char(
         string='SPMC Document Filename',
@@ -419,19 +432,29 @@ class SuccessionCandidate(models.Model):
 
     @api.constrains('spmc_assessment_document', 'spmc_assessment_document_filename')
     def _check_spmc_assessment_document_format(self):
-        """Ensure uploaded committee document is strictly a valid base64-encoded PDF file."""
+        """Ensure uploaded committee document is a valid PDF file not exceeding 2 MB."""
         for rec in self:
-            if not rec.spmc_assessment_document:
+            doc_data = rec.with_context(bin_size=False).spmc_assessment_document
+            if not doc_data:
                 continue
+            try:
+                raw_bytes = base64.b64decode(doc_data)
+            except Exception:
+                raise ValidationError(_("The uploaded document is not a valid base64-encoded file."))
+            if len(raw_bytes) > self.MAX_SPMC_DOCUMENT_SIZE_BYTES:
+                size_mb = math.ceil((len(raw_bytes) / (1024 * 1024)) * 100) / 100
+                raise ValidationError(_(
+                    "File size limit exceeded: '%(filename)s' is %(size).2f MB. "
+                    "The maximum allowed upload size is 2 MB."
+                ) % {
+                    'filename': rec.spmc_assessment_document_filename or 'document',
+                    'size': size_mb,
+                })
             fname = (rec.spmc_assessment_document_filename or '').strip().lower()
             if fname and not fname.endswith('.pdf'):
                 raise ValidationError(_(
                     "Invalid file format: '%s'. Only PDF documents (.pdf) are allowed for committee assessment uploads."
                 ) % (rec.spmc_assessment_document_filename or 'document'))
-            try:
-                raw_bytes = base64.b64decode(rec.spmc_assessment_document)
-            except Exception:
-                raise ValidationError(_("The uploaded document is not a valid base64-encoded file."))
             if not raw_bytes.startswith(b'%PDF-'):
                 raise ValidationError(_(
                     "The file '%s' is not a valid PDF document (missing PDF file header). Please upload a genuine PDF file."
@@ -737,15 +760,20 @@ class SuccessionCandidate(models.Model):
         is_self = bool(emp and emp.user_id and emp.user_id.id == user.id)
         is_coach_or_mgr = bool(emp and (
             (emp.parent_id and emp.parent_id.user_id and emp.parent_id.user_id.id == user.id) or
-            (emp.coach_id and emp.coach_id.user_id and emp.coach_id.user_id.id == user.id) or
-            (self.sudo().parent_id and self.sudo().parent_id.user_id and self.sudo().parent_id.user_id.id == user.id) or
-            (self.sudo().coach_id and self.sudo().coach_id.user_id and self.sudo().coach_id.user_id.id == user.id)
+            (self.sudo().parent_id and self.sudo().parent_id.user_id and self.sudo().parent_id.user_id.id == user.id)
         ))
-        is_assigned_spmc = bool(
-            (self.spmc_assigned_user_id and self.spmc_assigned_user_id.id == user.id) or
-            (self.spmc_assessor_ids and user.id in self.spmc_assessor_ids.ids) or
-            user.has_group('bunna_succession_management.group_succession_spmc')
-        )
+        has_assigned_spmc = bool(self.spmc_assigned_user_id or self.spmc_assessor_ids)
+        if has_assigned_spmc:
+            is_assigned_spmc = bool(
+                user._is_admin() or user.id in (SUPERUSER_ID, 1) or
+                (self.spmc_assigned_user_id and self.spmc_assigned_user_id.id == user.id) or
+                (self.spmc_assessor_ids and user.id in self.spmc_assessor_ids.ids)
+            )
+        else:
+            is_assigned_spmc = bool(
+                user.has_group('bunna_succession_management.group_succession_spmc') or
+                user._is_admin() or user.id in (SUPERUSER_ID, 1)
+            )
 
         unscored = False
         if is_self and self.plan_include_self:
@@ -1290,20 +1318,25 @@ class SuccessionCandidate(models.Model):
             rec.spmc_submission_mode_summary = html
 
     @api.depends_context('uid')
+    @api.depends_context('uid')
     @api.depends('spmc_eval_ids', 'spmc_eval_ids.submitted', 'spmc_eval_ids.line_ids',
                  'spmc_eval_ids.line_ids.score', 'spmc_assessor_ids', 'plan_include_spmc',
                  'state', 'assessment_done')
     def _compute_my_spmc_eval(self):
         user = self.env.user
         is_spmc = user.has_group('bunna_succession_management.group_succession_spmc')
-        is_admin = user.has_group('bunna_succession_management.group_succession_admin') or user.id == 1
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+        is_admin = bool(user.has_group('bunna_succession_management.group_succession_admin') or user._is_admin() or user.id in (SUPERUSER_ID, 1))
+        is_ppdd = bool(user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager'))
         for rec in self:
-            is_assigned = bool(
-                (rec.spmc_assessor_ids and user.id in rec.spmc_assessor_ids.ids) or
-                (rec.spmc_assigned_user_id and rec.spmc_assigned_user_id.id == user.id) or
-                is_spmc or is_admin or is_ppdd
-            )
+            has_assigned_spmc = bool(rec.spmc_assessor_ids or rec.spmc_assigned_user_id)
+            if has_assigned_spmc:
+                is_assigned = bool(
+                    (rec.spmc_assessor_ids and user.id in rec.spmc_assessor_ids.ids) or
+                    (rec.spmc_assigned_user_id and rec.spmc_assigned_user_id.id == user.id) or
+                    is_admin
+                )
+            else:
+                is_assigned = bool(is_spmc or is_admin)
             my_eval = rec.spmc_eval_ids.filtered(lambda e: e.user_id.id == user.id)
             if my_eval:
                 rated = len(my_eval.line_ids.filtered(lambda l: l.score))
@@ -1348,19 +1381,22 @@ class SuccessionCandidate(models.Model):
         is_manager_group = bool(user.has_group('bunna_succession_management.group_succession_line_manager'))
         for rec in self:
             emp = rec.sudo().employee_id
-            # Direct Coach or Line Manager
+            # Direct Line Manager
             is_coach_or_mgr = bool(emp and (
                 (emp.parent_id and emp.parent_id.user_id and emp.parent_id.user_id.id == user.id) or
-                (emp.coach_id and emp.coach_id.user_id and emp.coach_id.user_id.id == user.id) or
-                (rec.sudo().parent_id and rec.sudo().parent_id.user_id and rec.sudo().parent_id.user_id.id == user.id) or
-                (rec.sudo().coach_id and rec.sudo().coach_id.user_id and rec.sudo().coach_id.user_id.id == user.id)
+                (rec.sudo().parent_id and rec.sudo().parent_id.user_id and rec.sudo().parent_id.user_id.id == user.id)
             ))
             # Assigned SPMC Assessor or member of SPMC committee
-            is_assigned_spmc = bool(
-                (rec.spmc_assigned_user_id and rec.spmc_assigned_user_id.id == user.id) or
-                (rec.spmc_assessor_ids and user.id in rec.spmc_assessor_ids.ids)
-            )
-            is_authorized_spmc = bool(is_spmc or is_assigned_spmc)
+            has_assigned_spmc = bool(rec.spmc_assigned_user_id or rec.spmc_assessor_ids)
+            if has_assigned_spmc:
+                is_authorized_spmc = bool(
+                    is_admin or
+                    (rec.spmc_assigned_user_id and rec.spmc_assigned_user_id.id == user.id) or
+                    (rec.spmc_assessor_ids and user.id in rec.spmc_assessor_ids.ids)
+                )
+            else:
+                is_authorized_spmc = bool(is_spmc or is_admin)
+            is_assigned_spmc = is_authorized_spmc
             is_self = bool(emp and emp.user_id and emp.user_id.id == user.id)
 
             rec.is_direct_manager = is_coach_or_mgr
@@ -1474,14 +1510,12 @@ class SuccessionCandidate(models.Model):
         is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd')
         is_coach_or_mgr = bool(emp and (
             (emp.parent_id and emp.parent_id.user_id and emp.parent_id.user_id.id == user.id) or
-            (emp.coach_id and emp.coach_id.user_id and emp.coach_id.user_id.id == user.id) or
-            (self.sudo().parent_id and self.sudo().parent_id.user_id and self.sudo().parent_id.user_id.id == user.id) or
-            (self.sudo().coach_id and self.sudo().coach_id.user_id and self.sudo().coach_id.user_id.id == user.id)
+            (self.sudo().parent_id and self.sudo().parent_id.user_id and self.sudo().parent_id.user_id.id == user.id)
         ))
 
         if not (is_coach_or_mgr or is_ppdd or is_admin):
-            coach_mgr_name = emp.coach_id.name or (emp.parent_id.name if emp and emp.parent_id else 'Coach / Manager')
-            raise AccessError(_("Security Restriction: Only the candidate's Coach or Line Manager (%s), PPDD Officers, or Administrators can submit the coach/manager evaluation.") % coach_mgr_name)
+            mgr_name = (emp.parent_id.name if emp and emp.parent_id else (self.sudo().parent_id.name if self.sudo().parent_id else 'Line Manager'))
+            raise AccessError(_("Security Restriction: Only the candidate's Line Manager (%s), PPDD Officers, or Administrators can submit the manager evaluation.") % mgr_name)
 
         if not self.eval_line_ids:
             raise UserError(_("No competencies found to evaluate."))
@@ -1526,14 +1560,21 @@ class SuccessionCandidate(models.Model):
         is_admin = bool(user.has_group('bunna_succession_management.group_succession_admin') or user._is_admin() or user.id in (SUPERUSER_ID, 1))
         is_spmc = user.has_group('bunna_succession_management.group_succession_spmc')
         is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
-        is_assigned_spmc = bool(
-            (self.spmc_assigned_user_id and self.spmc_assigned_user_id.id == user.id) or
-            (self.spmc_assessor_ids and user.id in self.spmc_assessor_ids.ids) or
-            user.has_group('bunna_succession_management.group_succession_spmc')
-        )
+        has_assigned_spmc = bool(self.spmc_assigned_user_id or self.spmc_assessor_ids)
+        if has_assigned_spmc:
+            is_assigned_spmc = bool(
+                user._is_admin() or user.id in (SUPERUSER_ID, 1) or
+                (self.spmc_assigned_user_id and self.spmc_assigned_user_id.id == user.id) or
+                (self.spmc_assessor_ids and user.id in self.spmc_assessor_ids.ids)
+            )
+        else:
+            is_assigned_spmc = bool(
+                user.has_group('bunna_succession_management.group_succession_spmc') or
+                user._is_admin() or user.id in (SUPERUSER_ID, 1)
+            )
 
-        if not (is_spmc or is_assigned_spmc or is_admin or is_ppdd):
-            raise AccessError(_("Security Restriction: Only the assigned SPMC Assessor, SPMC Executive Committee, or PPDD can submit committee evaluations."))
+        if not (is_assigned_spmc or is_admin or is_ppdd):
+            raise AccessError(_("Security Restriction: Only assigned SPMC committee members or administrators can submit committee evaluations."))
 
         if not self.eval_line_ids:
             raise UserError(_("No competencies found to evaluate."))
@@ -1703,13 +1744,20 @@ class SuccessionCandidate(models.Model):
         user = self.env.user
         is_admin = bool(user.has_group('bunna_succession_management.group_succession_admin') or user._is_admin() or user.id in (SUPERUSER_ID, 1))
         is_spmc = user.has_group('bunna_succession_management.group_succession_spmc')
-        is_assigned_spmc = bool(
-            (self.spmc_assigned_user_id and self.spmc_assigned_user_id.id == user.id) or
-            (self.spmc_assessor_ids and user.id in self.spmc_assessor_ids.ids) or
-            user.has_group('bunna_succession_management.group_succession_spmc')
-        )
+        has_assigned_spmc = bool(self.spmc_assigned_user_id or self.spmc_assessor_ids)
+        if has_assigned_spmc:
+            is_assigned_spmc = bool(
+                user._is_admin() or user.id in (SUPERUSER_ID, 1) or
+                (self.spmc_assigned_user_id and self.spmc_assigned_user_id.id == user.id) or
+                (self.spmc_assessor_ids and user.id in self.spmc_assessor_ids.ids)
+            )
+        else:
+            is_assigned_spmc = bool(
+                user.has_group('bunna_succession_management.group_succession_spmc') or
+                user._is_admin() or user.id in (SUPERUSER_ID, 1)
+            )
 
-        if not (is_spmc or is_assigned_spmc or is_admin):
+        if not (is_assigned_spmc or is_admin):
             raise AccessError(_(
                 "Security Restriction: Only assigned SPMC committee members can rate competencies."
             ))
@@ -1724,7 +1772,7 @@ class SuccessionCandidate(models.Model):
                 'candidate_id': self.id,
                 'user_id': user.id,
             })
-            if user.id not in self.spmc_assessor_ids.ids:
+            if not has_assigned_spmc and user.id not in self.spmc_assessor_ids.ids:
                 self.sudo().write({'spmc_assessor_ids': [(4, user.id)]})
         else:
             my_eval = my_eval[0]
@@ -1809,7 +1857,7 @@ class SuccessionCandidate(models.Model):
             if not emp:
                 continue
             user = emp.user_id
-            pos_title = rec.critical_position_id.job_id.name or rec.critical_position_id.name or _('Critical Position')
+            pos_title = (rec.critical_position_id.job_id and rec.critical_position_id.job_id.name) or rec.critical_position_id.display_name or _('Critical Position')
             dept_name = rec.critical_position_id.department_id.name or ''
 
             message = (
@@ -2109,7 +2157,35 @@ class SuccessionCandidate(models.Model):
             rec.nine_box_label = 'Not Assessed'
             rec.is_high_potential = False
 
-    @api.depends('employee_id', 'critical_position_id', 'critical_position_id.required_grade_id')
+    @staticmethod
+    def _parse_grade_numeric(raw_val):
+        """Converts numerical or Roman numeral grade codes (e.g. 'XII', 'Grade 6', 'IX') to integer."""
+        if not raw_val:
+            return None
+        s = str(raw_val).strip()
+        # 1. Direct digits if any
+        digits = ''.join(filter(str.isdigit, s))
+        if digits:
+            try:
+                return int(digits)
+            except Exception:
+                pass
+        # 2. Roman numerals used across Bunna Bank (e.g. I to XX)
+        roman_map = {
+            'I': 1, 'II': 2, 'III': 3, 'IV': 4, 'V': 5, 'VI': 6, 'VII': 7, 'VIII': 8, 'IX': 9, 'X': 10,
+            'XI': 11, 'XII': 12, 'XIII': 13, 'XIV': 14, 'XV': 15, 'XVI': 16, 'XVII': 17, 'XVIII': 18,
+            'XIX': 19, 'XX': 20,
+        }
+        cleaned = re.sub(r'(?i)grade|level|\s+|-|_', '', s).upper()
+        if cleaned in roman_map:
+            return roman_map[cleaned]
+        for token in re.findall(r'[A-Za-z]+', s):
+            tok_upper = token.upper()
+            if tok_upper in roman_map:
+                return roman_map[tok_upper]
+        return None
+
+    @api.depends('employee_id', 'critical_position_id', 'critical_position_id.required_grade_id', 'critical_position_id.job_id.grade')
     def _compute_grade_gap(self):
         for rec in self:
             emp = rec.sudo().employee_id
@@ -2117,24 +2193,31 @@ class SuccessionCandidate(models.Model):
 
             target_grade_code = None
             target_name = ''
-            if cp and cp.required_grade_id:
-                target_name = getattr(cp.required_grade_id, 'name', '') or getattr(cp.required_grade_id, 'grade_name', '') or getattr(cp.required_grade_id, 'display_name', '') or ''
-                raw_code = getattr(cp.required_grade_id, 'code', '') or getattr(cp.required_grade_id, 'grade_code', '') or target_name
-                try:
-                    target_grade_code = int(''.join(filter(str.isdigit, raw_code))) or None
-                except Exception:
-                    target_grade_code = None
+            target_grade_obj = (cp.required_grade_id or (cp.job_id and cp.job_id.grade)) if cp else False
+            if target_grade_obj:
+                target_name = (
+                    getattr(target_grade_obj, 'grade_code', '')
+                    or getattr(target_grade_obj, 'name', '')
+                    or getattr(target_grade_obj, 'grade_name', '')
+                    or getattr(target_grade_obj, 'display_name', '')
+                    or ''
+                )
+                raw_code = getattr(target_grade_obj, 'grade_code', '') or getattr(target_grade_obj, 'code', '') or target_name
+                target_grade_code = self._parse_grade_numeric(raw_code)
 
             emp_grade_code = None
             emp_grade_name = ''
             emp_grade_obj = getattr(emp, 'job_grade', False) or getattr(emp, 'grade_id', False)
             if emp_grade_obj:
-                emp_grade_name = getattr(emp_grade_obj, 'grade_name', '') or getattr(emp_grade_obj, 'name', '') or getattr(emp_grade_obj, 'display_name', '') or getattr(emp_grade_obj, 'code', '') or ''
+                emp_grade_name = (
+                    getattr(emp_grade_obj, 'grade_code', '')
+                    or getattr(emp_grade_obj, 'grade_name', '')
+                    or getattr(emp_grade_obj, 'name', '')
+                    or getattr(emp_grade_obj, 'display_name', '')
+                    or ''
+                )
                 raw_code = getattr(emp_grade_obj, 'grade_code', '') or getattr(emp_grade_obj, 'code', '') or emp_grade_name
-                try:
-                    emp_grade_code = int(''.join(filter(str.isdigit, raw_code))) or None
-                except Exception:
-                    emp_grade_code = None
+                emp_grade_code = self._parse_grade_numeric(raw_code)
 
             gap = 0
             if target_grade_code is not None and emp_grade_code is not None:
@@ -2247,7 +2330,7 @@ class SuccessionCandidate(models.Model):
         ready_later = levels[-1] if levels else False
 
         for rec in self:
-            if not levels:
+            if not levels or rec.assessment_result == 'fail':
                 rec.system_readiness_suggestion_id = False
                 continue
 
@@ -2343,7 +2426,12 @@ class SuccessionCandidate(models.Model):
             else:
                 status = 'pending'
             rec.assessment_status = status
-            rec.final_assessment_score = final if lines else 0.0
+            # Final assessment score is published ONLY when assessment is complete (ready or finalized)
+            # While in draft/nominated and assessments are still in progress/pending, final score remains 0.00
+            if (status in ('ready', 'finalized') or rec.assessment_done or rec.state in rec._ASSESSED_STATES) and lines:
+                rec.final_assessment_score = final
+            else:
+                rec.final_assessment_score = 0.0
             if all_waived:
                 rec.assessment_result = 'waived'
             elif status in ('ready', 'finalized') and lines.filtered('is_applicable'):
@@ -2383,7 +2471,7 @@ class SuccessionCandidate(models.Model):
         if self.assessment_status in ('ready', 'finalized'):
             return ' | '.join(parts) + (' | %s: %.2f%% (Pass Mark: %.2f%%)' % (label, self.final_assessment_score, cfg.pass_mark))
         else:
-            return ' | '.join(parts) + (' | Current Progress: %.2f%% (Pass Mark: %.2f%% - Assessment In Progress)' % (self.final_assessment_score, cfg.pass_mark))
+            return ' | '.join(parts) + (' | Assessment In Progress (Pass Mark: %.2f%%)' % cfg.pass_mark)
 
     def _refresh_assessment_scores(self):
         cands = self.sudo().with_context(force_write=True)
@@ -2737,6 +2825,7 @@ class SuccessionCandidate(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        Emp = self.env['hr.employee'].sudo()
         for vals in vals_list:
             vals.setdefault('plan_include_exam', True)
             vals.setdefault('weight_exam', 20.0)
@@ -2744,6 +2833,18 @@ class SuccessionCandidate(models.Model):
             vals.setdefault('weight_pms', 20.0)
             vals.setdefault('plan_include_manager', True)
             vals.setdefault('plan_include_spmc', True)
+            emp_id = vals.get('employee_id')
+            if emp_id:
+                emp = Emp.browse(emp_id)
+                if emp.exists():
+                    if not vals.get('nominated_job_id'):
+                        emp_job = emp.job_id or getattr(emp, 'job_position', False)
+                        if emp_job:
+                            vals['nominated_job_id'] = emp_job.id
+                    if not vals.get('nominated_grade_id'):
+                        emp_grade = emp.job_grade or getattr(emp, 'grade_id', False)
+                        if emp_grade:
+                            vals['nominated_grade_id'] = emp_grade.id
         recs = super().create(vals_list)
         self.env.registry.clear_cache()
 
@@ -3098,20 +3199,36 @@ class SuccessionCandidate(models.Model):
                 self.env.user.has_group('bunna_succession_management.group_succession_admin')):
             raise AccessError(_('Only PPDD Officers or Succession Administrators can nominate candidates.'))
 
+        policy = self.env['succession.governance.policy'].get_policy()
         for rec in self:
-            if rec.critical_position_id.state != 'approved':
+            emp_sudo = rec.employee_id.sudo()
+            if self._is_employee_resigned(emp_sudo):
+                raise UserError(_(
+                    'Cannot nominate %s because the employee has resigned or is inactive.'
+                ) % (emp_sudo.name or rec.display_name))
+            if policy.succ_require_spmc_approval and rec.critical_position_id.state != 'approved':
                 raise UserError(_(
                     'Cannot nominate candidate! Critical Position "%s" is not approved yet (Status: %s). '
-                    'Only approved critical positions can have succession candidates nominated.'
+                    'According to Bank Succession Policy, only approved critical positions can have succession candidates nominated.'
                 ) % (rec.critical_position_id.display_name, rec.critical_position_id.state))
 
-            rec.with_context(force_write=True).write({
+            nominate_vals = {
+                'active': True,
                 'state': 'nominated',
                 'nomination_date': fields.Date.today(),
                 'nominated_by_id': self.env.user.id,
                 'plan_include_self': False,  # Self-assessment disabled
                 'assessment_criteria_synced': False,  # Scorecard and matrix remain empty until synced
-            })
+            }
+            if not rec.nominated_job_id:
+                emp_job = emp_sudo.job_id or getattr(emp_sudo, 'job_position', False)
+                if emp_job:
+                    nominate_vals['nominated_job_id'] = emp_job.id
+            if not rec.nominated_grade_id:
+                emp_grade = emp_sudo.job_grade or getattr(emp_sudo, 'grade_id', False)
+                if emp_grade:
+                    nominate_vals['nominated_grade_id'] = emp_grade.id
+            rec.with_context(force_write=True).write(nominate_vals)
 
             # Score Card and Competency Evaluation Matrix remain empty
             # until the Assessment Plan is officially synchronized with the employee.
@@ -3140,10 +3257,10 @@ class SuccessionCandidate(models.Model):
         count = len(self)
         if count == 1:
             title = _('Candidate Successfully Nominated')
-            msg = _('Candidate %s was successfully nominated to the Succession Pipeline! Assessment scorecards and evaluation plan initialized.') % names
+            msg = _('Successfully nominated 1 candidate into the Succession Pipeline! Assessment scorecards and evaluation plan initialized.')
         else:
             title = _('Candidates Successfully Nominated')
-            msg = _('Successfully nominated %d candidates (%s) to the Succession Pipeline! Assessment scorecards and evaluation plans initialized.') % (count, names)
+            msg = _('Successfully nominated %d candidates into the Succession Pipeline! Assessment scorecards and evaluation plans initialized.') % count
 
         return self._notify_and_reload(title, msg)
 
@@ -3206,6 +3323,9 @@ class SuccessionCandidate(models.Model):
 
         self._ensure_assessment_results()
         self._refresh_assessment_scores()
+        default_level_id = False
+        if self.assessment_result != 'fail':
+            default_level_id = self.readiness_level_id.id if self.readiness_level_id else (self.system_readiness_suggestion_id.id if self.system_readiness_suggestion_id else False)
         return {
             'type': 'ir.actions.act_window',
             'name': _('Complete Assessment & Set Readiness: %s') % (self.employee_id.name or ''),
@@ -3215,7 +3335,7 @@ class SuccessionCandidate(models.Model):
             'target': 'new',
             'context': {
                 'default_candidate_id': self.id,
-                'default_readiness_level_id': self.readiness_level_id.id if self.readiness_level_id else (self.system_readiness_suggestion_id.id if self.system_readiness_suggestion_id else False),
+                'default_readiness_level_id': default_level_id,
             },
         }
 
@@ -3246,8 +3366,8 @@ class SuccessionCandidate(models.Model):
 
             rec._refresh_assessment_scores()
 
-            # If PPDD has not set readiness level yet, open the Calibration Wizard
-            if not rec.readiness_level_id:
+            # If PPDD has not set readiness level yet (and candidate passed), open the Calibration Wizard
+            if not rec.readiness_level_id and rec.assessment_result != 'fail':
                 return rec.action_open_set_readiness_wizard()
 
             cfg = self.env['succession.assessment.config'].get_config()
@@ -3255,11 +3375,14 @@ class SuccessionCandidate(models.Model):
             below_pass = rec.assessment_result == 'fail'
             breakdown = rec._assessment_breakdown_text()
 
-            rec.with_context(force_write=True).write({
+            assess_vals = {
                 'assessment_done': True,
                 'assessment_date': fields.Datetime.now(),
                 'assessment_by_id': self.env.user.id,
-            })
+            }
+            if below_pass:
+                assess_vals['readiness_level_id'] = False
+            rec.with_context(force_write=True).write(assess_vals)
 
             require_spmc = rec.env['succession.governance.policy'].get_policy().succ_require_spmc_approval
             can_auto_approve = (not require_spmc) and not (below_pass and cfg.enforce_pass_mark)
@@ -3268,7 +3391,8 @@ class SuccessionCandidate(models.Model):
                 'Match: %.1f%% | Readiness: %s') % (
                     final, cfg.pass_mark,
                     dict(rec._fields['assessment_result'].selection).get(rec.assessment_result, _('n/a')),
-                    breakdown, rec.competency_match_percent, rec.readiness_level_id.name)
+                    breakdown, rec.competency_match_percent,
+                    rec.readiness_level_id.name if rec.readiness_level_id else _('Not Eligible (Below Pass Mark)'))
             if can_auto_approve:
                 rec.with_context(force_write=True).write({'state': 'approved'})
                 rec.message_post(body=_(
@@ -3280,7 +3404,7 @@ class SuccessionCandidate(models.Model):
                 # Schedule To-Do activity for SPMC committee members
                 spmc_group = self.env.ref('bunna_succession_management.group_succession_spmc', raise_if_not_found=False)
                 if spmc_group:
-                    spmc_users = self.env['res.users'].sudo().search([('all_group_ids', 'in', spmc_group.id)])
+                    spmc_users = self.env['res.users'].sudo().search([('group_ids', 'in', spmc_group.id)])
                     for spmc_usr in spmc_users:
                         try:
                             act_summary = f"SPMC Candidate Approval: {rec.employee_id.name}"
@@ -3326,14 +3450,17 @@ class SuccessionCandidate(models.Model):
             rec._validate_assessment_complete()
 
             # Note: Candidates below pass mark can still be officially approved by SPMC
-            # to complete the assessment cycle, but are excluded from the Talent Pool
-            # and Successor Development Plans.
-
-            rec.sudo().with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write({
+            # to complete the assessment cycle, but carry no Readiness Level and are
+            # excluded from the Talent Pool, Readiness Levels, and Development Plans.
+            approve_vals = {
                 'state': 'approved',
                 'approved_by_id': self.env.user.id,
                 'approval_date': fields.Datetime.now(),
-            })
+            }
+            if rec.assessment_result == 'fail' and rec.readiness_level_id:
+                approve_vals['readiness_level_id'] = False
+
+            rec.sudo().with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write(approve_vals)
 
             # Mark pending SPMC approval activities done
             try:
@@ -3366,7 +3493,7 @@ class SuccessionCandidate(models.Model):
                         rec.employee_id.sudo().write({'is_high_potential': True})
 
                 # Prompt activity for line manager to initiate Succession Development Plan
-                mgr_user = (rec.employee_id.parent_id and rec.employee_id.parent_id.user_id) or (rec.employee_id.coach_id and rec.employee_id.coach_id.user_id) or (rec.parent_id and rec.parent_id.user_id)
+                mgr_user = (rec.employee_id.parent_id and rec.employee_id.parent_id.user_id) or (rec.parent_id and rec.parent_id.user_id)
                 if mgr_user:
                     try:
                         act_summary = f"Initiate Succession Development Plan: {rec.employee_id.name}"
@@ -3467,6 +3594,12 @@ class SuccessionCandidate(models.Model):
         'waitlisted',
     )
     _RESIGNATION_ELIGIBLE_CANDIDATE_STATES = _STATUS_CHANGE_ELIGIBLE_STATES
+    _DEPARTED_STATES = (
+        'placed',
+        'promoted_other',
+        'resigned',
+        'demoted',
+    )
     _POOL_DEPLOYABLE_STATES = (
         'approved',
     )
@@ -3481,6 +3614,17 @@ class SuccessionCandidate(models.Model):
             or (level.sequence and level.sequence <= 10)
         )
 
+    @staticmethod
+    def _get_grade_rank(grade):
+        if not grade:
+            return 0
+        if hasattr(grade, 'get_grade_level_num'):
+            try:
+                return int(grade.get_grade_level_num() or 0)
+            except Exception:
+                return 0
+        return 0
+
     @classmethod
     def _is_employee_resigned(cls, employee):
         if not employee:
@@ -3492,7 +3636,39 @@ class SuccessionCandidate(models.Model):
             return True
         if getattr(emp_sudo, 'departure_date', False) or getattr(emp_sudo, 'departure_reason_id', False):
             return True
+        if 'hr.resignation' in emp_sudo.env:
+            try:
+                if emp_sudo.env['hr.resignation'].sudo().search_count([
+                    ('employee_id', '=', emp_sudo.id),
+                    ('state', 'in', list(cls._RESIGNED_EMPLOYEE_STATUSES)),
+                ]):
+                    return True
+            except Exception:
+                pass
         return False
+
+    @api.model
+    def _get_eligible_active_employee_domain(self):
+        """Return hr.employee domain excluding inactive, departed, or resigned employees."""
+        Emp = self.env['hr.employee'].sudo()
+        domain = [
+            ('active', '=', True),
+            ('departure_date', '=', False),
+            ('departure_reason_id', '=', False),
+        ]
+        if 'resignation_status' in Emp._fields:
+            domain.append(('resignation_status', 'not in', list(self._RESIGNED_EMPLOYEE_STATUSES)))
+        if 'hr.resignation' in self.env:
+            try:
+                resigned_emp_ids = self.env['hr.resignation'].sudo().search([
+                    ('state', 'in', list(self._RESIGNED_EMPLOYEE_STATUSES)),
+                    ('employee_id.active', '=', True),
+                ]).mapped('employee_id.id')
+                if resigned_emp_ids:
+                    domain.append(('id', 'not in', resigned_emp_ids))
+            except Exception:
+                pass
+        return domain
 
     @classmethod
     def _is_employee_demoted(cls, employee):
@@ -3564,9 +3740,13 @@ class SuccessionCandidate(models.Model):
 
             rec_sudo.with_context(mail_notify_force_send=False, mail_post_autofollow=False).write({
                 'state': 'placed',
+                'active': False,
                 'deployed_by_id': self.env.user.id,
                 'deployment_date': now,
+                'promoted_to_job_id': rec_sudo.critical_position_id.job_id.id if rec_sudo.critical_position_id and rec_sudo.critical_position_id.job_id else False,
+                'promotion_detected_date': now,
             })
+            rec_sudo._cleanup_exited_candidates(cancel_invitations=True)
             rec_sudo.with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(
                 body=_(
                     "<b>Candidate Deployed from Talent Pool</b><br/>"
@@ -3603,13 +3783,165 @@ class SuccessionCandidate(models.Model):
         )
 
     @api.model
+    def _cleanup_exited_candidates(self, candidates=None, cancel_invitations=True):
+        """Close open activities, cancel incomplete IDPs, and cancel open invitations for exited candidates."""
+        target = candidates if candidates is not None else self
+        if not target:
+            return
+        target_sudo = target.sudo()
+        Activity = self.env['mail.activity'].sudo()
+
+        # 1. Remove pending mail activities on the departed candidate records
+        cand_acts = Activity.search([
+            ('res_model', '=', 'succession.candidate'),
+            ('res_id', 'in', target_sudo.ids),
+        ])
+        if cand_acts:
+            cand_acts.unlink()
+
+        # 2. Cancel incomplete development plans (preserve completed historical plans)
+        open_plans = self.env['succession.development.plan'].with_context(active_test=False).sudo().search([
+            ('candidate_id', 'in', target_sudo.ids),
+            ('state', 'in', ['draft', 'submitted', 'active', 'extension_pending', 'extended']),
+        ])
+        if open_plans:
+            plan_acts = Activity.search([
+                ('res_model', '=', 'succession.development.plan'),
+                ('res_id', 'in', open_plans.ids),
+            ])
+            if plan_acts:
+                plan_acts.unlink()
+            open_plans.with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write({
+                'state': 'cancelled',
+            })
+
+        # 3. Cancel pending invitations for exited candidates
+        if cancel_invitations and 'succession.candidate.invitation' in self.env:
+            pairs = {
+                (c.employee_id.id, c.critical_position_id.id)
+                for c in target_sudo
+                if c.employee_id and c.critical_position_id
+            }
+            if pairs:
+                emp_ids = list({e for e, _ in pairs})
+                pos_ids = list({p for _, p in pairs})
+                open_invs = self.env['succession.candidate.invitation'].sudo().search([
+                    ('employee_id', 'in', emp_ids),
+                    ('critical_position_id', 'in', pos_ids),
+                    ('state', 'in', ['invited', 'accepted']),
+                ]).filtered(lambda i: (i.employee_id.id, i.critical_position_id.id) in pairs)
+                if open_invs:
+                    inv_acts = Activity.search([
+                        ('res_model', '=', 'succession.candidate.invitation'),
+                        ('res_id', 'in', open_invs.ids),
+                    ])
+                    if inv_acts:
+                        inv_acts.unlink()
+                    open_invs.with_context(skip_expire_check=True).write({'state': 'cancelled'})
+
+    @api.model
+    def _backfill_nomination_snapshots(self, candidates):
+        """Ensure existing candidates record their initial job/grade baseline before promotion checks."""
+        missing = candidates.sudo().filtered(lambda c: c.employee_id and (not c.nominated_job_id or not c.nominated_grade_id))
+        if not missing:
+            return
+        HasHist = 'hr.job.history' in self.env
+        Hist = self.env['hr.job.history'].sudo() if HasHist else None
+        for cand in missing:
+            emp = cand.employee_id.sudo()
+            job_val = cand.nominated_job_id
+            grade_val = cand.nominated_grade_id
+            if HasHist and cand.create_date:
+                prev_hist = Hist.search([
+                    ('employee_id', '=', emp.id),
+                    ('create_date', '<=', cand.create_date),
+                ], order='job_history_start_date desc, id desc', limit=1)
+                if prev_hist:
+                    job_val = job_val or prev_hist.to_job_id or prev_hist.job_id
+                    grade_val = grade_val or prev_hist.to_grade_id or prev_hist.grade_id
+            if not job_val:
+                job_val = emp.job_id or getattr(emp, 'job_position', False)
+            if not grade_val:
+                grade_val = emp.job_grade or getattr(emp, 'grade_id', False)
+            vals = {}
+            if job_val and not cand.nominated_job_id:
+                vals['nominated_job_id'] = job_val.id
+            if grade_val and not cand.nominated_grade_id:
+                vals['nominated_grade_id'] = grade_val.id
+            if vals:
+                cand.with_context(force_write=True).write(vals)
+
+    def _detect_promotion_outcome(self):
+        """Inspect a candidate and return ('placed'|'promoted_other', target_job_id) or (None, False)."""
+        self.ensure_one()
+        cand = self.sudo()
+        emp = cand.employee_id.sudo() if cand.employee_id else False
+        pos = cand.critical_position_id.sudo() if cand.critical_position_id else False
+        if not emp or not pos:
+            return None, False
+
+        emp_job = emp.job_id or getattr(emp, 'job_position', False)
+        emp_grade = emp.job_grade or getattr(emp, 'grade_id', False)
+        pos_job = pos.job_id
+
+        # Case 1: Placed / promoted into the target Critical Position itself
+        if pos_job and emp_job and emp_job.id == pos_job.id:
+            return 'placed', emp_job.id
+
+        # Case 2: Promoted into ANOTHER position
+        ref_date = cand.nomination_date or (cand.create_date.date() if cand.create_date else fields.Date.today())
+        promo_hist = False
+        if 'hr.job.history' in self.env and cand.create_date:
+            promo_hist = self.env['hr.job.history'].sudo().search([
+                ('employee_id', '=', emp.id),
+                '|', ('reason_for_movement', '=', 'promotion'),
+                     ('reason_for_change', '=', 'promotion'),
+                '|', ('create_date', '>=', cand.create_date),
+                     ('job_history_start_date', '>', ref_date),
+            ], order='job_history_start_date desc, id desc', limit=1)
+        elif 'hr.job.history' in self.env:
+            promo_hist = self.env['hr.job.history'].sudo().search([
+                ('employee_id', '=', emp.id),
+                '|', ('reason_for_movement', '=', 'promotion'),
+                     ('reason_for_change', '=', 'promotion'),
+                ('job_history_start_date', '>', ref_date),
+            ], order='job_history_start_date desc, id desc', limit=1)
+
+        if promo_hist:
+            from_rank = self._get_grade_rank(promo_hist.from_grade_id)
+            to_rank = self._get_grade_rank(promo_hist.to_grade_id)
+            if from_rank > 0 and to_rank > 0 and to_rank < from_rank:
+                return None, False
+            target_job = promo_hist.to_job_id or promo_hist.job_id or emp_job
+            changed_since_nom = (
+                not cand.nominated_job_id
+                or (target_job and target_job.id != cand.nominated_job_id.id)
+                or (promo_hist.to_grade_id and cand.nominated_grade_id and promo_hist.to_grade_id.id != cand.nominated_grade_id.id)
+                or (emp_job and cand.nominated_job_id and emp_job.id != cand.nominated_job_id.id)
+            )
+            if changed_since_nom and (not pos_job or not target_job or target_job.id != pos_job.id):
+                return 'promoted_other', (target_job.id if target_job else False)
+
+        # Fallback: grade + job increased compared to nomination snapshot without a history promo tag
+        if cand.nominated_job_id and emp_job and emp_job.id != cand.nominated_job_id.id:
+            if cand.nominated_grade_id and emp_grade and emp_grade.id != cand.nominated_grade_id.id:
+                nom_rank = self._get_grade_rank(cand.nominated_grade_id)
+                cur_rank = self._get_grade_rank(emp_grade)
+                if cur_rank > nom_rank > 0:
+                    return 'promoted_other', emp_job.id
+
+        return None, False
+
+    @api.model
     def _mark_resigned_for_employees(self, employees):
-        """Transition active succession candidates for resigned/departed employees to 'resigned'."""
+        """Transition active succession candidates for resigned/departed employees to 'resigned' and archive them."""
         if not employees:
             return self.env['succession.candidate']
         resigned_emps = employees.sudo().filtered(lambda e: self._is_employee_resigned(e))
         if not resigned_emps:
             return self.env['succession.candidate']
+        if 'succession.candidate.invitation' in self.env:
+            self.env['succession.candidate.invitation'].sudo()._cancel_for_inactive_employees(resigned_emps)
         candidates = self.with_context(active_test=False).sudo().search([
             ('employee_id', 'in', resigned_emps.ids),
             ('state', 'in', self._RESIGNATION_ELIGIBLE_CANDIDATE_STATES),
@@ -3618,16 +3950,18 @@ class SuccessionCandidate(models.Model):
             return candidates
         now = fields.Datetime.now()
         affected_positions = candidates.mapped('critical_position_id')
-        candidates.with_context(mail_notify_force_send=False, mail_post_autofollow=False).write({
+        candidates.with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write({
             'state': 'resigned',
+            'active': False,
             'resignation_detected_date': now,
         })
+        self._cleanup_exited_candidates(candidates, cancel_invitations=True)
         for cand in candidates:
             cand.with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(
                 body=_(
                     "<b>Employee Resigned from the Bank</b><br/>"
                     "Employee <b>%s</b> has resigned or separated from the bank. "
-                    "Candidate status updated to <b>Employee Resigned</b> and removed from active pool count."
+                    "Candidate status updated to <b>Employee Resigned</b>, archived from active pipelines, and removed from active pool count."
                 ) % (cand.employee_id.name or 'Employee')
             )
         if affected_positions:
@@ -3642,12 +3976,14 @@ class SuccessionCandidate(models.Model):
 
     @api.model
     def _mark_demoted_for_employees(self, employees):
-        """Transition active succession candidates for demoted employees to 'demoted'."""
+        """Transition active succession candidates for demoted employees to 'demoted' and archive them."""
         if not employees:
             return self.env['succession.candidate']
         demoted_emps = employees.sudo().filtered(lambda e: self._is_employee_demoted(e))
         if not demoted_emps:
             return self.env['succession.candidate']
+        if 'succession.candidate.invitation' in self.env:
+            self.env['succession.candidate.invitation'].sudo()._cancel_for_inactive_employees(demoted_emps)
         candidates = self.with_context(active_test=False).sudo().search([
             ('employee_id', 'in', demoted_emps.ids),
             ('state', 'in', self._STATUS_CHANGE_ELIGIBLE_STATES),
@@ -3656,16 +3992,18 @@ class SuccessionCandidate(models.Model):
             return candidates
         now = fields.Datetime.now()
         affected_positions = candidates.mapped('critical_position_id')
-        candidates.with_context(mail_notify_force_send=False, mail_post_autofollow=False).write({
+        candidates.with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write({
             'state': 'demoted',
+            'active': False,
             'demotion_detected_date': now,
         })
+        self._cleanup_exited_candidates(candidates, cancel_invitations=True)
         for cand in candidates:
             cand.with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(
                 body=_(
                     "<b>Employee Demoted</b><br/>"
                     "Employee <b>%s</b> has been demoted or flagged as ineligible for succession. "
-                    "Candidate status updated to <b>Employee Demoted</b> and removed from active pool count."
+                    "Candidate status updated to <b>Employee Demoted</b>, archived from active pipelines, and removed from active pool count."
                 ) % (cand.employee_id.name or 'Employee')
             )
         if affected_positions:
@@ -3680,12 +4018,35 @@ class SuccessionCandidate(models.Model):
 
     @api.model
     def _sync_talent_pool_status_changes(self):
-        """Detect and transition active candidates whose employees were resigned, demoted, or promoted."""
-        candidates = self.with_context(active_test=False).sudo().search([
+        """Detect and archive active candidates whose employees resigned, were demoted, or were promoted."""
+        Cand = self.with_context(active_test=False).sudo()
+
+        # 0. Archive any departed candidates still marked active (e.g. legacy resigned rows)
+        stale_active_departed = Cand.search([
+            ('state', 'in', self._DEPARTED_STATES),
+            ('active', '=', True),
+        ])
+        if stale_active_departed:
+            stale_positions = stale_active_departed.mapped('critical_position_id')
+            stale_active_departed.with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write({
+                'active': False,
+            })
+            self._cleanup_exited_candidates(stale_active_departed, cancel_invitations=True)
+            if stale_positions:
+                stale_positions.sudo()._compute_succession_stats()
+
+        # Also cancel open invitations for any resigned / inactive employees
+        if 'succession.candidate.invitation' in self.env:
+            self.env['succession.candidate.invitation'].sudo()._cancel_for_inactive_employees()
+
+        candidates = Cand.search([
             ('state', 'in', self._STATUS_CHANGE_ELIGIBLE_STATES),
         ])
         if not candidates:
             return True
+
+        # Ensure baseline snapshots exist before checking promotions
+        self._backfill_nomination_snapshots(candidates)
 
         # 1. Sync Resignations
         resigned_candidates = self._mark_resigned_for_employees(candidates.mapped('employee_id'))
@@ -3703,36 +4064,75 @@ class SuccessionCandidate(models.Model):
         if not remaining:
             return True
 
-        # 3. Sync Promotions / Placements into target Critical Position
+        # 3. Sync Promotions / Placements (both into Target Critical Position & into Other Roles)
         now = fields.Datetime.now()
+        affected_positions = self.env['succession.critical.position'].sudo()
         for cand in remaining:
-            if cand.employee_id and cand.critical_position_id and cand.critical_position_id.job_id:
-                # If employee's active job matches the target critical position's job
-                if cand.employee_id.job_id and cand.employee_id.job_id.id == cand.critical_position_id.job_id.id:
-                    cand.with_context(mail_notify_force_send=False, mail_post_autofollow=False).write({
-                        'state': 'placed',
-                        'deployment_date': now,
-                    })
-                    cand.with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(
-                        body=_(
-                            "<b>Promotion / Deployment Detected</b><br/>"
-                            "Employee <b>%s</b> has assumed the position of <b>%s</b>. "
-                            "Status updated to <b>Deployed / Promoted</b>."
-                        ) % (cand.employee_id.name or 'Employee', cand.critical_position_id.display_name)
-                    )
-                    if cand.critical_position_id:
-                        cand.critical_position_id.sudo()._compute_succession_stats()
+            outcome, target_job_id = cand._detect_promotion_outcome()
+            if not outcome:
+                continue
+            pos = cand.critical_position_id.sudo() if cand.critical_position_id else False
+            emp_name = cand.employee_id.name or 'Employee'
+            if outcome == 'placed':
+                cand.with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write({
+                    'state': 'placed',
+                    'active': False,
+                    'deployment_date': now,
+                    'promoted_to_job_id': target_job_id,
+                    'promotion_detected_date': now,
+                })
+                self._cleanup_exited_candidates(cand, cancel_invitations=True)
+                cand.with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(
+                    body=_(
+                        "<b>Promotion / Deployment Detected</b><br/>"
+                        "Employee <b>%s</b> has assumed the target position of <b>%s</b>. "
+                        "Status updated to <b>Deployed / Promoted</b> and archived from active pool."
+                    ) % (emp_name, pos.display_name if pos else 'Target Position')
+                )
+            elif outcome == 'promoted_other':
+                new_job_rec = self.env['hr.job'].sudo().browse(target_job_id) if target_job_id else False
+                new_job_name = new_job_rec.name if new_job_rec and new_job_rec.exists() else (cand.employee_id.job_id.name if cand.employee_id.job_id else 'Another Position')
+                cand.with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write({
+                    'state': 'promoted_other',
+                    'active': False,
+                    'promoted_to_job_id': target_job_id,
+                    'promotion_detected_date': now,
+                })
+                self._cleanup_exited_candidates(cand, cancel_invitations=True)
+                cand.with_context(mail_notify_force_send=False, mail_post_autofollow=False).message_post(
+                    body=_(
+                        "<b>Candidate Promoted to Another Position</b><br/>"
+                        "Employee <b>%s</b> has been promoted to <b>%s</b>. "
+                        "Candidate removed from the active pipeline for <b>%s</b> and archived under <b>Promoted (Other Role)</b>."
+                    ) % (emp_name, new_job_name, pos.display_name if pos else 'Target Position')
+                )
+            if pos:
+                affected_positions |= pos
+                pos._log_governance(
+                    'placed' if outcome == 'placed' else 'note',
+                    _("Candidate %s (%s): Active Pool Coverage %s, Successors Needed: %s") % (
+                        emp_name,
+                        'Deployed to Target Role' if outcome == 'placed' else 'Promoted to Other Role',
+                        pos.bench_strength,
+                        pos.bench_deficit,
+                    ),
+                )
+
+        if affected_positions:
+            affected_positions.sudo()._compute_succession_stats()
 
         return True
 
     def action_mark_demoted(self):
-        """Manually mark candidate as Demoted and exclude from active pool."""
+        """Manually mark candidate as Demoted, archive, and exclude from active pool."""
         now = fields.Datetime.now()
         for rec in self:
             rec.sudo().with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write({
                 'state': 'demoted',
+                'active': False,
                 'demotion_detected_date': now,
             })
+            rec.sudo()._cleanup_exited_candidates(cancel_invitations=True)
             if rec.critical_position_id:
                 rec.critical_position_id.sudo()._log_governance(
                     'note',
@@ -3748,13 +4148,15 @@ class SuccessionCandidate(models.Model):
         )
 
     def action_mark_resigned(self):
-        """Manually mark candidate as Resigned and exclude from active pool."""
+        """Manually mark candidate as Resigned, archive, and exclude from active pool."""
         now = fields.Datetime.now()
         for rec in self:
             rec.sudo().with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write({
                 'state': 'resigned',
+                'active': False,
                 'resignation_detected_date': now,
             })
+            rec.sudo()._cleanup_exited_candidates(cancel_invitations=True)
             if rec.critical_position_id:
                 rec.critical_position_id.sudo()._log_governance(
                     'note',
@@ -3771,7 +4173,18 @@ class SuccessionCandidate(models.Model):
 
     @api.model
     def _repair_resigned_candidates(self):
-        """Upgrade-safe sync: mark active candidates whose employees already resigned, demoted, or promoted."""
+        """Upgrade-safe sync: archive exited candidates and clear readiness on failed candidates."""
+        failed_with_readiness = self.with_context(active_test=False).sudo().search([
+            ('assessment_result', '=', 'fail'),
+            ('readiness_level_id', '!=', False),
+        ])
+        if failed_with_readiness:
+            affected_positions = failed_with_readiness.mapped('critical_position_id')
+            failed_with_readiness.with_context(force_write=True, mail_notify_force_send=False, mail_post_autofollow=False).write({
+                'readiness_level_id': False,
+            })
+            if affected_positions:
+                affected_positions.sudo()._compute_succession_stats()
         return self._sync_talent_pool_status_changes()
 
     @api.model
@@ -3812,6 +4225,24 @@ class SuccessionCandidate(models.Model):
         # Derive competency gaps directly from Succession Competency Evaluation (eval_line_ids)
         eval_lines_by_comp = {l.competency_id.id: l for l in self.eval_line_ids if l.competency_id}
 
+        # Resolve employee's latest rated submitted Competency Assessment once
+        latest_asm = False
+        if 'competency.assessment' in self.env:
+            asms = self.env['competency.assessment'].sudo().search([
+                ('employee_id', '=', employee.id),
+                ('state', 'in', ['submitted', 'approved', 'locked']),
+            ], order='id desc')
+            has_ratings = lambda a: any(
+                l.current_level or l.weighted_current_level or l.current_level_num
+                for l in a.line_ids
+            )
+            for atype in ('self', 'supervisor', 'team'):
+                latest_asm = next((a for a in asms if a.assessment_type == atype and has_ratings(a)), False)
+                if latest_asm:
+                    break
+            if not latest_asm:
+                latest_asm = next((a for a in asms if has_ratings(a)), asms[:1])
+
         for mapping_line in self.critical_position_id.sudo().required_role_mapping_line_ids:
             competency = mapping_line.competency_id
             required_score = float(mapping_line.required_proficiency or '3.0')
@@ -3821,16 +4252,12 @@ class SuccessionCandidate(models.Model):
             eval_line = eval_lines_by_comp.get(competency.id)
             if eval_line and (eval_line.score or eval_line.manager_score):
                 current_score = float(eval_line.score or eval_line.manager_score)
-            else:
-                # Check external competency.assessment as secondary fallback
-                asm = self.env['competency.assessment'].sudo().search([
-                    ('employee_id', '=', employee.id),
-                    ('state', 'in', ['approved', 'locked']),
-                ], order='id desc', limit=1) if 'competency.assessment' in self.env else False
-                if asm:
-                    asm_line = asm.line_ids.filtered(lambda l: l.competency_id.id == competency.id)
-                    if asm_line:
-                        current_score = asm_line[0].weighted_current_level or float(asm_line[0].current_level or '1.0')
+            elif latest_asm:
+                asm_line = latest_asm.line_ids.filtered(lambda l: l.competency_id.id == competency.id)
+                if asm_line:
+                    current_score = asm_line[0].weighted_current_level or float(
+                        asm_line[0].current_level_num or (asm_line[0].current_level if asm_line[0].current_level and str(asm_line[0].current_level).isdigit() else 0.0)
+                    )
 
             gap_val = current_score - required_score
             if gap_val > 0.0:

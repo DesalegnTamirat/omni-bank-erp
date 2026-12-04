@@ -26,7 +26,11 @@ class SuccessionCandidateInvitation(models.Model):
 
     @api.model
     def web_search_read(self, domain=None, specification=None, offset=0, limit=None, order=None, count_limit=None):
-        records = self.search_fetch(domain or [], (specification or {}).keys(), offset=offset, limit=limit, order=order)
+        if not self.env.context.get('skip_expire_check'):
+            self._check_and_expire_overdue()
+        records = self.with_context(skip_expire_check=True).search_fetch(
+            domain or [], (specification or {}).keys(), offset=offset, limit=limit, order=order
+        )
         values_records = records.sudo().web_read(specification or {})
         return self._format_web_search_read_results(domain or [], values_records, offset, limit, count_limit)
 
@@ -221,7 +225,12 @@ class SuccessionCandidateInvitation(models.Model):
     def action_accept(self):
         """Called by candidate (or HR) to accept the succession invitation."""
         today = fields.Date.today()
+        CandModel = self.env['succession.candidate'].sudo()
         for rec in self:
+            if CandModel._is_employee_resigned(rec.employee_id):
+                raise UserError(_(
+                    'This succession invitation is no longer valid because employee %s has resigned or is inactive.'
+                ) % (rec.employee_id.sudo().name or ''))
             if rec.state == 'expired' or (rec.deadline_date and rec.deadline_date < today):
                 if rec.state != 'expired':
                     rec.write({'state': 'expired'})
@@ -302,7 +311,12 @@ class SuccessionCandidateInvitation(models.Model):
         ):
             raise AccessError(_('Only PPDD or Succession Administrators can nominate candidates into the succession pipeline.'))
         created_candidates = self.env['succession.candidate']
+        CandModel = self.env['succession.candidate'].sudo()
         for rec in self:
+            if CandModel._is_employee_resigned(rec.employee_id):
+                raise UserError(_(
+                    'Cannot nominate %s because the employee has resigned or is inactive.'
+                ) % (rec.employee_id.sudo().name or ''))
             if rec.state != 'accepted':
                 raise UserError(_('Candidate %s must accept the succession invitation before nomination.') % rec.employee_id.name)
 
@@ -379,10 +393,10 @@ class SuccessionCandidateInvitation(models.Model):
         count = len(created_candidates)
         if count == 1:
             title = _('Candidate Successfully Nominated')
-            msg = _('Candidate %s was successfully nominated to the Succession Pipeline! Assessment scorecards and evaluation plan has been initialized.') % cand_names
+            msg = _('Successfully nominated 1 candidate into the Succession Pipeline! Assessment scorecards and evaluation plan has been initialized.')
         else:
             title = _('Candidates Successfully Nominated')
-            msg = _('Successfully nominated %d candidates (%s) to the Succession Pipeline! Assessment scorecards and evaluation plans have been initialized.') % (count, cand_names)
+            msg = _('Successfully nominated %d candidates into the Succession Pipeline! Assessment scorecards and evaluation plans have been initialized.') % count
 
         return {
             'type': 'ir.actions.client',
@@ -410,7 +424,7 @@ class SuccessionCandidateInvitation(models.Model):
             f"• Position: {pos_title}\n"
             f"• Directorate/Department: {dept_name}\n"
             f"• Response Deadline: {deadline_str}\n\n"
-            f"Please log in to review your Succession Opportunities under 'My Succession Invitations' "
+            f"Please log in to review your Succession Opportunities under 'Employees ➔ My Succession ➔ Invitations' "
             f"and confirm your acceptance before the deadline.\n\n"
             f"Best regards,\n"
             f"Bunna Bank Succession Planning Team"
@@ -538,6 +552,29 @@ class SuccessionCandidateInvitation(models.Model):
                     )
                 except Exception:
                     pass
+        self._cancel_for_inactive_employees()
+        return True
+
+    @api.model
+    def _cancel_for_inactive_employees(self, employees=None):
+        """Cancel pending ('invited', 'accepted') invitations for resigned or inactive employees."""
+        if 'succession.candidate' not in self.env:
+            return False
+        CandModel = self.env['succession.candidate'].sudo()
+        domain = [('state', 'in', ('invited', 'accepted'))]
+        if employees:
+            domain.append(('employee_id', 'in', employees.ids))
+        pending_invs = self.with_context(skip_expire_check=True).sudo().search(domain)
+        to_cancel = pending_invs.filtered(lambda i: CandModel._is_employee_resigned(i.employee_id))
+        if not to_cancel:
+            return False
+        acts = self.env['mail.activity'].sudo().search([
+            ('res_model', '=', 'succession.candidate.invitation'),
+            ('res_id', 'in', to_cancel.ids),
+        ])
+        if acts:
+            acts.unlink()
+        to_cancel.with_context(skip_expire_check=True).write({'state': 'cancelled'})
         return True
 
     @api.model
@@ -545,12 +582,6 @@ class SuccessionCandidateInvitation(models.Model):
         if not self.env.context.get('skip_expire_check'):
             self._check_and_expire_overdue()
         return super().search_fetch(*args, **kwargs)
-
-    @api.model
-    def web_search_read(self, *args, **kwargs):
-        if not self.env.context.get('skip_expire_check'):
-            self._check_and_expire_overdue()
-        return super().web_search_read(*args, **kwargs)
 
     @api.model
     def _cron_expire_pending_invitations(self):
@@ -690,9 +721,6 @@ class HrEmployee(models.Model):
 
     def write(self, vals):
         res = super().write(vals)
-        trigger_fields = {'resignation_status', 'active', 'departure_date', 'departure_reason_id'}
-        if trigger_fields.intersection(vals.keys()) and 'succession.candidate' in self.env:
-            self.env['succession.candidate']._mark_resigned_for_employees(self)
         if 'employee_id' in vals or 'state' in vals or 'active' in vals:
             self.env.registry.clear_cache()
         return res

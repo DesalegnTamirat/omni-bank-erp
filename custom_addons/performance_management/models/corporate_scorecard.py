@@ -333,11 +333,12 @@ class CorporateScorecard(models.Model):
             invalid_measures = []
             for line in rec.line_ids:
                 target_val = getattr(line, target_field, 0.0) or 0.0
-                if target_val <= 0.0:
-                    measure_name = line.measure_id.name if line.measure_id else 'KPI Measure'
+                measure_name = line.measure_id.name if line.measure_id else 'KPI Measure'
+                if target_val == 0.0:
                     invalid_measures.append(f"{measure_name} (Current {target_label}: {target_val})")
+                elif line.target_type == 'percent' and target_val < 0.0:
+                    invalid_measures.append(f"{measure_name} (Percentage target cannot be negative: {target_val}%)")
                 elif line.target_type == 'percent' and target_val > 100.0:
-                    measure_name = line.measure_id.name if line.measure_id else 'KPI Measure'
                     invalid_measures.append(f"{measure_name} (Percentage target cannot exceed 100%: {target_val}%)")
 
             if invalid_measures:

@@ -49,12 +49,21 @@ class PayrollCbsBulk(models.Model):
     total_credit = fields.Float(string='Total Credit', digits=(18, 2))
 
     status = fields.Selection([
-        ('SUBMITTED', 'Submitted'),
-        ('IN_PROGRESS', 'In Progress'),
+        ('SUBMITTED', 'Bulk Generated'),
+        ('GROUPED', 'Grouped'),
+        ('VALIDATED', 'Accounts Validated'),
+        ('ACCOUNTVALIDATED', 'Account Validated'),
+        ('VALIDATION_FAILED', 'Account Issue'),
+        ('ACCOUNTVALIDATIONFAILED', 'Account Validation Failed'),
+        ('UNBALANCED', 'Unbalanced'),
+        ('CBSTRANSFERRED', 'CBS Transferred'),
+        ('PROCESSING', 'Processing'),
+        ('IN_PROGRESS', 'Posting (In Progress)'),
         ('POSTED', 'Posted'),
+        ('PARTIAL', 'Partially Posted'),
         ('COMPLETED', 'Completed'),
         ('FAILED', 'Failed'),
-        ('PARTIAL', 'Partially Posted'),
+        ('TIMEOUT', 'Timed Out'),
     ], string='Status', default='SUBMITTED', required=True, index=True)
 
     posted_rows = fields.Integer(string='Posted Rows', default=0)
@@ -131,36 +140,24 @@ class PayrollCbsBulk(models.Model):
         }
 
     def action_bulk_generate(self, *args, **kwargs):
-        """Calls CBS POST /api/v2/payroll/auto-group with periodId.
+        """Calls CBS POST /api/v2/payroll/auto-group with the active OPEN periodId.
         Displays API response message in a sticky toast notification.
         """
-        # 1. Resolve period_id
-        period_id = None
-        for key in ('default_period_id', 'period_id', 'search_default_period_id'):
-            if self.env.context.get(key):
-                try:
-                    period_id = int(self.env.context[key])
-                    break
-                except (ValueError, TypeError):
-                    pass
+        # 1. Always resolve the active OPEN Payroll Period (never pass a closed period)
+        open_periods = self.env['hr.payroll.period'].search([('state', '=', 'open')], order='id desc')
+        if not open_periods:
+            raise UserError(_(
+                "No OPEN Payroll Period found.\n\n"
+                "Please open an active Payroll Period before generating CBS bulk codes."
+            ))
+        if len(open_periods) > 1:
+            raise UserError(_(
+                "Multiple OPEN Payroll Periods found (%s).\n\n"
+                "There must be exactly ONE active open Payroll Period to generate CBS bulk codes."
+            ) % ", ".join(open_periods.mapped('name')))
 
-        if not period_id and self:
-            periods = self.mapped('period_id')
-            if periods:
-                period_id = periods[0].id
-
-        if not period_id:
-            latest_any = self.search([], order='period_id desc', limit=1)
-            if latest_any and latest_any.period_id:
-                period_id = latest_any.period_id.id
-
-        if not period_id:
-            open_period = self.env['hr.payroll.period'].search([('state', '=', 'open')], order='id desc', limit=1)
-            if open_period:
-                period_id = open_period.id
-
-        if not period_id:
-            period_id = 13
+        period = open_periods[0]
+        period_id = int(period.id)
 
         # 2. Get CBS session & call auto-group API
         endpoint, token = self.env['bunna.payroll.journal.entry']._get_cbs_session()
@@ -194,29 +191,272 @@ class PayrollCbsBulk(models.Model):
         except Exception:
             pass
 
-        api_msg = ""
+        lines = []
         if isinstance(res_data, dict):
-            api_msg = res_data.get('message') or res_data.get('msg') or res_data.get('error') or res_data.get('description') or ""
-            if 'totalBulks' in res_data and 'requestsCreated' in res_data:
-                api_msg += f" (Total Bulks: {res_data['totalBulks']}, Requests Created: {res_data['requestsCreated']})"
-            elif 'totalBulks' in res_data:
-                api_msg += f" (Total Bulks: {res_data['totalBulks']})"
+            base_msg = res_data.get('message') or res_data.get('msg') or res_data.get('error') or res_data.get('description') or ""
+            if base_msg:
+                lines.append(str(base_msg).strip())
+            if 'totalBulks' in res_data:
+                lines.append(_("Total Bulks: %s") % f"{int(res_data['totalBulks'] or 0):,}")
+            if 'requestsCreated' in res_data:
+                lines.append(_("Requests Created: %s") % f"{int(res_data['requestsCreated'] or 0):,}")
+            if res_data.get('status'):
+                lines.append(_("CBS Status: %s") % str(res_data['status']).upper())
         elif isinstance(res_data, str) and res_data.strip():
-            api_msg = res_data.strip()
+            lines.append(res_data.strip())
         elif api_res.text:
-            api_msg = api_res.text[:300]
+            lines.append(api_res.text[:300])
 
-        is_success = api_res.status_code in (200, 201) and (
-            not isinstance(res_data, dict) or res_data.get('status') != 'error'
-        )
+        api_msg = "\n".join(lines)
+        status_val = str(res_data.get('status', '')).lower() if isinstance(res_data, dict) else ''
+        is_success = api_res.status_code in (200, 201, 202) and status_val not in ('error', 'failed')
 
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': _('CBS Auto-Group Response (Period %s)') % period_id,
+                'title': _('CBS Auto-Group Response (%s - ID %s)') % (period.name, period_id),
                 'message': api_msg or (_("Auto-group completed successfully.") if is_success else _("Auto-group returned HTTP %s") % api_res.status_code),
                 'type': 'success' if is_success else 'warning',
                 'sticky': True,
+            }
+        }
+
+    def _post_cbs_json(self, api_path, payload, action_label, allow_business_status=False):
+        """Shared helper to authenticate with CBS, POST a JSON payload, and parse/validate response."""
+        self.ensure_one()
+        endpoint, token = self.env['bunna.payroll.journal.entry']._get_cbs_session()
+        headers = {
+            'Authorization': f'Bearer {token}',
+            'Content-Type': 'application/json',
+        }
+        api_url = f"{endpoint}{api_path}"
+
+        try:
+            api_res = requests.post(api_url, headers=headers, json=payload, timeout=180)
+        except Exception as e:
+            raise UserError(_("Failed to call CBS %s API at %s:\n%s") % (action_label, api_url, str(e)))
+
+        res_data = {}
+        try:
+            if api_res.text:
+                res_data = api_res.json()
+        except Exception:
+            pass
+
+        lines = []
+        if isinstance(res_data, dict):
+            base_msg = (
+                res_data.get('message')
+                or res_data.get('msg')
+                or res_data.get('description')
+                or res_data.get('error')
+                or ""
+            )
+            if base_msg:
+                lines.append(str(base_msg).strip())
+            for key, label in (
+                ('postedRows', _('Posted Rows')),
+                ('validRows', _('Valid Rows')),
+                ('invalidRows', _('Invalid Rows')),
+                ('failedRows', _('Failed Rows')),
+                ('replacedRows', _('Replaced Rows')),
+                ('status', _('Status')),
+            ):
+                if key in res_data:
+                    val = res_data[key]
+                    val_str = f"{int(val):,}" if isinstance(val, (int, float)) and not isinstance(val, bool) else str(val)
+                    lines.append(f"{label}: {val_str}")
+        elif isinstance(res_data, str) and res_data.strip():
+            lines.append(res_data.strip())
+        elif api_res.text:
+            lines.append(api_res.text[:400])
+
+        api_msg = "\n".join(lines)
+        status_lower = str(res_data.get('status', '')).lower() if isinstance(res_data, dict) else ''
+        is_failed_http = api_res.status_code not in (200, 201, 202)
+        is_failed_status = (not allow_business_status) and status_lower in ('error', 'failed')
+
+        if is_failed_http or is_failed_status:
+            raise UserError(_("CBS %s failed (HTTP %s):\n%s") % (
+                action_label,
+                api_res.status_code,
+                api_msg or api_res.text or _("Unknown CBS error")
+            ))
+
+        return res_data, api_msg
+
+    def _call_bulk_cbs_api(self, api_path, action_label, allow_business_status=False):
+        """Shared helper to POST bulk_code, period, and groupCode to CBS."""
+        self.ensure_one()
+        if not self.bulk_code:
+            raise UserError(_("Bulk Code is required for %s.") % action_label)
+        if not self.period_id:
+            raise UserError(_("Payroll Period is required for %s.") % action_label)
+        if not self.group_code:
+            raise UserError(_("Group Code is required for %s.") % action_label)
+
+        payload = {
+            'bulk_code': str(self.bulk_code),
+            'period': int(self.period_id.id),
+            'groupCode': str(self.group_code),
+        }
+        return self._post_cbs_json(api_path, payload, action_label, allow_business_status=allow_business_status)
+
+    def action_validate_account(self):
+        """Calls CBS POST /api/v2/payroll/validate-transaction for this bulk batch."""
+        res_data, api_msg = self._call_bulk_cbs_api(
+            '/api/v2/payroll/validate-transaction',
+            _('Validate Account'),
+            allow_business_status=True,
+        )
+        now = fields.Datetime.now()
+        update_vals = {'last_synced_at': now}
+        if api_msg:
+            update_vals['remark'] = api_msg
+
+        has_failures = False
+        if isinstance(res_data, dict):
+            invalid_cnt = int(res_data.get('invalidRows') or res_data.get('failedRows') or 0)
+            if 'failedRows' in res_data or 'invalidRows' in res_data:
+                update_vals['failed_rows'] = invalid_cnt
+            has_failures = invalid_cnt > 0 or str(res_data.get('status') or '').upper() in ('VALIDATION_FAILED', 'INVALID', 'FAILED', 'ERROR')
+
+        update_vals['status'] = 'VALIDATION_FAILED' if has_failures else 'VALIDATED'
+        self.write(update_vals)
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('CBS Account Validation (%s)') % self.bulk_code,
+                'message': api_msg or _('Account validation completed for Bulk %s (Period %s, Group %s).') % (
+                    self.bulk_code, self.period_id.name, self.group_code
+                ),
+                'type': 'warning' if has_failures else 'success',
+                'sticky': True,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
+    def action_replace_account(self):
+        """Opens wizard to choose between Bulk Suspense Replace or Employee(s) Suspense Replace."""
+        self.ensure_one()
+        return {
+            'name': _('Replace Suspense Account (%s)') % (self.bulk_code or ''),
+            'type': 'ir.actions.act_window',
+            'res_model': 'payroll.cbs.replace.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                **self.env.context,
+                'default_bulk_id': self.id,
+            },
+        }
+
+    def _execute_suspense_replace_bulk(self):
+        """Calls CBS POST /api/v2/payroll/suspense-replace using bulk_code, period, and groupCode."""
+        res_data, api_msg = self._call_bulk_cbs_api('/api/v2/payroll/suspense-replace', _('Bulk Suspense Replace'))
+        now = fields.Datetime.now()
+        update_vals = {'last_synced_at': now}
+        if api_msg:
+            update_vals['remark'] = api_msg
+        self.write(update_vals)
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Bulk Suspense Replace (%s)') % (self.bulk_code or ''),
+                'message': api_msg or _('Suspense replace completed for Bulk %s (Period %s, Group %s).') % (
+                    self.bulk_code, self.period_id.name, self.group_code
+                ),
+                'type': 'success',
+                'sticky': True,
+                'next': {'type': 'ir.actions.act_window_close'},
+            }
+        }
+
+    def _execute_suspense_replace_employees(self, employee_ids):
+        """Calls CBS POST /api/v2/payroll/suspense-replace-employees with period and employeeIds."""
+        self.ensure_one()
+        if not self.period_id:
+            raise UserError(_("Payroll Period is required for Employee Suspense Replace."))
+        if not employee_ids:
+            raise UserError(_("At least one Employee ID is required."))
+
+        payload = {
+            'period': int(self.period_id.id),
+            'employeeIds': [str(eid) for eid in employee_ids],
+        }
+        res_data, api_msg = self._post_cbs_json(
+            '/api/v2/payroll/suspense-replace-employees',
+            payload,
+            _('Employee Suspense Replace'),
+        )
+        now = fields.Datetime.now()
+        update_vals = {'last_synced_at': now}
+        if api_msg:
+            update_vals['remark'] = api_msg
+        self.write(update_vals)
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Employee Suspense Replace (%s)') % self.period_id.name,
+                'message': api_msg or _('Suspense replace completed for %d employee(s): %s') % (
+                    len(employee_ids), ', '.join(employee_ids[:10])
+                ),
+                'type': 'success',
+                'sticky': True,
+                'next': {'type': 'ir.actions.act_window_close'},
+            }
+        }
+
+    def action_post_bulk(self):
+        """Calls CBS POST /api/v2/payroll/post-transaction for this bulk batch."""
+        res_data, api_msg = self._call_bulk_cbs_api(
+            '/api/v2/payroll/post-transaction',
+            _('Post Transaction'),
+            allow_business_status=True,
+        )
+        now = fields.Datetime.now()
+        update_vals = {
+            'posting_started_at': self.posting_started_at or now,
+            'last_synced_at': now,
+        }
+        if api_msg:
+            update_vals['remark'] = api_msg
+        remote_status = ''
+        failed_rows_val = 0
+        if isinstance(res_data, dict):
+            remote_status = str(res_data.get('status') or '').upper()
+            if remote_status in ('COMPLETED', 'POSTED', 'IN_PROGRESS', 'PROCESSING', 'PARTIAL', 'FAILED', 'TIMEOUT'):
+                update_vals['status'] = remote_status
+                if remote_status in ('COMPLETED', 'POSTED'):
+                    update_vals['completed_at'] = now
+            else:
+                update_vals['status'] = 'IN_PROGRESS'
+            if 'postedRows' in res_data:
+                update_vals['posted_rows'] = int(res_data.get('postedRows') or 0)
+            if 'failedRows' in res_data:
+                failed_rows_val = int(res_data.get('failedRows') or 0)
+                update_vals['failed_rows'] = failed_rows_val
+        else:
+            update_vals['status'] = 'IN_PROGRESS'
+
+        self.write(update_vals)
+        is_warning = remote_status in ('PARTIAL', 'FAILED', 'TIMEOUT', 'VALIDATION_FAILED', 'ACCOUNTVALIDATIONFAILED', 'UNBALANCED') or failed_rows_val > 0
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('CBS Post Transaction (%s)') % self.bulk_code,
+                'message': api_msg or _('Bulk %s (Period %s, Group %s) submitted to CBS Finacle successfully.') % (
+                    self.bulk_code, self.period_id.name, self.group_code
+                ),
+                'type': 'warning' if is_warning else 'success',
+                'sticky': True,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }

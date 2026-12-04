@@ -1,0 +1,15 @@
+/* ========================================================================= */
+/* PBMS Group Header Selection Checkboxes                                    */
+/* ========================================================================= */
+
+tr.o_group_header {
+    .o_pbms_group_selector {
+        cursor: pointer;
+        flex-shrink: 0;
+        width: 1.15rem;
+        height: 1.15rem;
+        vertical-align: middle;
+        accent-color: #541718;
+        margin-inline-end: 0.35rem;
+    }
+}

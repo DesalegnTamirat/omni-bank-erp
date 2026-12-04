@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+        <record id="view_resl_dashboard_search" model="ir.ui.view">
+            <field name="name">resl.dashboard.search</field>
+            <field name="model">resl.dashboard</field>
+            <field name="arch" type="xml">
+                <search string="RESL Dashboard">
+                    <field name="name"/>
+                    <field name="employee_id"/>
+                    <field name="district_id"/>
+                    <field name="operating_unit_id" string="Branch"/>
+                    <field name="date_from" string="From date"
+                           filter_domain="[('event_date', '&gt;=', self)]"/>
+                    <field name="date_to" string="To date"
+                           filter_domain="[('event_date', '&lt;=', self)]"/>
+                    <separator/>
+                    <filter name="f_ho" string="Head Office" domain="[('level', '=', 'head_office')]"/>
+                    <filter name="f_district" string="District" domain="[('level', '=', 'district')]"/>
+                    <filter name="f_branch" string="Branch" domain="[('level', '=', 'branch')]"/>
+                    <separator/>
+                    <filter name="f_ongoing" string="Ongoing" domain="[('stage', '=', 'ongoing')]"/>
+                    <filter name="f_disbursed" string="Disbursed" domain="[('stage', '=', 'disbursed')]"/>
+                    <filter name="f_rejected" string="Rejected" domain="[('stage', '=', 'rejected')]"/>
+                    <separator/>
+                    <filter name="f_today" string="Today"
+                            domain="[('event_date', '=', context_today().strftime('%Y-%m-%d'))]"/>
+                    <filter name="f_week" string="This Week"
+                            domain="[('event_date', '&gt;=', (context_today() - relativedelta(days=context_today().weekday())).strftime('%Y-%m-%d')),
+                                     ('event_date', '&lt;=', (context_today() + relativedelta(days=6 - context_today().weekday())).strftime('%Y-%m-%d'))]"/>
+                    <filter name="f_month" string="This Month"
+                            domain="[('event_date', '&gt;=', context_today().strftime('%Y-%m-01')),
+                                     ('event_date', '&lt;=', (context_today() + relativedelta(day=31)).strftime('%Y-%m-%d'))]"/>
+                    <filter name="f_year" string="This Year"
+                            domain="[('event_date', '&gt;=', context_today().strftime('%Y-01-01')),
+                                     ('event_date', '&lt;=', context_today().strftime('%Y-12-31'))]"/>
+                    <filter name="f_date" string="Date" date="event_date"/>
+                    <group>
+                        <filter name="g_level" string="Level" context="{'group_by': 'level'}"/>
+                        <filter name="g_district" string="District" context="{'group_by': 'district_id'}"/>
+                        <filter name="g_branch" string="Branch" context="{'group_by': 'operating_unit_id'}"/>
+                        <filter name="g_stage" string="Stage" context="{'group_by': 'stage'}"/>
+                        <filter name="g_progress" string="Progress" context="{'group_by': 'progress_status'}"/>
+                        <separator/>
+                        <filter name="g_day" string="Day" context="{'group_by': 'event_date:day'}"/>
+                        <filter name="g_week" string="Week" context="{'group_by': 'event_date:week'}"/>
+                        <filter name="g_month" string="Month" context="{'group_by': 'event_date:month'}"/>
+                        <filter name="g_year" string="Year" context="{'group_by': 'event_date:year'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+        <record id="view_resl_dashboard_pivot" model="ir.ui.view">
+            <field name="name">resl.dashboard.pivot</field>
+            <field name="model">resl.dashboard</field>
+            <field name="arch" type="xml">
+                <pivot string="RESL Dashboard" sample="1">
+                    <field name="level" type="row"/>
+                    <field name="ongoing_count" type="measure"/>
+                    <field name="requested_count" type="measure"/>
+                    <field name="accepted_count" type="measure"/>
+                    <field name="submitted_count" type="measure"/>
+                    <field name="approved_count" type="measure"/>
+                    <field name="disbursed_count" type="measure"/>
+                    <field name="disbursed_amount" type="measure"/>
+                    <field name="rejected_count" type="measure"/>
+                </pivot>
+            </field>
+        </record>
+
+        <record id="view_resl_dashboard_graph" model="ir.ui.view">
+            <field name="name">resl.dashboard.graph</field>
+            <field name="model">resl.dashboard</field>
+            <field name="arch" type="xml">
+                <graph string="RESL Dashboard" type="bar" sample="1">
+                    <field name="event_date" interval="month"/>
+                    <field name="stage"/>
+                    <field name="amount" type="measure"/>
+                </graph>
+            </field>
+        </record>
+
+        <record id="view_resl_dashboard_list" model="ir.ui.view">
+            <field name="name">resl.dashboard.list</field>
+            <field name="model">resl.dashboard</field>
+            <field name="arch" type="xml">
+                <list string="RESL Dashboard" create="0" edit="0" delete="0">
+                    <field name="name"/>
+                    <field name="employee_id"/>
+                    <field name="level"/>
+                    <field name="district_id"/>
+                    <field name="operating_unit_id" string="Branch"/>
+                    <field name="progress_status"/>
+                    <field name="request_date"/>
+                    <field name="disbursement_date"/>
+                    <field name="currency_id" column_invisible="1"/>
+                    <field name="amount" sum="Total"/>
+                    <field name="disbursed_amount" sum="Disbursed"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="action_resl_dashboard" model="ir.actions.act_window">
+            <field name="name">Dashboard</field>
+            <field name="res_model">resl.dashboard</field>
+            <field name="view_mode">pivot,graph,list</field>
+            <field name="search_view_id" ref="view_resl_dashboard_search"/>
+            <field name="context">{'search_default_f_year': 1}</field>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">No loan requests yet</p>
+                <p>Ongoing requests and disbursed amounts by level, district, branch and period.</p>
+            </field>
+        </record>
+
+        <record id="action_resl_dashboard_client" model="ir.actions.client">
+            <field name="name">Dashboard</field>
+            <field name="tag">resl_dashboard</field>
+        </record>
+
+        <!-- No "Dashboard" menu entry: opening the RESL app itself shows the
+             dashboard (see action_resl_open_app in resl_menu.xml) for the
+             people who may see it - members of group_resl_dashboard (the people
+             selected in HO Setup, kept in line automatically) and the Odoo
+             administrator. Everybody else lands on Loans as before. -->
+
+        <!-- The people selected in HO Setup and the Odoo administrator see
+             every request. Nobody else has access to this model at all. -->
+        <record id="rule_resl_dashboard_all" model="ir.rule">
+            <field name="name">RESL Dashboard: HO Setup people and administrator see all</field>
+            <field name="model_id" ref="model_resl_dashboard"/>
+            <field name="groups" eval="[(6, 0, [
+                ref('resl.group_resl_dashboard'),
+                ref('base.group_system'),
+            ])]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+    </data>
+</odoo>

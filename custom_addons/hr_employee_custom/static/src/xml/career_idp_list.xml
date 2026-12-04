@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="hr_employee_custom.CareerIdpListView" t-inherit="web.ListView" t-inherit-mode="primary">
+        <xpath expr="//t[@t-component='props.Renderer']" position="replace">
+            <div class="d-flex flex-column flex-grow-1 min-w-0 h-100 overflow-hidden">
+                <t t-if="permissions.isPPDDorAdmin">
+                    <div class="o_career_idp_top_filters d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 bg-view border-bottom flex-shrink-0"
+                         role="group"
+                         aria-label="Career IDP Filters">
+                        <div class="d-flex flex-wrap align-items-center gap-1">
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isIdpFilterActive('all') ? 'btn-primary' : 'btn-outline-secondary'"
+                                    t-on-click="() => this.selectIdpFilter('all')">
+                                All IDPs
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isIdpFilterActive('idp_draft') ? 'btn-secondary text-white' : 'btn-outline-secondary'"
+                                    t-on-click="() => this.selectIdpFilter('idp_draft')">
+                                Draft
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isIdpFilterActive('idp_submitted') ? 'btn-warning text-dark fw-bold' : 'btn-outline-warning text-dark'"
+                                    t-on-click="() => this.selectIdpFilter('idp_submitted')">
+                                <i class="fa fa-clock-o me-1"/>Submitted
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isIdpFilterActive('idp_ppdd_review') ? 'btn-info text-white fw-bold' : 'btn-outline-info text-dark'"
+                                    t-on-click="() => this.selectIdpFilter('idp_ppdd_review')">
+                                <i class="fa fa-hourglass-half me-1"/>Pending Approval
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isIdpFilterActive('idp_active') ? 'btn-primary text-white' : 'btn-outline-primary'"
+                                    t-on-click="() => this.selectIdpFilter('idp_active')">
+                                <i class="fa fa-play me-1"/>Active / In Progress
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isIdpFilterActive('idp_extension') ? 'btn-danger text-white' : 'btn-outline-danger'"
+                                    t-on-click="() => this.selectIdpFilter('idp_extension')">
+                                <i class="fa fa-exclamation-triangle me-1"/>Extension Requested
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap"
+                                    t-att-class="isIdpFilterActive('idp_completed') ? 'btn-success text-white' : 'btn-outline-success'"
+                                    t-on-click="() => this.selectIdpFilter('idp_completed')">
+                                <i class="fa fa-check-circle me-1"/>Completed
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm text-nowrap btn-outline-danger fw-semibold ms-1"
+                                    title="View active employees who do not have an Individual Development Plan"
+                                    t-on-click="onViewEmployeesWithoutIdp">
+                                <i class="fa fa-users me-1"/>Employees Without IDP
+                            </button>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+                            <select class="form-select form-select-sm"
+                                    style="width: auto;"
+                                    t-model="dateState.preset"
+                                    t-on-change="onPresetDateChange">
+                                <option value="all">📅 All Dates</option>
+                                <option value="today">Today</option>
+                                <option value="this_week">This Week</option>
+                                <option value="this_month">This Month</option>
+                                <option value="this_quarter">This Quarter</option>
+                                <option value="this_year">This Year</option>
+                                <option value="custom">Custom Range...</option>
+                            </select>
+                            <t t-if="dateState.isCustom">
+                                <div class="d-flex align-items-center gap-1 bg-light p-1 rounded border">
+                                    <input type="date"
+                                           class="form-control form-control-sm"
+                                           style="width: 130px;"
+                                           t-model="dateState.dateFrom"/>
+                                    <span class="text-muted small">to</span>
+                                    <input type="date"
+                                           class="form-control form-control-sm"
+                                           style="width: 130px;"
+                                           t-model="dateState.dateTo"/>
+                                    <button type="button"
+                                            class="btn btn-sm btn-primary py-0 px-2"
+                                            t-on-click="applyCustomDateFilter">
+                                        Apply
+                                    </button>
+                                </div>
+                            </t>
+                            <t t-if="dateState.hasActiveDate">
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-danger"
+                                        title="Reset Date Filter"
+                                        t-on-click="clearDateFilter">
+                                    <i class="fa fa-times me-1"/>Reset Date
+                                </button>
+                            </t>
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-success text-nowrap fw-semibold shadow-sm"
+                                    title="Export filtered IDPs to formatted Bunna Bank Excel spreadsheet"
+                                    t-on-click="onExportExcel">
+                                <i class="fa fa-file-excel-o me-1 text-success"/>Export to Excel
+                            </button>
+                        </div>
+                    </div>
+                </t>
+                <div class="flex-grow-1 overflow-hidden" style="min-height: 0;">
+                    <t t-component="props.Renderer" t-if="model.isReady"
+                        list="model.root"
+                        activeActions="activeActions"
+                        archInfo="archInfo"
+                        allowSelectors="props.allowSelectors"
+                        editable="editable"
+                        onOpenFormView="onOpenFormView"
+                        hasOpenFormViewButton="hasOpenFormViewButton"
+                        openRecord.bind="openRecord"
+                        noContentHelp="props.info.noContentHelp"
+                        onAdd.bind="createRecord"
+                        optionalActiveFields="optionalActiveFields"
+                        readonly="props.readonly"
+                    />
+                </div>
+            </div>
+        </xpath>
+    </t>
+
+    <t t-name="hr_employee_custom.EmployeesWithoutIdpListView" t-inherit="web.ListView" t-inherit-mode="primary">
+        <xpath expr="//t[@t-component='props.Renderer']" position="replace">
+            <div class="d-flex flex-column flex-grow-1 min-w-0 h-100 overflow-hidden">
+                <div class="o_career_idp_top_filters d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 bg-view border-bottom flex-shrink-0"
+                     role="group"
+                     aria-label="Career IDP Filters">
+                    <div class="d-flex flex-wrap align-items-center gap-1">
+                        <button type="button"
+                                class="btn btn-sm text-nowrap btn-outline-secondary"
+                                t-on-click="() => this.openIdpFilter('all')">
+                            All IDPs
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm text-nowrap btn-outline-secondary"
+                                t-on-click="() => this.openIdpFilter('idp_draft')">
+                            Draft
+                        </button>
+                                              <button type="button"
+                                class="btn btn-sm text-nowrap btn-outline-warning text-dark"
+                                t-on-click="() => this.openIdpFilter('idp_submitted')">
+                            <i class="fa fa-clock-o me-1"/>Submitted
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm text-nowrap btn-outline-info text-dark"
+                                t-on-click="() => this.openIdpFilter('idp_ppdd_review')">
+                            <i class="fa fa-hourglass-half me-1"/>Pending Approval
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm text-nowrap btn-outline-primary"
+                                t-on-click="() => this.openIdpFilter('idp_active')">
+                            <i class="fa fa-play me-1"/>Active / In Progress
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm text-nowrap btn-outline-danger"
+                                t-on-click="() => this.openIdpFilter('idp_extension')">
+                            <i class="fa fa-exclamation-triangle me-1"/>Extension Requested
+                        </button>
+                             <button type="button"
+                                class="btn btn-sm text-nowrap btn-outline-success"
+                                t-on-click="() => this.openIdpFilter('idp_completed')">
+                            <i class="fa fa-check-circle me-1"/>Completed
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm text-nowrap btn-danger text-white fw-bold ms-1"
+                                title="Currently viewing active employees without a Development Plan">
+                            <i class="fa fa-users me-1"/>Employees Without IDP
+                        </button>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-success text-nowrap fw-semibold shadow-sm"
+                                title="Export filtered employees without IDP to formatted Bunna Bank Excel spreadsheet"
+                                t-on-click="onExportExcel">
+                            <i class="fa fa-file-excel-o me-1 text-success"/>Export to Excel
+                        </button>
+                    </div>
+                </div>
+                <div class="flex-grow-1 overflow-hidden" style="min-height: 0;">
+                    <t t-component="props.Renderer" t-if="model.isReady"
+                        list="model.root"
+                        activeActions="activeActions"
+                        archInfo="archInfo"
+                        allowSelectors="props.allowSelectors"
+                        editable="editable"
+                        onOpenFormView="onOpenFormView"
+                        hasOpenFormViewButton="hasOpenFormViewButton"
+                        openRecord.bind="openRecord"
+                        noContentHelp="props.info.noContentHelp"
+                        onAdd.bind="createRecord"
+                        optionalActiveFields="optionalActiveFields"
+                        readonly="props.readonly"
+                    />
+                </div>
+            </div>
+        </xpath>
+    </t>
+</templates>

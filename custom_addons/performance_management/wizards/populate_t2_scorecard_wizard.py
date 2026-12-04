@@ -245,6 +245,30 @@ class PopulateT2ScorecardWizard(models.TransientModel):
 
             line_commands = [(0, 0, {'measure_id': mid}) for mid in measure_ids]
 
+            # Resolve manager_id based on the operating unit type:
+            #
+            # Branch / Sub-Branch / Service Center:
+            #   The branch manager's supervisor is the PARENT UNIT's manager
+            #   (e.g. the District or Area Office manager above this branch).
+            #   Resolution order:
+            #     1. op_unit.parent_unit.manager_id  (parent OU's manager — most authoritative)
+            #     2. emp.planning_parent_id           (synced from parent OU on employee write)
+            #     3. emp.parent_id                    (Odoo HR hierarchy fallback)
+            #
+            # All other unit types (Head Office, Regional, District, Area, Other):
+            #   Use the standard HR hierarchy: coach_id → parent_id
+            if op_unit and op_unit.work_unit_type in branch_types:
+                mgr_id = (
+                    (op_unit.parent_unit.manager_id.id if op_unit.parent_unit and op_unit.parent_unit.manager_id else False)
+                    or (emp.sudo().planning_parent_id.id if hasattr(emp.sudo(), 'planning_parent_id') and emp.sudo().planning_parent_id else False)
+                    or (emp.parent_id.id if emp.parent_id else False)
+                )
+            else:
+                mgr_id = (
+                    (emp.coach_id.id if emp.coach_id else False)
+                    or (emp.parent_id.id if emp.parent_id else False)
+                )
+
             vals_list.append({
                 'employee_id': emp.id,
                 'planning_name': planning_name,
@@ -254,10 +278,11 @@ class PopulateT2ScorecardWizard(models.TransientModel):
                 'end_date': fyl.date_end,
                 'company_id': emp.company_id.id if emp.company_id else False,
                 'operating_unit_id': op_unit.id if op_unit else False,
-                'manager_id': emp.coach_id.id if emp.coach_id else (emp.parent_id.id if emp.parent_id else False),
+                'manager_id': mgr_id,
                 'job_id': emp.job_id.id if emp.job_id else False,
                 'line_ids': line_commands,
             })
+
 
         if not vals_list:
             raise UserError('No new Tier 2 Scorecards were created — they may already exist or are locked.')

@@ -214,6 +214,33 @@ class SupervisorEvaluationController(http.Controller):
                 headers=[('Content-Type', 'text/html;charset=utf-8')]
             )
 
+        if getattr(req, 'is_supervisor_evaluated', False):
+            ref_str = req.name or _('Transfer Request')
+            return request.make_response(
+                f"""<!DOCTYPE html>
+                <html>
+                <head>
+                    <title>Recommendation Already Submitted</title>
+                    <style>
+                        body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f8f9fa; }}
+                        .card {{ background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); max-width: 520px; text-align: center; }}
+                        h2 {{ color: #541718; margin-top: 0; margin-bottom: 12px; }}
+                        p {{ color: #555; font-size: 15px; line-height: 1.6; margin-bottom: 24px; }}
+                        .btn {{ display: inline-block; padding: 10px 22px; background: #541718; color: white; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px; }}
+                        .btn:hover {{ background: #3d1011; }}
+                    </style>
+                </head>
+                <body>
+                    <div class="card">
+                        <h2>Recommendation Already Submitted</h2>
+                        <p>Supervisor recommendation marks for <b>{ref_str}</b> have already been submitted ({req.supervisor_recommendation_score:.2f}%).</p>
+                        <a href="/web" class="btn">Return to Odoo</a>
+                    </div>
+                </body>
+                </html>""",
+                headers=[('Content-Type', 'text/html;charset=utf-8')]
+            )
+
         sup = emp.coach_id or emp.parent_id
         wiz_vals = {
             'transfer_request_id': req.id,
@@ -224,7 +251,7 @@ class SupervisorEvaluationController(http.Controller):
             'current_department': req.department_id.name if req.department_id else '',
             'service_in_current_position': req.service_years_current_position or 0.0,
             'service_in_current_location': req.service_years_current_location or 0.0,
-            'service_in_company': req.company_experience_years or 0.0,
+            'service_in_company': getattr(req, 'company_experience_years', False) or req.total_experience_years or 0.0,
             'total_experience': req.total_experience_years or 0.0,
             'pms_score': req.pms_score or 0.0,
             'requested_operating_unit': req.requested_operating_unit_id.name if req.requested_operating_unit_id else '',

@@ -33,7 +33,7 @@
             <field name="arch" type="xml">
                 <form>
                     <header>
-                        <button name="action_submit" string="Submit for PPDD Approval"
+                        <button name="action_submit" string="Submit"
                                 type="object" class="oe_highlight"
                                 invisible="state != 'draft'"/>
                         <button name="action_activate" string="Approve &amp; Activate Plan"
@@ -48,15 +48,15 @@
                         <button name="action_complete" string="Mark Completed"
                                 type="object" class="oe_highlight btn-success"
                                 invisible="state not in ('active', 'extended')"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_line_manager"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
                         <button name="action_open_early_completion_wizard" string="Complete Ahead of Schedule"
                                 type="object" class="btn-primary"
                                 invisible="state not in ('active', 'extended')"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_line_manager"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
                         <button name="action_open_extension_wizard" string="Extend Plan Duration"
                                 type="object" class="btn-warning"
                                 invisible="state not in ('active', 'extended')"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_line_manager"/>
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
                         <button name="action_approve_extension" string="Approve Extension"
                                 type="object" class="btn-success"
                                 invisible="state != 'extension_pending'"
@@ -64,10 +64,6 @@
                         <button name="action_reject_extension" string="Reject Extension"
                                 type="object" class="btn-danger"
                                 invisible="state != 'extension_pending'"
-                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager"/>
-                        <button name="action_cancel" string="Cancel"
-                                type="object"
-                                invisible="state in ('completed', 'completed_ahead', 'cancelled')"
                                 groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager"/>
                         <field name="state" widget="statusbar"
                                 statusbar_visible="draft,submitted,active,extended,completed"/>
@@ -288,15 +284,47 @@
                     <field name="candidate_id"/>
                     <field name="critical_position_id"/>
                     <field name="department_id"/>
-                    <filter string="In Progress" name="active_plans" domain="[('state', 'in', ('active', 'extended'))]"/>
-                    <filter string="Completed" name="completed" domain="[('state', 'in', ('completed', 'completed_ahead'))]"/>
-                    <filter string="Draft" name="draft" domain="[('state', '=', 'draft')]"/>
+                    <field name="evaluating_manager_id"/>
+
+                    <!-- All Development Plan Statuses -->
+                    <filter string="Draft" name="status_draft" domain="[('state', '=', 'draft')]"/>
+                    <filter string="Submitted for Review" name="status_submitted" domain="[('state', '=', 'submitted')]"/>
+                    <filter string="In Progress" name="status_active" domain="[('state', '=', 'active')]"/>
+                    <filter string="Extended" name="status_extended" domain="[('state', '=', 'extended')]"/>
+                    <filter string="Extension Pending" name="status_extension_pending" domain="[('state', '=', 'extension_pending')]"/>
+                    <filter string="Completed" name="status_completed" domain="[('state', '=', 'completed')]"/>
+                    <filter string="Completed Ahead of Schedule" name="status_completed_ahead" domain="[('state', '=', 'completed_ahead')]"/>
+                    <filter string="Cancelled" name="status_cancelled" domain="[('state', '=', 'cancelled')]"/>
+                    <separator/>
+                    <filter string="All Ongoing (In Progress &amp; Extended)" name="active_plans" domain="[('state', 'in', ('active', 'extended', 'extension_pending'))]"/>
+                    <filter string="All Completed" name="completed" domain="[('state', 'in', ('completed', 'completed_ahead'))]"/>
                     <separator/>
                     <filter string="Archived" name="inactive" domain="[('active', '=', False)]"/>
+
+                    <!-- Date Range Filtering (Native Odoo Date Picker Popups) -->
+                    <separator/>
+                    <filter name="filter_start_date" string="Plan Start Date" date="start_date"/>
+                    <filter name="filter_end_date" string="Plan End Date" date="end_date"/>
+                    <filter name="filter_completion_date" string="Actual Completion Date" date="actual_completion_date"/>
+                    <filter name="filter_create_date" string="Created On" date="create_date"/>
+
+                    <!-- Quick Date Range Filters: Start Date -->
+                    <separator/>
+                    <filter string="Start: This Week" name="start_this_week"
+                            domain="[('start_date', '&gt;=', (context_today() - datetime.timedelta(days=context_today().weekday())).strftime('%Y-%m-%d')), ('start_date', '&lt;=', (context_today() + datetime.timedelta(days=6-context_today().weekday())).strftime('%Y-%m-%d'))]"/>
+                    <filter string="Start: This Month" name="start_this_month"
+                            domain="[('start_date', '&gt;=', context_today().strftime('%Y-%m-01')), ('start_date', '&lt;=', (context_today().replace(day=1) + relativedelta(months=1, days=-1)).strftime('%Y-%m-%d'))]"/>
+                    <filter string="Start: This Year" name="start_this_year"
+                            domain="[('start_date', '&gt;=', context_today().strftime('%Y-01-01')), ('start_date', '&lt;=', context_today().strftime('%Y-12-31'))]"/>
+
                     <group name="group_by">
                         <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
                         <filter string="Critical Position" name="group_pos" context="{'group_by': 'critical_position_id'}"/>
                         <filter string="Department" name="group_dept" context="{'group_by': 'department_id'}"/>
+                        <filter string="Assigned Mentor" name="group_mentor" context="{'group_by': 'evaluating_manager_id'}"/>
+                        <filter string="Target Readiness Level" name="group_readiness" context="{'group_by': 'target_readiness_level_id'}"/>
+                        <filter string="Start Month" name="group_start_month" context="{'group_by': 'start_date:month'}"/>
+                        <filter string="End Month" name="group_end_month" context="{'group_by': 'end_date:month'}"/>
                     </group>
                 </search>
             </field>

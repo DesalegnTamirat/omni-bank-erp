@@ -48,4 +48,45 @@
             </form>
         </field>
     </record>
+
+    <record id="view_hr_settlement_bulk_edit_wizard_form" model="ir.ui.view">
+        <field name="name">hr.settlement.bulk.edit.wizard.form</field>
+        <field name="model">hr.settlement.bulk.edit.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Edit Settlement Lines">
+                <sheet>
+                    <field name="settlement_id" invisible="1"/>
+                    <field name="settlement_state" invisible="1"/>
+
+                    <div class="alert alert-warning mb-3" role="alert">
+                        <h6 class="alert-heading mb-1"><i class="fa fa-shield me-1"/> Mandatory Audit Protection</h6>
+                        <small>Adjust amounts, taxability, or notes below (manually added items can also be marked for removal), and enter a mandatory justification. All changes are permanently recorded in the audit trail.</small>
+                    </div>
+
+                    <field name="line_ids" nolabel="1">
+                        <list editable="bottom" create="0" delete="0" default_order="sequence asc" decoration-danger="mark_delete" decoration-muted="mark_delete">
+                            <field name="sequence" column_invisible="1"/>
+                            <field name="settlement_line_id" column_invisible="1"/>
+                            <field name="is_manually_added" column_invisible="1"/>
+                            <field name="item_name" string="Description" readonly="not is_manually_added or mark_delete"/>
+                            <field name="line_type" string="Type" readonly="not is_manually_added or mark_delete"/>
+                            <field name="is_taxable" string="Taxable?" widget="boolean" readonly="mark_delete"/>
+                            <field name="current_amount" string="Current (ETB)" readonly="1"/>
+                            <field name="new_amount" string="New Amount (ETB)" readonly="mark_delete"/>
+                            <field name="notes" string="Notes" readonly="mark_delete"/>
+                            <field name="mark_delete" string="Remove" widget="boolean" invisible="not is_manually_added"/>
+                        </list>
+                    </field>
+
+                    <group string="Audit Justification" class="mt-3">
+                        <field name="justification" placeholder="Enter a comprehensive, mandatory business justification for these adjustments (minimum 5 characters)..." nolabel="1" required="1"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_apply_bulk_edit" string="Apply Changes &amp; Log Audit" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
 </odoo>

@@ -227,7 +227,8 @@ class JobPositionException(models.Model):
             if rec.start_date and rec.end_date and rec.end_date < rec.start_date:
                 raise ValidationError(_("End Date (%s) cannot be earlier than Start Date (%s).") % (rec.end_date, rec.start_date))
 
-    def unlink(self):
+    def _check_archive_or_unlink_guards(self):
+        """Verify delete/archive permissions and ensure no open attendance session is active."""
         if not (self.env.user.has_group('custom_hr_attendance.group_hr_attendance_job_position_user') or
                 self.env.user.has_group('hr_attendance.group_hr_attendance_user') or
                 self.env.user.has_group('hr_attendance.group_hr_attendance_manager') or
@@ -238,8 +239,27 @@ class JobPositionException(models.Model):
                 is_direct_mgr = bool(rec.employee_id and rec.employee_id.parent_id and rec.employee_id.parent_id.user_id and rec.employee_id.parent_id.user_id.id == self.env.uid)
                 is_attendance_mgr = bool(rec.employee_id and rec.employee_id.attendance_manager_id and rec.employee_id.attendance_manager_id.id == self.env.uid)
                 if not (is_creator or is_direct_mgr or is_attendance_mgr):
-                    raise UserError(_("Only Job Position Officers, Attendance Administrators, or the creating manager can delete Job Position Exceptions."))
-        return super(JobPositionException, self.with_context(skip_date_check=True)).unlink()
+                    raise UserError(_("Only Job Position Officers, Attendance Administrators, or the creating manager can delete or archive Job Position Exceptions."))
+        for rec in self:
+            if rec.active and rec.status == 'active' and rec.employee_id and not self.env.context.get('bypass_checkin_guard'):
+                open_att = self.env['hr.attendance'].sudo().search([
+                    ('employee_id', '=', rec.employee_id.id),
+                    ('check_out', '=', False)
+                ], limit=1)
+                if open_att:
+                    raise ValidationError(_(
+                        "Cannot delete or archive Job Position Exception for '%s' while they have an active open attendance session."
+                    ) % rec.employee_id.name)
+
+    def action_archive(self):
+        self._check_archive_or_unlink_guards()
+        return super(JobPositionException, self.with_context(skip_date_check=True)).action_archive()
+
+    def unlink(self):
+        """Soft delete: archive instead of permanently removing from DB."""
+        self._check_archive_or_unlink_guards()
+        self.with_context(skip_date_check=True).write({'active': False})
+        return True
 
     def _send_notification_to_employee(self, record, body_html):
         """ Sends direct chat notification in Discuss and posts to record chatter """

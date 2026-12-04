@@ -28,6 +28,7 @@
         <field name="report_file">hr_employee_custom.report_acting_termination</field>
         <field name="binding_model_id" ref="model_supplementary_role"/>
         <field name="binding_type">report</field>
+        <field name="paperformat_id" ref="paperformat_employee_experience_letter"/>
     </record>
 	<record id="action_transfer_letter" model="ir.actions.report">
         <field name="name">Employee Transfer</field>

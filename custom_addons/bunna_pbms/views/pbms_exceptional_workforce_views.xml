@@ -124,8 +124,6 @@
                 <field name="job_grade_id" optional="show"/>
                 <field name="headcount" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Headcount"/>
                 <field name="employment_type"/>
-                <field name="workforce_document" filename="workforce_document_filename" widget="binary" string="Attach Document" readonly="state not in ('draft', 'returned')" options="{'accepted_file_extensions': '.pdf,.doc,.docx'}"/>
-                <field name="workforce_document_filename" column_invisible="1"/>
                 <field name="sourcing_type" optional="show"
                        groups="bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager,base.group_system"/>
                 <field name="recruitment_request_reference" optional="hide"/>
@@ -282,7 +280,6 @@
                 <sheet>
                     <!-- Client-side permission evaluation flags -->
                     <field name="is_people_solutions_request" invisible="1"/>
-                    <field name="eligible_job_ids" invisible="1"/>
                     <field name="can_district_edit" invisible="1"/>
                     <field name="can_district_submit" invisible="1"/>
                     <field name="can_people_solutions_edit" invisible="1"/>
@@ -329,7 +326,7 @@
                             <field name="company_id" invisible="1"/>
                         </group>
                         <group string="Position &amp; Requirement Details">
-                            <field name="job_id" domain="[('id', 'in', eligible_job_ids)]" options="{'no_create': True, 'no_open': True}" readonly="not can_edit"/>
+                            <field name="job_id" domain="[('active', '=', True)]" options="{'no_create': True, 'no_open': True}" readonly="not can_edit"/>
                             <field name="job_grade_id" readonly="not can_edit" force_save="1"/>
                             <field name="headcount" readonly="not can_edit"/>
                             <field name="employment_type" readonly="not can_edit"/>
@@ -351,9 +348,7 @@
                                string="Justification"
                                readonly="not can_edit"
                                placeholder="detail justification ..."/>
-                        <field name="supporting_doc_ids" widget="many2many_binary" readonly="not can_edit" options="{'accepted_file_extensions': '.pdf,.doc,.docx'}"/>
-                        <field name="workforce_document" filename="workforce_document_filename" widget="binary" string="Attach Document" readonly="not can_edit" options="{'accepted_file_extensions': '.pdf,.doc,.docx'}"/>
-                        <field name="workforce_document_filename" invisible="1"/>
+                        <field name="supporting_doc_ids" widget="many2many_binary" readonly="not can_edit" options="{'accepted_file_extensions': '.pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff'}"/>
                     </group>
 
                     <notebook class="o_pbms_notebook">

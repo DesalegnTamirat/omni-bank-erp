@@ -18,6 +18,15 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,scheduled,active,evaluating,completed"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_interruptions"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-exclamation-circle"
+                                invisible="interrupted_count == 0">
+                            <field name="interrupted_count" widget="statinfo" string="Interrupted"/>
+                        </button>
+                    </div>
                     <field name="invitation_dispatched" invisible="1"/>
                     <field name="evaluations_finalized" invisible="1"/>
                     <div class="oe_title">
@@ -46,7 +55,7 @@
                     <notebook>
                         <page string="Candidate Exam Attempts">
                             <field name="attempt_ids" readonly="state != 'draft'">
-                                <list editable="bottom" decoration-danger="state == 'disqualified'" decoration-success="is_passed and state == 'completed'" decoration-warning="state == 'in_progress'">
+                                <list editable="bottom" decoration-danger="state == 'disqualified'" decoration-success="is_passed and state == 'completed'" decoration-warning="state in ('in_progress', 'interrupted')">
                                     <field name="is_external" column_invisible="1"/>
                                     <field name="candidate_code" readonly="1"/>
                                     <field name="candidate_name" readonly="1"/>
@@ -57,6 +66,7 @@
                                     <field name="total_score" readonly="not is_external"/>
                                     <field name="score_percentage" readonly="not is_external"/>
                                     <field name="is_passed" readonly="1"/>
+                                    <field name="is_interrupted" optional="show" widget="badge"/>
                                     <field name="state" widget="badge" readonly="1"/>
                                     <button name="action_open_exam_portal" string="Open Exam" type="object" icon="fa-external-link" class="btn-link" invisible="is_external"/>
                                 </list>
@@ -115,11 +125,35 @@
             <form string="Candidate Exam Attempt">
                 <header>
                     <button name="action_open_exam_portal" string="Open Exam Sitting" type="object" class="btn-primary"/>
+                    <button name="action_resume_interrupted_exam"
+                            string="Authorize Resumption (Continue Exam)"
+                            type="object"
+                            class="btn-success"
+                            invisible="state != 'interrupted'"
+                            confirm="Are you sure you want to resume this interrupted examination? The employee's remaining time will be restored and they can continue from their last saved answer."
+                            groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,hr.group_hr_user,hr.group_hr_manager"/>
+                    <button name="action_grant_new_attempt"
+                            string="Grant New Attempt (Fresh Start)"
+                            type="object"
+                            class="btn-outline-primary"
+                            invisible="state not in ['interrupted', 'disqualified', 'completed']"
+                            confirm="This will grant the candidate a fresh, clean examination attempt with full time duration. Proceed?"
+                            groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,hr.group_hr_user,hr.group_hr_manager"/>
                     <button name="action_recalculate_scores" string="Recalculate Scores" type="object" class="btn-outline-primary" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator"/>
                     <button name="action_send_invitation_email" string="Resend Invitation Email" type="object" invisible="state == 'completed'" class="btn-secondary" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator"/>
-                    <field name="state" widget="statusbar" statusbar_visible="assigned,invited,in_progress,completed,disqualified"/>
+                    <field name="state" widget="statusbar" statusbar_visible="assigned,invited,in_progress,interrupted,completed,disqualified"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_interruption_logs"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-bolt"
+                                invisible="interruption_count == 0">
+                            <field name="interruption_count" widget="statinfo" string="Interruptions"/>
+                        </button>
+                    </div>
+                    <field name="is_interrupted" invisible="1"/>
                     <div class="oe_title">
                         <label for="name" string="Attempt Reference"/>
                         <h3><field name="name" readonly="1"/></h3>
@@ -147,10 +181,14 @@
                         <group>
                             <field name="start_datetime"/>
                             <field name="submit_datetime"/>
+                            <field name="stored_remaining_seconds" string="Saved Remaining Time (Seconds)"/>
+                            <field name="last_heartbeat_datetime"/>
                         </group>
                         <group>
                             <field name="duration_used_seconds"/>
                             <field name="token_expiry"/>
+                            <field name="attempt_number"/>
+                            <field name="parent_attempt_id" invisible="not parent_attempt_id"/>
                         </group>
                     </group>
                     <group string="Anti-Cheating Violations &amp; Proctoring Logs" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator">
@@ -202,6 +240,22 @@
                                 </list>
                             </field>
                         </page>
+                        <!-- 3. Interruption Records: Visible to HR and Assessment Officers & Managers -->
+                        <page string="Interruption Records" name="interruptions" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,hr.group_hr_user,hr.group_hr_manager">
+                            <field name="interruption_ids" readonly="1">
+                                <list decoration-warning="state == 'detected'" decoration-success="state in ['approved_resume', 'approved_new_attempt']" decoration-danger="state == 'rejected'">
+                                    <field name="name"/>
+                                    <field name="interruption_datetime"/>
+                                    <field name="interruption_type" widget="badge"/>
+                                    <field name="detection_source"/>
+                                    <field name="remaining_time_display"/>
+                                    <field name="answered_questions_count"/>
+                                    <field name="total_questions_count"/>
+                                    <field name="state" widget="badge"/>
+                                    <field name="hr_decision_reason"/>
+                                </list>
+                            </field>
+                        </page>
                     </notebook>
                 </sheet>
                 <chatter/>
@@ -214,7 +268,7 @@
         <field name="name">exam.candidate.attempt.list</field>
         <field name="model">exam.candidate.attempt</field>
         <field name="arch" type="xml">
-            <list string="Candidate Exam Sittings" decoration-danger="state == 'disqualified'" decoration-success="is_passed">
+            <list string="Candidate Exam Sittings" decoration-danger="state == 'disqualified'" decoration-warning="state == 'interrupted'" decoration-success="is_passed">
                 <field name="name"/>
                 <field name="candidate_code"/>
                 <field name="candidate_name"/>

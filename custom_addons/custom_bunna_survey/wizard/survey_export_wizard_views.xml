@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_bunna_survey_export_wizard" model="ir.ui.view">
+        <field name="name">bunna.survey.export.wizard.form</field>
+        <field name="model">bunna.survey.export.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Export Responses">
+                <group>
+                    <field name="user_input_ids" widget="many2many_tags" invisible="not user_input_ids"/>
+                    <group invisible="user_input_ids">
+                        <field name="survey_ids" widget="many2many_tags"/>
+                        <field name="state"/>
+                        <field name="date_from"/>
+                        <field name="date_to"/>
+                    </group>
+                    <field name="file_format"/>
+                </group>
+                <div class="text-muted" invisible="user_input_ids">
+                    Leave surveys empty to export all open surveys. Closed surveys are never exported.
+                </div>
+                <footer>
+                    <button name="action_export" type="object" string="Export" class="btn-primary"/>
+                    <button string="Cancel" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_bunna_survey_export_wizard" model="ir.actions.act_window">
+        <field name="name">Export Responses</field>
+        <field name="res_model">bunna.survey.export.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <!-- "Export" in the Action menu of the response list, honouring the current selection -->
+    <record id="action_bunna_export_selected" model="ir.actions.act_window">
+        <field name="name">Export Selected Responses</field>
+        <field name="res_model">bunna.survey.export.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="binding_model_id" ref="survey.model_survey_user_input"/>
+        <field name="binding_view_types">list</field>
+    </record>
+</odoo>

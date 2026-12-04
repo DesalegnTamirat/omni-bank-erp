@@ -46,7 +46,7 @@
                      invisible="agr_role != 'requester' or agr_todo or status != 'draft'">
                     <i class="fa fa-info-circle me-2"/>
                     Use <strong>Find Guarantor</strong> to select your guarantor. The guarantor must
-                    <strong>accept</strong> and agree the agreement first; you will be notified, then agree it as the borrower.
+                    <strong>accept</strong> (which also records the agreement) first; you will be notified, then agree it as the borrower.
                 </div>
                 <div class="alert alert-warning d-flex align-items-center justify-content-between my-2" role="alert"
                      invisible="agr_role != 'requester' or not agr_todo or not agr_can_open">
@@ -56,16 +56,6 @@
                         <strong>Agree and continue</strong>, then submit to the manager.
                     </div>
                     <button name="action_open_agreement" type="object" string="Agreement (Borrower)"
-                            class="btn btn-warning btn-sm fw-bold" icon="fa-pencil-square-o"/>
-                </div>
-                <div class="alert alert-warning d-flex align-items-center justify-content-between my-2" role="alert"
-                     invisible="agr_role != 'guarantor' or not agr_todo">
-                    <div>
-                        <i class="fa fa-pencil-square-o me-2" style="font-size:1.2rem;"/>
-                        <strong>Next step:</strong> you accepted this guarantee. Open the agreement and press
-                        <strong>Agree and continue</strong> as the guarantor. The requestor is then notified.
-                    </div>
-                    <button name="action_open_agreement" type="object" string="Agreement (Guarantor)"
                             class="btn btn-warning btn-sm fw-bold" icon="fa-pencil-square-o"/>
                 </div>
             </xpath>
@@ -91,18 +81,24 @@
                     string="Agreement (Borrower)" icon="fa-pencil-square-o" class="btn-primary"
                     groups="base.group_user"
                     invisible="agr_role != 'requester' or not agr_todo or not agr_can_open"/>
-                <button name="action_open_agreement" type="object"
-                    string="Agreement (Guarantor)" icon="fa-pencil-square-o" class="btn-primary"
+                <!-- Guarantor: shows the agreement only (same colour as Print
+                     Agreement), whether it is already agreed or not. Accepting and
+                     agreeing is done with "Accept and Agree" on the guarantor line. -->
+                <button name="action_open_agreement_readonly" type="object"
+                    string="Agreement (Guarantor)" icon="fa-file-text-o" class="btn-secondary"
                     groups="base.group_user"
-                    invisible="agr_role != 'guarantor' or not agr_todo"/>
-                <button name="action_open_agreement" type="object"
-                    string="Agreement (Approver)" icon="fa-pencil-square-o" class="btn-primary"
+                    invisible="agr_role != 'guarantor' or not agr_can_open"/>
+                <!-- Approver: shows the agreement only (same colour as Print
+                     Agreement), whether it is already approved or not. Approving
+                     is done with the "Approve and Agree" button of the form. -->
+                <button name="action_open_agreement_readonly" type="object"
+                    string="Agreement (Approver)" icon="fa-file-text-o" class="btn-secondary"
                     groups="base.group_user"
-                    invisible="agr_role != 'approver' or not agr_todo"/>
+                    invisible="agr_role != 'approver' or not agr_can_open"/>
                 <button name="action_open_agreement" type="object"
                     string="Agreement" icon="fa-file-text-o" class="btn-secondary"
                     groups="base.group_user"
-                    invisible="not agr_can_open or agr_todo"/>
+                    invisible="not agr_can_open or agr_todo or agr_role in ('approver', 'guarantor')"/>
             </xpath>
         </field>
     </record>

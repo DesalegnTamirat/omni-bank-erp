@@ -1,8 +1,19 @@
 # -*- coding: utf-8 -*-
 from odoo import api, fields, models, _
+from odoo.exceptions import AccessError
 
 class ResCompany(models.Model):
     _inherit = 'res.company'
+
+    _CERTIFICATE_CONFIG_FIELDS = frozenset({
+        'signatory_employee_id',
+        'signatory_job_id',
+        'certificate_signatory_name',
+        'certificate_signatory_title',
+        'certificate_signature',
+        'certificate_stamp',
+        'certificate_signing_mode',
+    })
 
     signatory_employee_id = fields.Many2one(
         'hr.employee',
@@ -103,3 +114,20 @@ class ResCompany(models.Model):
     def _onchange_signatory_job_id(self):
         if self.signatory_job_id:
             self.certificate_signatory_title = self.signatory_job_id.name
+
+    def write(self, vals):
+        # Guard res.company writes so Resignation HR Managers can update Certificate
+        # Settings without gaining write permission on unrelated ERP company fields.
+        if (
+            vals
+            and not self.env.su
+            and not self.env.user.has_group('base.group_erp_manager')
+            and not self.env.user.has_group('base.group_system')
+            and self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
+        ):
+            disallowed = set(vals) - self._CERTIFICATE_CONFIG_FIELDS
+            if disallowed:
+                raise AccessError(_(
+                    "Resignation HR Managers may only modify Certificate Settings fields (blocked: %s)."
+                ) % ', '.join(sorted(disallowed)))
+        return super().write(vals)

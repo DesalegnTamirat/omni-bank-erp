@@ -108,6 +108,49 @@ else:
             <field name="appears_on_payslip" eval="True"/>
         </record>
 
+        <!-- 2b. Special Car Allowance -->
+
+        <record id="rule_bunna_special_car" model="hr.salary.rule">
+            <field name="name">Special Car Allowance</field>
+            <field name="code">SPECIAL_CAR</field>
+            <field name="category_id" ref="bunna_hr_payroll.ALW"/>
+            <field name="sequence" eval="4"/>
+            <field name="condition_select">none</field>
+            <field name="amount_select">code</field>
+            <field name="amount_python_compute"><![CDATA[# 1. POSITION RULE PRIORITY
+emp_pos = (contract.job_id if 'job_id' in contract._fields else False) or (employee.job_id if 'job_id' in employee._fields else False)
+pos_tab_val = 0.0
+if emp_pos and rule and rule.position_rules:
+    matching = rule.position_rules.filtered(lambda r: r.position == emp_pos)
+    if matching:
+        pos_tab_val = matching[0].value or 0.0
+
+# 2. GRADE RULE PRIORITY
+emp_grade = (
+    (contract.grade_id if 'grade_id' in contract._fields and contract.grade_id else False)
+    or (contract.job_grade if 'job_grade' in contract._fields and contract.job_grade else False)
+    or (employee.grade_id if 'grade_id' in employee._fields and employee.grade_id else False)
+    or (employee.job_grade if 'job_grade' in employee._fields and employee.job_grade else False)
+)
+grade_tab_val = 0.0
+if emp_grade and rule and rule.grade_rules:
+    emp_code = (
+        (emp_grade.grade_code if 'grade_code' in emp_grade._fields and emp_grade.grade_code else '')
+        or (emp_grade.code if 'code' in emp_grade._fields and emp_grade.code else '')
+        or (emp_grade.grade_name if 'grade_name' in emp_grade._fields and emp_grade.grade_name else '')
+        or (emp_grade.name if 'name' in emp_grade._fields and emp_grade.name else '')
+    ).strip().upper()
+    matching = rule.grade_rules.filtered(lambda r: r.grade2 == emp_grade or (r.grade2 and emp_code and ((r.grade2.grade_code or r.grade2.code or '').strip().upper() == emp_code)))
+    if matching:
+        grade_tab_val = matching[0].value or matching[0].base_salary or 0.0
+
+# 3. FALLBACK
+result = pos_tab_val if pos_tab_val > 0 else (grade_tab_val if grade_tab_val > 0 else (rule.value or 0.0))]]></field>
+            <field name="register_id" ref="bunna_hr_payroll.contrib_register_special_car"/>
+            <field name="account_debit" ref="bunna_hr_payroll.account_payroll_0155020170"/>
+            <field name="appears_on_payslip" eval="True"/>
+        </record>
+
         <!-- 3. Fuel Allowance -->
 
         <record id="rule_bunna_fuel" model="hr.salary.rule">
@@ -190,9 +233,16 @@ elif grade_val > 0:
 else:
     fuel_result = fuel_calc
 
+special_car_val = 0.0
+try:
+    special_car_val = float(SPECIAL_CAR)
+except Exception:
+    special_car_val = 0.0
+
 has_special_car = bool(
-    contract.special_car_allowance and contract.special_car_allowance > 0
-    if 'special_car_allowance' in contract._fields else False
+    special_car_val > 0
+    or (contract.special_car_allowance and contract.special_car_allowance > 0
+        if 'special_car_allowance' in contract._fields else False)
 )
 
 result = 0.0 if has_special_car else fuel_result]]></field>
@@ -390,19 +440,21 @@ except Exception:
 if all_lines is False or all_lines is None:
     all_lines = employee.env['hr.payroll.adjustment.line'].search([('employee_id', '=', employee.id), ('active', '=', True), ('adjustment_id.active', '=', True)]) if 'hr.payroll.adjustment.line' in employee.env else False
 p_id = payslip.period_id if hasattr(payslip, 'period_id') and payslip.period_id else False
-cia_lines = [l for l in (all_lines or []) if (l.code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or (l.adjustment_id and l.adjustment_id.code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY')) or (l.ciamount and l.ciamount > 0))]
-if p_id and cia_lines:
-    matched = [l for l in cia_lines if (l.adjustment_id.period_id and l.adjustment_id.period_id == p_id) or (p_id.name and p_id.name.lower() in (l.adjustment_id.name or '').lower())]
-    if matched:
-        cia_lines = matched
-    else:
-        unassigned = [l for l in cia_lines if not l.adjustment_id.period_id or l.adjustment_id.period_id == p_id]
-        if unassigned:
-            latest_id = max(l.adjustment_id.id for l in unassigned if l.adjustment_id)
-            cia_lines = [l for l in unassigned if l.adjustment_id and l.adjustment_id.id == latest_id]
-        else:
-            cia_lines = []
-result = sum(l.ciamount for l in cia_lines if l.ciamount) if cia_lines else (contract.cash_indemnity if 'cash_indemnity' in contract._fields and contract.cash_indemnity else 0.0)]]></field>
+cia_lines = []
+for l in (all_lines or []):
+    l_code = (l.code or '').strip().upper()
+    a_code = (l.adjustment_id.code or '').strip().upper() if l.adjustment_id else ''
+    r_code = (l.adjustment_id.salary_rule_id.code or '').strip().upper() if (l.adjustment_id and l.adjustment_id.salary_rule_id) else ''
+    a_name = (l.adjustment_id.name or '').upper() if l.adjustment_id else ''
+    if l_code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or a_code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or r_code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in a_name or (l.ciamount and l.ciamount > 0):
+        if p_id and any(fp and fp == p_id for fp in (
+            getattr(l.adjustment_id, 'payroll_period_id', False),
+            getattr(l.adjustment_id, 'period_id', False),
+            getattr(l, 'payroll_period_id', False),
+            getattr(l, 'period_id', False),
+        )):
+            cia_lines.append(l)
+result = sum(l.ciamount for l in cia_lines if l.ciamount) if cia_lines else 0.0]]></field>
             <field name="account_debit" ref="bunna_hr_payroll.account_payroll_0155010080"/>
             <field name="appears_on_payslip" eval="True"/>
         </record>
@@ -443,6 +495,7 @@ if emp_grade and rule and rule.grade_rules:
 
 result = pos_tab_val if pos_tab_val > 0 else (grade_tab_val if grade_tab_val > 0 else (rule.value or 0.0))]]></field>
             <field name="register_id" ref="bunna_hr_payroll.contrib_register_mobile"/>
+            <field name="account_debit" ref="bunna_hr_payroll.account_payroll_0155020030"/>
             <field name="appears_on_payslip" eval="True"/>
         </record>
 
@@ -481,6 +534,7 @@ if emp_grade and rule and rule.grade_rules:
         grade_tab_val = matching[0].value or matching[0].base_salary or 0.0
 
 result = pos_tab_val if pos_tab_val > 0 else (grade_tab_val if grade_tab_val > 0 else (rule.value or 0.0))]]></field>
+            <field name="account_debit" ref="bunna_hr_payroll.account_payroll_0155010050"/>
             <field name="appears_on_payslip" eval="True"/>
         </record>
 
@@ -520,8 +574,92 @@ if emp_grade and rule and rule.grade_rules:
 
 result = pos_tab_val if pos_tab_val > 0 else (grade_tab_val if grade_tab_val > 0 else (rule.value or 0.0))]]></field>
             <field name="register_id" ref="bunna_hr_payroll.contrib_register_disturb"/>
+            <field name="account_debit" ref="bunna_hr_payroll.account_payroll_0155020050"/>
             <field name="appears_on_payslip" eval="True"/>
         </record>
+
+        <!-- 9b. Wrapping Allowance -->
+
+        <record id="rule_bunna_wrapping" model="hr.salary.rule">
+            <field name="name">Wrapping Allowance</field>
+            <field name="code">WRAPPING</field>
+            <field name="category_id" ref="bunna_hr_payroll.ALW"/>
+            <field name="sequence" eval="14"/>
+            <field name="condition_select">none</field>
+            <field name="amount_select">code</field>
+            <field name="amount_python_compute"><![CDATA[# 1. POSITION RULE PRIORITY
+emp_pos = (contract.job_id if 'job_id' in contract._fields else False) or (employee.job_id if 'job_id' in employee._fields else False)
+pos_tab_val = 0.0
+if emp_pos and rule and rule.position_rules:
+    matching = rule.position_rules.filtered(lambda r: r.position == emp_pos)
+    if matching:
+        pos_tab_val = matching[0].value or 0.0
+
+# 2. GRADE RULE PRIORITY
+emp_grade = (
+    (contract.grade_id if 'grade_id' in contract._fields and contract.grade_id else False)
+    or (contract.job_grade if 'job_grade' in contract._fields and contract.job_grade else False)
+    or (employee.grade_id if 'grade_id' in employee._fields and employee.grade_id else False)
+    or (employee.job_grade if 'job_grade' in employee._fields and employee.job_grade else False)
+)
+grade_tab_val = 0.0
+if emp_grade and rule and rule.grade_rules:
+    emp_code = (
+        (emp_grade.grade_code if 'grade_code' in emp_grade._fields and emp_grade.grade_code else '')
+        or (emp_grade.code if 'code' in emp_grade._fields and emp_grade.code else '')
+        or (emp_grade.grade_name if 'grade_name' in emp_grade._fields and emp_grade.grade_name else '')
+        or (emp_grade.name if 'name' in emp_grade._fields and emp_grade.name else '')
+    ).strip().upper()
+    matching = rule.grade_rules.filtered(lambda r: r.grade2 == emp_grade or (r.grade2 and emp_code and ((r.grade2.grade_code or r.grade2.code or '').strip().upper() == emp_code)))
+    if matching:
+        grade_tab_val = matching[0].value or matching[0].base_salary or 0.0
+
+result = pos_tab_val if pos_tab_val > 0 else (grade_tab_val if grade_tab_val > 0 else (rule.value or 0.0))]]></field>
+            <field name="register_id" ref="bunna_hr_payroll.contrib_register_wrapping"/>
+            <field name="appears_on_payslip" eval="True"/>
+        </record>
+
+        <!-- 9c. No Accident Allowance -->
+
+        <record id="rule_bunna_no_accident" model="hr.salary.rule">
+            <field name="name">No Accident Allowance</field>
+            <field name="code">NO_ACCIDENT</field>
+            <field name="category_id" ref="bunna_hr_payroll.ALW"/>
+            <field name="sequence" eval="15"/>
+            <field name="condition_select">none</field>
+            <field name="amount_select">code</field>
+            <field name="amount_python_compute"><![CDATA[# 1. POSITION RULE PRIORITY
+emp_pos = (contract.job_id if 'job_id' in contract._fields else False) or (employee.job_id if 'job_id' in employee._fields else False)
+pos_tab_val = 0.0
+if emp_pos and rule and rule.position_rules:
+    matching = rule.position_rules.filtered(lambda r: r.position == emp_pos)
+    if matching:
+        pos_tab_val = matching[0].value or 0.0
+
+# 2. GRADE RULE PRIORITY
+emp_grade = (
+    (contract.grade_id if 'grade_id' in contract._fields and contract.grade_id else False)
+    or (contract.job_grade if 'job_grade' in contract._fields and contract.job_grade else False)
+    or (employee.grade_id if 'grade_id' in employee._fields and employee.grade_id else False)
+    or (employee.job_grade if 'job_grade' in employee._fields and employee.job_grade else False)
+)
+grade_tab_val = 0.0
+if emp_grade and rule and rule.grade_rules:
+    emp_code = (
+        (emp_grade.grade_code if 'grade_code' in emp_grade._fields and emp_grade.grade_code else '')
+        or (emp_grade.code if 'code' in emp_grade._fields and emp_grade.code else '')
+        or (emp_grade.grade_name if 'grade_name' in emp_grade._fields and emp_grade.grade_name else '')
+        or (emp_grade.name if 'name' in emp_grade._fields and emp_grade.name else '')
+    ).strip().upper()
+    matching = rule.grade_rules.filtered(lambda r: r.grade2 == emp_grade or (r.grade2 and emp_code and ((r.grade2.grade_code or r.grade2.code or '').strip().upper() == emp_code)))
+    if matching:
+        grade_tab_val = matching[0].value or matching[0].base_salary or 0.0
+
+result = pos_tab_val if pos_tab_val > 0 else (grade_tab_val if grade_tab_val > 0 else (rule.value or 0.0))]]></field>
+            <field name="register_id" ref="bunna_hr_payroll.contrib_register_no_accident"/>
+            <field name="appears_on_payslip" eval="True"/>
+        </record>
+        <function model="hr.salary.rule" name="_ensure_allowance_accounts"/>
 
         <!-- 10. Pension Contribution Fund (11%) -->
 
@@ -532,7 +670,7 @@ result = pos_tab_val if pos_tab_val > 0 else (grade_tab_val if grade_tab_val > 0
             <field name="sequence" eval="15"/>
             <field name="condition_select">none</field>
             <field name="amount_select">code</field>
-            <field name="amount_python_compute">result = (contract.salary or contract.wage) * 0.11</field>
+            <field name="amount_python_compute">result = 0 if contract.state == "probation" else ((contract.salary or contract.wage) * 0.11)</field>
             <field name="register_id" ref="bunna_hr_payroll.contrib_register_pension_bnk"/>
             <field name="account_debit" ref="bunna_hr_payroll.account_payroll_0155010150"/>
             <field name="account_credit" ref="bunna_hr_payroll.account_payroll_0127020260"/>
@@ -576,19 +714,30 @@ if all_lines is False or all_lines is None:
     ]) if 'hr.payroll.adjustment.line' in employee.env else False
 
 p_id = payslip.period_id if hasattr(payslip, 'period_id') and payslip.period_id else False
-cia_lines = [l for l in (all_lines or []) if (l.code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or (l.adjustment_id and l.adjustment_id.code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY')) or (l.ciamount and l.ciamount > 0))]
-ciab_lines = [l for l in (all_lines or []) if (l.code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or (l.adjustment_id and (l.adjustment_id.code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in (l.adjustment_id.name or '').upper())) or (l.ciamount and l.ciamount > 0)) and l.amount > 0]
+cia_lines = []
+ciab_lines = []
+for l in (all_lines or []):
+    l_code = (l.code or '').strip().upper()
+    a_code = (l.adjustment_id.code or '').strip().upper() if l.adjustment_id else ''
+    r_code = (l.adjustment_id.salary_rule_id.code or '').strip().upper() if (l.adjustment_id and l.adjustment_id.salary_rule_id) else ''
+    a_name = (l.adjustment_id.name or '').upper() if l.adjustment_id else ''
+    in_period = bool(p_id) and any(fp and fp == p_id for fp in (
+        getattr(l.adjustment_id, 'payroll_period_id', False),
+        getattr(l.adjustment_id, 'period_id', False),
+        getattr(l, 'payroll_period_id', False),
+        getattr(l, 'period_id', False),
+    ))
+    if not in_period:
+        continue
+    is_cia = l_code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or a_code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or r_code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in a_name or (l.ciamount and l.ciamount > 0)
+    is_ciab = is_cia or l_code == 'CIAB' or a_code == 'CIAB' or r_code == 'CIAB' or 'CIAB' in a_name
+    if is_cia:
+        cia_lines.append(l)
+    if is_ciab and l.amount > 0:
+        ciab_lines.append(l)
 
-if p_id:
-    matched_cia = [l for l in cia_lines if ((getattr(l.adjustment_id, 'payroll_period_id', False) and l.adjustment_id.payroll_period_id == p_id) or (l.adjustment_id.period_id and l.adjustment_id.period_id == p_id)) or (p_id.name and p_id.name.lower() in (l.adjustment_id.name or '').lower())]
-    if matched_cia:
-        cia_lines = matched_cia
-    matched_ciab = [l for l in ciab_lines if ((getattr(l.adjustment_id, 'payroll_period_id', False) and l.adjustment_id.payroll_period_id == p_id) or (l.adjustment_id.period_id and l.adjustment_id.period_id == p_id)) or (p_id.name and p_id.name.lower() in (l.adjustment_id.name or '').lower())]
-    if matched_ciab:
-        ciab_lines = matched_ciab
-
-cia_amt = sum(l.ciamount for l in cia_lines if l.ciamount) if cia_lines else (contract.cash_indemnity if 'cash_indemnity' in contract._fields and contract.cash_indemnity else 0.0)
-adj_amt = sum(l.amount for l in ciab_lines) if ciab_lines else (contract.cash_indemnity_bank if 'cash_indemnity_bank' in contract._fields and contract.cash_indemnity_bank else 0.0)
+cia_amt = sum(l.ciamount for l in cia_lines if l.ciamount) if cia_lines else 0.0
+adj_amt = sum(l.amount for l in ciab_lines) if ciab_lines else 0.0
 
 result = round(categories.BASIC + categories.ALW - cia_amt + adj_amt, 2)]]></field>
             <field name="register_id" ref="bunna_hr_payroll.contrib_register_gross"/>
@@ -610,24 +759,34 @@ if not ou and employee.department_id:
 
 ou_exempt_rate = 0.0
 if ou:
+    raw_ex = 0.0
     try:
-        ou_exempt_rate = (ou.tax_exempt or 0.0) / 100.0
+        raw_ex = float(ou.tax_exempt or 0.0)
     except Exception:
-        ou_exempt_rate = 0.0
-    if ou_exempt_rate == 0.0:
+        raw_ex = 0.0
+    if raw_ex == 0.0:
         try:
             contract.env.cr.execute("SELECT tax_exempt FROM operating_unit WHERE id = %s", (ou.id,))
             row = contract.env.cr.fetchone()
             if row and row[0]:
-                ou_exempt_rate = float(row[0]) / 100.0
+                raw_ex = float(row[0])
         except Exception:
             pass
+    ou_exempt_rate = raw_ex if raw_ex &lt;= 1.0 else (raw_ex / 100.0)
 
 hardship_exempt = categories.BASIC * ou_exempt_rate
 
+special_car_val = 0.0
+try:
+    special_car_val = float(SPECIAL_CAR)
+except Exception:
+    special_car_val = 0.0
+if special_car_val == 0:
+    special_car_val = float(contract.special_car_allowance or 0.0)
+
 # Fuel Exemption (statutory 600 max)
 fuel_exempt = 0.0
-if (contract.special_car_allowance or 0) == 0 and (contract.fuel_exempted_1 or 0) != 1:
+if special_car_val == 0 and (contract.fuel_exempted_1 or 0) != 1:
     f_val = 0.0
     try:
         f_val = float(FUEL)
@@ -637,7 +796,7 @@ if (contract.special_car_allowance or 0) == 0 and (contract.fuel_exempted_1 or 0
 
 # Transportation Exemption (statutory 2200 max)
 trans_exempt = 0.0
-if (contract.special_car_allowance or 0) == 0:
+if special_car_val == 0:
     t_val = 0.0
     try:
         t_val = float(TRANSPORT)
@@ -667,19 +826,30 @@ if all_lines is False or all_lines is None:
     all_lines = employee.env['hr.payroll.adjustment.line'].search([('employee_id', '=', employee.id), ('active', '=', True), ('adjustment_id.active', '=', True)]) if 'hr.payroll.adjustment.line' in employee.env else False
 
 p_id = payslip.period_id if hasattr(payslip, 'period_id') and payslip.period_id else False
-cia_lines = [l for l in (all_lines or []) if (l.code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or (l.adjustment_id and l.adjustment_id.code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY')) or (l.ciamount and l.ciamount > 0))]
-ciab_lines = [l for l in (all_lines or []) if (l.code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or (l.adjustment_id and (l.adjustment_id.code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in (l.adjustment_id.name or '').upper())) or (l.ciamount and l.ciamount > 0)) and l.amount > 0]
+cia_lines = []
+ciab_lines = []
+for l in (all_lines or []):
+    l_code = (l.code or '').strip().upper()
+    a_code = (l.adjustment_id.code or '').strip().upper() if l.adjustment_id else ''
+    r_code = (l.adjustment_id.salary_rule_id.code or '').strip().upper() if (l.adjustment_id and l.adjustment_id.salary_rule_id) else ''
+    a_name = (l.adjustment_id.name or '').upper() if l.adjustment_id else ''
+    in_period = bool(p_id) and any(fp and fp == p_id for fp in (
+        getattr(l.adjustment_id, 'payroll_period_id', False),
+        getattr(l.adjustment_id, 'period_id', False),
+        getattr(l, 'payroll_period_id', False),
+        getattr(l, 'period_id', False),
+    ))
+    if not in_period:
+        continue
+    is_cia = l_code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or a_code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or r_code in ('CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in a_name or (l.ciamount and l.ciamount > 0)
+    is_ciab = is_cia or l_code == 'CIAB' or a_code == 'CIAB' or r_code == 'CIAB' or 'CIAB' in a_name
+    if is_cia:
+        cia_lines.append(l)
+    if is_ciab and l.amount > 0:
+        ciab_lines.append(l)
 
-if p_id:
-    matched_cia = [l for l in cia_lines if ((getattr(l.adjustment_id, 'payroll_period_id', False) and l.adjustment_id.payroll_period_id == p_id) or (l.adjustment_id.period_id and l.adjustment_id.period_id == p_id)) or (p_id.name and p_id.name.lower() in (l.adjustment_id.name or '').lower())]
-    if matched_cia:
-        cia_lines = matched_cia
-    matched_ciab = [l for l in ciab_lines if ((getattr(l.adjustment_id, 'payroll_period_id', False) and l.adjustment_id.payroll_period_id == p_id) or (l.adjustment_id.period_id and l.adjustment_id.period_id == p_id)) or (p_id.name and p_id.name.lower() in (l.adjustment_id.name or '').lower())]
-    if matched_ciab:
-        ciab_lines = matched_ciab
-
-cia_amt = sum(l.ciamount for l in cia_lines if l.ciamount) if cia_lines else (contract.cash_indemnity if 'cash_indemnity' in contract._fields and contract.cash_indemnity else 0.0)
-adj_amt = sum(l.amount for l in ciab_lines) if ciab_lines else (contract.cash_indemnity_bank if 'cash_indemnity_bank' in contract._fields and contract.cash_indemnity_bank else 0.0)
+cia_amt = sum(l.ciamount for l in cia_lines if l.ciamount) if cia_lines else 0.0
+adj_amt = sum(l.amount for l in ciab_lines) if ciab_lines else 0.0
 
 earn = (categories.BASIC + categories.ALW) - cia_amt + adj_amt
 exe = 0.0
@@ -712,20 +882,22 @@ if all_lines is False or all_lines is None:
     ]) if 'hr.payroll.adjustment.line' in employee.env else False
 
 p_id = payslip.period_id if hasattr(payslip, 'period_id') and payslip.period_id else False
-ciab_lines = [l for l in (all_lines or []) if (l.code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or (l.adjustment_id and (l.adjustment_id.code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in (l.adjustment_id.name or '').upper())) or (l.ciamount and l.ciamount > 0)) and l.amount > 0]
-if p_id and ciab_lines:
-    matched = [l for l in ciab_lines if ((getattr(l.adjustment_id, 'payroll_period_id', False) and l.adjustment_id.payroll_period_id == p_id) or (l.adjustment_id.period_id and l.adjustment_id.period_id == p_id)) or (p_id.name and p_id.name.lower() in (l.adjustment_id.name or '').lower())]
-    if matched:
-        ciab_lines = matched
-    else:
-        unassigned = [l for l in ciab_lines if not l.adjustment_id.period_id or l.adjustment_id.period_id == p_id]
-        if unassigned:
-            latest_id = max(l.adjustment_id.id for l in unassigned if l.adjustment_id)
-            ciab_lines = [l for l in unassigned if l.adjustment_id and l.adjustment_id.id == latest_id]
-        else:
-            ciab_lines = []
+ciab_lines = []
+for l in (all_lines or []):
+    l_code = (l.code or '').strip().upper()
+    a_code = (l.adjustment_id.code or '').strip().upper() if l.adjustment_id else ''
+    r_code = (l.adjustment_id.salary_rule_id.code or '').strip().upper() if (l.adjustment_id and l.adjustment_id.salary_rule_id) else ''
+    a_name = (l.adjustment_id.name or '').upper() if l.adjustment_id else ''
+    is_ci = l_code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or a_code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or r_code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in a_name or 'CIAB' in a_name or (l.ciamount and l.ciamount > 0)
+    if is_ci and l.amount > 0 and p_id and any(fp and fp == p_id for fp in (
+        getattr(l.adjustment_id, 'payroll_period_id', False),
+        getattr(l.adjustment_id, 'period_id', False),
+        getattr(l, 'payroll_period_id', False),
+        getattr(l, 'period_id', False),
+    )):
+        ciab_lines.append(l)
 
-adj_amt = sum(l.amount for l in ciab_lines) if ciab_lines else (contract.cash_indemnity_bank if 'cash_indemnity_bank' in contract._fields and contract.cash_indemnity_bank else 0.0)
+adj_amt = sum(l.amount for l in ciab_lines) if ciab_lines else 0.0
 
 taxable = max(0.0, round(categories.TAXINC - adj_amt, 2))
 
@@ -774,19 +946,22 @@ except Exception:
 if all_lines is False or all_lines is None:
     all_lines = employee.env['hr.payroll.adjustment.line'].search([('employee_id', '=', employee.id), ('active', '=', True), ('adjustment_id.active', '=', True)]) if 'hr.payroll.adjustment.line' in employee.env else False
 p_id = payslip.period_id if hasattr(payslip, 'period_id') and payslip.period_id else False
-ciab_lines = [l for l in (all_lines or []) if (l.code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or (l.adjustment_id and (l.adjustment_id.code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in (l.adjustment_id.name or '').upper())) or (l.ciamount and l.ciamount > 0)) and l.amount > 0]
-if p_id and ciab_lines:
-    matched = [l for l in ciab_lines if ((getattr(l.adjustment_id, 'payroll_period_id', False) and l.adjustment_id.payroll_period_id == p_id) or (l.adjustment_id.period_id and l.adjustment_id.period_id == p_id)) or (p_id.name and p_id.name.lower() in (l.adjustment_id.name or '').lower())]
-    if matched:
-        ciab_lines = matched
-    else:
-        unassigned = [l for l in ciab_lines if not l.adjustment_id.period_id or l.adjustment_id.period_id == p_id]
-        if unassigned:
-            latest_id = max(l.adjustment_id.id for l in unassigned if l.adjustment_id)
-            ciab_lines = [l for l in unassigned if l.adjustment_id and l.adjustment_id.id == latest_id]
-        else:
-            ciab_lines = []
+ciab_lines = []
+for l in (all_lines or []):
+    l_code = (l.code or '').strip().upper()
+    a_code = (l.adjustment_id.code or '').strip().upper() if l.adjustment_id else ''
+    r_code = (l.adjustment_id.salary_rule_id.code or '').strip().upper() if (l.adjustment_id and l.adjustment_id.salary_rule_id) else ''
+    a_name = (l.adjustment_id.name or '').upper() if l.adjustment_id else ''
+    is_ci = l_code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or a_code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or r_code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in a_name or 'CIAB' in a_name or (l.ciamount and l.ciamount > 0)
+    if is_ci and l.amount > 0 and p_id and any(fp and fp == p_id for fp in (
+        getattr(l.adjustment_id, 'payroll_period_id', False),
+        getattr(l.adjustment_id, 'period_id', False),
+        getattr(l, 'payroll_period_id', False),
+        getattr(l, 'period_id', False),
+    )):
+        ciab_lines.append(l)
 result = sum(l.amount for l in ciab_lines) if ciab_lines else 0.0]]></field>
+            <field name="account_debit" ref="bunna_hr_payroll.account_payroll_0127020305"/>
             <field name="account_credit" ref="bunna_hr_payroll.account_payroll_0127020305"/>
             <field name="appears_on_payslip" eval="True"/>
         </record>
@@ -844,14 +1019,28 @@ else:
             <field name="sequence" eval="46"/>
             <field name="condition_select">none</field>
             <field name="amount_select">code</field>
-            <field name="amount_python_compute">try:
+            <field name="amount_python_compute"><![CDATA[try:
     all_lines = adj_lines
 except Exception:
     all_lines = False
 if all_lines is False or all_lines is None:
     all_lines = employee.env['hr.payroll.adjustment.line'].search([('employee_id', '=', employee.id), ('active', '=', True), ('adjustment_id.active', '=', True)]) if 'hr.payroll.adjustment.line' in employee.env else False
-manual_amt = sum(l.amount for l in all_lines if not l.code or l.code == 'OTHER' or (l.adjustment_id and l.adjustment_id.code == 'OTHER')) if all_lines else 0.0
-result = manual_amt</field>
+p_id = payslip.period_id if hasattr(payslip, 'period_id') and payslip.period_id else False
+other_candidates = []
+for l in (all_lines or []):
+    l_code = (l.code or '').strip().upper()
+    a_code = (l.adjustment_id.code or '').strip().upper() if l.adjustment_id else ''
+    r_code = (l.adjustment_id.salary_rule_id.code or '').strip().upper() if (l.adjustment_id and l.adjustment_id.salary_rule_id) else ''
+    eff_code = l_code or a_code or r_code
+    if eff_code in ('', 'OTHER'):
+        if not p_id or any(fp and fp == p_id for fp in (
+            getattr(l.adjustment_id, 'payroll_period_id', False),
+            getattr(l.adjustment_id, 'period_id', False),
+            getattr(l, 'payroll_period_id', False),
+            getattr(l, 'period_id', False),
+        )):
+            other_candidates.append(l)
+result = sum(l.amount for l in other_candidates) if other_candidates else 0.0]]></field>
             <field name="account_credit" ref="bunna_hr_payroll.account_payroll_0127020021"/>
             <field name="appears_on_payslip" eval="True"/>
         </record>
@@ -872,23 +1061,33 @@ except Exception:
 if all_lines is False or all_lines is None:
     all_lines = employee.env['hr.payroll.adjustment.line'].search([('employee_id', '=', employee.id), ('active', '=', True), ('adjustment_id.active', '=', True)]) if 'hr.payroll.adjustment.line' in employee.env else False
 p_id = payslip.period_id if hasattr(payslip, 'period_id') and payslip.period_id else False
-od_candidates = [l for l in (all_lines or []) if l.code == 'OD' or (l.adjustment_id and l.adjustment_id.code == 'OD') or (l.adjustment_id and 'OD' in (l.adjustment_id.name or '').upper().split())]
+od_candidates = []
+for l in (all_lines or []):
+    l_code = (l.code or '').strip().upper()
+    a_code = (l.adjustment_id.code or '').strip().upper() if l.adjustment_id else ''
+    r_code = (l.adjustment_id.salary_rule_id.code or '').strip().upper() if (l.adjustment_id and l.adjustment_id.salary_rule_id) else ''
+    name_tokens = ''.join(ch if ch.isalnum() else ' ' for ch in ((l.adjustment_id.name or '').upper() if l.adjustment_id else '')).split()
+    if l_code == 'OD' or a_code == 'OD' or r_code == 'OD' or 'OD' in name_tokens:
+        od_candidates.append(l)
 if p_id and od_candidates:
-    matched = [l for l in od_candidates if (l.adjustment_id.period_id and l.adjustment_id.period_id == p_id) or (p_id.name and p_id.name.lower() in (l.adjustment_id.name or '').lower())]
-    if matched:
-        od_candidates = matched
-    else:
-        unassigned = [l for l in od_candidates if not l.adjustment_id.period_id or l.adjustment_id.period_id == p_id]
-        if unassigned:
-            latest_id = max(l.adjustment_id.id for l in unassigned if l.adjustment_id)
-            od_candidates = [l for l in unassigned if l.adjustment_id and l.adjustment_id.id == latest_id]
-        else:
-            od_candidates = []
+    od_candidates = [
+        l for l in od_candidates
+        if any(fp and fp == p_id for fp in (
+            getattr(l.adjustment_id, 'payroll_period_id', False),
+            getattr(l.adjustment_id, 'period_id', False),
+            getattr(l, 'payroll_period_id', False),
+            getattr(l, 'period_id', False),
+        ))
+    ]
+elif not p_id:
+    od_candidates = []
 manual_amt = sum(l.amount for l in od_candidates) if od_candidates else 0.0
 
 # Maximum deductible OD cannot exceed available net salary
 avail_net = round((categories.BASIC + categories.ALW) - (categories.Emp_cont + categories.DED + categories.ADHDED), 2)
 result = min(manual_amt, max(0.0, avail_net))]]></field>
+            <field name="account_debit" eval="False"/>
+            <field name="account_credit" ref="bunna_hr_payroll.account_payroll_0127020380"/>
             <field name="appears_on_payslip" eval="True"/>
         </record>
 
@@ -908,18 +1107,26 @@ except Exception:
 if all_lines is False or all_lines is None:
     all_lines = employee.env['hr.payroll.adjustment.line'].search([('employee_id', '=', employee.id), ('active', '=', True), ('adjustment_id.active', '=', True)]) if 'hr.payroll.adjustment.line' in employee.env else False
 p_id = payslip.period_id if hasattr(payslip, 'period_id') and payslip.period_id else False
-asbeza_candidates = [l for l in (all_lines or []) if l.code == 'ASBEZA' or (l.adjustment_id and l.adjustment_id.code == 'ASBEZA') or (l.adjustment_id and 'ASBEZA' in (l.adjustment_id.name or '').upper().split())]
+asbeza_candidates = []
+for l in (all_lines or []):
+    l_code = (l.code or '').strip().upper()
+    a_code = (l.adjustment_id.code or '').strip().upper() if l.adjustment_id else ''
+    r_code = (l.adjustment_id.salary_rule_id.code or '').strip().upper() if (l.adjustment_id and l.adjustment_id.salary_rule_id) else ''
+    name_tokens = ''.join(ch if ch.isalnum() else ' ' for ch in ((l.adjustment_id.name or '').upper() if l.adjustment_id else '')).split()
+    if l_code == 'ASBEZA' or a_code == 'ASBEZA' or r_code == 'ASBEZA' or 'ASBEZA' in name_tokens:
+        asbeza_candidates.append(l)
 if p_id and asbeza_candidates:
-    matched = [l for l in asbeza_candidates if ((getattr(l.adjustment_id, 'payroll_period_id', False) and l.adjustment_id.payroll_period_id == p_id) or (l.adjustment_id.period_id and l.adjustment_id.period_id == p_id)) or (p_id.name and p_id.name.lower() in (l.adjustment_id.name or '').lower())]
-    if matched:
-        asbeza_candidates = matched
-    else:
-        unassigned = [l for l in asbeza_candidates if (not getattr(l.adjustment_id, 'payroll_period_id', False) and not l.adjustment_id.period_id) or l.adjustment_id.payroll_period_id == p_id or l.adjustment_id.period_id == p_id]
-        if unassigned:
-            latest_id = max(l.adjustment_id.id for l in unassigned if l.adjustment_id)
-            asbeza_candidates = [l for l in unassigned if l.adjustment_id and l.adjustment_id.id == latest_id]
-        else:
-            asbeza_candidates = []
+    asbeza_candidates = [
+        l for l in asbeza_candidates
+        if any(fp and fp == p_id for fp in (
+            getattr(l.adjustment_id, 'payroll_period_id', False),
+            getattr(l.adjustment_id, 'period_id', False),
+            getattr(l, 'payroll_period_id', False),
+            getattr(l, 'period_id', False),
+        ))
+    ]
+elif not p_id:
+    asbeza_candidates = []
 manual_amt = sum(l.amount for l in asbeza_candidates) if asbeza_candidates else 0.0
 result = manual_amt]]></field>
             <field name="account_credit" ref="bunna_hr_payroll.account_payroll_0127020021"/>
@@ -977,18 +1184,20 @@ except Exception:
 if all_lines is False or all_lines is None:
     all_lines = employee.env['hr.payroll.adjustment.line'].search([('employee_id', '=', employee.id), ('active', '=', True), ('adjustment_id.active', '=', True)]) if 'hr.payroll.adjustment.line' in employee.env else False
 p_id = payslip.period_id if hasattr(payslip, 'period_id') and payslip.period_id else False
-ci_lines = [l for l in (all_lines or []) if (l.code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or (l.adjustment_id and (l.adjustment_id.code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in (l.adjustment_id.name or '').upper())) or (l.ciamount and l.ciamount > 0))]
-if p_id and ci_lines:
-    matched = [l for l in ci_lines if ((getattr(l.adjustment_id, 'payroll_period_id', False) and l.adjustment_id.payroll_period_id == p_id) or (l.adjustment_id.period_id and l.adjustment_id.period_id == p_id)) or (p_id.name and p_id.name.lower() in (l.adjustment_id.name or '').lower())]
-    if matched:
-        ci_lines = matched
-    else:
-        unassigned = [l for l in ci_lines if (not getattr(l.adjustment_id, 'payroll_period_id', False) and not l.adjustment_id.period_id) or l.adjustment_id.payroll_period_id == p_id or l.adjustment_id.period_id == p_id]
-        if unassigned:
-            latest_id = max(l.adjustment_id.id for l in unassigned if l.adjustment_id)
-            ci_lines = [l for l in unassigned if l.adjustment_id and l.adjustment_id.id == latest_id]
-        else:
-            ci_lines = []
+ci_lines = []
+for l in (all_lines or []):
+    l_code = (l.code or '').strip().upper()
+    a_code = (l.adjustment_id.code or '').strip().upper() if l.adjustment_id else ''
+    r_code = (l.adjustment_id.salary_rule_id.code or '').strip().upper() if (l.adjustment_id and l.adjustment_id.salary_rule_id) else ''
+    a_name = (l.adjustment_id.name or '').upper() if l.adjustment_id else ''
+    is_ci = l_code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or a_code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or r_code in ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in a_name or 'CIAB' in a_name or (l.ciamount and l.ciamount > 0)
+    if is_ci and p_id and any(fp and fp == p_id for fp in (
+        getattr(l.adjustment_id, 'payroll_period_id', False),
+        getattr(l.adjustment_id, 'period_id', False),
+        getattr(l, 'payroll_period_id', False),
+        getattr(l, 'period_id', False),
+    )):
+        ci_lines.append(l)
 cia_salary = sum(l.salary_amount for l in ci_lines if l.salary_amount) if ci_lines else 0.0
 tax_amount = sum(l.tax_amount for l in ci_lines if l.tax_amount) if ci_lines else 0.0
 result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + categories.DED + categories.ADHDED)) + tax_amount + cia_salary, 2)]]></field>
@@ -1007,8 +1216,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Bunna Bank Standard Salary Structure</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'),
                 ref('rule_bunna_cash_indemnity_alw'), ref('rule_bunna_mobile'), ref('rule_bunna_acting'),
                 ref('rule_bunna_disturb'), ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'),
                 ref('rule_bunna_gross'), ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'),
@@ -1024,8 +1233,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade I</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1041,8 +1250,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade II</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1058,8 +1267,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade III</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1075,8 +1284,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade IV</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1092,8 +1301,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade V</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1109,8 +1318,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade VI</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1126,8 +1335,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade VII</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1143,8 +1352,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade VIII</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1160,8 +1369,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade IX</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1177,8 +1386,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade X</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1194,8 +1403,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade XI</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_cash_indemnity_alw'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'), ref('rule_bunna_cash_indemnity_alw'),
                 ref('rule_bunna_mobile'), ref('rule_bunna_acting'), ref('rule_bunna_disturb'),
                 ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'), ref('rule_bunna_gross'),
                 ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'), ref('rule_bunna_it'),
@@ -1211,8 +1420,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade XII</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'),
                 ref('rule_bunna_cash_indemnity_alw'), ref('rule_bunna_mobile'), ref('rule_bunna_acting'),
                 ref('rule_bunna_disturb'), ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'),
                 ref('rule_bunna_gross'), ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'),
@@ -1228,8 +1437,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade XIII</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'),
                 ref('rule_bunna_cash_indemnity_alw'), ref('rule_bunna_mobile'), ref('rule_bunna_acting'),
                 ref('rule_bunna_disturb'), ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'),
                 ref('rule_bunna_gross'), ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'),
@@ -1245,8 +1454,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade XIV</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'),
                 ref('rule_bunna_cash_indemnity_alw'), ref('rule_bunna_mobile'), ref('rule_bunna_acting'),
                 ref('rule_bunna_disturb'), ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'),
                 ref('rule_bunna_gross'), ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'),
@@ -1262,8 +1471,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade XV</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'),
                 ref('rule_bunna_cash_indemnity_alw'), ref('rule_bunna_mobile'), ref('rule_bunna_acting'),
                 ref('rule_bunna_disturb'), ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'),
                 ref('rule_bunna_gross'), ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'),
@@ -1279,8 +1488,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade XVI</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'),
                 ref('rule_bunna_cash_indemnity_alw'), ref('rule_bunna_mobile'), ref('rule_bunna_acting'),
                 ref('rule_bunna_disturb'), ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'),
                 ref('rule_bunna_gross'), ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'),
@@ -1296,8 +1505,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade XVII</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'),
                 ref('rule_bunna_cash_indemnity_alw'), ref('rule_bunna_mobile'), ref('rule_bunna_acting'),
                 ref('rule_bunna_disturb'), ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'),
                 ref('rule_bunna_gross'), ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'),
@@ -1313,8 +1522,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade XVIII</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'),
                 ref('rule_bunna_cash_indemnity_alw'), ref('rule_bunna_mobile'), ref('rule_bunna_acting'),
                 ref('rule_bunna_disturb'), ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'),
                 ref('rule_bunna_gross'), ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'),
@@ -1329,8 +1538,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade XIII Contract</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'),
                 ref('rule_bunna_gross'), ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'),
                 ref('rule_bunna_it'), ref('rule_bunna_net'),
             ])]" name="rule_ids"/>
@@ -1343,8 +1552,8 @@ result = round(((categories.BASIC + categories.ALW) - (categories.Emp_cont + cat
             <field name="name">Grade 1</field>
             <field name="company_id" ref="base.main_company"/>
             <field eval="[(6, 0, [
-                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_fuel'),
-                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'),
+                ref('rule_bunna_basic'), ref('rule_bunna_housing'), ref('rule_bunna_special_car'), ref('rule_bunna_fuel'),
+                ref('rule_bunna_representation'), ref('rule_bunna_transport'), ref('rule_bunna_hardship'), ref('rule_bunna_wrapping'), ref('rule_bunna_no_accident'),
                 ref('rule_bunna_cash_indemnity_alw'), ref('rule_bunna_mobile'), ref('rule_bunna_acting'),
                 ref('rule_bunna_disturb'), ref('rule_bunna_pension_bnk'), ref('rule_bunna_pf'),
                 ref('rule_bunna_gross'), ref('rule_bunna_totexe'), ref('rule_bunna_taxinc'),

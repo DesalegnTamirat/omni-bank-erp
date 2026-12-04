@@ -1,0 +1,335 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+
+        <!-- ══════════════════════════════════════════════════════════════════
+             CAREER PATH MAPPING REPORT - SEARCH VIEW
+             Provides top filtering for Date Range, Department, Grade, etc.
+             Includes Coverage & Exception filters (unmatched paths, missing data)
+        ══════════════════════════════════════════════════════════════════ -->
+        <record id="view_career_path_mapping_report_search" model="ir.ui.view">
+            <field name="name">hr.career.aspiration.mapping.report.search</field>
+            <field name="model">hr.career.aspiration</field>
+            <field name="priority">30</field>
+            <field name="arch" type="xml">
+                <search string="Career Path Mapping Report">
+                    <!-- Text / Many2one Search Fields at Top -->
+                    <field name="employee_id" string="Employee"/>
+                    <field name="current_department_id" string="Department"/>
+                    <field name="current_job_id" string="Current Position"/>
+                    <field name="current_grade_id" string="Current Grade"/>
+                    <field name="target_job_id" string="Target Position"/>
+                    <field name="target_department_id" string="Target Directorate / Department"/>
+
+                    <!-- Top Date Range Filters -->
+                    <separator/>
+                    <filter name="filter_submission_date" string="Submission Date (Range)" date="submission_date"/>
+                    <filter name="filter_this_year" string="This Year"
+                            domain="[('submission_date', '&gt;=', context_today().strftime('%Y-01-01')), ('submission_date', '&lt;=', context_today().strftime('%Y-12-31'))]"/>
+                    <filter name="filter_this_month" string="This Month"
+                            domain="[('submission_date', '&gt;=', context_today().strftime('%Y-%m-01'))]"/>
+
+                    <!-- Eligibility Filters -->
+                    <separator/>
+                    <filter name="filter_eligible" string="Eligible"
+                            domain="[('overall_eligible', '=', 'eligible')]"/>
+                    <filter name="filter_not_eligible" string="Not Yet Eligible"
+                            domain="[('overall_eligible', '=', 'not_eligible')]"/>
+                    <filter name="filter_conditionally" string="Conditionally Eligible"
+                            domain="[('overall_eligible', '=', 'conditionally_eligible')]"/>
+                    <filter name="filter_pending" string="Pending Evaluation"
+                            domain="[('overall_eligible', '=', 'pending')]"/>
+
+                    <!-- Movement Type Filters -->
+                    <separator/>
+                    <filter name="filter_promotion" string="Promotion"
+                            domain="[('career_interest_type', '=', 'promotion')]"/>
+                    <filter name="filter_lateral" string="Lateral Move"
+                            domain="[('career_interest_type', '=', 'lateral')]"/>
+                    <filter name="filter_specialist" string="Specialist Track"
+                            domain="[('career_interest_type', '=', 'specialist')]"/>
+
+                    <!-- Coverage & Exception Filters -->
+                    <separator/>
+                    <filter name="filter_path_matched" string="Matched to Career Path"
+                            domain="[('is_path_matched', '=', True)]"/>
+                    <filter name="filter_path_unmatched" string="Unmatched Aspirations (No Path)"
+                            domain="[('is_path_matched', '=', False)]"/>
+                    <filter name="filter_missing_grade" string="Missing Grade Info"
+                            domain="[('current_grade_id', '=', False)]"/>
+                    <filter name="filter_missing_department" string="Missing Department Info"
+                            domain="[('current_department_id', '=', False)]"/>
+                    <filter name="filter_missing_pms" string="Missing PMS Score"
+                            domain="[('latest_pms_score', '=', 0.0)]"/>
+                    <filter name="filter_missing_tenure" string="Missing Experience Info"
+                            domain="[('current_tenure_years', '=', 0.0)]"/>
+
+                    <!-- Status Filters -->
+                    <separator/>
+                    <filter name="filter_approved" string="Approved / Active"
+                            domain="[('state', '=', 'approved')]"/>
+                    <filter name="filter_under_review" string="Under Review"
+                            domain="[('state', 'in', ['submitted', 'manager_review'])]"/>
+                    <filter name="filter_achieved" string="Achieved"
+                            domain="[('state', '=', 'achieved')]"/>
+
+                    <!-- Group By Options -->
+                    <group>
+                        <filter name="group_department" string="Directorate / Department"
+                                context="{'group_by': 'current_department_id'}"/>
+                        <filter name="group_target_department" string="Target Directorate"
+                                context="{'group_by': 'target_department_id'}"/>
+                        <filter name="group_grade" string="Current Grade"
+                                context="{'group_by': 'current_grade_id'}"/>
+                        <filter name="group_current_job" string="Current Position"
+                                context="{'group_by': 'current_job_id'}"/>
+                        <filter name="group_target_job" string="Target Position"
+                                context="{'group_by': 'target_job_id'}"/>
+                        <filter name="group_eligible" string="Eligibility Status"
+                                context="{'group_by': 'overall_eligible'}"/>
+                        <filter name="group_movement" string="Movement Type"
+                                context="{'group_by': 'career_interest_type'}"/>
+                        <filter name="group_path_matched" string="Career Path Matched"
+                                context="{'group_by': 'is_path_matched'}"/>
+                        <filter name="group_state" string="Status"
+                                context="{'group_by': 'state'}"/>
+                        <filter name="group_submission_date" string="Submission Month"
+                                context="{'group_by': 'submission_date:month'}"/>
+                    </group>
+
+                    <!-- Left / Quick Filter Searchpanel -->
+                    <searchpanel>
+                        <field name="current_department_id" icon="fa-building" enable_counters="1" select="multi" string="Department"/>
+                        <field name="overall_eligible" icon="fa-check-circle" enable_counters="1" string="Eligibility"/>
+                        <field name="career_interest_type" icon="fa-arrows-h" enable_counters="1" string="Movement Type"/>
+                    </searchpanel>
+                </search>
+            </field>
+        </record>
+
+        <!-- ══════════════════════════════════════════════════════════════════
+             CAREER PATH MAPPING REPORT - LIST VIEW
+             Displays all 16 required columns from the template.
+             Natively exportable to Excel directly from the list view.
+        ══════════════════════════════════════════════════════════════════ -->
+        <record id="view_career_path_mapping_report_list" model="ir.ui.view">
+            <field name="name">hr.career.aspiration.mapping.report.list</field>
+            <field name="model">hr.career.aspiration</field>
+            <field name="priority">30</field>
+            <field name="arch" type="xml">
+                <list string="Career Path Mapping Report"
+                      create="false" edit="false" delete="false" duplicate="false"
+                      decoration-success="overall_eligible == 'eligible'"
+                      decoration-danger="overall_eligible == 'not_eligible'"
+                      decoration-warning="overall_eligible == 'conditionally_eligible'"
+                      decoration-muted="overall_eligible == 'pending'">
+
+                    <!-- Col 1 & 2: Employee Name & ID -->
+                    <field name="employee_id" string="Employee Name" optional="show" width="160px"/>
+
+                    <!-- Col 3: Directorate / Department -->
+                    <field name="current_department_id" string="Directorate / Department" optional="show" width="160px"/>
+
+                    <!-- Col 4: Branch / Location -->
+                    <field name="preferred_location" string="Branch / Location" optional="show" width="130px"/>
+
+                    <!-- Col 5: Current Position -->
+                    <field name="current_job_id" string="Current Position" optional="show" width="160px"/>
+
+                    <!-- Col 6: Current Grade (existing) -->
+                    <field name="current_grade_id" string="Current Grade (existing)" optional="show" width="120px"/>
+
+                    <!-- Col 8: Years in Current Position -->
+                    <field name="current_tenure_years" string="Years in Current Position" optional="show" width="120px" digits="[16,1]"/>
+
+                    <!-- Col 9: Latest PMS -->
+                    <field name="latest_pms_score" string="Latest PMS" optional="show" width="100px" digits="[16,1]"/>
+
+                    <!-- Col 10: Competency Assessment Status -->
+                    <field name="qualification_eligible" string="Competency Assessment Status" optional="show" width="140px"/>
+
+                    <!-- Col 11: Movement Type -->
+                    <field name="career_interest_type" string="Movement Type" optional="show" width="120px"/>
+
+                    <!-- Col 12: Target Position -->
+                    <field name="target_job_id" string="Target Position" optional="show" width="160px"/>
+
+                    <!-- Col 13: Target Directorate -->
+                    <field name="target_department_id" string="Target Directorate" optional="show" width="140px"/>
+
+                    <!-- Path Matched Indicator -->
+                    <field name="is_path_matched" string="Path Matched" optional="show" width="110px" widget="boolean_toggle" readonly="1"/>
+
+                    <!-- Col 15: Eligibility Status -->
+                    <field name="overall_eligible" string="Eligibility Status" optional="show" width="130px"
+                           widget="badge"
+                           decoration-success="overall_eligible == 'eligible'"
+                           decoration-danger="overall_eligible == 'not_eligible'"
+                           decoration-warning="overall_eligible == 'conditionally_eligible'"
+                           decoration-muted="overall_eligible == 'pending'"/>
+
+                    <!-- Col 16: Manager Comments -->
+                    <field name="career_discussion_summary" string="Manager Comments" optional="show" width="180px"/>
+
+                    <!-- Metadata -->
+                    <field name="submission_date" string="Submission Date" optional="show" width="110px"/>
+                    <field name="state" string="Status" optional="show" width="100px"
+                           widget="badge"
+                           decoration-success="state == 'approved' or state == 'achieved'"
+                           decoration-warning="state == 'submitted' or state == 'manager_review'"
+                           decoration-danger="state == 'cancelled'"
+                           decoration-muted="state == 'withdrawn'"/>
+
+                    <!-- Supporting fields (hidden, available for search/export) -->
+                    <field name="name" column_invisible="1"/>
+                    <field name="tenure_eligible" column_invisible="1"/>
+                    <field name="pms_eligible" column_invisible="1"/>
+                    <field name="required_tenure_years" column_invisible="1"/>
+                    <field name="required_pms_score" column_invisible="1"/>
+                    <field name="tenure_gap" column_invisible="1"/>
+                </list>
+            </field>
+        </record>
+
+        <!-- ══════════════════════════════════════════════════════════════════
+             CAREER PATH MAPPING REPORT - PIVOT VIEW
+             Multidimensional analytics: Directorate x Target Family x Grade
+        ══════════════════════════════════════════════════════════════════ -->
+        <record id="view_career_path_mapping_report_pivot" model="ir.ui.view">
+            <field name="name">hr.career.aspiration.mapping.report.pivot</field>
+            <field name="model">hr.career.aspiration</field>
+            <field name="priority">30</field>
+            <field name="arch" type="xml">
+                <pivot string="Career Path Mapping Multidimensional Analytics" sample="1">
+                    <field name="current_department_id" type="row"/>
+                    <field name="target_department_id" type="row"/>
+                    <field name="overall_eligible" type="col"/>
+                    <field name="current_tenure_years" type="measure"/>
+                    <field name="latest_pms_score" type="measure"/>
+                </pivot>
+            </field>
+        </record>
+
+        <!-- ══════════════════════════════════════════════════════════════════
+             CAREER PATH MAPPING REPORT - GRAPH VIEW
+             Visual distribution across Target Directorates & Eligibility
+        ══════════════════════════════════════════════════════════════════ -->
+        <record id="view_career_path_mapping_report_graph" model="ir.ui.view">
+            <field name="name">hr.career.aspiration.mapping.report.graph</field>
+            <field name="model">hr.career.aspiration</field>
+            <field name="priority">30</field>
+            <field name="arch" type="xml">
+                <graph string="Career Aspirations by Target Directorate" type="bar" sample="1">
+                    <field name="target_department_id"/>
+                    <field name="overall_eligible"/>
+                </graph>
+            </field>
+        </record>
+
+        <!-- ══════════════════════════════════════════════════════════════════
+             ACTION: Opens the Career Path Mapping Report (List, Pivot, Graph)
+        ══════════════════════════════════════════════════════════════════ -->
+        <record id="action_career_path_mapping_report" model="ir.actions.act_window">
+            <field name="name">Career Path Mapping Report</field>
+            <field name="res_model">hr.career.aspiration</field>
+            <field name="view_mode">list,pivot,graph,form</field>
+            <field name="view_ids" eval="[(5, 0, 0),
+                (0, 0, {'view_mode': 'list', 'view_id': ref('view_career_path_mapping_report_list')}),
+                (0, 0, {'view_mode': 'pivot', 'view_id': ref('view_career_path_mapping_report_pivot')}),
+                (0, 0, {'view_mode': 'graph', 'view_id': ref('view_career_path_mapping_report_graph')}),
+                (0, 0, {'view_mode': 'form', 'view_id': ref('view_career_aspiration_form')})]"/>
+            <field name="search_view_id" ref="view_career_path_mapping_report_search"/>
+            <field name="domain">[('state', 'not in', ['draft', 'withdrawn'])]</field>
+            <field name="context">{
+                'create': False,
+                'edit': False,
+                'delete': False,
+                'search_default_filter_this_year': 1
+            }</field>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    No Career Path Mapping records found.
+                </p>
+                <p>
+                    Career Path Mapping data is populated automatically from submitted and approved employee Career Aspirations.
+                    Use the filters above to adjust the date range, department, or eligibility criteria.
+                    Click the <b>Export All</b> button to download this report to Excel.
+                </p>
+            </field>
+        </record>
+
+        <!-- ══════════════════════════════════════════════════════════════════
+             ACTION 2: Aspiration Pivot & Graph Analytics
+        ══════════════════════════════════════════════════════════════════ -->
+        <record id="action_career_aspiration_analytics" model="ir.actions.act_window">
+            <field name="name">Aspiration Analytics</field>
+            <field name="res_model">hr.career.aspiration</field>
+            <field name="view_mode">pivot,graph,list,form</field>
+            <field name="view_ids" eval="[(5, 0, 0),
+                (0, 0, {'view_mode': 'pivot', 'view_id': ref('view_career_path_mapping_report_pivot')}),
+                (0, 0, {'view_mode': 'graph', 'view_id': ref('view_career_path_mapping_report_graph')}),
+                (0, 0, {'view_mode': 'list', 'view_id': ref('view_career_path_mapping_report_list')}),
+                (0, 0, {'view_mode': 'form', 'view_id': ref('view_career_aspiration_form')})]"/>
+            <field name="search_view_id" ref="view_career_path_mapping_report_search"/>
+            <field name="domain">[('state', 'not in', ['draft', 'withdrawn'])]</field>
+            <field name="context">{
+                'search_default_group_department': 1,
+                'search_default_group_target_department': 1
+            }</field>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    No Aspiration Analytics records found.
+                </p>
+            </field>
+        </record>
+
+        <!-- ══════════════════════════════════════════════════════════════════
+             ACTION 3: IDP Implementation & Overdue Monitor
+        ══════════════════════════════════════════════════════════════════ -->
+        <record id="action_career_idp_monitoring" model="ir.actions.act_window">
+            <field name="name">IDP Implementation &amp; Overdue Monitor</field>
+            <field name="res_model">hr.career.idp</field>
+            <field name="view_mode">pivot,graph,list,form</field>
+            <field name="view_ids" eval="[(5, 0, 0),
+                (0, 0, {'view_mode': 'pivot', 'view_id': ref('hr_employee_custom.view_hr_career_idp_pivot')}),
+                (0, 0, {'view_mode': 'graph', 'view_id': ref('hr_employee_custom.view_hr_career_idp_graph')}),
+                (0, 0, {'view_mode': 'list', 'view_id': ref('hr_employee_custom.view_hr_career_idp_list_readonly')}),
+                (0, 0, {'view_mode': 'form', 'view_id': ref('hr_employee_custom.view_hr_career_idp_form_readonly')})]"/>
+            <field name="search_view_id" ref="hr_employee_custom.view_hr_career_idp_search"/>
+            <field name="context">{
+                'search_default_group_dept': 1
+            }</field>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    No Development Plans to monitor.
+                </p>
+            </field>
+        </record>
+
+        <!-- ══════════════════════════════════════════════════════════════════
+             ACTION 4: Coverage & Exception Audits
+        ══════════════════════════════════════════════════════════════════ -->
+        <record id="action_career_exception_audits" model="ir.actions.act_window">
+            <field name="name">Coverage &amp; Exception Audits</field>
+            <field name="res_model">hr.career.aspiration</field>
+            <field name="view_mode">list,form</field>
+            <field name="view_ids" eval="[(5, 0, 0),
+                (0, 0, {'view_mode': 'list', 'view_id': ref('view_career_path_mapping_report_list')}),
+                (0, 0, {'view_mode': 'form', 'view_id': ref('view_career_aspiration_form')})]"/>
+            <field name="search_view_id" ref="view_career_path_mapping_report_search"/>
+            <field name="context">{
+                'search_default_filter_path_unmatched': 1
+            }</field>
+            <field name="domain">['|', '|', ('is_path_matched', '=', False), ('current_grade_id', '=', False), ('current_department_id', '=', False)]</field>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    No career exceptions or unmatched aspirations detected.
+                </p>
+                <p>
+                    All active aspirations are currently aligned with approved career paths.
+                </p>
+            </field>
+        </record>
+
+    </data>
+</odoo>

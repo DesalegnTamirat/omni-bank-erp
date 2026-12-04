@@ -11,13 +11,9 @@
             <field name="name">hr.career.path.list</field>
             <field name="model">hr.career.path</field>
             <field name="arch" type="xml">
-                <list sample="1" default_order="name">
+                <list sample="1" default_order="create_date desc, id desc">
                     <field name="name" string="Career Path"/>
                     <field name="anchor_job_id" string="From Role"/>
-                    <field name="track_type" string="Career Track" widget="badge"
-                           decoration-primary="track_type == 'managerial'"
-                           decoration-info="track_type == 'technical'"
-                           decoration-success="track_type == 'value_stream'"/>
                     <field name="node_count" string="Steps"/>
                     <field name="state" string="Status" widget="badge"
                            decoration-success="state == 'approved'"
@@ -37,16 +33,16 @@
                     <header>
                         <button name="action_submit" string="Submit for Approval"
                                 type="object" class="oe_highlight"
-                                invisible="not id or state != 'draft'"/>
+                                invisible="state != 'draft'"/>
 
-                                              <button name="action_approve" string="Approve Path"
+                        <button name="action_approve" string="Approve Path"
                                 type="object" class="oe_highlight"
-                                invisible="not id or state != 'submitted'"
+                                invisible="state != 'submitted' or is_creator or not is_approver"
                                 groups="hr_employee_custom.group_career_path_admin"/>
 
                         <button name="action_reset_to_draft" string="Reset to Draft"
                                 type="object"
-                                invisible="not id or state != 'submitted'"
+                                invisible="state != 'submitted'"
                                 groups="hr_employee_custom.group_career_path_admin"/>
 
                         <field name="state" widget="statusbar"
@@ -63,16 +59,17 @@
                             </button>
                         </div>
                         <field name="is_creator" invisible="1"/>
+                        <field name="is_approver" invisible="1"/>
                         <div class="oe_title">
                             <label for="name" class="oe_edit_only" string="Career Path Name"/>
-                            <h1><field name="name" placeholder="e.g. Software Engineering Career Path" readonly="state in ('approved', 'submitted')"/></h1>
+                            <h1><field name="name" placeholder="e.g. Software Engineering Career Path" readonly="state in ('approved', 'submitted') and not is_approver"/></h1>
                         </div>
                         <group>
                             <group>
-                                <field name="anchor_job_id" string="From Role" domain="[('grade', '!=', False)]" readonly="state in ('approved', 'submitted')"/>
+                                <field name="anchor_job_id" string="From Role" domain="[('grade', '!=', False)]" readonly="state in ('approved', 'submitted') and not is_approver"/>
                             </group>
                             <group>
-                                <field name="track_type" string="Career Track" readonly="state in ('approved', 'submitted')"/>
+                                <field name="track_type" string="Career Track" readonly="state in ('approved', 'submitted') and not is_approver"/>
                                 <field name="active" widget="boolean_toggle"/>
                             </group>
                         </group>
@@ -84,7 +81,7 @@
                         </group>
                         <notebook>
                             <page string="Progression Steps" name="progression_steps">
-                                <field name="node_ids" readonly="state in ('approved', 'submitted')"
+                                <field name="node_ids" readonly="state in ('approved', 'submitted') and not is_approver"
                                        context="{'default_career_path_id': id, 'default_previous_job_id': anchor_job_id, 'default_anchor_job_id': anchor_job_id}">
                                     <list>
                                         <field name="sequence" widget="handle"/>
@@ -93,7 +90,7 @@
                                         <field name="movement_type" string="Movement Type"/>
                                         <field name="target_job_id" string="To Role" domain="[('id', 'in', valid_target_job_ids), ('grade', '!=', False)]"/>
                                         <field name="min_tenure_years" string="Experience (Years)" readonly="1" force_save="1"/>
-                                        <field name="min_pms_score" string="Min PMS Score"/>
+                                        <field name="min_pms_score" string="Min PMS Score" readonly="1" force_save="1"/>
                                     </list>
                                     <form string="Career Path Step">
                                         <sheet>
@@ -102,13 +99,13 @@
                                                     <field name="career_path_id" invisible="1"/>
                                                     <field name="sequence" invisible="1"/>
                                                     <field name="valid_target_job_ids" invisible="1"/>
-                                                    <field name="previous_job_id" string="From Role" options="{'no_create': True}"/>
+                                                    <field name="previous_job_id" string="From Role" readonly="1" force_save="1" options="{'no_create': True}"/>
                                                     <field name="movement_type" string="Movement Type"/>
                                                     <field name="target_job_id" string="To Role" domain="[('id', 'in', valid_target_job_ids), ('grade', '!=', False)]"/>
                                                 </group>
                                                 <group string="Requirements">
                                                     <field name="min_tenure_years" string="Required Experience (Years)" readonly="1" force_save="1"/>
-                                                    <field name="min_pms_score" string="Min PMS Score"/>
+                                                    <field name="min_pms_score" string="Min PMS Score" readonly="1" force_save="1"/>
                                                     <field name="required_qualification" readonly="1" force_save="1"/>
                                                 </group>
                                             </group>
@@ -184,7 +181,7 @@
                             </group>
                             <group string="Requirements">
                                 <field name="min_tenure_years" string="Required Experience (Years)" readonly="1" force_save="1"/>
-                                <field name="min_pms_score" string="Min PMS Score"/>
+                                <field name="min_pms_score" string="Min PMS Score" readonly="1" force_save="1"/>
                                 <field name="required_qualification" readonly="1" force_save="1"/>
                             </group>
                         </group>

@@ -11,6 +11,9 @@ class ReslLoanReplacementLog(models.Model):
     loan_id = fields.Many2one(
         "resl.loan", string="Loan", required=True, ondelete="cascade"
     )
+    borrower_id = fields.Many2one(
+        "hr.employee", string="Borrower", related="loan_id.employee_id",
+        store=True, index=True, readonly=True)
     old_guarantor_id = fields.Many2one(
         "hr.employee", string="Old Guarantor", required=True
     )

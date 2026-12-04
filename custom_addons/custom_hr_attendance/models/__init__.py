@@ -35,4 +35,3 @@ from . import discipline_case_attendance
 from . import ir_http
 from . import hr_attendance_notification_log
 from . import attendance_gate_exception
-from . import operating_unit

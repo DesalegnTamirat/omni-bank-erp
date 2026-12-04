@@ -74,7 +74,10 @@ class HrEmployee(models.Model):
                     if b64_val:
                         self._insert_into_emp_profile(record.id, b64_val)
                         if record.user_id and not self.env.context.get('skip_user_avatar_sync'):
-                            record.user_id.sudo().with_context(skip_user_avatar_sync=True).write({'image_1920': b64_val})
+                            try:
+                                record.user_id.sudo().with_context(skip_user_avatar_sync=True).write({'image_1920': b64_val})
+                            except Exception:
+                                pass
         return records
 
     def write(self, vals):
@@ -87,7 +90,10 @@ class HrEmployee(models.Model):
                     for emp in self:
                         self._insert_into_emp_profile(emp.id, b64_val)
                         if emp.user_id and not self.env.context.get('skip_user_avatar_sync'):
-                            emp.user_id.sudo().with_context(skip_user_avatar_sync=True).write({'image_1920': b64_val})
+                            try:
+                                emp.user_id.sudo().with_context(skip_user_avatar_sync=True).write({'image_1920': b64_val})
+                            except Exception:
+                                pass
         return res
 
     def read(self, fields=None, load='_classic_read'):

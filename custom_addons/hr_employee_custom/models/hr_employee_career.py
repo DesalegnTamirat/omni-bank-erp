@@ -12,7 +12,7 @@ class HrEmployee(models.Model):
     career_aspiration_ids = fields.One2many(
         'hr.career.aspiration', 'employee_id', string='Career Aspirations')
     career_aspiration_count = fields.Integer(
-        string='Career Aspiration Count', compute='_compute_career_aspiration_count')
+        string='Career Aspirations Count', compute='_compute_career_aspiration_count')
     active_aspiration_count = fields.Integer(
         string='Active Aspirations', compute='_compute_career_aspiration_count')
     has_career_path = fields.Boolean(
@@ -183,8 +183,6 @@ class HrEmployee(models.Model):
                 curr_pms = float(ver.pms_score)
         if not curr_pms:
             curr_pms = getattr(employee, 'average_pms_score', 0.0) or 0.0
-        if not curr_pms:
-            curr_pms = 75.0
 
         LEVEL_LABELS = {
             1.0: 'Level 1 · Basic',
@@ -302,7 +300,7 @@ class HrEmployee(models.Model):
                     prev_vertical = n.target_job_id
 
         def build_node_payload(job, node_rec=None, is_root=False, is_leaf=False, is_intermediate=False, is_target=False, step_num=0, total_steps=0, movement_type='vertical'):
-            # 1. Experience Required: from job position's Experience tab (experiance_id) or HR Policies (minimum_number_years_in_company)
+            # 1. Experience Required: strictly from job position's Experience tab (experiance_id)
             min_tenure = 0.0
             if job:
                 if hasattr(job, 'experiance_id') and job.experiance_id:
@@ -319,9 +317,9 @@ class HrEmployee(models.Model):
                                 if match:
                                     total_exp += float(match.group())
                     min_tenure = total_exp
-                if min_tenure == 0.0 and hasattr(job, 'minimum_number_years_in_company') and job.minimum_number_years_in_company:
-                    min_tenure = float(job.minimum_number_years_in_company)
-            if min_tenure == 0.0 and node_rec and hasattr(node_rec, 'min_tenure_years') and node_rec.min_tenure_years:
+                elif not hasattr(job, 'experiance_id') and node_rec and hasattr(node_rec, 'min_tenure_years') and node_rec.min_tenure_years:
+                    min_tenure = float(node_rec.min_tenure_years)
+            elif node_rec and hasattr(node_rec, 'min_tenure_years') and node_rec.min_tenure_years:
                 min_tenure = float(node_rec.min_tenure_years)
 
             # 2. Minimum PMS Score: from HR Policies tab on Job Position (minimum_pms_score) or Career Path Node
@@ -358,17 +356,9 @@ class HrEmployee(models.Model):
             child_count = len(out_branches)
             
             emp_count = self.env['hr.employee'].search_count([('job_id', '=', job.id), ('active', '=', True)])
-            if not emp_count and is_root:
-                emp_count = 18
 
-            # Job Family & Grade metadata for Odoo Job Family styling
+            # Grade metadata
             job_family = False
-            if hasattr(job, 'job_family_id') and job.job_family_id:
-                job_family = job.job_family_id.name
-            elif dept_name:
-                job_family = f"{dept_name} Family"
-            else:
-                job_family = "Banking Operations"
 
             grade_str = ''
             if hasattr(job, 'required_grade_id') and job.required_grade_id:
@@ -383,15 +373,11 @@ class HrEmployee(models.Model):
             elif is_target:
                 if m_type == 'lateral':
                     badge_label = 'TARGET ROLE · ⇄ LATERAL'
-                elif m_type == 'dual':
-                    badge_label = 'TARGET ROLE · ★ EXPERT'
                 else:
                     badge_label = 'TARGET ROLE · ↑ PROMOTION'
             else:
                 if m_type == 'lateral':
                     badge_label = '⇄ LATERAL (SAME GRADE)'
-                elif m_type == 'dual':
-                    badge_label = '★ DUAL-CAREER (EXPERT)'
                 else:
                     badge_label = f'STEP {step_num} OF {total_steps} · ↑ PROMOTION'
 
@@ -417,8 +403,7 @@ class HrEmployee(models.Model):
                 'movement_type': m_type,
                 'movement_label': (
                     'Promotion' if m_type in ('vertical', 'promotion') else
-                    'Lateral (Cross-Functional / Same Grade)' if m_type == 'lateral' else
-                    'Dual-Career (Technical Expert)' if m_type == 'dual' else 'Current Role'
+                    'Lateral (Cross-Functional / Same Grade)' if m_type == 'lateral' else 'Current Role'
                 ),
                 'readiness_percentage': readiness_pct,
                 'readiness_status': readiness_status,
@@ -451,7 +436,10 @@ class HrEmployee(models.Model):
                     if nxt_id not in reachable_job_map:
                         reachable_job_map[nxt_id] = set()
                     reachable_job_map[nxt_id].update(nxt_moves)
-                    if nxt_id not in visited_in_bfs:
+                    # Only traverse along VERTICAL promotion edges.
+                    # Lateral transitions are direct terminal moves from the current position;
+                    # do NOT chain through lateral moves into other roles' career paths.
+                    if e['movement_type'] == 'vertical' and nxt_id not in visited_in_bfs:
                         visited_in_bfs.add(nxt_id)
                         bfs_q.append((nxt_id, nxt_moves))
 
@@ -473,27 +461,25 @@ class HrEmployee(models.Model):
 
         # Determine target_job if target_job_id is supplied
         target_job = False
+        target_job_not_defined = False
         if target_job_id:
             try:
                 target_job = self.env['hr.job'].browse(int(target_job_id))
                 if not target_job.exists():
                     target_job = False
                 elif target_job.id not in reachable_job_map:
-                    alt = self.env['hr.job'].search([('name', '=', target_job.name), ('id', 'in', list(reachable_job_map.keys()))], limit=1)
-                    if alt:
-                        target_job = alt
+                    target_job_not_defined = True
             except Exception:
                 target_job = False
 
         paths_by_category = {
             'vertical': [],
             'lateral': [],
-            'dual': []
         }
 
         chosen_path_steps = []
 
-        if target_job and target_job.id != current_job.id:
+        if target_job and target_job.id != current_job.id and not target_job_not_defined:
             # Build the path by following the defined career path node sequence
             # (same chain method as exploration mode) rather than BFS.
             # This guarantees the full defined progression chain is shown —
@@ -546,7 +532,7 @@ class HrEmployee(models.Model):
             for e in edges:
                 if e['src_id'] == current_job.id and e['path_id'] not in seen_path_ids:
                     seen_path_ids.add(e['path_id'])
-                    req_cat = category if category in ('vertical', 'lateral', 'dual') else 'vertical'
+                    req_cat = category if category in ('vertical', 'lateral') else 'vertical'
                     chain = build_chain_to_target(current_job, target_job.id, e['path_id'], req_cat)
                     if chain:
                         all_chains.append(chain)
@@ -572,7 +558,7 @@ class HrEmployee(models.Model):
                             if not any(step[0].id == e['dst_id'] for step in cur_path):
                                 path_queue.append(cur_path + [(e['dst_job'], e)])
                 if all_found_paths:
-                    req_cat = category if category in ('vertical', 'lateral', 'dual') else 'vertical'
+                    req_cat = category if category in ('vertical', 'lateral') else 'vertical'
                     vert_found = [p for p in all_found_paths
                                   if all(s[1]['movement_type'] == 'vertical' for s in p[1:])]
                     chosen_path_steps = max(vert_found, key=len) if vert_found else max(all_found_paths, key=len)
@@ -608,12 +594,10 @@ class HrEmployee(models.Model):
                     paths_by_category['vertical'].append(path_payload)
                 if any(m == 'lateral' for m in path_movements):
                     paths_by_category['lateral'].append(path_payload)
-                if any(m == 'dual' for m in path_movements):
-                    paths_by_category['dual'].append(path_payload)
 
         else:
             # NO target searched yet: provide default progression tree for current_job
-            for move_cat in ['vertical', 'lateral', 'dual']:
+            for move_cat in ['vertical', 'lateral']:
                 cat_edges = [e for e in edges if e['src_id'] == current_job.id and e['movement_type'] == move_cat]
                 for direct_e in cat_edges:
                     chain = [(direct_e['dst_job'], direct_e)]
@@ -658,7 +642,7 @@ class HrEmployee(models.Model):
                     })
 
             # Default chosen path for tree expansion based on requested category
-            req_cat = category if category in ('vertical', 'lateral', 'dual') else 'vertical'
+            req_cat = category if category in ('vertical', 'lateral') else 'vertical'
             if req_cat == 'lateral':
                 lat_paths = paths_by_category.get('lateral', [])
                 if lat_paths:
@@ -683,24 +667,6 @@ class HrEmployee(models.Model):
                                 j_rec = self.env['hr.job'].browse(n_data['job_id'])
                                 n_rec = self.env['hr.career.path.node'].browse(n_data['id']) if n_data.get('id') else None
                                 chosen_path_steps.append((j_rec, {'node': n_rec, 'movement_type': n_data.get('movement_type', 'vertical')}))
-            elif req_cat == 'dual':
-                dual_paths = paths_by_category.get('dual', [])
-                if dual_paths:
-                    best_dual = dual_paths[0]
-                    chosen_path_steps = [(current_job, None)]
-                    for n_data in best_dual['nodes'][1:]:
-                        j_rec = self.env['hr.job'].browse(n_data['job_id'])
-                        n_rec = self.env['hr.career.path.node'].browse(n_data['id']) if n_data.get('id') else None
-                        chosen_path_steps.append((j_rec, {'node': n_rec, 'movement_type': n_data.get('movement_type', 'dual')}))
-                else:
-                    v_paths = paths_by_category.get('vertical', [])
-                    if v_paths:
-                        best_v = v_paths[0]
-                        chosen_path_steps = [(current_job, None)]
-                        for n_data in best_v['nodes'][1:]:
-                            j_rec = self.env['hr.job'].browse(n_data['job_id'])
-                            n_rec = self.env['hr.career.path.node'].browse(n_data['id']) if n_data.get('id') else None
-                            chosen_path_steps.append((j_rec, {'node': n_rec, 'movement_type': n_data.get('movement_type', 'vertical')}))
             else:
                 v_paths = paths_by_category.get('vertical', [])
                 if v_paths:
@@ -808,12 +774,17 @@ class HrEmployee(models.Model):
 
             # Find outgoing edges from this job
             if is_root:
-                req_cat = category if category in ('vertical', 'lateral', 'dual') else 'vertical'
+                req_cat = category if category in ('vertical', 'lateral') else 'vertical'
                 child_edges = [e for e in edges if e['src_id'] == job_rec.id and e['movement_type'] == req_cat]
                 if not child_edges and req_cat != 'vertical':
                     child_edges = [e for e in edges if e['src_id'] == job_rec.id and e['movement_type'] == 'vertical']
             else:
-                child_edges = [e for e in edges if e['src_id'] == job_rec.id]
+                # Issue 2: For lateral cards (or when viewing lateral tab), do NOT include the next path / child levels!
+                # Only display the direct lateral moves defined for this position.
+                if category == 'lateral' or movement_type == 'lateral':
+                    child_edges = []
+                else:
+                    child_edges = [e for e in edges if e['src_id'] == job_rec.id]
 
             children = []
             seen_dst = set()
@@ -904,7 +875,7 @@ class HrEmployee(models.Model):
         #  2. One chip per (job_id, movement_type) pair — so if a job is
         #     defined as BOTH a lateral AND a vertical move it gets two
         #     separate chips.
-        #  3. Sort: vertical (promotions) first, then laterals, then dual.
+        #  3. Sort: vertical (promotions) first, then laterals.
         # ---------------------------------------------------------------
         qt_seen = set()          # (job_id, movement_type) dedup key
         quick_targets = []
@@ -940,8 +911,8 @@ class HrEmployee(models.Model):
                     'movement_type': n.movement_type,
                 })
 
-        # Sort: vertical first, then lateral, then dual
-        _order = {'vertical': 0, 'lateral': 1, 'dual': 2}
+        # Sort: vertical first, then lateral
+        _order = {'vertical': 0, 'lateral': 1}
         quick_targets.sort(key=lambda qt: _order.get(qt['movement_type'], 9))
 
         # Track name
@@ -953,12 +924,10 @@ class HrEmployee(models.Model):
                 path_rec = approved_paths.filtered(lambda p: current_job.id in p.node_ids.mapped('target_job_id.id'))
             if path_rec:
                 track_name = path_rec[0].name
-            elif getattr(current_job, 'job_family_id', False):
-                track_name = f"{current_job.job_family_id.name} · Job Family"
             elif current_job.department_id:
-                track_name = f"{current_job.department_id.name} Department"
+                track_name = current_job.department_id.name
             else:
-                track_name = f"{current_job.name} Track" 
+                track_name = current_job.name 
 
         # ---------------------------------------------------------------
         # Construct Branching Progression Maps (Promotion & Lateral)
@@ -1318,31 +1287,24 @@ class HrEmployee(models.Model):
                              getattr(current_job.grade_id, 'display_name', '') or '')
 
         # Backward compatibility for flat nodes list
-        active_cat = category if category in ('vertical', 'lateral', 'dual') else 'vertical'
-        chosen_paths = paths_by_category.get(active_cat) or paths_by_category.get('vertical') or paths_by_category.get('lateral') or paths_by_category.get('dual') or []
+        active_cat = category if category in ('vertical', 'lateral') else 'vertical'
+        chosen_paths = paths_by_category.get(active_cat) or paths_by_category.get('vertical') or paths_by_category.get('lateral') or []
         flat_nodes = chosen_paths[0]['nodes'] if chosen_paths else [root_node]
 
         category_meta = {
             'vertical': {
                 'title': 'Promotion Path (Upward Hierarchy)',
-                'description': 'Vertical progression moves upward through increasing job grades and leadership seniority within the job family track.',
+                'description': 'Vertical progression moves upward through increasing job grades and leadership seniority within the career track.',
                 'badge': '↑ PROMOTION · UPWARD LADDER',
                 'type': 'vertical',
-                'definition_tag': 'Same Job Family · Higher Grade'
+                'definition_tag': 'Same Directorate · Higher Grade'
             },
             'lateral': {
                 'title': 'Lateral Career Path (Cross-Functional Transfer)',
-                'description': 'Lateral movements represent cross-functional transfers at equivalent job grades across adjacent job families and departments. They broaden competencies and versatility without grade elevation.',
+                'description': 'Lateral movements represent cross-functional transfers at equivalent job grades across adjacent directorates and departments. They broaden competencies and versatility without grade elevation.',
                 'badge': '⇄ LATERAL TRANSFER · SAME GRADE',
                 'type': 'lateral',
                 'definition_tag': 'Cross-Functional · Equivalent Grade'
-            },
-            'dual': {
-                'title': 'Dual-Career Path (Specialist / Expert Track)',
-                'description': 'Dual-career progression enables high-performing technical specialists and subject matter experts (SMEs) to advance their professional standing and compensation alongside the managerial track.',
-                'badge': '★ DUAL-CAREER · SPECIALIST TRACK',
-                'type': 'dual',
-                'definition_tag': 'Technical Ladder · SME Track'
             }
         }
 
@@ -1386,10 +1348,11 @@ class HrEmployee(models.Model):
             'category_info': category_meta.get(req_cat, category_meta['vertical']),
             'vertical_count': len(paths_by_category.get('vertical', [])) or 1,
             'lateral_count': lateral_paths_count,
-            'dual_count': len(paths_by_category.get('dual', [])),
+            'target_job_not_defined': target_job_not_defined,
             'searched_target_job': {
                 'id': target_job.id,
-                'name': target_job.name
+                'name': target_job.name,
+                'reachable': not target_job_not_defined,
             } if target_job else None,
             'available_target_jobs': available_target_jobs,
             'available_career_paths': all_approved_paths,
@@ -1400,15 +1363,13 @@ class HrEmployee(models.Model):
             'paths_by_category': paths_by_category,
             'has_path_vertical': len(paths_by_category['vertical']) > 0,
             'has_path_lateral': lateral_paths_count > 0,
-            'has_path_dual': len(paths_by_category['dual']) > 0,
             'has_career_path': bool(
                 path_rec or
                 any(e['src_id'] == current_job.id or e['dst_id'] == current_job.id for e in edges) or
                 quick_targets or
                 (card_branch_tree and card_branch_tree.get('children')) or
                 paths_by_category.get('vertical') or
-                paths_by_category.get('lateral') or
-                paths_by_category.get('dual')
+                paths_by_category.get('lateral')
             ),
             'nodes': flat_nodes,
             'root_node': root_node,
@@ -1517,12 +1478,12 @@ class HrJob(models.Model):
 
     def _get_career_path_job_summary(self):
         """
-        Traverse active career paths and step nodes once and return:
+        Traverse active career paths and return:
         (approved_job_ids, pending_job_ids, job_to_path_labels).
         Only approved active paths count as 'created'; draft/submitted count as 'pending'.
+        Only the exact starting job position (anchor_job_id) that the career path is created for is considered.
         """
         CareerPath = self.env['hr.career.path'].with_context(active_test=False).sudo()
-        CareerNode = self.env['hr.career.path.node'].with_context(active_test=False).sudo()
 
         active_paths = CareerPath.search([('active', '=', True)])
         state_selection = dict(CareerPath._fields['state'].selection)
@@ -1536,22 +1497,13 @@ class HrJob(models.Model):
             (approved_job_ids if is_approved else pending_job_ids).add(job_rec.id)
             job_to_path_labels.setdefault(job_rec.id, set()).add(label)
 
-        path_meta = {}
         for p in active_paths:
+            if not p.anchor_job_id:
+                continue
             is_approved = p.state in ('approved', 'confirmed')
             base_name = p.name or _("Career Path #%s") % p.id
             label = base_name if is_approved else _("%s (%s)") % (base_name, state_selection.get(p.state, p.state))
-            path_meta[p.id] = (is_approved, label)
             _register_job(p.anchor_job_id, is_approved, label)
-
-        if active_paths:
-            active_nodes = CareerNode.search([('career_path_id', 'in', active_paths.ids)])
-            for n in active_nodes:
-                is_approved, label = path_meta[n.career_path_id.id]
-                _register_job(n.target_job_id, is_approved, label)
-                _register_job(n.previous_job_id, is_approved, label)
-                if n.parent_id:
-                    _register_job(n.parent_id.target_job_id, is_approved, label)
 
         return approved_job_ids, pending_job_ids, job_to_path_labels
 
@@ -1559,12 +1511,6 @@ class HrJob(models.Model):
         'career_path_ids.state',
         'career_path_ids.active',
         'career_path_ids.anchor_job_id',
-        'career_path_target_node_ids.career_path_id.state',
-        'career_path_target_node_ids.career_path_id.active',
-        'career_path_target_node_ids.target_job_id',
-        'career_path_prev_node_ids.career_path_id.state',
-        'career_path_prev_node_ids.career_path_id.active',
-        'career_path_prev_node_ids.previous_job_id',
     )
     def _compute_career_map_status(self):
         approved_job_ids, pending_job_ids, _ = self._get_career_path_job_summary()
@@ -1595,12 +1541,8 @@ class HrJob(models.Model):
 
     def _search_career_path_names(self, operator, value):
         CareerPath = self.env['hr.career.path'].with_context(active_test=False).sudo()
-        CareerNode = self.env['hr.career.path.node'].sudo()
         matching_paths = CareerPath.search([('active', '=', True), ('name', operator, value)])
-        matching_nodes = CareerNode.search([('career_path_id', 'in', matching_paths.ids)])
-        job_ids = set(matching_paths.mapped('anchor_job_id.id') +
-                      matching_nodes.mapped('target_job_id.id') +
-                      matching_nodes.mapped('previous_job_id.id'))
+        job_ids = set(matching_paths.mapped('anchor_job_id.id'))
         return [('id', 'in', list(job_ids))]
 
     def action_open_career_map(self):
@@ -1756,3 +1698,14 @@ class HrJob(models.Model):
             },
             'target': 'current',
         }
+
+    @api.model
+    def action_export_career_map_excel(self, domain=None):
+        """Export All Career Map positions to Excel. Works from list view (uses active_domain) or form view."""
+        from .hr_career_excel_export import export_career_map_excel
+        if domain is None:
+            if self:
+                domain = [('id', 'in', self.ids)]
+            else:
+                domain = self.env.context.get('active_domain') or []
+        return export_career_map_excel(self.env, domain=domain)

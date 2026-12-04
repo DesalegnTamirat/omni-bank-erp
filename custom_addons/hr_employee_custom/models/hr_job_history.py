@@ -143,6 +143,14 @@ class HrJobHistory(models.Model):
         'hr.employee', string='Employee Name', required=True,
         ondelete='cascade', index=True,
     )
+    delegation_id = fields.Many2one(
+        'hr.employee.delegation',
+        string='Delegation Request',
+        readonly=True,
+        copy=False,
+        ondelete='set null',
+        index=True,
+    )
     currency_id = fields.Many2one(
         'res.currency', string='Currency',
         default=lambda self: self.env.company.currency_id,
@@ -572,7 +580,7 @@ class HrEmployeeJobHistory(models.Model):
         return 0.0
 
     def write(self, vals):
-        if self.env.context.get('in_job_history_logging'):
+        if self.env.context.get('in_job_history_logging') or self.env.context.get('skip_job_history'):
             return super().write(vals)
 
         # ── Auto-sync hierarchy ───────────────────────────────────────────
@@ -678,8 +686,10 @@ class HrEmployeeJobHistory(models.Model):
 
     def _log_job_history_changes(self, before):
         JobHistory = self.env['hr.job.history']
-        today = fields.Date.context_today(self)
+        ctx_eff = self.env.context.get('movement_effective_date')
+        eff_date = fields.Date.to_date(ctx_eff) if ctx_eff else fields.Date.context_today(self)
         reason = self.env.context.get('job_history_reason', 'other')
+        ctx_new_wage = self.env.context.get('movement_new_wage')
 
         for emp in self:
             old = before.get(emp.id)
@@ -732,6 +742,8 @@ class HrEmployeeJobHistory(models.Model):
             if grade_changed and new_grade:
                 if reason == 'demotion':
                     new_wage = old_wage
+                elif ctx_new_wage and float(ctx_new_wage) > 0:
+                    new_wage = float(ctx_new_wage)
                 else:
                     new_wage = self._calculate_grade_step_salary(new_grade, old_wage)
             else:
@@ -796,35 +808,47 @@ class HrEmployeeJobHistory(models.Model):
                 determined_init_type = 'bank_initiated'
 
             # 1. Job History ALWAYS logs ALL movements (Promotion, Lateral Transfer, Transfer, Assignment, Placement, etc.)
-            open_history = JobHistory.search([
+            existing_jh = JobHistory.search([
                 ('employee_id', '=', emp.id),
-                ('job_history_end_date', '=', False),
-            ], order='job_history_start_date desc', limit=1)
+                ('job_history_start_date', '=', eff_date),
+                ('to_operating_unit_id', '=', new_ou_id or False),
+                ('to_job_id', '=', new_job_id or False),
+                ('to_grade_id', '=', new_grade_id or False),
+                ('reason_for_movement', '=', determined_movement_reason),
+            ], limit=1)
+            if not existing_jh:
+                open_history = JobHistory.search([
+                    ('employee_id', '=', emp.id),
+                    ('job_history_end_date', '=', False),
+                ], order='job_history_start_date desc', limit=1)
 
-            if open_history:
-                open_history.job_history_end_date = today
+                if open_history:
+                    end_d = eff_date
+                    if open_history.job_history_start_date and open_history.job_history_start_date > end_d:
+                        end_d = open_history.job_history_start_date
+                    open_history.job_history_end_date = end_d
 
-            JobHistory.create({
-                'employee_id': emp.id,
-                'from_job_id': old['job_position'],
-                'to_job_id': new_job_id,
-                'from_grade_id': old['job_grade'],
-                'to_grade_id': new_grade_id,
-                'from_operating_unit_id': old['default_operating_unit_id'],
-                'to_operating_unit_id': new_ou_id,
-                'from_department_id': old['department_id'],
-                'to_department_id': new_dept_id,
-                'old_wage': old_wage,
-                'new_wage': new_wage,
-                'position': position_name,
-                'job_history_start_date': today,
-                'reason_for_change': (
-                    reason if reason in ('promotion', 'transfer', 'lateral_transfer', 'demotion', 'acting_role', 'recruitment', 'resignation', 'termination')
-                    else ('promotion' if grade_changed else ('lateral_transfer' if pos_changed else 'transfer'))
-                ),
-                'reason_for_movement': determined_movement_reason,
-                'transfer_initiation_type': determined_init_type,
-            })
+                JobHistory.create({
+                    'employee_id': emp.id,
+                    'from_job_id': old['job_position'],
+                    'to_job_id': new_job_id,
+                    'from_grade_id': old['job_grade'],
+                    'to_grade_id': new_grade_id,
+                    'from_operating_unit_id': old['default_operating_unit_id'],
+                    'to_operating_unit_id': new_ou_id,
+                    'from_department_id': old['department_id'],
+                    'to_department_id': new_dept_id,
+                    'old_wage': old_wage,
+                    'new_wage': new_wage,
+                    'position': position_name,
+                    'job_history_start_date': eff_date,
+                    'reason_for_change': (
+                        reason if reason in ('promotion', 'transfer', 'lateral_transfer', 'demotion', 'acting_role', 'recruitment', 'resignation', 'termination')
+                        else ('promotion' if grade_changed else ('lateral_transfer' if pos_changed else 'transfer'))
+                    ),
+                    'reason_for_movement': determined_movement_reason,
+                    'transfer_initiation_type': determined_init_type,
+                })
 
             # 2. Transfer History ONLY logs if it is a pure Transfer:
             # Same position, same grade, different operating unit.
@@ -833,30 +857,42 @@ class HrEmployeeJobHistory(models.Model):
                 not grade_changed and not pos_changed and ou_changed
             )
             if is_pure_transfer:
-                open_transfer = self.env['hr.employee.transfer.history'].search([
+                TransferHist = self.env['hr.employee.transfer.history']
+                existing_th = TransferHist.search([
                     ('employee_id', '=', emp.id),
-                    ('end_date', '=', False),
-                ], order='start_date desc, id desc', limit=1)
+                    ('start_date', '=', eff_date),
+                    ('to_operating_unit_id', '=', new_ou_id or False),
+                    ('to_job_id', '=', new_job_id or False),
+                    ('to_grade_id', '=', new_grade_id or False),
+                ], limit=1)
+                if not existing_th:
+                    open_transfer = TransferHist.search([
+                        ('employee_id', '=', emp.id),
+                        ('end_date', '=', False),
+                    ], order='start_date desc, id desc', limit=1)
 
-                if open_transfer:
-                    open_transfer.end_date = today
+                    if open_transfer:
+                        t_end_d = eff_date
+                        if open_transfer.start_date and open_transfer.start_date > t_end_d:
+                            t_end_d = open_transfer.start_date
+                        open_transfer.end_date = t_end_d
 
-                self.env['hr.employee.transfer.history'].create({
-                    'employee_id': emp.id,
-                    'date': today,
-                    'start_date': today,
-                    'transfer_reason': 'Transfer',
-                    'reason_for_movement': 'transfer',
-                    'transfer_initiation_type': determined_init_type,
-                    'from_operating_unit_id': old['default_operating_unit_id'],
-                    'from_department_id': old['department_id'],
-                    'from_job_id': old['job_position'],
-                    'from_grade_id': old['job_grade'],
-                    'to_operating_unit_id': new_ou_id,
-                    'to_department_id': new_dept_id,
-                    'to_job_id': new_job_id,
-                    'to_grade_id': new_grade_id,
-                })
+                    TransferHist.with_context(skip_job_history_sync=True).create({
+                        'employee_id': emp.id,
+                        'date': eff_date,
+                        'start_date': eff_date,
+                        'transfer_reason': 'Transfer',
+                        'reason_for_movement': 'transfer',
+                        'transfer_initiation_type': determined_init_type,
+                        'from_operating_unit_id': old['default_operating_unit_id'],
+                        'from_department_id': old['department_id'],
+                        'from_job_id': old['job_position'],
+                        'from_grade_id': old['job_grade'],
+                        'to_operating_unit_id': new_ou_id,
+                        'to_department_id': new_dept_id,
+                        'to_job_id': new_job_id,
+                        'to_grade_id': new_grade_id,
+                    })
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -941,10 +977,15 @@ class HrEmployeeJobHistory(models.Model):
         self.ensure_one()
         seq = self.env['ir.sequence'].next_by_code('employee.experience.letter')
         if seq:
-            return seq
-        digits = ''.join(filter(str.isdigit, str(self.identification_id or self.barcode or self.id))) or str(self.id)
-        year_suffix = fields.Date.context_today(self).strftime('%y')
-        return f"BB/POMD-PSR/{digits}/0{year_suffix}"
+            ref_no = seq
+        else:
+            digits = ''.join(filter(str.isdigit, str(self.identification_id or self.barcode or self.id))) or str(self.id)
+            year_suffix = fields.Date.context_today(self).strftime('%y')
+            ref_no = f"BB/POMD-PSR/{digits}/0{year_suffix}"
+        ref_map = self.env.context.get('_exp_letter_ref_map')
+        if isinstance(ref_map, dict):
+            ref_map.setdefault(self.id, []).append(ref_no)
+        return ref_no
 
     def get_sorted_job_history(self):
         """Returns employee's job history records sorted in ascending chronological order,

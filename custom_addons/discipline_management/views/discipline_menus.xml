@@ -21,7 +21,7 @@
                   name="Case Tracking &amp; Expiration Follow-up"
                   parent="menu_discipline_operations_root"
                   action="action_discipline_case_followup"
-                  groups="discipline_management.group_discipline_secretary,discipline_management.group_discipline_pomd,discipline_management.group_discipline_cpco,discipline_management.group_discipline_ceo,discipline_management.group_discipline_admin"
+                  groups="discipline_management.group_discipline_pomd,discipline_management.group_discipline_cpco,discipline_management.group_discipline_ceo,discipline_management.group_discipline_admin"
                   sequence="10"/>
 
         <menuitem id="menu_discipline_cases"

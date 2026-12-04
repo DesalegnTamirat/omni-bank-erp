@@ -38,6 +38,7 @@
                                 <label for="spmc_assessor_ids" string="Designated SPMC Committee Assessors" class="fw-bold text-dark"/>
                                 <field name="spmc_assessor_ids" widget="many2many_tags"
                                        options="{'no_create': True, 'color_field': 'color'}"
+                                       domain="[('group_ids', 'in', [%(bunna_succession_management.group_succession_spmc)d])]"
                                        placeholder="Select designated SPMC committee members..."
                                        required="plan_include_spmc"/>
                                 <div class="text-muted small mt-1">

@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Question Bank -->
+    <record id="view_bunna_question_bank_list" model="ir.ui.view">
+        <field name="name">bunna.question.bank.list</field>
+        <field name="model">bunna.question.bank</field>
+        <field name="arch" type="xml">
+            <list string="Question Bank">
+                <field name="sequence" widget="handle"/>
+                <field name="title"/>
+                <field name="category_id"/>
+                <field name="question_type"/>
+                <field name="constr_mandatory"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_bunna_question_bank_form" model="ir.ui.view">
+        <field name="name">bunna.question.bank.form</field>
+        <field name="model">bunna.question.bank</field>
+        <field name="arch" type="xml">
+            <form string="Question Bank">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="title"/>
+                            <field name="category_id"/>
+                            <field name="question_type"/>
+                        </group>
+                        <group>
+                            <field name="constr_mandatory"/>
+                            <field name="sequence"/>
+                            <field name="active"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Choices" name="choices"
+                              invisible="question_type not in ('simple_choice', 'multiple_choice', 'dropdown', 'likert')">
+                            <field name="answer_ids">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="value"/>
+                                    <field name="answer_score"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Description" name="description">
+                            <field name="description"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_bunna_question_bank" model="ir.actions.act_window">
+        <field name="name">Question Bank</field>
+        <field name="res_model">bunna.question.bank</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="view_bunna_question_bank_category_list" model="ir.ui.view">
+        <field name="name">bunna.question.bank.category.list</field>
+        <field name="model">bunna.question.bank.category</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="description"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_bunna_question_bank_category" model="ir.actions.act_window">
+        <field name="name">Question Bank Categories</field>
+        <field name="res_model">bunna.question.bank.category</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <!-- Survey Cycles -->
+    <record id="view_bunna_survey_cycle_list" model="ir.ui.view">
+        <field name="name">bunna.survey.cycle.list</field>
+        <field name="model">bunna.survey.cycle</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="description"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_bunna_survey_cycle" model="ir.actions.act_window">
+        <field name="name">Survey Cycles</field>
+        <field name="res_model">bunna.survey.cycle</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <!-- Sentiment Lexicon -->
+    <record id="view_bunna_sentiment_lexicon_list" model="ir.ui.view">
+        <field name="name">bunna.sentiment.lexicon.list</field>
+        <field name="model">bunna.sentiment.lexicon</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="word"/>
+                <field name="polarity"/>
+                <field name="weight"/>
+                <field name="language"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_bunna_sentiment_lexicon" model="ir.actions.act_window">
+        <field name="name">Sentiment Lexicon</field>
+        <field name="res_model">bunna.sentiment.lexicon</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <!-- Survey Audit Log -->
+    <record id="view_bunna_survey_audit_log_list" model="ir.ui.view">
+        <field name="name">bunna.survey.audit.log.list</field>
+        <field name="model">bunna.survey.audit.log</field>
+        <field name="arch" type="xml">
+            <list string="Survey Audit Log" create="0" edit="0" delete="0">
+                <field name="timestamp"/>
+                <field name="survey_id"/>
+                <field name="action" widget="badge"/>
+                <field name="user_id"/>
+                <field name="details"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_bunna_survey_audit_log" model="ir.actions.act_window">
+        <field name="name">Survey Audit Log</field>
+        <field name="res_model">bunna.survey.audit.log</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <!-- Participation Markers -->
+    <record id="view_bunna_survey_participation_list" model="ir.ui.view">
+        <field name="name">bunna.survey.participation.list</field>
+        <field name="model">bunna.survey.participation</field>
+        <field name="arch" type="xml">
+            <list string="Participation Status" create="0" edit="0">
+                <field name="survey_id"/>
+                <field name="employee_id"/>
+                <field name="department_id"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'completed'"
+                       decoration-info="state == 'in_progress'"/>
+                <field name="assigned_date"/>
+                <field name="responded_date"/>
+            </list>
+        </field>
+    </record>
+</odoo>

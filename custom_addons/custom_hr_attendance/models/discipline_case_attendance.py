@@ -55,35 +55,31 @@ class HrAttendanceDisciplineDecoupled(models.Model):
                 continue
 
             notif_log = self.env['hr.attendance.notification.log'].sudo()
+            mgr_user = employee.parent_id.user_id if (employee.parent_id and employee.parent_id.user_id) else False
+            if not mgr_user:
+                continue
+            emp_sender = employee.user_id if (employee.user_id and employee.user_id.partner_id) else None
 
-            model_id = self.env['ir.model']._get_id('hr.attendance')
-            act_type = self.env.ref('mail.mail_activity_data_todo', raise_if_not_found=False)
-            act_type_id = act_type.id if act_type else self.env['mail.activity.type'].search([], limit=1).id
-
-            # Supervisor notification on late / very late check-in
-            if attendance.check_in_status in ('Late', 'Very Late', 'Acknowledged Lateness') and employee.parent_id and employee.parent_id.user_id:
-                if notif_log.log_and_check(employee.id, 'violation_supervisor'):
+            # Supervisor Discuss DM on late / very late check-in
+            if attendance.check_in_status in ('Late', 'Very Late', 'Acknowledged Lateness'):
+                if notif_log.log_and_check(employee.id, 'late_supervisor'):
                     today = fields.Date.context_today(self)
                     status_label = attendance.check_in_status
-                    act = self.env['mail.activity'].sudo().create({
-                        'res_model_id': model_id,
-                        'res_id': attendance.id,
-                        'user_id': employee.parent_id.user_id.id,
-                        'summary': _('Attendance Alert: %s Late Check-in (%s)') % (employee.name, status_label),
-                        'note': _('Employee %s checked in %s on %s (Late hours: %.2f).') % (
-                            employee.name, status_label.lower(), today, attendance.late_time_hour or 0.0
-                        ),
-                        'activity_type_id': act_type_id,
-                    })
+                    late_mins = int(round((attendance.late_time_hour or 0.0) * 60))
+                    dm_body = (
+                        f"<p><b>Attendance Alert: {employee.name} ({status_label})</b></p>"
+                        f"<p>Employee <b>{employee.name}</b> checked in <b>{status_label.lower()}</b> on <b>{today}</b> "
+                        f"(Delay: {late_mins} min(s)).</p>"
+                        f"<p><a href=\"/odoo/hr.attendance/{attendance.id}\">View Attendance</a></p>"
+                    )
+                    self.env['hr.attendance']._send_discuss_dm(mgr_user, dm_body, sender_user=emp_sender)
 
-            # Supervisor notification on force checkout
-            if attendance.is_force_checkout and employee.parent_id and employee.parent_id.user_id:
-                if notif_log.log_and_check(employee.id, 'violation_supervisor'):
-                    self.env['mail.activity'].sudo().create({
-                        'res_model_id': model_id,
-                        'res_id': attendance.id,
-                        'user_id': employee.parent_id.user_id.id,
-                        'summary': _('Attendance Alert: %s Force Checkout') % employee.name,
-                        'note': _('Employee %s was automatically force checked out.') % employee.name,
-                        'activity_type_id': act_type_id,
-                    })
+            # Supervisor Discuss DM on force checkout
+            if attendance.is_force_checkout:
+                if notif_log.log_and_check(employee.id, 'force_checkout_supervisor'):
+                    dm_body = (
+                        f"<p><b>Attendance Alert: {employee.name} (Force Checkout)</b></p>"
+                        f"<p>Employee <b>{employee.name}</b> was automatically force checked out.</p>"
+                        f"<p><a href=\"/odoo/hr.attendance/{attendance.id}\">View Attendance</a></p>"
+                    )
+                    self.env['hr.attendance']._send_discuss_dm(mgr_user, dm_body, sender_user=emp_sender)

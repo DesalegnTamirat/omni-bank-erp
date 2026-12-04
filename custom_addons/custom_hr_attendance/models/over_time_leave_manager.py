@@ -114,32 +114,3 @@ class OverTimeLeaveManager(models.Model):
                     consumptions.unlink()
 
             rec.state = "reject"
-            rec._notify_rejection()
-
-    # =========================================================
-    # NOTIFICATION
-    # =========================================================
-    def _notify_rejection(self):
-        for rec in self:
-            employee = rec._get_employee()
-            partner = employee.user_id.partner_id
-            if not partner:
-                continue
-
-            channel = self.env['discuss.channel'].channel_get([partner.id])
-            channel_id = self.env['discuss.channel'].browse(channel["id"])
-
-            message = f"""
-                <b>Leave Request Rejected</b><br/>
-                Reference: {rec.reference}<br/>
-                Employee: {employee.name}<br/>
-                Operating Unit: {rec.operating_unit}<br/>
-                Status: Rejected<br/><br/>
-                Sorry, your leave request has been rejected.
-            """
-
-            channel_id.message_post(
-                body=message,
-                message_type='comment',
-                subtype_xmlid='mail.mt_comment',
-            )

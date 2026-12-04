@@ -47,14 +47,14 @@
             </field>
         </record>
 
-        <!-- Group 1c: Manager / Coach (Automated System Role — Synchronized dynamically based on HR reporting lines) -->
+        <!-- Group 1c: Line Manager (Automated System Role — Synchronized dynamically based on HR reporting lines) -->
         <record id="group_succession_line_manager" model="res.groups">
-            <field name="name">Succession Coach / Manager (Auto)</field>
+            <field name="name">Succession Line Manager (Auto)</field>
             <field name="sequence">18</field>
             <field name="privilege_id" eval="False"/>
             <field name="implied_ids" eval="[(4, ref('hr_employee_custom.group_career_path_manager'))]"/>
             <field name="comment">
-                Automated system group for coaches and line managers to evaluate their direct reports.
+                Automated system group for direct line managers to evaluate their direct reports.
                 Synchronized automatically based on HR reporting lines and active subordinates.
             </field>
         </record>
@@ -183,51 +183,15 @@
         </record>
 
         <!-- ─── MANAGER RECORD RULES ─────────────────────────────────────────
-             Managers can ONLY see development plans where the candidate's
-             employee has them as the direct manager (employee.parent_id.user_id = uid).
+             Managers can evaluate their direct reports' candidate lines
+             and view candidate records. Development plans are managed exclusively by PPDD.
         ──────────────────────────────────────────────────────────────────────── -->
-
-        <!-- Dev Plans: Manager sees and creates only their direct reports' plans -->
-        <record id="rule_succession_dev_plan_line_manager" model="ir.rule">
-            <field name="name">Manager: Own Direct Reports' Development Plans</field>
-            <field name="model_id" ref="bunna_succession_management.model_succession_development_plan"/>
-            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.coach_id.user_id', '=', user.id)]</field>
-            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_line_manager'))]"/>
-            <field name="perm_read" eval="True"/>
-            <field name="perm_write" eval="True"/>
-            <field name="perm_create" eval="True"/>
-            <field name="perm_unlink" eval="False"/>
-        </record>
-
-        <!-- Dev Activities: Manager sees and manages activities for their direct reports' plans -->
-        <record id="rule_succession_dev_activity_line_manager" model="ir.rule">
-            <field name="name">Manager: Own Direct Reports' Development Activities</field>
-            <field name="model_id" ref="bunna_succession_management.model_succession_development_activity"/>
-            <field name="domain_force">['|', ('plan_id.employee_id.parent_id.user_id', '=', user.id), ('plan_id.employee_id.coach_id.user_id', '=', user.id)]</field>
-            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_line_manager'))]"/>
-            <field name="perm_read" eval="True"/>
-            <field name="perm_write" eval="True"/>
-            <field name="perm_create" eval="True"/>
-            <field name="perm_unlink" eval="True"/>
-        </record>
-
-        <!-- Dev Plan Extension Log: Manager sees and creates extension logs for direct reports' plans -->
-        <record id="rule_succession_dev_plan_ext_log_line_manager" model="ir.rule">
-            <field name="name">Manager: Own Direct Reports' Plan Extension Logs</field>
-            <field name="model_id" ref="bunna_succession_management.model_succession_development_plan_extension_log"/>
-            <field name="domain_force">['|', ('plan_id.employee_id.parent_id.user_id', '=', user.id), ('plan_id.employee_id.coach_id.user_id', '=', user.id)]</field>
-            <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_line_manager'))]"/>
-            <field name="perm_read" eval="True"/>
-            <field name="perm_write" eval="True"/>
-            <field name="perm_create" eval="True"/>
-            <field name="perm_unlink" eval="False"/>
-        </record>
 
         <!-- Candidates: Manager sees only their direct reports' candidates -->
         <record id="rule_succession_candidate_line_manager" model="ir.rule">
-            <field name="name">Manager: Own Direct Reports' Candidates</field>
+            <field name="name">Line Manager: Own Direct Reports' Candidates</field>
             <field name="model_id" ref="bunna_succession_management.model_succession_candidate"/>
-            <field name="domain_force">['|', '|', '|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.coach_id.user_id', '=', user.id), ('parent_id.user_id', '=', user.id), ('coach_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('parent_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_line_manager'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="True"/>
@@ -237,9 +201,9 @@
 
         <!-- Candidate Eval Lines: Manager can evaluate their direct reports' lines -->
         <record id="rule_candidate_eval_line_line_manager" model="ir.rule">
-            <field name="name">Coach / Manager / Assigned SPMC: Competency Eval Lines</field>
+            <field name="name">Line Manager / Assigned SPMC: Competency Eval Lines</field>
             <field name="model_id" ref="bunna_succession_management.model_succession_candidate_eval_line"/>
-            <field name="domain_force">['|', '|', '|', '|', '|', ('candidate_id.employee_id.user_id', '=', user.id), ('candidate_id.employee_id.parent_id.user_id', '=', user.id), ('candidate_id.employee_id.coach_id.user_id', '=', user.id), ('candidate_id.parent_id.user_id', '=', user.id), ('candidate_id.coach_id.user_id', '=', user.id), ('candidate_id.spmc_assigned_user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', '|', ('candidate_id.employee_id.user_id', '=', user.id), ('candidate_id.employee_id.parent_id.user_id', '=', user.id), ('candidate_id.parent_id.user_id', '=', user.id), ('candidate_id.spmc_assigned_user_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_line_manager'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="True"/>
@@ -249,9 +213,9 @@
 
         <!-- Career Discussions: Manager can manage career discussions for their direct reports -->
         <record id="rule_succession_career_discussion_line_manager" model="ir.rule">
-            <field name="name">Manager: Own Direct Reports' Career Discussions</field>
+            <field name="name">Line Manager: Own Direct Reports' Career Discussions</field>
             <field name="model_id" ref="bunna_succession_management.model_succession_career_discussion"/>
-            <field name="domain_force">['|', '|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.coach_id.user_id', '=', user.id), ('manager_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('manager_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_line_manager'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="True"/>
@@ -291,11 +255,11 @@
             <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_ppdd')), (4, ref('bunna_succession_management.group_succession_ppdd_manager')), (4, ref('bunna_succession_management.group_succession_spmc')), (4, ref('bunna_succession_management.group_succession_admin'))]"/>
         </record>
 
-        <!-- Assessment Results: Coach / Manager can read results for their direct reports and assigned candidates -->
+        <!-- Assessment Results: Line Manager can read results for their direct reports and assigned candidates -->
         <record id="rule_candidate_assessment_result_line_manager" model="ir.rule">
-            <field name="name">Candidate Assessment Result: Coach / Manager</field>
+            <field name="name">Candidate Assessment Result: Line Manager</field>
             <field name="model_id" ref="bunna_succession_management.model_succession_candidate_assessment_result"/>
-            <field name="domain_force">['|', '|', '|', '|', '|', ('candidate_id.employee_id.user_id', '=', user.id), ('candidate_id.employee_id.parent_id.user_id', '=', user.id), ('candidate_id.employee_id.coach_id.user_id', '=', user.id), ('candidate_id.parent_id.user_id', '=', user.id), ('candidate_id.coach_id.user_id', '=', user.id), ('candidate_id.spmc_assigned_user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', '|', ('candidate_id.employee_id.user_id', '=', user.id), ('candidate_id.employee_id.parent_id.user_id', '=', user.id), ('candidate_id.parent_id.user_id', '=', user.id), ('candidate_id.spmc_assigned_user_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_line_manager'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="True"/>
@@ -303,11 +267,11 @@
             <field name="perm_unlink" eval="False"/>
         </record>
 
-        <!-- Candidate Gap Lines: Coach / Manager can read gaps for their direct reports and assigned candidates -->
+        <!-- Candidate Gap Lines: Line Manager can read gaps for their direct reports and assigned candidates -->
         <record id="rule_candidate_gap_line_manager" model="ir.rule">
-            <field name="name">Candidate Gap Lines: Coach / Manager</field>
+            <field name="name">Candidate Gap Lines: Line Manager</field>
             <field name="model_id" ref="bunna_succession_management.model_succession_candidate_competency_gap"/>
-            <field name="domain_force">['|', '|', '|', '|', '|', ('candidate_id.employee_id.user_id', '=', user.id), ('candidate_id.employee_id.parent_id.user_id', '=', user.id), ('candidate_id.employee_id.coach_id.user_id', '=', user.id), ('candidate_id.parent_id.user_id', '=', user.id), ('candidate_id.coach_id.user_id', '=', user.id), ('candidate_id.spmc_assigned_user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', '|', ('candidate_id.employee_id.user_id', '=', user.id), ('candidate_id.employee_id.parent_id.user_id', '=', user.id), ('candidate_id.parent_id.user_id', '=', user.id), ('candidate_id.spmc_assigned_user_id', '=', user.id)]</field>
             <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_line_manager'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>
@@ -453,12 +417,12 @@
             <field name="perm_unlink" eval="False"/>
         </record>
 
-        <!-- Career IDP: Succession Line Manager can view and approve direct reports / mentees IDPs -->
+        <!-- Career IDP: Succession Line Manager can view and approve direct reports IDPs -->
         <record id="rule_succession_line_manager_hr_career_idp" model="ir.rule">
-            <field name="name">Succession Line Manager: Direct Reports and Mentees IDP</field>
+            <field name="name">Succession Line Manager: Direct Reports IDP</field>
             <field name="model_id" ref="hr_employee_custom.model_hr_career_idp"/>
             <field name="groups" eval="[(4, ref('bunna_succession_management.group_succession_line_manager'))]"/>
-            <field name="domain_force">['|', ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.coach_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">[('employee_id.parent_id.user_id', '=', user.id)]</field>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="True"/>
             <field name="perm_create" eval="True"/>

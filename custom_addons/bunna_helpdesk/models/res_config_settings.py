@@ -558,6 +558,8 @@ class ResConfigSettings(models.TransientModel):
 
     def set_values(self):
         super().set_values()
+        from .cbs_sms_service import clear_sms_service_caches
+        clear_sms_service_caches()
         icp = self.env["ir.config_parameter"].sudo()
 
         if self.helpdesk_default_operating_unit_id:

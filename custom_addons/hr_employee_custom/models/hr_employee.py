@@ -146,6 +146,23 @@ class HrEmployee(models.Model):
     _inherit = 'hr.employee'
 
     @api.model
+    def default_get(self, fields_list):
+        res = super().default_get(fields_list)
+        if 'contract_type_id' in fields_list and not res.get('contract_type_id'):
+            permanent = self.env.ref('hr.contract_type_permanent', raise_if_not_found=False)
+            if not permanent:
+                permanent = self.env['hr.contract.type'].sudo().search([('name', '=ilike', 'Permanent')], limit=1)
+            if permanent:
+                res['contract_type_id'] = permanent.id
+        return res
+
+    @api.model
+    def search_panel_select_range(self, field_name, **kwargs):
+        if field_name == 'department_id':
+            self.env['hr.department']._ensure_parent_path()
+        return super().search_panel_select_range(field_name, **kwargs)
+
+    @api.model
     def _has_field_access(self, field, operation):
         if not field.groups or self.env.su:
             return True

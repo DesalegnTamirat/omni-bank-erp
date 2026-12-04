@@ -8,6 +8,7 @@
     'license': 'LGPL-3',
     'depends': [
         'base',
+        'web',
         'base_setup',
         'hr',
         'hr_attendance',
@@ -16,7 +17,6 @@
         'hr_org_chart',
         'hr_recruitment',
         'hr_skills',
-        'hr_holidays',
         'mail',
         'portal',
         'website',
@@ -57,6 +57,7 @@
         'security/security_delegation.xml',
         'security/security_change_request.xml',
         'data/employee_service_request_sequence.xml',
+        'data/hr_delegation_sequence.xml',
         'data/emp_service_req.xml',
         'data/employee_self_service_sequence.xml',
         'views/service_request_type_views.xml',
@@ -66,11 +67,13 @@
         'views/hr_employee_delegation_views.xml',
         'views/hr_delegated_approval_views.xml',
         'wizards/hr_employee_delegation_cancel_wizard_views.xml',
+        'wizards/hr_employee_delegation_reject_wizard_views.xml',
 
         # -- Guarantees / Supplementary Role --
         'views/guarentees_details_views.xml',
         'views/guarentee_details.xml',
         'views/supplementary.xml',
+        'wizards/supplementary_role_revoke_wizard_views.xml',
 
         # -- Transfer / Re-instating / Demotion / Part-time --
         'data/emp_transfer_form.xml',
@@ -97,14 +100,18 @@
         'views/increment.xml',
         'views/employee_increment_setup.xml',
 #######################Carer Path##########
+        'data/career_path_sequence.xml',
         'views/hr_career_path_views.xml',
         'views/hr_employee_career_plan_views.xml',
         'views/hr_career_aspiration_views.xml',
         'views/hr_career_idp_views.xml',
+        'views/hr_career_discussion_views.xml',
+        'wizards/hr_career_idp_extension_wizard_views.xml',
+        'wizards/hr_career_aspiration_cancel_wizard_views.xml',
+        'wizards/hr_career_excel_report_wizard_views.xml',
+        'views/hr_career_path_mapping_report_views.xml',
         'views/hr_employee_career_views.xml',
         'views/career_path_visualizer_action.xml',
-        'wizards/hr_career_aspiration_cancel_wizard_views.xml',
-        'wizards/hr_career_idp_extension_wizard_views.xml',
 
         ###############
         # -- Insurance / Training / Report Codes / Service Award --
@@ -167,6 +174,7 @@
         'views/bunna_notification_manager_views.xml',
         'views/cbs_integration_views.xml',
         'views/menu.xml',
+        'views/hr_experience_letter_restriction_views.xml',
 
     ],
     'assets': {
@@ -178,6 +186,12 @@
             'hr_employee_custom/static/src/xml/career_path_visualizer.xml',
             'hr_employee_custom/static/src/xml/career_map_job_list.xml',
             'hr_employee_custom/static/src/js/career_map_job_list.js',
+            'hr_employee_custom/static/src/js/career_aspiration_list.js',
+            'hr_employee_custom/static/src/xml/career_aspiration_list.xml',
+            'hr_employee_custom/static/src/js/career_idp_list.js',
+            'hr_employee_custom/static/src/xml/career_idp_list.xml',
+            'hr_employee_custom/static/src/js/career_discussion_list.js',
+            'hr_employee_custom/static/src/xml/career_discussion_list.xml',
             'hr_employee_custom/static/src/js/hr_org_chart_custom.js',
             'hr_employee_custom/static/src/js/prevent_new_record_autosave.js',
             'hr_employee_custom/static/src/js/contact_image_patch.js',

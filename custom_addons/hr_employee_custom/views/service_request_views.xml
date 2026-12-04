@@ -45,6 +45,14 @@
                     <field name="status" widget="statusbar" statusbar_visible="draft,submitted,in_progress,completed,rejected" options="{'fold_field': 'status'}" class="oe_highlight" readonly="1"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_supplementary_role" type="object" class="oe_stat_button" icon="fa-briefcase" groups="hr.group_hr_manager,base.group_system" invisible="letter_name != 'Acting Request' or not supplementary_role_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Supplementary</span>
+                                <span class="o_stat_text">Role</span>
+                            </div>
+                        </button>
+                    </div>
                     <div class="oe_title">
                         <h1>
                             <field name="reference"/>
@@ -55,11 +63,12 @@
                             <field name="letter_name" required="1" readonly="status != 'draft'"/>
                             <field name="sr_category" invisible="1"/>
                             <field name="sr_type" invisible="1"/>
+                            <field name="supplementary_role_id" invisible="1"/>
                         </group>
                         <group>
                             <field name="authorizing_office" readonly="1"/>
                             <field name="sr_date" readonly="1"/>
-                            <field name="sr_comments" readonly="status != 'draft'"/>
+                            <field name="sr_comments" readonly="status != 'draft'" invisible="letter_name not in ('Guarantee Letter', 'Support Letter')" required="letter_name in ('Guarantee Letter', 'Support Letter')"/>
                         </group>
                     </group>
                     <group string="Employee Information">
@@ -118,6 +127,39 @@
                             <field name="support" placeholder="Enter any specific purpose details, travel destination, university name, or additional remarks to include in the letter..." readonly="status != 'draft'"/>
                         </group>
                     </group>
+
+                    <!-- Acting Request Details -->
+                    <group string="Acting Request Details" invisible="letter_name != 'Acting Request'">
+                        <field name="acting_allowed_job_ids" invisible="1"/>
+                        <field name="suggested_allowed_employee_ids" invisible="1"/>
+                        <group string="Vacant Position &amp; Date">
+                            <field name="acting_vacant_position_id" domain="[('active', '=', True)]" options="{'no_create': True, 'no_create_edit': True}" required="letter_name == 'Acting Request'" readonly="status != 'draft'"/>
+                            <field name="expecting_date" string="Application Date" readonly="status != 'draft'"/>
+                            <field name="acting_end_date" string="End Date" required="letter_name == 'Acting Request'" readonly="status in ('in_progress', 'completed', 'rejected')"/>
+                        </group>
+                        <group string="Request Details &amp; Supporting Document">
+                            <field name="acting_request_details" placeholder="Explain the operational reason, background, and urgency for this acting assignment..." readonly="status != 'draft'"/>
+                            <field name="acting_attachment_file" filename="acting_attachment_filename" readonly="status != 'draft'"/>
+                            <field name="acting_attachment_filename" invisible="1"/>
+                        </group>
+                        <group string="Replaced Employee (Current Position Holder)">
+                            <field name="replaced_employee_id" domain="[('id', '!=', suggested_employee_id), ('active', '=', True)]" options="{'no_create': True, 'no_create_edit': True}" required="letter_name == 'Acting Request'" readonly="status != 'draft'"/>
+                            <field name="replaced_employee_name" readonly="1" force_save="1"/>
+                            <field name="replaced_position_id" readonly="1" force_save="1"/>
+                            <field name="replaced_work_unit" readonly="1" force_save="1"/>
+                            <field name="replaced_salary" readonly="1" force_save="1"/>
+                            <field name="replaced_reason" required="letter_name == 'Acting Request'" readonly="status != 'draft'"/>
+                            <field name="replaced_reason_other" string="Specify Reason" invisible="replaced_reason != 'other'" required="letter_name == 'Acting Request' and replaced_reason == 'other'" readonly="status != 'draft'" placeholder="Please specify the reason for change..."/>
+                        </group>
+                        <group string="Suggested Employee (Acting Candidate)">
+                            <field name="suggested_employee_id" domain="[('id', 'in', suggested_allowed_employee_ids)]" options="{'no_create': True, 'no_create_edit': True}" required="letter_name == 'Acting Request'" readonly="status != 'draft'"/>
+                            <field name="suggested_employee_name" readonly="1" force_save="1"/>
+                            <field name="suggested_current_position_id" readonly="1" force_save="1"/>
+                            <field name="suggested_work_unit" readonly="1" force_save="1"/>
+                            <field name="suggested_position_id" domain="[('active', '=', True)]" options="{'no_create': True, 'no_create_edit': True}" readonly="status != 'draft'" force_save="1"/>
+                            <field name="suggested_salary" readonly="1" force_save="1"/>
+                        </group>
+                    </group>
                     
                     <!-- Rejection banner + reason -->
                     <div class="alert alert-danger text-center font-weight-bold" role="alert" invisible="status != 'rejected'">
@@ -128,6 +170,34 @@
                     </group>
                 </sheet>
             </form>
+        </field>
+    </record>
+
+    <!-- Search View: Employee Service Request -->
+    <record id="emp_service_request_search_view" model="ir.ui.view">
+        <field name="name">employee.service.request.search</field>
+        <field name="model">employee.service.request</field>
+        <field name="arch" type="xml">
+            <search string="Search Employee Service Request">
+                <field name="reference"/>
+                <field name="employee_id"/>
+                <field name="letter_name"/>
+                <field name="acting_vacant_position_id"/>
+                <separator/>
+                <filter string="Acting Requests" name="acting_requests" domain="[('letter_name', '=', 'Acting Request')]"/>
+                <filter string="Support Letters" name="support_letters" domain="[('letter_name', '=', 'Support Letter')]"/>
+                <filter string="Guarantee Letters" name="guarantee_letters" domain="[('letter_name', '=', 'Guarantee Letter')]"/>
+                <separator/>
+                <filter string="Draft" name="status_draft" domain="[('status', '=', 'draft')]"/>
+                <filter string="Submitted" name="status_submitted" domain="[('status', '=', 'submitted')]"/>
+                <filter string="In Progress" name="status_in_progress" domain="[('status', '=', 'in_progress')]"/>
+                <filter string="Completed" name="status_completed" domain="[('status', '=', 'completed')]"/>
+                <group>
+                    <filter string="Letter / Request Type" name="group_letter_name" context="{'group_by': 'letter_name'}"/>
+                    <filter string="Status" name="group_status" context="{'group_by': 'status'}"/>
+                    <filter string="Work Unit" name="group_work_unit" context="{'group_by': 'employee_work_unit'}"/>
+                </group>
+            </search>
         </field>
     </record>
 </odoo>

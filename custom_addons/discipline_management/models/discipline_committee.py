@@ -47,7 +47,7 @@ class DisciplineCommitteeAttendance(models.Model):
 class DisciplineCommitteeMeeting(models.Model):
     _name = 'discipline.committee.meeting'
     _description = 'Disciplinary Committee Meeting & Hearing'
-    _inherit = ['mail.thread']
+    _inherit = ['mail.thread', 'discipline.email.mixin']
     _order = 'meeting_date desc, id desc'
 
     name = fields.Char(string='Meeting Reference', required=True, copy=False, readonly=True, default=lambda self: _('New'))
@@ -610,8 +610,62 @@ class DisciplineCommitteeMeeting(models.Model):
             rec.sudo().member_ids = [(6, 0, members)]
             rec.sudo().attendance_ids = [(5, 0, 0)] + att_lines
 
+    @api.model
+    def _user_can_create_meetings(self, user):
+        """Determine if user is authorized to schedule/create committee meetings."""
+        if self.env.su or user._is_admin() or user.has_group('base.group_system'):
+            return True
+        allowed_groups = [
+            'discipline_management.group_discipline_pomd_director',
+            'discipline_management.group_discipline_admin',
+            'discipline_management.group_discipline_cpco',
+        ]
+        return any(user.has_group(g) for g in allowed_groups)
+
+    def _check_access(self, operation: str):
+        """Restrict record creation rights dynamically for non-secretary staff."""
+        res = super()._check_access(operation)
+        if res is not None:
+            return res
+        if operation == 'create':
+            if not self._user_can_create_meetings(self.env.user):
+                Access = self.env['ir.model.access']
+                import functools
+                return self, functools.partial(Access._make_access_error, self._name, operation)
+        return None
+
+    @api.model
+    def get_views(self, views, options=None):
+        res = super().get_views(views, options)
+        if not self._user_can_create_meetings(self.env.user):
+            import xml.etree.ElementTree as ET
+            for vtype in ('list', 'form'):
+                if vtype in res.get('views', {}):
+                    try:
+                        root = ET.fromstring(res['views'][vtype]['arch'])
+                        root.set('create', 'false')
+                        res['views'][vtype]['arch'] = ET.tostring(root, encoding='utf-8').decode('utf-8')
+                    except Exception:
+                        pass
+        return res
+
+    @api.model
+    def get_view(self, view_id=None, view_type='form', **options):
+        res = super().get_view(view_id=view_id, view_type=view_type, **options)
+        if view_type in ('list', 'form') and not self._user_can_create_meetings(self.env.user):
+            import xml.etree.ElementTree as ET
+            try:
+                root = ET.fromstring(res['arch'])
+                root.set('create', 'false')
+                res['arch'] = ET.tostring(root, encoding='utf-8').decode('utf-8')
+            except Exception:
+                pass
+        return res
+
     @api.model_create_multi
     def create(self, vals_list):
+        if not self._user_can_create_meetings(self.env.user):
+            raise UserError(_("Permission Denied: Creation of Disciplinary Committee Meetings is restricted to the Committee Secretary (POMD Director), CPCO, or HR Administrator."))
         EmpModel = self.env['hr.employee'].sudo()
         ceo_user = EmpModel.get_ceo_user()
         ceo_user_id = ceo_user.id if ceo_user else False
@@ -849,6 +903,21 @@ class DisciplineCommitteeMeeting(models.Model):
             for target_partner in recipient_partners:
                 if target_partner:
                     self._send_discuss_direct_message(sender, target_partner, msg)
+
+            # Dispatch corporate SMTP email summons to each committee member
+            for member_user in recipient_users:
+                if member_user and member_user.email:
+                    try:
+                        rec._send_executive_routing_official_email(
+                            stage_key='hearing_summons',
+                            recipient_user=member_user,
+                            extra_details={
+                                'meeting_date': formatted_date,
+                                'meeting_location': rec.location or _('Designated Hearing Room'),
+                            },
+                        )
+                    except Exception as e:
+                        _logger.warning("Failed to dispatch hearing summons email to %s: %s", member_user.name, e)
 
     def unlink(self):
         for rec in self:
@@ -1194,7 +1263,7 @@ class DisciplineCommitteeMeeting(models.Model):
             raise UserError(_("Access Restriction: Only the Committee Chairperson or Administrator can provide the Chairperson digital signature."))
         if self.state == 'completed':
             raise UserError(_("This committee hearing is already completed. Digital signature cannot be modified."))
-        sig = getattr(user, 'discipline_digital_signature', False) or getattr(user, 'digital_signature', False)
+        sig = user.get_effective_digital_signature()
         if not sig:
             # Check previously signed meeting or case
             prev_meeting = self.search([('chair_signature', '!=', False), ('committee_chair_id', '=', user.id)], order='id desc', limit=1)
@@ -1208,8 +1277,7 @@ class DisciplineCommitteeMeeting(models.Model):
             raise UserError(_("No saved signature found for %s. Please draw your signature on the canvas and it will be remembered automatically.") % user.name)
         self.chair_signature = sig
         try:
-            if not getattr(user, 'discipline_digital_signature', False):
-                user.sudo().write({'discipline_digital_signature': sig})
+            user.save_effective_digital_signature(sig)
         except Exception:
             pass
         return {
@@ -1253,7 +1321,7 @@ class DisciplineCommitteeMeeting(models.Model):
 
             # 2. Mandatory Digital Signature Check
             if not rec.chair_signature or len(rec.chair_signature) < 50:
-                user_saved_sig = getattr(user, 'discipline_digital_signature', False) or getattr(user, 'digital_signature', False)
+                user_saved_sig = user.get_effective_digital_signature()
                 if user_saved_sig and len(user_saved_sig) >= 50:
                     rec.chair_signature = user_saved_sig
                 else:
@@ -1263,10 +1331,10 @@ class DisciplineCommitteeMeeting(models.Model):
                         "disciplinary resolution, you must draw or load your digital signature under 'Chairperson Endorsement & Digital Sign-off' before enforcing the decision."
                     ))
 
-            # Auto-persist signature to user profile
-            if rec.chair_signature and not getattr(user, 'discipline_digital_signature', False):
+            # Auto-persist signature to employee master & user profile
+            if rec.chair_signature:
                 try:
-                    user.sudo().write({'discipline_digital_signature': rec.chair_signature})
+                    user.save_effective_digital_signature(rec.chair_signature)
                 except Exception:
                     pass
 

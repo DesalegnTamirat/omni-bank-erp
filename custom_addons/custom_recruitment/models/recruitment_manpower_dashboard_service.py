@@ -85,12 +85,15 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
         emp_domain = [
             ("active", "=", True),
             ("default_operating_unit_id", "in", matched_ou_ids),
+            "|",
+            ("job_position", "!=", False),
             ("job_id", "!=", False),
         ]
         employees = self.env["hr.employee"].sudo().search(emp_domain)
         for e in employees:
-            if e.default_operating_unit_id and e.job_id:
-                discovered_pairs.add((e.default_operating_unit_id.id, e.job_id.id))
+            job = e.job_position or e.job_id
+            if e.default_operating_unit_id and job:
+                discovered_pairs.add((e.default_operating_unit_id.id, job.id))
 
         # 3. From pbms.plan.category.line (manpower plan lines)
         PlanLine = self.env.get("pbms.plan.category.line")
@@ -102,6 +105,17 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
             ])
             for pl in plan_lines:
                 discovered_pairs.add((pl.org_unit_id.id, pl.job_id.id))
+
+        # 3b. From pbms.exceptional.workforce.request (approved exceptional requests)
+        ExcReq = self.env.get("pbms.exceptional.workforce.request")
+        if ExcReq is not None:
+            exc_reqs = ExcReq.sudo().search([
+                ("state", "=", "approved"),
+                ("operating_unit_id", "in", matched_ou_ids),
+                ("job_id", "!=", False),
+            ])
+            for exc in exc_reqs:
+                discovered_pairs.add((exc.operating_unit_id.id, exc.job_id.id))
 
         # 4. From recruitment.request
         RecReq = self.env.get("recruitment.request")
@@ -201,7 +215,7 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
             key = (req.operating_unit_id.id, req.job_position_id.id if req.job_position_id else False)
             inflight_map[key] = inflight_map.get(key, 0) + (req.required_headcount or 0)
 
-        # 4. Fetch Approved Plan from pbms_plan_category_line (display_approved_annual_total)
+        # 4. Fetch Approved Plan from pbms_plan_category_line (approved capacity additions)
         PbmsPlanLine = self.env.get("pbms.plan.category.line")
         approved_plan_map = {}
         if PbmsPlanLine is not None:
@@ -217,25 +231,37 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
                 if pl.org_unit_id and pl.job_id:
                     k = (pl.org_unit_id.id, pl.job_id.id)
                     approved_total = getattr(pl, "approved_annual_total", 0.0) or (getattr(pl, "quantity", 0.0) or 0.0)
-                    fulfilled = getattr(pl, "fulfilled_quantity", 0.0) or 0.0
-                    val = getattr(pl, "display_approved_annual_total", None)
-                    if val is None or val == 0:
-                        val = getattr(pl, "remaining_approved_annual_total", None)
-                    if val is None or (fulfilled > 0 and val == approved_total):
-                        val = max(0.0, approved_total - fulfilled)
-                    approved_plan_map[k] = approved_plan_map.get(k, 0.0) + (val or 0.0)
+                    approved_plan_map[k] = approved_plan_map.get(k, 0.0) + (approved_total or 0.0)
 
-        # 5. Fetch Active Employees from hr.employee using ORM
+        # 4b. Fetch Approved Exceptional Workforce headcount by (operating_unit_id, job_id)
+        ExcRequest = self.env.get("pbms.exceptional.workforce.request")
+        exceptional_approved_map = {}
+        if ExcRequest is not None:
+            exc_domain = [
+                ("state", "=", "approved"),
+                ("operating_unit_id", "in", matched_ou_ids),
+                ("job_id", "!=", False),
+            ]
+            for exc in ExcRequest.sudo().search(exc_domain):
+                k = (exc.operating_unit_id.id, exc.job_id.id)
+                exceptional_approved_map[k] = exceptional_approved_map.get(k, 0) + int(round(exc.headcount or 0))
+
+        # 5. Fetch Active Employees from hr.employee using ORM (aligned with operating.unit.job.position)
         active_emp_map = {}
         emp_domain = [
             ("active", "=", True),
+            "|",
             ("default_operating_unit_id", "in", matched_ou_ids),
-            ("job_id", "!=", False),
+            "&",
+            ("default_operating_unit_id", "=", False),
+            ("operating_unit_ids", "in", matched_ou_ids),
         ]
         employees = self.env["hr.employee"].sudo().search(emp_domain)
         for e in employees:
-            if e.default_operating_unit_id and e.job_id:
-                k = (e.default_operating_unit_id.id, e.job_id.id)
+            job = e.job_position or e.job_id
+            ou = e.default_operating_unit_id or (e.operating_unit_ids[:1] if e.operating_unit_ids else False)
+            if ou and job and ou.id in matched_ou_ids:
+                k = (ou.id, job.id)
                 active_emp_map[k] = active_emp_map.get(k, 0) + 1
 
         scope_total_active = sum(active_emp_map.values())
@@ -251,6 +277,7 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
         total_authorized = 0
         total_baseline = 0
         total_approved_plan = 0
+        total_exceptional_approved = 0
         total_active = 0
         total_vacant = 0
         total_inflight = 0
@@ -268,31 +295,26 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
 
             key = (ou.id, job.id if job else False)
 
-            # 1) Active employee count: prefer position active_employee_count, fallback to active_emp_map
-            act = line.active_employee_count if hasattr(line, 'active_employee_count') and line.active_employee_count is not False else active_emp_map.get(key, 0)
-            # 2) Remaining Approved plan: prefer PBMS plan line if mapped, else fallback to position approved_plan_count ONLY when All Cycles is selected
+            # 1) Active employee count: live count matching operating.unit.job.position domain
+            act = active_emp_map.get(key, line.active_employee_count or 0)
+            # 2) Approved plan additions: prefer PBMS approved plan if mapped, else position approved_plan_count
             if key in approved_plan_map:
                 plan = int(round(approved_plan_map[key]))
-                if line.approved_plan_count != plan:
+                if not eff_cycle_id and line.approved_plan_count != plan:
                     line.sudo().write({'approved_plan_count': plan})
             elif not eff_cycle_id:
                 plan = int(round(line.approved_plan_count or 0))
             else:
                 plan = 0
-            # 3) Headcount & Baseline
-            tot = line.total_headcount if line.total_headcount else (act + plan)
-            base = line.baseline_count if line.baseline_count else act
+            # 3) Headcount & Baseline (total_headcount = baseline_count + approved_plan)
+            base = line.baseline_count or 0
+            tot = base + plan
 
-            # 4) Vacant positions: Headcount - Active Employees
-            if eff_cycle_id:
-                if key in approved_plan_map or key in inflight_map:
-                    vac = max(0, tot - act)
-                else:
-                    vac = 0
-            else:
-                vac = max(0, tot - act)
+            # 4) Vacant positions: Total Headcount - Active Employees
+            vac = max(0, tot - act)
 
             inflight = inflight_map.get(key, 0)
+            exc_approved = exceptional_approved_map.get(key, 0)
 
             lat = line.lateral_count or 0
             rep = line.replacement_count or 0
@@ -303,6 +325,7 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
             total_authorized += tot
             total_baseline += base
             total_approved_plan += plan
+            total_exceptional_approved += exc_approved
             total_active += act
             if vac > 0:
                 total_vacant += vac
@@ -334,6 +357,7 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
                 "grade_name": grade.grade_name if grade and hasattr(grade, "grade_name") else (grade.name if grade else "-"),
                 "baseline_count": base,
                 "approved_plan_count": plan,
+                "exceptional_approved_count": exc_approved,
                 "total_headcount": tot,
                 "active_employee_count": act,
                 "vacant_position_count": vac,
@@ -361,10 +385,22 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
         unit_actives = [u[1]["active"] for u in sorted_units]
         unit_vacants = [u[1]["vacant"] for u in sorted_units]
 
-        # Ensure total_active reflects all active employees in scope
-        total_active = max(total_active, scope_total_active)
-        total_baseline = total_active
+        # Ensure total_active reflects all active employees in scope when unfiltered,
+        # without altering total_baseline / total_authorized establishment capacity.
+        if not search_term:
+            total_active = max(total_active, scope_total_active)
         total_authorized = total_baseline + total_approved_plan
+
+        # Sort establishment rows so positions with vacant posts come first (descending by vacant_position_count)
+        table_rows.sort(
+            key=lambda r: (
+                -(r.get("vacant_position_count") or 0),
+                -(r.get("approved_plan_count") or 0),
+                -(r.get("inflight_recruitment") or 0),
+                r.get("operating_unit_name") or "",
+                r.get("job_position_name") or "",
+            )
+        )
 
         # Calculate fulfillment rate
         fulfillment_rate = round((total_active / total_authorized * 100), 1) if total_authorized > 0 else 100.0
@@ -378,6 +414,7 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
                 "total_authorized": total_authorized,
                 "total_baseline": total_baseline,
                 "total_approved_plan": total_approved_plan,
+                "total_exceptional_approved": total_exceptional_approved,
                 "total_active": total_active,
                 "total_vacant": total_vacant,
                 "total_inflight": total_inflight,
@@ -413,6 +450,7 @@ class RecruitmentManpowerDashboardService(models.AbstractModel):
             "matched_ou_ids": [],
             "summary": {
                 "total_authorized": 0, "total_baseline": 0, "total_approved_plan": 0,
+                "total_exceptional_approved": 0,
                 "total_active": 0, "total_vacant": 0, "total_inflight": 0, "uninitiated_gap": 0,
                 "total_lateral": 0, "total_replacement": 0, "total_promotion": 0, "total_resignation": 0,
                 "fulfillment_rate": 0.0, "vacancy_rate": 0.0, "total_positions_tracked": 0,

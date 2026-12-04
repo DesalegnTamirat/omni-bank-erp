@@ -124,7 +124,10 @@ class SuccessionPlanCompletionWizard(models.TransientModel):
                     ('code', '=', 'ready_now')
                 ], limit=1)
             if ready_now:
-                plan.candidate_id.write({'readiness_level_id': ready_now.id})
+                plan.candidate_id.sudo().with_context(force_write=True).write({'readiness_level_id': ready_now.id})
+                plan.candidate_id.sudo().message_post(body=_(
+                    'Readiness Level upgraded to "%s" following completion of Development Plan %s.'
+                ) % (ready_now.name, plan.name))
 
         # Post audit log in plan chatter
         plan.message_post(body=_(
@@ -163,6 +166,6 @@ class SuccessionPlanCompletionWizard(models.TransientModel):
                 'message': _('Development Plan %s has been successfully marked as Completed.') % plan.name,
                 'type': 'success',
                 'sticky': False,
-                'next': {'type': 'ir.actions.act_window_close'},
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }

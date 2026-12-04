@@ -191,6 +191,18 @@ class ReslLoan(models.Model):
         help="True while the request has at least one guarantor that is still in "
              "play (not rejected / replaced), i.e. someone who can be replaced.",
     )
+    # A guarantor has a release date in hr_resignation = he / she is leaving the
+    # Bank and has to be replaced. Display + dashboard only; nothing is blocked.
+    guarantor_resigning = fields.Boolean(
+        string="Guarantor Leaving", compute="_compute_guarantor_resignation",
+        search="_search_guarantor_resigning",
+        help="A guarantor of this request has a release date in the resignation "
+             "records: the guarantor has to be replaced.")
+    guarantor_release_date = fields.Date(
+        string="Guarantor Release Date", compute="_compute_guarantor_resignation",
+        help="Earliest release date of the guarantors who are leaving the Bank.")
+    guarantor_resigning_notice = fields.Char(
+        string="Guarantor Leaving Notice", compute="_compute_guarantor_resignation")
     employee_service_duration = fields.Char(
         string="Length of Service", compute="_compute_employee_service_duration",
         help="Time since the employee's contract start date, in years, months and days.",
@@ -641,6 +653,83 @@ class ReslLoan(models.Model):
                 for line in loan.sudo().guarantor_line_ids
             )
 
+    # ── Guarantor leaving the Bank (hr_resignation.release_date) ────────────
+    @api.model
+    def _resignation_release_dates(self, employee_ids=None):
+        """{employee id: earliest release_date} for every employee whose row in
+        hr_resignation has the release_date filled. Read with plain SQL so it
+        works whatever module owns the table; returns {} (and never breaks the
+        form / dashboard) when the table or its employee_id / release_date
+        columns do not exist."""
+        cr = self.env.cr
+        cr.execute("SELECT to_regclass('hr_resignation')")
+        if not cr.fetchone()[0]:
+            return {}
+        cr.execute(
+            "SELECT count(*) FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'hr_resignation' "
+            "AND column_name IN ('employee_id', 'release_date')")
+        if cr.fetchone()[0] != 2:
+            _logger.warning("hr_resignation has no employee_id / release_date column: "
+                            "guarantor resignation check skipped")
+            return {}
+        sql = ("SELECT employee_id, MIN(release_date)::date FROM hr_resignation "
+               "WHERE release_date IS NOT NULL AND employee_id IS NOT NULL")
+        params = []
+        if employee_ids is not None:
+            sql += " AND employee_id = ANY(%s)"
+            params.append(list(employee_ids))
+        cr.execute(sql + " GROUP BY employee_id", params)
+        return dict(cr.fetchall())
+
+    @api.model
+    def _resigning_guarantee_lines(self):
+        """Live guarantee lines (of requests that are not rejected / deleted)
+        whose guarantor has a release date."""
+        dates = self._resignation_release_dates()
+        if not dates:
+            return self.env['resl.loan.guarantee'], dates
+        lines = self.env['resl.loan.guarantee'].sudo().search([
+            ('guarantor_id', 'in', list(dates)),
+            ('state', 'in', ('draft', 'pending', 'accepted')),
+            ('del_flag', '!=', True),
+            ('loan_id.status', '!=', 'rejected'),
+            ('loan_id.del_flag', '!=', True),
+        ])
+        return lines, dates
+
+    @api.model
+    def _resigning_loan_ids(self):
+        lines, _dates = self._resigning_guarantee_lines()
+        return lines.mapped('loan_id').ids
+
+    def _search_guarantor_resigning(self, operator, value):
+        # Odoo 19 rewrites ('f', '=', True) into ('f', 'in', [True]), so every
+        # form of the operator has to be understood.
+        if operator in ('in', 'not in'):
+            values = value if isinstance(value, (list, tuple, set)) else [value]
+            positive = (True in values) == (operator == 'in')
+        elif operator == '!=':
+            positive = not value
+        else:
+            positive = bool(value)
+        ids = self._resigning_loan_ids()
+        return [('id', 'in' if positive else 'not in', ids)]
+
+    def _compute_guarantor_resignation(self):
+        lines, dates = self._resigning_guarantee_lines()
+        by_loan = {}
+        for line in lines:
+            by_loan.setdefault(line.loan_id.id, []).append(line)
+        for loan in self:
+            hits = by_loan.get(loan.id, [])
+            loan.guarantor_resigning = bool(hits)
+            loan.guarantor_release_date = min(
+                (dates[l.guarantor_id.id] for l in hits), default=False)
+            loan.guarantor_resigning_notice = "; ".join(
+                "%s - release date %s" % (l.guarantor_id.name, dates[l.guarantor_id.id])
+                for l in hits)
+
     @api.depends('guarantor_line_ids.state', 'guarantor_line_ids.guarantor_id', 'employee_id',
                  'guarantor_line_ids.replaces_id')
     def _compute_has_active_guarantor(self):
@@ -922,6 +1011,7 @@ class ReslLoan(models.Model):
             loan.disbursement_officer_ids = officers
             loan.disbursement_officer_id = officers[:1].id if officers else False
             loan.disbursement_officer_role = officer_role or False
+            loan._resl_grant_reviewer_group(approver_user)
 
     @api.model
     def _recompute_all_routing(self):
@@ -957,14 +1047,31 @@ class ReslLoan(models.Model):
         if not (Rule.has_rules(tier, main) or Rule.has_rules(tier, second)):
             return False, False
         labels = dict(self.env['resl.routing.rule']._fields['role'].selection)
-        others = Rule.resolve(tier, main, emp, ou, exclude_ids=[emp.id])
-        if others:
-            return others[:1].user_id, labels[main]
-        # nobody else holds the approver position: is the borrower that person?
-        if Rule.resolve(tier, main, emp, ou):
+        # The borrower IS one of the approvers (e.g. any Branch Manager - I listed
+        # on the Approver line): the request always goes to the Approver's
+        # Approver, never to a colleague who holds the same position.
+        ba_group = self.env.ref('resl.group_resl_branch_approver', raise_if_not_found=False)
+        is_branch_approver = bool(
+            tier == 'branch' and ou and ba_group and emp.sudo().user_id
+            and emp.sudo().user_id in ba_group.sudo().all_user_ids
+            and (emp.sudo().default_operating_unit_id == ou
+                 or ('operating_unit_ids' in emp._fields and ou in emp.sudo().operating_unit_ids)))
+        if is_branch_approver or emp in Rule.holders(tier, main, emp, ou):
             above = Rule.resolve(tier, second, emp, ou, exclude_ids=[emp.id])
             if above:
                 return above[:1].user_id, labels[second]
+            return False, False
+        if tier == 'branch' and ou:
+            # "Branch Approver" role (Settings -> Users -> Staff Loan (RESL)):
+            # the user assigned to this branch approves its requests.
+            ba = self._find_role_employee_by_group(
+                'resl.group_resl_branch_approver', ou=ou, exclude_employee_ids=[emp.id],
+                match_any_ou=True, order='name asc, id asc')
+            if ba:
+                return ba[:1].user_id, _("Branch Approver")
+        others = Rule.resolve(tier, main, emp, ou, exclude_ids=[emp.id])
+        if others:
+            return others[:1].user_id, labels[main]
         return False, False
 
     def _resolve_disbursement_officers(self, emp, ou, work_unit_type):
@@ -981,8 +1088,8 @@ class ReslLoan(models.Model):
               (Supervisor-I ...) of the borrower's operating unit.
           District / Regional Office -> the user holding the "RESL District"
               role for the borrower's district.
-          Head Office / other -> no fixed officer: the HR Auditor -> HR
-              Accountant hand-off applies.
+          Head Office / other -> the HO Disburser (Configuration); when none
+              is configured, any HR Accountant / HR Officer / Admin can disburse.
 
         Returns (res.users recordset, role label or False).
         """
@@ -995,16 +1102,18 @@ class ReslLoan(models.Model):
                 elif work_unit_type in ('district_office', 'regional_office'):
                     tier, label = 'district', "RESL District (Disbursement)"
                 else:
-                    tier = label = False
+                    tier, label = 'head_office', "HO Disburser"
+                disb_role = 'hr_accountant' if tier == 'head_office' else 'disbursor'
+                backup_role = disb_role + '_backup'
                 if tier:
-                    people = Rule.resolve(tier, 'disbursor', emp, ou, exclude_ids=[emp.id])
+                    people = Rule.resolve(tier, disb_role, emp, ou, exclude_ids=[emp.id])
                     if people:
                         return people.mapped('user_id'), label
                     # The borrower IS the Disburser: the Disburser's Disburser
                     # (Configuration > Approvers & Disbursors) disburses the loan.
-                    if Rule.has_rules(tier, 'disbursor_backup') and Rule.resolve(
-                            tier, 'disbursor', emp, ou):
-                        backup = Rule.resolve(tier, 'disbursor_backup', emp, ou,
+                    if Rule.has_rules(tier, backup_role) and Rule.resolve(
+                            tier, disb_role, emp, ou):
+                        backup = Rule.resolve(tier, backup_role, emp, ou,
                                               exclude_ids=[emp.id])
                         if backup:
                             return backup.mapped('user_id'), label
@@ -1174,6 +1283,49 @@ class ReslLoan(models.Model):
         self.ensure_one()
         return self._live_disbursement_officers()[:1]
 
+    # ── "My Reviews" menu: only for approvers ────────────────────────────────
+    # Branch Managers / District Directors are routed per loan and may have no
+    # RESL group, so the menu is bound to an automatic group: everybody who is
+    # the approver of a request (or a delegate of one).
+    def _resl_grant_reviewer_group(self, users):
+        group = self.env.ref('resl.group_resl_reviewer', raise_if_not_found=False)
+        if not group or not users:
+            return
+        try:
+            todo = users.sudo()
+            todo |= self.env['res.users'].sudo().browse(
+                [u for user in todo for u in user._resl_delegate_users().ids])
+            missing = todo - group.sudo().all_user_ids
+            if missing:
+                missing.with_context(resl_syncing_groups=True).write(
+                    {'group_ids': [(4, group.id)]})
+        except Exception:
+            _logger.exception('Could not add the approver to the RESL reviewers group')
+
+    @api.model
+    def _sync_reviewer_group(self):
+        """Members of resl.group_resl_reviewer = every approver of a request
+        (stored designated approver) and the people they delegate to."""
+        group = self.env.ref('resl.group_resl_reviewer', raise_if_not_found=False)
+        if not group:
+            return True
+        Users = self.env['res.users'].sudo()
+        Loan = self.sudo().with_context(active_test=False)
+        wanted = Users
+        for fname in ('designated_approver_id', 'manager_user_id'):
+            for res in Loan._read_group([('del_flag', '!=', True), (fname, '!=', False)],
+                                        [fname], ['__count']):
+                wanted |= res[0]
+        for user in list(wanted):
+            wanted |= user._resl_delegate_users()
+        members = group.sudo().user_ids
+        writer = Users.with_context(resl_syncing_groups=True)
+        if wanted - members:
+            writer.browse((wanted - members).ids).write({'group_ids': [(4, group.id)]})
+        if members - wanted:
+            writer.browse((members - wanted).ids).write({'group_ids': [(3, group.id)]})
+        return True
+
     @api.model
     def _cron_refresh_disbursement_routing(self):
         """Re-resolve the disbursement officer of every approved,
@@ -1229,11 +1381,13 @@ class ReslLoan(models.Model):
         borrower_user = loan.employee_id.user_id
         if borrower_user and borrower_user.id == user.id:
             return False
-        if user.has_group('base.group_system') or user._resl_is_admin():
-            return True
         designated_user = loan.designated_approver_id or loan.manager_user_id
         if designated_user and designated_user.id in user._resl_effective_user_ids():
             return True
+        # The Odoo Administrator / RESL Admin see every request but approve
+        # only the requests routed to them (as the approver or a delegate).
+        if user.has_group('base.group_system') or user._resl_is_admin():
+            return False
         return bool(
             user._resl_has_group('resl.group_resl_manager')
             or user._resl_has_group('resl.group_resl_hr')
@@ -1248,7 +1402,12 @@ class ReslLoan(models.Model):
 
     def _search_is_my_disbursement(self, operator, value):
         ids = self.env.user._resl_effective_user_ids()
-        positive = (operator == '=') == bool(value)
+        # Odoo 19 turns ('f', '=', True) into ('f', 'in', [True]).
+        if operator in ('in', 'not in'):
+            values = value if isinstance(value, (list, tuple, set)) else [value]
+            positive = (True in values) == (operator == 'in')
+        else:
+            positive = (operator == '=') == bool(value)
         if positive:
             return ['|', ('disbursement_officer_id', 'in', ids),
                     ('disbursement_officer_ids', 'in', ids)]
@@ -1314,10 +1473,12 @@ class ReslLoan(models.Model):
                             self.env['hr.employee'].browse(), False, None, all_matches=True):
                         return True
             return False
-        if user.has_group('base.group_system') or user._resl_is_admin():
-            return True
         if officers:
             return bool(set(officers.ids) & set(user._resl_effective_user_ids()))
+        # The Odoo Administrator / RESL Admin see every request but disburse
+        # only as a real disburser (an officer above, or an HR Accountant).
+        if user.has_group('base.group_system') or user._resl_is_admin():
+            return bool(user._resl_has_group('resl.group_resl_hr_accountant'))
         return bool(
             user._resl_has_group('resl.group_resl_hr')
             or user._resl_has_group('resl.group_resl_hr_accountant')
@@ -1328,13 +1489,9 @@ class ReslLoan(models.Model):
     def _compute_can_disburse(self):
         user = self.env.user
         for loan in self:
-            ok = bool(loan.id) and loan._user_can_disburse(user)
-            if ok and not loan.disbursement_requested:
-                # Head Office flow: nobody (administrator included) can
-                # disburse before the HR Auditor requested it. Only a fixed
-                # officer (district / branch tier) goes straight to disbursing.
-                ok = bool(loan._live_disbursement_officer())
-            loan.can_disburse = ok
+            # No "Request Disbursement" step any more (Branch, District and Head
+            # Office alike): once approved, whoever may disburse sees the button.
+            loan.can_disburse = bool(loan.id) and loan._user_can_disburse(user)
 
     @api.depends('disbursement_officer_role', 'disbursement_requested',
                  'disbursement_requested_by_id', 'disbursed_by_id', 'core_banking_status',
@@ -1353,7 +1510,7 @@ class ReslLoan(models.Model):
             elif officer_role.startswith('RESL District'):
                 level, disb_label = 'district', 'District Officer (RESL District)'
             else:
-                level, disb_label = 'head_office', 'HR Accountant'
+                level, disb_label = 'head_office', 'HO Disburser'
             loan.disbursement_level = level
 
             req_user = loan.disbursement_requested_by_id
@@ -1453,20 +1610,11 @@ class ReslLoan(models.Model):
             if officer.id in user._resl_effective_user_ids():
                 return 'officer'
         else:
-            # Head Office flow: HR Auditor requests -> HR Accountant disburses.
-            # The STAGE of the loan decides where a rejection goes, not who
-            # clicks. Once the HR Auditor requested disbursement the loan sits
-            # with HR Accountant, so a rejection there ALWAYS returns to the
-            # HR Auditor (also when the rejecting user is an Admin /
-            # system administrator rather than a pure HR Accountant).
-            is_admin = user.has_group('base.group_system') or user._resl_is_admin()
-            if loan.disbursement_requested:
-                if user._resl_has_group('resl.group_resl_hr_accountant') or is_admin:
-                    return 'accountant'
-            elif user._resl_has_group('resl.group_resl_hr_auditor'):
-                return 'auditor'
-        if user.has_group('base.group_system') or user._resl_is_admin():
-            return 'admin'
+            # Head Office without a configured HO Disburser: any HR Accountant
+            # (or Admin) may send the approved loan back to the approver.
+            if user._resl_has_group('resl.group_resl_hr_accountant'):
+                return 'officer'
+        # (the Administrator only sees: no 'admin' role to reject here)
         return False
 
     def _user_can_reject_approved(self, user):
@@ -1609,17 +1757,22 @@ class ReslLoan(models.Model):
                 roles=('requester',))
 
     def _notify_hr_auditors(self, approver):
-        """After HO / HR approval of a loan without a fixed disbursement
-        officer, hand it to the HR Auditors (activity + chatter note). The HR
-        Auditor then uses "Request Disbursement" to pass it to HR Accountant."""
+        """After approval of a loan with no configured HO Disburser, hand it to
+        the HR Accountants (activity + chatter note) so they can disburse it
+        directly. (Name kept for older callers; there is no auditor step any
+        more.)"""
         self.ensure_one()
         loan = self.sudo()
-        group = self.env.ref('resl.group_resl_hr_auditor', raise_if_not_found=False)
-        auditors = group.sudo().all_user_ids.filtered('active') if group else self.env['res.users']
+        group = self.env.ref('resl.group_resl_hr_accountant', raise_if_not_found=False)
+        accountants = group.sudo().all_user_ids.filtered('active') if group else self.env['res.users']
+        loan.write({
+            'disbursement_requested': True,
+            'disbursement_requested_by_id': approver.id,
+            'disbursement_requested_date': fields.Datetime.now(),
+        })
         note = _(
             "Loan %(loan)s for %(employee)s (%(amount)s %(currency)s) was approved by "
-            "%(approver)s and is now waiting for HR Auditor review. The HR Auditor must "
-            "request disbursement before HR Accountant can disburse it."
+            "%(approver)s and is now waiting for disbursement by the HO Disburser."
         ) % {
             'loan': loan.name,
             'employee': loan.employee_id.name,
@@ -1627,17 +1780,17 @@ class ReslLoan(models.Model):
             'currency': loan.currency_id.name or '',
             'approver': approver.name,
         }
-        for auditor in auditors:
+        for acct in accountants:
             try:
-                for notify_user in auditor._resl_notify_users():
+                for notify_user in acct._resl_notify_users():
                     loan.activity_schedule(
                         'mail.mail_activity_data_todo',
                         user_id=notify_user.id,
-                        summary=_("Review approved staff loan %s") % loan.name,
+                        summary=_("Disburse approved staff loan %s") % loan.name,
                         note=note,
                     )
             except Exception:
-                _logger.exception('Failed to schedule HR Auditor activity for loan %s', loan.id)
+                _logger.exception('Failed to schedule disbursement activity for loan %s', loan.id)
         loan.message_post(body=note)
 
     # ── Progress notifications (requestor / approver / disbursors) ───────────
@@ -1661,7 +1814,7 @@ class ReslLoan(models.Model):
             for officer in officers:
                 res['disbursor'] |= officer.sudo()._resl_notify_users()
         else:
-            for xmlid in ('resl.group_resl_hr_auditor', 'resl.group_resl_hr_accountant'):
+            for xmlid in ('resl.group_resl_hr_accountant',):
                 grp = self.env.ref(xmlid, raise_if_not_found=False)
                 if grp:
                     res['disbursor'] |= grp.sudo().all_user_ids
@@ -2065,8 +2218,9 @@ class ReslLoan(models.Model):
             if designated_user and designated_user.id in user._resl_effective_user_ids():
                 loan.show_approve_button = True
                 continue
-            if user._resl_is_admin():
-                loan.show_approve_button = True
+            if user.has_group('base.group_system') or user._resl_is_admin():
+                # sees every request, approves only the ones routed to them
+                loan.show_approve_button = False
                 continue
 
             # Narrow fallback: a same-operating-unit manager, for the case
@@ -2206,6 +2360,20 @@ class ReslLoan(models.Model):
     def _user_can_replace_any_stage(self, user=None):
         self.ensure_one()
         user = user or self.env.user
+        if user.has_group('base.group_system') or user._resl_is_admin():
+            # The Odoo Administrator / RESL Admin may replace a guarantor only
+            # when they are part of the setup for this request: a Head Office
+            # person selected in HO Setup, the approver / disbursement officer
+            # this request is routed to (branch / district setup), or the
+            # Branch Manager / District Director of its work unit.
+            loan = self.sudo()
+            routed = (loan.designated_approver_id | loan.manager_user_id
+                      | loan.disbursement_officer_ids | loan.disbursement_officer_id)
+            return bool(
+                set(user._resl_effective_user_ids()) & set(routed.ids)
+                or user.has_group('resl.group_resl_dashboard')
+                or self._user_is_unit_head_of_loan(user)
+            )
         return self._user_is_ho_replacer(user) or self._user_is_unit_head_of_loan(user)
 
     def _check_can_replace_guarantor(self):
@@ -2921,6 +3089,9 @@ class ReslLoan(models.Model):
         database. See resl.soft.delete.mixin."""
         if self.env.context.get('resl_hard_delete'):
             return super().unlink()
+        # Only the Odoo Administrator may delete a request.
+        if not self.env.user.has_group('base.group_system'):
+            raise ValidationError(_("Only the Administrator can delete loan requests."))
         lines = self.with_context(active_test=False).sudo().mapped('guarantor_line_ids')
         logs = self.env['resl.loan.replacement.log'].with_context(active_test=False).sudo().search(
             [('loan_id', 'in', self.ids)]
@@ -3276,7 +3447,7 @@ class ReslLoan(models.Model):
         )
         if not line:
             raise ValidationError(_("You have no pending guarantee request on this loan."))
-        return line.action_accept()
+        return line.action_accept_and_agree()
 
     def action_guarantor_reject(self):
         """Header-level convenience for the guarantor: reject their own
@@ -3499,8 +3670,11 @@ class ReslLoan(models.Model):
             designated_user = loan.designated_approver_id or loan.manager_user_id
             if not allow and designated_user and designated_user.id in user._resl_effective_user_ids():
                 allow = True
-            if not allow and user._resl_is_admin():
-                allow = True  # RESL Administrator: no routing / work-unit restriction
+            if not allow and (user.has_group('base.group_system') or user._resl_is_admin()):
+                raise ValidationError(_(
+                    "The Administrator can see every request, but only the approver this "
+                    "request is routed to (or someone they delegated to) can approve or "
+                    "reject it."))
 
             if not allow and borrower_ou and approver_ou and getattr(borrower_ou, 'id', False) == getattr(approver_ou, 'id', False):
                 allow = True
@@ -3733,8 +3907,11 @@ class ReslLoan(models.Model):
             designated_user = loan.designated_approver_id or loan.manager_user_id
             if designated_user and designated_user.id in user._resl_effective_user_ids():
                 allow = True
-            if not allow and user._resl_is_admin():
-                allow = True  # RESL Administrator: no routing / work-unit restriction
+            if not allow and (user.has_group('base.group_system') or user._resl_is_admin()):
+                raise ValidationError(_(
+                    "The Administrator can see every request, but only the approver this "
+                    "request is routed to (or someone they delegated to) can approve or "
+                    "reject it."))
 
             if not allow and (borrower_ou and approver_ou
                     and getattr(borrower_ou, 'id', False) == getattr(approver_ou, 'id', False)):
@@ -3804,15 +3981,10 @@ class ReslLoan(models.Model):
         action_disburse_core_banking() / _do_disburse().
         """
         self.ensure_one()
+        raise ValidationError(_(
+            "Requesting disbursement is no longer a step: once a loan is approved the "
+            "disburser can disburse it directly."))
         user = self.env.user
-        if not (
-            user._resl_has_group('resl.group_resl_hr_auditor')
-            or user._resl_has_group('resl.group_resl_hr')
-            or user.has_group('base.group_system')
-        ):
-            raise ValidationError(
-                _("Only HR Auditor, HR Officer, or Administrators can request disbursement.")
-            )
         if self.status != 'approved':
             raise ValidationError(_("Loan must be Approved before disbursement can be requested."))
         if self.core_banking_status == 'disbursed':

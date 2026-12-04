@@ -188,3 +188,25 @@ button.btn-success,
     color: #FFFFFF !important;
 }
 
+/* Bunna Burgundy Button Styling */
+.btn-bunna-burgundy {
+    background-color: #541817 !important;
+    border-color: #541817 !important;
+    color: #ffffff !important;
+}
+
+.btn-bunna-burgundy:hover,
+.btn-bunna-burgundy:focus,
+.btn-bunna-burgundy:active,
+.btn-bunna-burgundy.active {
+    background-color: #3b0f0e !important;
+    border-color: #3b0f0e !important;
+    color: #ffffff !important;
+}
+
+.btn-bunna-burgundy i,
+.btn-bunna-burgundy .fa {
+    color: #ffffff !important;
+}
+
+

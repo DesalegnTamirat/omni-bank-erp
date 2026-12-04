@@ -116,12 +116,13 @@
                     </div>
                 </t>
                 
+                <t t-set="ann_data" t-value="vacancy._get_external_announcement_data()"/>
                 <div class="card border-0 shadow-sm p-4 mb-4" style="border-left: 5px solid #541718 !important; border-radius: 8px;">
                     <div class="d-flex justify-content-between align-items-start flex-wrap">
                         <div>
                             <span class="badge bg-light text-dark border font-monospace mb-2"><t t-esc="vacancy.reference"/></span>
-                            <h3 class="fw-bold mb-1" style="color: #1D2B32;"><t t-esc="vacancy.job_position.name if vacancy.job_position else (vacancy.vacant_job_position or vacancy.reference)"/></h3>
-                            <p class="text-muted small mb-0"><i class="fa fa-map-marker me-1"/> <t t-esc="vacancy.operating_unit_id.name if vacancy.operating_unit_id else 'Addis Ababa'"/> | Released: <t t-esc="vacancy.release_date or 'N/A'"/></p>
+                            <h3 class="fw-bold mb-1" style="color: #1D2B32;"><t t-esc="ann_data['title']"/></h3>
+                            <p class="text-muted small mb-0"><i class="fa fa-map-marker me-1"/> <t t-esc="ann_data['location']"/> | Released: <t t-esc="vacancy.release_date or 'N/A'"/></p>
                         </div>
                         <div class="mt-3 mt-sm-0">
                             <t t-if="vacancy.vacancy_status == 'closed'">
@@ -142,23 +143,55 @@
 
                 <div class="row g-4">
                     <div class="col-lg-8">
-                        <div class="card border-0 shadow-sm p-4 mb-4">
-                            <h5 class="fw-bold mb-3" style="color: #541718;">Job Description</h5>
-                            <div class="text-secondary" style="line-height: 1.7;">
-                                <t t-out="vacancy.description or 'No detailed description available.'"/>
+                        <t t-if="ann_data['vac_desc']">
+                            <div class="card border-0 shadow-sm p-4 mb-4">
+                                <h5 class="fw-bold mb-3" style="color: #541718;">Vacancy Description</h5>
+                                <div class="text-secondary" style="line-height: 1.7;">
+                                    <t t-esc="ann_data['vac_desc']"/>
+                                </div>
                             </div>
-                        </div>
+                        </t>
 
-                        <t t-if="vacancy.requirement_ids">
+                        <t t-if="ann_data['job_desc']">
+                            <div class="card border-0 shadow-sm p-4 mb-4">
+                                <h5 class="fw-bold mb-3" style="color: #541718;">Job Description</h5>
+                                <div class="text-secondary" style="line-height: 1.7;">
+                                    <t t-esc="ann_data['job_desc']"/>
+                                </div>
+                            </div>
+                        </t>
+                        <t t-elif="not ann_data['vac_desc']">
+                            <div class="card border-0 shadow-sm p-4 mb-4">
+                                <h5 class="fw-bold mb-3" style="color: #541718;">Job Description</h5>
+                                <div class="text-secondary" style="line-height: 1.7;">
+                                    <t t-out="vacancy.description or 'No detailed description available.'"/>
+                                </div>
+                            </div>
+                        </t>
+
+                        <t t-if="ann_data['qualifications'] or ann_data['experiences']">
                             <div class="card border-0 shadow-sm p-4">
                                 <h5 class="fw-bold mb-3" style="color: #541718;">Requirements &amp; Criteria</h5>
-                                <ul class="list-group list-group-flush">
-                                    <t t-foreach="vacancy.requirement_ids" t-as="req">
-                                        <li class="list-group-flush ps-0 py-2 border-bottom">
-                                            <i class="fa fa-check text-success me-2"/> <strong><t t-esc="req.name"/>:</strong> <t t-esc="req.description or ''"/>
-                                        </li>
-                                    </t>
-                                </ul>
+                                <t t-if="ann_data['qualifications']">
+                                    <h6 class="fw-bold text-dark mb-2">Required Qualification</h6>
+                                    <ul class="list-group list-group-flush mb-3">
+                                        <t t-foreach="ann_data['qualifications']" t-as="qual_item">
+                                            <li class="list-group-item ps-0 py-2 border-bottom">
+                                                <i class="fa fa-graduation-cap text-success me-2"/> <t t-esc="qual_item"/>
+                                            </li>
+                                        </t>
+                                    </ul>
+                                </t>
+                                <t t-if="ann_data['experiences']">
+                                    <h6 class="fw-bold text-dark mb-2">Required Experience</h6>
+                                    <ul class="list-group list-group-flush">
+                                        <t t-foreach="ann_data['experiences']" t-as="exp_item">
+                                            <li class="list-group-item ps-0 py-2 border-bottom">
+                                                <i class="fa fa-briefcase text-primary me-2"/> <t t-esc="exp_item"/>
+                                            </li>
+                                        </t>
+                                    </ul>
+                                </t>
                             </div>
                         </t>
                     </div>
@@ -168,11 +201,11 @@
                             <h5 class="fw-bold mb-3" style="color: #1D2B32;">Vacancy Summary</h5>
                             <div class="d-flex justify-content-between py-2 border-bottom">
                                 <span class="text-muted small">Job Grade:</span>
-                                <span class="fw-bold small text-dark"><t t-esc="vacancy.job_grade or 'N/A'"/></span>
+                                <span class="fw-bold small text-dark"><t t-esc="vacancy.job_grade.grade_name if vacancy.job_grade else 'N/A'"/></span>
                             </div>
                             <div class="d-flex justify-content-between py-2 border-bottom">
                                 <span class="text-muted small">Required Positions:</span>
-                                <span class="fw-bold small text-dark"><t t-esc="vacancy.num_positions or 1"/></span>
+                                <span class="fw-bold small text-dark"><t t-esc="vacancy.no_of_vacancies or 1"/></span>
                             </div>
                             <div class="d-flex justify-content-between py-2 border-bottom">
                                 <span class="text-muted small">Application Deadline:</span>
@@ -225,6 +258,12 @@
                     <form t-attf-action="/jobs/#{vacancy.id}/apply" method="post">
                         <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
 
+                        <t t-if="error_msg">
+                            <div class="alert alert-danger p-3 mb-4 rounded" role="alert">
+                                <i class="fa fa-exclamation-circle me-1"/> <t t-esc="error_msg"/>
+                            </div>
+                        </t>
+
                         <!-- Candidate Profile Preview Notice -->
                         <div class="alert alert-light border p-3 mb-4 rounded">
                             <h6 class="fw-bold text-dark mb-1"><i class="fa fa-id-card-o me-2" style="color: #C17540;"/> Master Profile Verification</h6>
@@ -235,6 +274,45 @@
                         </div>
 
                         <div class="row g-3">
+                            <!-- DYNAMIC WORK UNIT PREFERENCES -->
+                            <t t-if="hiring_units_count and hiring_units_count &gt; 0">
+                                <div class="col-12">
+                                    <div class="card border p-3 mb-2" style="background-color: #fdfbfb; border: 1px solid #ebd4d4 !important; border-radius: 8px;">
+                                        <h6 class="fw-bold mb-1" style="color: #541718;">
+                                            <i class="fa fa-map-marker me-1"/> Work Unit / Branch Preferences
+                                        </h6>
+                                        <p class="small text-muted mb-3">
+                                            This vacancy offers <strong><t t-esc="hiring_units_count"/></strong> hiring work location(s). Please rank your preferences in order. Each work unit can only be selected once.
+                                        </p>
+
+                                        <div class="row g-3">
+                                            <t t-foreach="range(1, hiring_units_count + 1)" t-as="rank">
+                                                <div t-attf-class="#{ 'col-md-6' if hiring_units_count &lt;= 4 else 'col-md-4' }">
+                                                    <label class="form-label fw-bold small">
+                                                        <span class="badge rounded-pill me-1" style="background-color: #541718; color: #fff;">
+                                                            <t t-esc="rank"/>
+                                                        </span>
+                                                        <t t-if="rank == 1">1st Preference (Top Choice) *</t>
+                                                        <t t-elif="rank == 2">2nd Preference *</t>
+                                                        <t t-elif="rank == 3">3rd Preference *</t>
+                                                        <t t-else=""><t t-esc="rank"/>th Preference *</t>
+                                                    </label>
+                                                    <select t-attf-name="preference_#{rank}" t-attf-id="pref_select_#{rank}" class="form-select workunit-pref-select" required="required">
+                                                        <option value="">-- Select Work Unit --</option>
+                                                        <t t-foreach="hiring_work_units" t-as="ou">
+                                                            <option t-att-value="ou.id"><t t-esc="ou.name"/></option>
+                                                        </t>
+                                                    </select>
+                                                </div>
+                                            </t>
+                                        </div>
+                                        <div id="pref-validation-error" class="alert alert-danger py-2 px-3 small mt-3 d-none">
+                                            <i class="fa fa-exclamation-triangle me-1"/> Each preferred work unit must be unique. You cannot select the same location more than once.
+                                        </div>
+                                    </div>
+                                </div>
+                            </t>
+
                             <div class="col-md-6">
                                 <label class="form-label fw-bold small">Expected Salary (ETB)</label>
                                 <input type="number" step="any" min="0" name="expected_salary" class="form-control" placeholder="e.g. 25000"/>
@@ -248,6 +326,76 @@
                                 <textarea name="cover_letter" class="form-control" rows="5" placeholder="State briefly why you are a great fit for this position..."></textarea>
                             </div>
                         </div>
+
+                        <script type="text/javascript">
+                            document.addEventListener('DOMContentLoaded', function() {
+                                var selects = document.querySelectorAll('.workunit-pref-select');
+                                var errorBanner = document.getElementById('pref-validation-error');
+                                var form = document.querySelector('form[action*="/apply"]');
+
+                                function updateOptions() {
+                                    var selectedValues = [];
+                                    selects.forEach(function(s) {
+                                        if (s.value) selectedValues.push(s.value);
+                                    });
+
+                                    var hasDuplicates = false;
+                                    var counts = {};
+                                    selectedValues.forEach(function(val) {
+                                        counts[val] = (counts[val] || 0) + 1;
+                                        if (counts[val] &gt; 1) hasDuplicates = true;
+                                    });
+
+                                    if (errorBanner) {
+                                        if (hasDuplicates) {
+                                            errorBanner.classList.remove('d-none');
+                                        } else {
+                                            errorBanner.classList.add('d-none');
+                                        }
+                                    }
+
+                                    selects.forEach(function(s) {
+                                        var myVal = s.value;
+                                        var options = s.querySelectorAll('option');
+                                        options.forEach(function(opt) {
+                                            if (!opt.value) return;
+                                            if (opt.value !== myVal &amp;&amp; selectedValues.indexOf(opt.value) !== -1) {
+                                                opt.disabled = true;
+                                            } else {
+                                                opt.disabled = false;
+                                            }
+                                        });
+                                    });
+                                }
+
+                                selects.forEach(function(s) {
+                                    s.addEventListener('change', updateOptions);
+                                });
+
+                                if (form) {
+                                    form.addEventListener('submit', function(e) {
+                                        var selectedValues = [];
+                                        var allFilled = true;
+                                        selects.forEach(function(s) {
+                                            if (!s.value) {
+                                                allFilled = false;
+                                            } else {
+                                                selectedValues.push(s.value);
+                                            }
+                                        });
+                                        var setVals = new Set(selectedValues);
+                                        if (!allFilled || setVals.size !== selectedValues.length) {
+                                            e.preventDefault();
+                                            if (errorBanner) {
+                                                errorBanner.textContent = !allFilled ? "Please select all work unit preferences." : "Duplicate work units selected. Each preference must be a different work unit.";
+                                                errorBanner.classList.remove('d-none');
+                                            }
+                                            return false;
+                                        }
+                                    });
+                                }
+                            });
+                        </script>
 
                         <div class="d-flex justify-content-end mt-4">
                             <button type="submit" class="btn text-white fw-bold px-4 py-2" style="background-color: #541718;"><i class="fa fa-paper-plane me-1"/> Submit Job Application</button>
@@ -3904,11 +4052,11 @@
                                                         <i class="fa fa-home me-1" style="color: #c17540;"/> Housing Allowance: <strong><t t-esc="'{:,.2f}'.format(off.housing_allowance or 0.0)"/> ETB</strong>
                                                     </div>
                                                     <div class="badge bg-light text-dark border p-2">
-                                                        <i class="fa fa-tint me-1" style="color: #c17540;"/> Fuel Allowance: <strong><t t-esc="'{:,.0f}'.format(off.fuel_allowance_liters or 0.0)"/> Liters</strong>
+                                                        <i class="fa fa-tint me-1" style="color: #c17540;"/> Fuel Allowance: <strong><t t-esc="'{:,.2f}'.format(off.fuel_allowance_liters or 0.0)"/> ETB</strong>
                                                     </div>
-                                                    <t t-if="off.is_managerial and off.representation_allowance &gt; 0">
+                                                    <t t-if="off.representation_allowance &gt; 0">
                                                         <div class="badge p-2 text-white" style="background-color: #541718;">
-                                                            <i class="fa fa-briefcase me-1"/> 10% Representation Allowance: <strong><t t-esc="'{:,.2f}'.format(off.representation_allowance)"/> ETB</strong>
+                                                            <i class="fa fa-briefcase me-1"/> Representation Allowance: <strong><t t-esc="'{:,.2f}'.format(off.representation_allowance)"/> ETB</strong>
                                                         </div>
                                                     </t>
                                                 </div>

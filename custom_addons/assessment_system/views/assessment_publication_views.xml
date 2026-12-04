@@ -9,6 +9,7 @@
             <form string="Assessment Result Publication">
                 <header>
                     <button name="action_publish" string="Publish Live to HR Portal" type="object" invisible="state != 'draft'" class="btn-primary" groups="assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator"/>
+                    <button name="action_sync_vacancy_results" string="Sync Latest Results" type="object" invisible="not vacancy_id or state == 'withdrawn'" class="btn-secondary" icon="fa-refresh" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,published,expired,withdrawn"/>
                 </header>
                 <sheet>
@@ -19,43 +20,59 @@
                     </div>
                     <group>
                         <group>
-                            <field name="publication_category"/>
-                            <field name="job_id"/>
                             <field name="vacancy_id"/>
+                            <field name="vacancy_reference" readonly="1"/>
+                            <field name="job_id"/>
+                            <field name="publication_category"/>
+                            <field name="recruitment_type" readonly="1"/>
                         </group>
                         <group>
+                            <field name="assessment_completion_status" widget="badge"/>
                             <field name="publication_date"/>
                             <field name="expiry_date"/>
+                            <field name="last_synced_at" readonly="1"/>
                             <field name="total_candidates"/>
                             <field name="view_count"/>
                         </group>
                     </group>
                     <div class="alert alert-info py-2" role="alert">
-                        <b>Privacy Enforcement :</b> Results on the HR Portal are displayed with Candidate ID / Employee ID only. Candidate names are strictly hidden from public endpoints.
+                        <b>Confidentiality &amp; Access Control:</b> Public anonymous portal lookups expose Candidate / Employee IDs only. Candidate names and full assessment histories are visible only to authorized HR/Assessment users and the candidate's own account.
                     </div>
                     <notebook>
-                        <page string="Candidate Results (Anonymized Lines)">
+                        <page string="Candidate Results &amp; Assessment History">
                             <div class="alert alert-secondary py-2 mb-3" role="alert" invisible="line_ids">
                                 <i class="fa fa-info-circle me-1"/> No assessment records found for your account in this published batch.
                             </div>
                             <field name="line_ids">
-                                <list editable="bottom">
+                                <list>
                                     <field name="rank"/>
                                     <field name="candidate_code"/>
-                                    <field name="candidate_name_private" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator"/>
+                                    <field name="application_reference"/>
+                                    <field name="candidate_name_private"/>
                                     <field name="exam_score"/>
+                                    <field name="exam_status_label" optional="show"/>
                                     <field name="interview_score"/>
+                                    <field name="interview_status_label" optional="show"/>
                                     <field name="pms_score"/>
+                                    <field name="pms_status_label" optional="hide"/>
                                     <field name="total_score"/>
-                                    <field name="status" widget="badge"/>
+                                    <field name="status" widget="badge"
+                                           decoration-success="status in ('selected', 'passed')"
+                                           decoration-info="status == 'reserve'"
+                                           decoration-danger="status in ('failed', 'disqualified', 'not_selected')"
+                                           decoration-warning="status == 'under_review'"/>
+                                    <field name="completion_status" widget="badge" optional="show"/>
                                 </list>
                             </field>
                         </page>
-                        <page string="Candidate Portal View Tracking" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator">
+                        <page string="Candidate Portal View Tracking" groups="assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator,hr.group_hr_user,hr.group_hr_manager,base.group_system">
                             <field name="view_log_ids">
                                 <list create="0" delete="0">
                                     <field name="view_datetime"/>
                                     <field name="candidate_code"/>
+                                    <field name="candidate_name_display" optional="show"/>
+                                    <field name="user_id" optional="show"/>
+                                    <field name="view_source" widget="badge" optional="show"/>
                                     <field name="ip_address"/>
                                     <field name="verification_success"/>
                                 </list>
@@ -76,6 +93,114 @@
         </field>
     </record>
 
+    <!-- Form View: Individual Candidate Assessment History Line -->
+    <record id="view_assessment_result_publication_line_form" model="ir.ui.view">
+        <field name="name">assessment.result.publication.line.form</field>
+        <field name="model">assessment.result.publication.line</field>
+        <field name="arch" type="xml">
+            <form string="Candidate Assessment History &amp; Result">
+                <sheet>
+                    <div class="oe_title">
+                        <label for="candidate_name_private" string="Candidate"/>
+                        <h2><field name="candidate_name_private" readonly="1"/></h2>
+                        <h4>
+                            <field name="vacancy_reference" readonly="1"/> — <field name="job_id" readonly="1"/>
+                        </h4>
+                    </div>
+                    <group>
+                        <group string="Candidate &amp; Vacancy">
+                            <field name="publication_id" readonly="1"/>
+                            <field name="vacancy_id" readonly="1"/>
+                            <field name="candidate_code" readonly="1"/>
+                            <field name="application_reference" readonly="1"/>
+                            <field name="employee_id" readonly="1"/>
+                            <field name="applicant_id" readonly="1"/>
+                        </group>
+                        <group string="Final Ranking &amp; Outcome">
+                            <field name="rank" readonly="1"/>
+                            <field name="total_score" readonly="1"/>
+                            <field name="status" widget="badge" readonly="1"/>
+                            <field name="completion_status" widget="badge" readonly="1"/>
+                            <field name="selection_minute_id" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Assessment Stage Results">
+                        <group>
+                            <field name="exam_score" readonly="1"/>
+                            <field name="exam_status_label" readonly="1"/>
+                            <field name="exam_attempt_id" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="interview_score" readonly="1"/>
+                            <field name="interview_status_label" readonly="1"/>
+                            <field name="cbis_candidate_id" readonly="1"/>
+                            <field name="pms_score" readonly="1"/>
+                            <field name="pms_status_label" readonly="1"/>
+                            <field name="transfer_additional_score" readonly="1" invisible="not transfer_additional_score"/>
+                        </group>
+                    </group>
+                    <group string="Complete Assessment History">
+                        <field name="assessment_history_summary" nolabel="1" readonly="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Tree View: Candidate Assessment Results Comparison -->
+    <record id="view_assessment_result_publication_line_tree" model="ir.ui.view">
+        <field name="name">assessment.result.publication.line.list</field>
+        <field name="model">assessment.result.publication.line</field>
+        <field name="arch" type="xml">
+            <list string="Candidate Assessment Results" create="0" edit="0"
+                  decoration-success="status in ('selected', 'passed')"
+                  decoration-info="status == 'reserve'"
+                  decoration-danger="status in ('failed', 'disqualified', 'not_selected')">
+                <field name="vacancy_reference"/>
+                <field name="job_id"/>
+                <field name="rank"/>
+                <field name="candidate_code"/>
+                <field name="application_reference"/>
+                <field name="candidate_name_private"/>
+                <field name="exam_score"/>
+                <field name="exam_status_label" optional="hide"/>
+                <field name="interview_score"/>
+                <field name="interview_status_label" optional="hide"/>
+                <field name="pms_score"/>
+                <field name="total_score"/>
+                <field name="status" widget="badge"/>
+                <field name="completion_status" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Search View: Candidate Assessment Results -->
+    <record id="view_assessment_result_publication_line_search" model="ir.ui.view">
+        <field name="name">assessment.result.publication.line.search</field>
+        <field name="model">assessment.result.publication.line</field>
+        <field name="arch" type="xml">
+            <search string="Search Assessment Results">
+                <field name="candidate_name_private" string="Candidate Name"/>
+                <field name="candidate_code" string="Candidate / Employee ID"/>
+                <field name="application_reference" string="Application Ref"/>
+                <field name="vacancy_reference" string="Vacancy Ref"/>
+                <field name="vacancy_id"/>
+                <field name="job_id"/>
+                <separator/>
+                <filter name="selected" string="Selected" domain="[('status', '=', 'selected')]"/>
+                <filter name="reserve" string="Reserve Pool" domain="[('status', '=', 'reserve')]"/>
+                <filter name="failed" string="Failed / Disqualified" domain="[('status', 'in', ('failed', 'disqualified'))]"/>
+                <separator/>
+                <group name="group_by">
+                    <filter string="Vacancy" name="grp_vacancy" context="{'group_by': 'vacancy_id'}"/>
+                    <filter string="Job Position" name="grp_job" context="{'group_by': 'job_id'}"/>
+                    <filter string="Final Outcome" name="grp_status" context="{'group_by': 'status'}"/>
+                    <filter string="Completion Status" name="grp_completion" context="{'group_by': 'completion_status'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
     <!-- Tree View: Result Publication -->
     <record id="view_assessment_result_publication_tree" model="ir.ui.view">
         <field name="name">assessment.result.publication.list</field>
@@ -83,9 +208,11 @@
         <field name="arch" type="xml">
             <list string="Result Publications" decoration-info="state == 'draft'" decoration-success="state == 'published'" decoration-muted="state in ['expired', 'withdrawn']">
                 <field name="code"/>
+                <field name="vacancy_reference"/>
                 <field name="name"/>
-                <field name="publication_category"/>
                 <field name="job_id"/>
+                <field name="recruitment_type"/>
+                <field name="assessment_completion_status" widget="badge"/>
                 <field name="publication_date"/>
                 <field name="total_candidates"/>
                 <field name="view_count"/>
@@ -100,5 +227,24 @@
         <field name="res_model">assessment.result.publication</field>
         <field name="view_mode">list,form</field>
     </record>
+
+    <!-- Action: Candidate Assessment Results (Comparison) -->
+    <record id="action_assessment_portal_candidate_results" model="ir.actions.act_window">
+        <field name="name">Candidate Assessment History &amp; Results</field>
+        <field name="res_model">assessment.result.publication.line</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_assessment_result_publication_line_search"/>
+        <field name="context">{'search_default_grp_vacancy': 1}</field>
+    </record>
+
+    <!-- Action: Open Web Assessment Portal -->
+    <record id="action_open_web_assessment_portal" model="ir.actions.act_url">
+        <field name="name">Assessment Portal</field>
+        <field name="url">/portal/assessment/results</field>
+        <field name="target">self</field>
+    </record>
+
+    <!-- Automatically backfill / synchronize existing ranked vacancies on upgrade -->
+    <function model="assessment.result.publication" name="sync_all_ranked_vacancies"/>
 
 </odoo>

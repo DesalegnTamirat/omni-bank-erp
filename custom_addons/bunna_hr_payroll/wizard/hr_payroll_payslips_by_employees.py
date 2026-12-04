@@ -25,12 +25,35 @@ class HrPayslipEmployees(models.TransientModel):
         payment_date = run_data.get('payment_date') or False
         if not data['employee_ids']:
             raise UserError(_("You must select employee(s) to generate payslip(s)."))
+
+        # Pre-fetch employees on Leave Without Pay (LWOP) or Suspense Leave
+        lwop_suspense_emp_ids = set()
+        if from_date and to_date and 'hr.leave' in self.env:
+            try:
+                p_from_dt = fields.Datetime.to_datetime(from_date)
+                p_to_dt = fields.Datetime.to_datetime(to_date)
+                lwop_suspense_emp_ids = set(self.env['hr.leave'].sudo().search([
+                    ('state', 'in', ('validate', 'validate1', 'confirm')),
+                    '|', '|', '|',
+                    ('holiday_status_id.is_lwp', '=', True),
+                    ('holiday_status_id.unpaid', '=', True),
+                    ('holiday_status_id.name', 'ilike', 'without pay'),
+                    ('holiday_status_id.name', 'ilike', 'suspens'),
+                    ('date_from', '<=', p_to_dt),
+                    ('date_to', '>=', p_from_dt),
+                ]).mapped('employee_id.id'))
+            except Exception:
+                pass
+
         skipped = []
         slip_vals_list = []
         for employee in self.env['hr.employee'].browse(data['employee_ids']):
+            if employee.id in lwop_suspense_emp_ids:
+                skipped.append(_("%s (On Leave Without Pay / Suspense Leave)") % employee.name)
+                continue
             version_ids = self.env['hr.payslip'].sudo().get_versions(employee, from_date, to_date)
             if not version_ids:
-                skipped.append(employee.name)
+                skipped.append(_("%s (No Active Contract)") % employee.name)
                 continue
             slip_data = self.env['hr.payslip'].sudo().onchange_employee_id(from_date, to_date, employee.id, contract_id=False)
             res = {

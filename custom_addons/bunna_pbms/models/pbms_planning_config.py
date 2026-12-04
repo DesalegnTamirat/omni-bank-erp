@@ -177,6 +177,14 @@ class PbmsPlanningConfig(models.Model):
         string="Available Income Plan Items",
         help="Select which Income Plan items are available for this configuration.",
     )
+    loan_disbursement_collection_ids = fields.Many2many(
+        "pbms.loan.disbursement.collection",
+        "pbms_planning_config_loan_disb_coll_rel",
+        "config_id",
+        "item_id",
+        string="Allowed Loan Disbursement & Collection Types",
+        help="Select allowable loan disbursement & collection types (Disbursement, Collection, etc.).",
+    )
     loan_product_ids = fields.Many2many(
         "pbms.loan.product",
         "pbms_planning_config_loan_product_rel",
@@ -726,10 +734,25 @@ class PbmsPlanningConfig(models.Model):
         Item = self.env.get("pbms.credit.portfolio.item")
         return Item.search([("active", "=", True)]).ids if Item is not None else []
 
+    @api.model
+    def _default_loan_disbursement_collection_items(self):
+        """Default all active loan disbursement & collection types."""
+        Item = self.env.get("pbms.loan.disbursement.collection")
+        return Item.search([("active", "=", True)]).ids if Item is not None else []
+
     def init(self):
         super().init()
+        cr = self.env.cr
+        try:
+            cr.execute("SELECT to_regclass('pbms_planning_config') IS NOT NULL")
+            row = cr.fetchone()
+            if not row or not row[0]:
+                return
+        except Exception:
+            return
+
         # 1. Backfill config_type to 'work_unit_type' where NULL
-        self.env.cr.execute("""
+        cr.execute("""
             UPDATE pbms_planning_config
             SET config_type = 'work_unit_type'
             WHERE config_type IS NULL;
@@ -795,23 +818,53 @@ class PbmsPlanningConfig(models.Model):
         """)
         # 7. Ensure customer_type_ids are linked for existing configs where missing
         try:
-            self.env.cr.execute("""
-                CREATE TABLE IF NOT EXISTS pbms_planning_config_customer_type_rel (
-                    config_id integer NOT NULL,
-                    customer_type_id integer NOT NULL,
-                    PRIMARY KEY (config_id, customer_type_id)
-                );
-                INSERT INTO pbms_planning_config_customer_type_rel (config_id, customer_type_id)
-                SELECT c.id, t.id
-                FROM pbms_planning_config c
-                CROSS JOIN pbms_customer_type t
-                WHERE t.active = TRUE
-                  AND NOT EXISTS (
-                      SELECT 1 FROM pbms_planning_config_customer_type_rel r
-                      WHERE r.config_id = c.id
-                  )
-                ON CONFLICT DO NOTHING;
-            """)
+            cr.execute("SELECT to_regclass('pbms_customer_type') IS NOT NULL")
+            c_row = cr.fetchone()
+            if c_row and c_row[0]:
+                with cr.savepoint(flush=False):
+                    cr.execute("""
+                        CREATE TABLE IF NOT EXISTS pbms_planning_config_customer_type_rel (
+                            config_id integer NOT NULL,
+                            customer_type_id integer NOT NULL,
+                            PRIMARY KEY (config_id, customer_type_id)
+                        );
+                        INSERT INTO pbms_planning_config_customer_type_rel (config_id, customer_type_id)
+                        SELECT c.id, t.id
+                        FROM pbms_planning_config c
+                        CROSS JOIN pbms_customer_type t
+                        WHERE t.active = TRUE
+                          AND NOT EXISTS (
+                              SELECT 1 FROM pbms_planning_config_customer_type_rel r
+                              WHERE r.config_id = c.id
+                          )
+                        ON CONFLICT DO NOTHING;
+                    """)
+        except Exception:
+            pass
+
+        # 7b. Ensure loan_disbursement_collection_ids are linked for existing configs where missing
+        try:
+            cr.execute("SELECT to_regclass('pbms_loan_disbursement_collection') IS NOT NULL")
+            l_row = cr.fetchone()
+            if l_row and l_row[0]:
+                with cr.savepoint(flush=False):
+                    cr.execute("""
+                        CREATE TABLE IF NOT EXISTS pbms_planning_config_loan_disb_coll_rel (
+                            config_id integer NOT NULL,
+                            item_id integer NOT NULL,
+                            PRIMARY KEY (config_id, item_id)
+                        );
+                        INSERT INTO pbms_planning_config_loan_disb_coll_rel (config_id, item_id)
+                        SELECT c.id, t.id
+                        FROM pbms_planning_config c
+                        CROSS JOIN pbms_loan_disbursement_collection t
+                        WHERE t.active = TRUE
+                          AND NOT EXISTS (
+                              SELECT 1 FROM pbms_planning_config_loan_disb_coll_rel r
+                              WHERE r.config_id = c.id
+                          )
+                        ON CONFLICT DO NOTHING;
+                    """)
         except Exception:
             pass
 
@@ -876,6 +929,8 @@ class PbmsPlanningConfig(models.Model):
                     vals["justification_category_ids"] = [(6, 0, self._default_justification_categories())]
                 if not vals.get("fx_source_type_ids"):
                     vals["fx_source_type_ids"] = [(6, 0, self._default_fx_source_types())]
+                if not vals.get("loan_disbursement_collection_ids"):
+                    vals["loan_disbursement_collection_ids"] = [(6, 0, self._default_loan_disbursement_collection_items())]
                 if not vals.get("loan_product_ids"):
                     vals["loan_product_ids"] = [(6, 0, self._default_loan_products())]
                 if not vals.get("credit_portfolio_item_ids"):

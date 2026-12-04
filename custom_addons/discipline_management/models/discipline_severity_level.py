@@ -49,6 +49,21 @@ class DisciplineSeverityLevel(models.Model):
 
     _code_uniq = models.Constraint('unique(code)', 'The Severity Level Code must be unique!')
 
+    def _auto_init(self):
+        super()._auto_init()
+        cr = self.env.cr
+        for i in range(1, 6):
+            code = f'level_{i}'
+            xml_id = f'severity_level_{i}'
+            cr.execute("SELECT id FROM discipline_severity_level WHERE code = %s LIMIT 1", (code,))
+            row = cr.fetchone()
+            if row:
+                cr.execute("""
+                    INSERT INTO ir_model_data (name, module, model, res_id, noupdate)
+                    VALUES (%s, 'discipline_management', 'discipline.severity.level', %s, false)
+                    ON CONFLICT (module, name) DO UPDATE SET res_id = EXCLUDED.res_id
+                """, (xml_id, row[0]))
+
     @api.model
     def name_search(self, name='', domain=None, operator='ilike', limit=100):
         if name:

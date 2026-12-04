@@ -80,7 +80,17 @@
                                         <td class="text-center"><t t-esc="idx"/></td>
                                         <td class="text-center"><t t-esc="l.employee_code"/></td>
                                         <td><t t-esc="l.employee_name"/></td>
-                                        <td class="text-center"><t t-esc="l.payment_type_label or l.payment_type"/></td>
+                                        <td class="text-center">
+                                            <t t-if="l.payment_type == 'proportional'">
+                                                <span style="color: #0056b3; font-weight: bold;">Proportional</span>
+                                            </t>
+                                            <t t-elif="l.payment_type == 'partial'">
+                                                <span style="color: #856404; font-weight: bold;">Partial (<t t-esc="l.proportional_days"/>d)</span>
+                                            </t>
+                                            <t t-else="">
+                                                <span style="color: #1e7e34;">Full</span>
+                                            </t>
+                                        </td>
                                         <td><t t-esc="l.operating_unit_name"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.basic)"/></td>
                                         <td class="text-right"><t t-esc="'{:,.2f}'.format(l.transport)"/></td>

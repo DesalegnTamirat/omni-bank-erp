@@ -1,15 +1,21 @@
 # -*- coding: utf-8 -*-
+import base64
+import io
+import logging
 from datetime import datetime, time, timedelta
+from PIL import Image
 from markupsafe import Markup
 from odoo import models, fields, api, _, SUPERUSER_ID
 from odoo.exceptions import UserError, ValidationError
 from .discipline_case_report_helpers import gregorian_to_ethiopian
 
+_logger = logging.getLogger(__name__)
+
 
 class DisciplineAttendanceCase(models.Model):
     _name = 'discipline.attendance.case'
     _description = 'Attendance & Absence Disciplinary Case'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'discipline.email.mixin']
     _order = 'incident_date desc, id desc'
 
     PUNISHMENT_SELECTION = [
@@ -132,8 +138,51 @@ class DisciplineAttendanceCase(models.Model):
         help='Comma-separated list of unexcused working dates detected in the period.',
         tracking=True,
     )
+    absent_dates_badge_html = fields.Html(
+        string='Unexcused Absent Dates Badges',
+        compute='_compute_absent_dates_badge_html',
+        sanitize=False,
+    )
+
+    def _compute_absent_dates_badge_html(self):
+        for rec in self:
+            if not rec.absent_dates_summary:
+                rec.absent_dates_badge_html = Markup('<span class="text-muted"><i class="fa fa-info-circle me-1"></i>No individual absent dates recorded</span>')
+                continue
+            raw_dates = [d.strip() for d in rec.absent_dates_summary.replace(',', ' ').split() if d.strip()]
+            badges = []
+            for d_str in raw_dates:
+                try:
+                    d_obj = datetime.strptime(d_str, '%Y-%m-%d').date()
+                    formatted = d_obj.strftime('%a, %b %d, %Y')
+                except Exception:
+                    formatted = d_str
+                badges.append(
+                    f'<span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2 me-2 mb-2 fs-6 rounded-pill">'
+                    f'<i class="fa fa-calendar-times-o me-1"></i>{formatted}</span>'
+                )
+            rec.absent_dates_badge_html = Markup(''.join(badges))
     absent_days_count = fields.Integer(string='Total Unexcused Absent Days', default=0, tracking=True)
     max_consecutive_days = fields.Integer(string='Max Consecutive Unexcused Working Days', default=0, tracking=True)
+    absence_pattern = fields.Selection([
+        ('consecutive', 'Consecutive Absence'),
+        ('cumulative', 'Cumulative Absence (Within Evaluation Window)'),
+    ], string='Absence Pattern', default='consecutive', tracking=True)
+    has_prior_warning = fields.Boolean(
+        string='Has Prior Written Warning',
+        default=False,
+        tracking=True,
+        help='Indicates whether employee had an active written warning on record prior to this cumulative breach.',
+    )
+    prior_warning_reference = fields.Char(
+        string='Prior Warning Reference',
+        tracking=True,
+        help='Reference number or case ID of the prior written warning.',
+    )
+    prior_warning_date = fields.Date(
+        string='Prior Warning Date',
+        help='Date when prior written warning was issued/confirmed.',
+    )
     late_minutes_total = fields.Float(string='Cumulative Late Time (Minutes)', default=0.0, tracking=True)
     late_occurrences_count = fields.Integer(string='Late Check-In Count', default=0)
     force_checkout_count = fields.Integer(string='Force Check-Out Count', default=0)
@@ -151,6 +200,50 @@ class DisciplineAttendanceCase(models.Model):
         string='Misconduct Clause / Offense',
         tracking=True,
     )
+    article_id = fields.Many2one(
+        'discipline.article',
+        string='Governing Article',
+        related='offense_id.article_id',
+        store=True,
+        readonly=True,
+    )
+    sub_article_code = fields.Char(
+        string='Sub-Article / Clause',
+        related='offense_id.sub_article_code',
+        store=True,
+        readonly=True,
+    )
+    legal_article_display = fields.Char(
+        string='Statutory Legal Citation',
+        compute='_compute_legal_citation',
+        store=True,
+    )
+    legal_clause_text = fields.Text(
+        string='Statutory Clause Text',
+        related='offense_id.full_clause_text',
+        store=True,
+        readonly=True,
+    )
+
+    @api.depends('article_id', 'offense_id', 'offense_id.sub_article_code', 'offense_id.full_clause_text', 'article_id.article_number', 'article_id.name')
+    def _compute_legal_citation(self):
+        for rec in self:
+            citations = []
+            art_rec = rec.article_id or (rec.offense_id and rec.offense_id.article_id)
+            art_val = (art_rec and (art_rec.article_number or art_rec.name)) or ''
+            if art_val:
+                art_clean = art_val.strip()
+                if art_clean.lower().startswith('article'):
+                    citations.append(art_clean)
+                else:
+                    citations.append(_('Article %s') % art_clean)
+            if rec.offense_id and rec.offense_id.sub_article_code:
+                sub_clean = str(rec.offense_id.sub_article_code).strip()
+                if sub_clean.lower().startswith('sub') or sub_clean.lower().startswith('art') or sub_clean.lower().startswith('clause'):
+                    citations.append(sub_clean)
+                else:
+                    citations.append(_('Sub-Article %s') % sub_clean)
+            rec.legal_article_display = ' - '.join(citations) if citations else False
     severity_level_id = fields.Many2one('discipline.severity.level', string='Severity Classification', tracking=True)
     severity_level = fields.Char(related='severity_level_id.code', string='Severity Code', store=True)
     occurrence_count = fields.Integer(
@@ -162,6 +255,58 @@ class DisciplineAttendanceCase(models.Model):
         tracking=True,
         help='Progressive disciplinary tier for this breach based on active prior enforced history within the reset period.'
     )
+    @api.model
+    def _default_notice_language(self):
+        return self.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')
+
+    @api.model
+    def check_employee_prior_warning(self, employee_id, eval_date=None, lookback_days=180):
+        """
+        Checks whether the employee has an active prior written warning on record.
+        Searches:
+          1. discipline.case (formal cases with warning sanctions)
+          2. discipline.attendance.case (confirmed/enforced warning cases)
+        Returns: (has_warning: bool, warning_ref: str, warning_date: date)
+        """
+        if not employee_id:
+            return False, False, False
+        emp_id = employee_id.id if hasattr(employee_id, 'id') else employee_id
+        if not eval_date:
+            eval_date = fields.Date.today()
+        from datetime import timedelta
+        cutoff_date = eval_date - timedelta(days=lookback_days)
+
+        # 1. Search formal discipline cases
+        FormalCase = self.env.get('discipline.case')
+        if FormalCase is not None:
+            domain_formal = [
+                ('employee_id', '=', emp_id),
+                ('state', 'in', ['action_taken', 'enforced', 'closed']),
+                ('incident_date', '>=', cutoff_date),
+                ('incident_date', '<=', eval_date),
+            ]
+            formal_recs = FormalCase.sudo().search(domain_formal, order='incident_date desc, id desc', limit=1)
+            if formal_recs:
+                ref = formal_recs.name or 'Formal Disciplinary Case'
+                dt = formal_recs.incident_date or (formal_recs.create_date and formal_recs.create_date.date()) or eval_date
+                return True, ref, dt
+
+        # 2. Search prior attendance cases
+        domain_att = [
+            ('employee_id', '=', emp_id),
+            ('state', 'in', ['enforced', 'closed']),
+            ('violation_type', 'in', ['absence_minor', 'absence_prolonged', 'late', 'absence_monthly']),
+            ('incident_date', '>=', cutoff_date),
+            ('incident_date', '<=', eval_date),
+        ]
+        prior_att = self.sudo().search(domain_att, order='incident_date desc, id desc', limit=1)
+        if prior_att:
+            ref = prior_att.name or 'Attendance Disciplinary Notice'
+            dt = prior_att.incident_date or (prior_att.create_date and prior_att.create_date.date()) or eval_date
+            return True, ref, dt
+
+        return False, False, False
+
     def _get_notice_language_selection(self):
         return [
             ('amharic', 'Amharic (አማርኛ)'),
@@ -171,10 +316,30 @@ class DisciplineAttendanceCase(models.Model):
     notice_language = fields.Selection(
         selection='_get_notice_language_selection',
         string='Notice Letter Language',
-        default='amharic',
+        default=_default_notice_language,
         required=True,
         tracking=True,
-        help='Language format for the formal disciplinary notice letter. Amharic is the official standard for Bunna Bank.'
+        help='Language format for the formal disciplinary notice letter. Dynamically loaded from Bank Configuration Settings.'
+    )
+
+    # Official Email Notification Tracking
+    email_sent_state = fields.Char(
+        string='Email Sent in Stage',
+        copy=False,
+        help='Tracks the stage in which the automated email was already dispatched to prevent duplicate delivery.'
+    )
+    last_email_sent_date = fields.Datetime(
+        string='Last Email Sent On',
+        readonly=True,
+        copy=False,
+        help='Timestamp of the most recent official email dispatch.'
+    )
+    email_sent_count = fields.Integer(
+        string='Email Delivery Count',
+        default=0,
+        readonly=True,
+        copy=False,
+        help='Total number of times an official notice email was dispatched for this case.'
     )
 
     punishment_type = fields.Selection(
@@ -254,7 +419,46 @@ class DisciplineAttendanceCase(models.Model):
     signatory_signature = fields.Binary(
         string='Signatory Signature',
         compute='_compute_signatory_signature',
+        store=True,
+        readonly=False,
+        copy=False,
         help='Authorized digital signature image rendered on the notice letter.'
+    )
+    notice_letter_pdf = fields.Binary(
+        string='Official Notice Letter (PDF)',
+        copy=False,
+        attachment=True,
+        readonly=True,
+        help='Base64-encoded official signed notice letter PDF.'
+    )
+    notice_letter_filename = fields.Char(
+        string='Notice Letter Filename',
+        copy=False,
+        readonly=True,
+    )
+    bank_stamp = fields.Binary(
+        string='Bank Official Stamp',
+        related='company_id.discipline_bank_stamp',
+        readonly=True,
+        help='Official circular Bunna Bank seal stamp rendered on the notice letter.',
+    )
+
+    coach_hearing_notes = fields.Text(
+        string='Coach Counseling / Hearing Remarks',
+        tracking=True,
+        help='Record summary of verbal counseling, hearing discussion, or operational remarks before enforcing.'
+    )
+
+    has_attendance_or_leave_cleared = fields.Boolean(
+        string='Attendance / Leave Clearance Detected',
+        compute='_compute_coverage_status',
+        store=False,
+        help='True if a valid browser check-in, manager attendance acknowledgment, or approved leave covers the absence dates.'
+    )
+    coverage_clearance_message = fields.Char(
+        string='Clearance Notice',
+        compute='_compute_coverage_status',
+        store=False
     )
 
     exonerated_by_id = fields.Many2one('res.users', string='Exonerated / Adjusted By', readonly=True, tracking=True)
@@ -268,6 +472,7 @@ class DisciplineAttendanceCase(models.Model):
     ], string='Payroll Deduction Month', default=lambda self: str(fields.Date.context_today(self).month))
     deduction_status = fields.Selection([
         ('not_applicable', 'No Financial Deduction'),
+        ('pending_enforcement', 'Scheduled Upon Enforcement'),
         ('scheduled', 'Scheduled for Immediate Payroll'),
         ('transferred', 'Transmitted to Payroll'),
         ('deducted', 'Deducted in Payslip'),
@@ -457,13 +662,53 @@ class DisciplineAttendanceCase(models.Model):
     @api.depends('signatory_id')
     def _compute_signatory_signature(self):
         for rec in self:
-            sig = False
-            if rec.signatory_id and rec.signatory_id.employee_ids:
-                emp = rec.signatory_id.employee_ids[0]
-                sig = getattr(emp, 'digital_signature', False) or getattr(emp, 'signature', False)
-            rec.signatory_signature = sig
+            if not rec.signatory_signature and rec.signatory_id:
+                rec.signatory_signature = rec.signatory_id.get_effective_digital_signature()
+            elif not rec.signatory_signature:
+                rec.signatory_signature = False
 
-    @api.depends('violation_type', 'severity_level_id', 'is_managerial', 'occurrence_count')
+    def _compute_coverage_status(self):
+        AttModel = self.env['hr.attendance'].sudo()
+        Leave = self.env['hr.leave'].sudo()
+        for rec in self:
+            if rec.state in ('enforced', 'leave_adjusted', 'exonerated', 'hr_refused') or not rec.employee_id or not rec.date_from or not rec.date_to:
+                rec.has_attendance_or_leave_cleared = False
+                rec.coverage_clearance_message = False
+                continue
+
+            dt_from_min = datetime.combine(rec.date_from, time.min)
+            dt_to_max = datetime.combine(rec.date_to, time.max)
+
+            atts = AttModel.search([
+                ('employee_id', '=', rec.employee_id.id),
+                '|',
+                '&', ('check_in', '>=', dt_from_min), ('check_in', '<=', dt_to_max),
+                '&', ('work_date', '>=', rec.date_from), ('work_date', '<=', rec.date_to),
+            ])
+            has_checkin = any(bool(a.check_in and getattr(a, 'in_mode', '') != 'absent') for a in atts)
+            has_ack = any(bool(getattr(a, 'is_acknowledged', False) or getattr(a, 'in_mode', '') == 'acknowledged') for a in atts)
+
+            leaves = Leave.search([
+                ('employee_id', '=', rec.employee_id.id),
+                ('state', 'in', ['validate', 'validate1']),
+                ('date_from', '<=', rec.date_to + timedelta(days=1)),
+                ('date_to', '>=', rec.date_from),
+            ])
+
+            if has_ack:
+                rec.has_attendance_or_leave_cleared = True
+                rec.coverage_clearance_message = _('Manager manual attendance acknowledgment detected for this date.')
+            elif has_checkin:
+                rec.has_attendance_or_leave_cleared = True
+                rec.coverage_clearance_message = _('Browser attendance check-in detected for this period.')
+            elif leaves:
+                rec.has_attendance_or_leave_cleared = True
+                rec.coverage_clearance_message = _('Approved Time Off leave (%s) detected covering absent dates.') % leaves[0].holiday_status_id.name
+            else:
+                rec.has_attendance_or_leave_cleared = False
+                rec.coverage_clearance_message = False
+
+    @api.depends('violation_type', 'severity_level_id', 'is_managerial', 'occurrence_count', 'absent_days_count')
     def _compute_sanction_details(self):
         for rec in self:
             v_type = rec.violation_type
@@ -485,11 +730,13 @@ class DisciplineAttendanceCase(models.Model):
                     rec.penalty_percentage = 0.0 if is_mgr else 20.0
                     rec.fine_days = 3.0 if is_mgr else 0.0
             elif v_type == 'absence_minor':
-                if occ == 1:
+                # Progressive ladder: 1 day -> 1st Written Warning; 2 days -> 2nd Written Warning
+                effective_tier = max(occ, 2 if rec.absent_days_count >= 2 else 1)
+                if effective_tier == 1:
                     rec.punishment_type = 'first_warning_penalty'
                     rec.penalty_percentage = 0.0 if is_mgr else 5.0
                     rec.fine_days = 1.0 if is_mgr else 0.0
-                elif occ == 2:
+                elif effective_tier == 2:
                     rec.punishment_type = 'second_warning_penalty'
                     rec.penalty_percentage = 0.0 if is_mgr else 10.0
                     rec.fine_days = 2.0 if is_mgr else 0.0
@@ -515,6 +762,10 @@ class DisciplineAttendanceCase(models.Model):
                     rec.punishment_type = 'final_warning_penalty'
                     rec.penalty_percentage = 0.0 if is_mgr else 20.0
                     rec.fine_days = 3.0 if is_mgr else 0.0
+
+            if rec.state in ('draft', 'coach_review', 'director_review', 'pomd_review') and rec.deduction_status in ('not_applicable', 'pending_enforcement', False):
+                has_financial = (not is_mgr and rec.penalty_percentage > 0.0) or (is_mgr and rec.fine_days > 0.0)
+                rec.deduction_status = 'pending_enforcement' if has_financial else 'not_applicable'
 
     @api.depends('leave_id', 'leave_id.state', 'state')
     def _compute_pending_leave_approval(self):
@@ -591,6 +842,11 @@ class DisciplineAttendanceCase(models.Model):
                 vals['name'] = self.env['ir.sequence'].sudo().next_by_code('discipline.attendance.case') or _('New')
             if 'violation_type' in vals and vals['violation_type'] == 'absence_dismissal' and 'state' not in vals:
                 vals['state'] = 'director_review'
+            if vals.get('deduction_status') in (False, 'not_applicable'):
+                pct = vals.get('penalty_percentage', 0.0)
+                fine = vals.get('fine_days', 0.0)
+                if pct > 0 or fine > 0:
+                    vals['deduction_status'] = 'pending_enforcement'
         records = super().create(vals_list)
         for rec in records:
             rec._notify_initial_routing()
@@ -605,23 +861,26 @@ class DisciplineAttendanceCase(models.Model):
             self.sudo().message_subscribe(partner_ids=[recipient_user.partner_id.id])
             sender_partner = self.env.user.partner_id
             target_partner = recipient_user.partner_id
-            ChannelModel = self.env['discuss.channel'].sudo() if 'discuss.channel' in self.env else self.env['mail.channel'].sudo()
-            p_ids = list({sender_partner.id, target_partner.id})
+            DiscussChannel = self.env['discuss.channel'].sudo()
             channel = False
-            if hasattr(ChannelModel, 'channel_get'):
-                ch_info = ChannelModel.channel_get(partners_to=p_ids)
+            if hasattr(DiscussChannel, '_get_or_create_chat'):
+                channel = DiscussChannel.with_user(self.env.user)._get_or_create_chat(
+                    partners_to=[target_partner.id]
+                )
+            elif hasattr(DiscussChannel, 'channel_get'):
+                ch_info = DiscussChannel.channel_get(partners_to=[sender_partner.id, target_partner.id])
                 ch_id = ch_info.get('id') if isinstance(ch_info, dict) else getattr(ch_info, 'id', False)
                 if ch_id:
-                    channel = ChannelModel.browse(ch_id)
+                    channel = DiscussChannel.browse(ch_id)
             if channel:
-                channel.message_post(
-                    body=Markup(html_body),
+                channel.sudo().with_user(self.env.user).message_post(
+                    body=Markup(html_body) if not isinstance(html_body, Markup) else html_body,
                     message_type='comment',
                     subtype_xmlid='mail.mt_comment',
                     author_id=sender_partner.id,
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            _logger.warning("Failed to dispatch Discuss DM for attendance case: %s", str(e))
 
     def _notify_initial_routing(self):
         """Send Discuss and Chatter notifications upon attendance case creation."""
@@ -718,6 +977,22 @@ class DisciplineAttendanceCase(models.Model):
             if sec_user:
                 rec._post_discuss_dm_to_user(sec_user, msg)
 
+    def action_open_dismissal_signoff_wizard(self):
+        """Open the digital sign-off and enforcement modal popup for attendance dismissal."""
+        self.ensure_one()
+        return {
+            'name': _('Official Dismissal Digital Sign-Off & Separation'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'discipline.signoff.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_attendance_case_id': self.id,
+                'default_action_type': 'attendance_dismissal',
+                'default_notice_language': self.notice_language or 'amharic',
+            }
+        }
+
     def action_pomd_enforce_dismissal(self):
         """POMD enforces dismissal for >= 5 consecutive working days unexcused absence after verifying no leave covers the absence."""
         for rec in self:
@@ -764,6 +1039,13 @@ class DisciplineAttendanceCase(models.Model):
                 if emp.user_id:
                     emp.user_id.sudo().write({'active': False})
 
+                # Archive employment version/contract (hr_version) for dismissed employee
+                if 'hr.version' in self.env:
+                    active_versions = self.env['hr.version'].sudo().search([('employee_id', '=', emp.id), ('active', '=', True)])
+                    if active_versions:
+                        active_versions.with_context(force_archive_version=True).write({'active': False})
+                        rec.message_post(body=_('Employment version/contract (hr_version) archived following attendance dismissal for %s.') % emp.name)
+
                 Separation = self.env.get('hr.separation') or self.env.get('employee.separation')
                 if Separation:
                     Separation.sudo().create({
@@ -780,6 +1062,41 @@ class DisciplineAttendanceCase(models.Model):
                 '• <strong>Decision:</strong> Summary Dismissal for ≥ 5 consecutive working days unexcused absence. Employee profile archived and system access deactivated.'
             ) % (rec.name, rec.sudo().employee_id.name if rec.sudo().employee_id else _('Staff'), self.env.user.name))
             rec.message_post(body=msg)
+
+            # Dispatch official dismissal email notice with signed PDF
+            try:
+                pdf_report = 'discipline_management.action_report_attendance_warning_letter'
+                rec._send_discipline_official_email(
+                    event_type='dismissal',
+                    recipient_employee=rec.employee_id,
+                    cc_employees=[rec.coach_id, rec.director_id.employee_id if rec.director_id else False],
+                    pdf_report_xmlid=pdf_report,
+                )
+            except Exception as e:
+                _logger.warning("Could not dispatch attendance dismissal email: %s", e)
+
+    def action_resend_official_email(self):
+        """Manually re-dispatch the official branded email notice and PDF attachment."""
+        self.ensure_one()
+        pdf_report = 'discipline_management.action_report_attendance_warning_letter'
+        success = self._send_discipline_official_email(
+            event_type='dismissal' if self.punishment_type == 'dismissal' else 'enforce',
+            recipient_employee=self.employee_id,
+            cc_employees=[self.coach_id],
+            pdf_report_xmlid=pdf_report,
+            force=True,
+        )
+        if success:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Notice Resent'),
+                    'message': _('Official attendance email notice and signed PDF successfully resent.'),
+                    'type': 'success',
+                    'sticky': False,
+                }
+            }
 
     # =========================================================================
     # LEAVE CONVERSION / ADJUSTMENT (Employee / Coach / Director / POMD)
@@ -908,6 +1225,8 @@ class DisciplineAttendanceCase(models.Model):
                         'punishment_type': 'exonerate',
                         'penalty_percentage': 0.0,
                         'fine_days': 0.0,
+                        'absent_days_count': 0,
+                        'max_consecutive_days': 0,
                         'covered_leave_days': 0,
                         'deduction_status': 'cancelled',
                         'exonerated_by_id': self.env.user.id,
@@ -968,6 +1287,8 @@ class DisciplineAttendanceCase(models.Model):
                         'punishment_type': 'exonerate',
                         'penalty_percentage': 0.0,
                         'fine_days': 0.0,
+                        'absent_days_count': 0,
+                        'max_consecutive_days': 0,
                         'covered_leave_days': 0,
                         'deduction_status': 'cancelled',
                         'exonerated_by_id': self.env.user.id,
@@ -995,13 +1316,22 @@ class DisciplineAttendanceCase(models.Model):
 
             elif rec.violation_type == 'absence_dismissal' and max_consec < 5:
                 new_vtype = 'absence_prolonged' if max_consec >= 3 else 'absence_minor'
+                sev_l2 = self.env.ref('discipline_management.severity_level_2', raise_if_not_found=False)
+                sev_l4 = self.env.ref('discipline_management.severity_level_4', raise_if_not_found=False)
+                new_sev = sev_l2 if max_consec >= 3 else sev_l4
+                off_prolonged = self.env['discipline.offense'].search([('name', '=ilike', '%Prolonged%')], limit=1)
+                off_unexcused = self.env['discipline.offense'].search([('name', '=ilike', '%Unexcused Absence from Duty%')], limit=1)
+                new_off = off_prolonged if max_consec >= 3 else off_unexcused
                 rec.write({
                     'violation_type': new_vtype,
+                    'severity_level_id': new_sev.id if new_sev else False,
+                    'offense_id': new_off.id if new_off else False,
                     'max_consecutive_days': max_consec,
                     'absent_days_count': len(remaining_absent),
                     'absent_dates_summary': ', '.join(d.strftime('%Y-%m-%d') for d in remaining_absent),
                     'state': 'coach_review',
                 })
+                rec._compute_occurrence_count()
                 rec._compute_sanction_details()
                 clear_src = _('Leave record %s') % leaves[0].display_name if leaves else _('Manager Attendance Acknowledgment')
                 msg = _(
@@ -1048,11 +1378,24 @@ class DisciplineAttendanceCase(models.Model):
 
             else:
                 initial_count = rec.absent_days_count or len(work_days)
-                rec.write({
+                write_vals = {
                     'max_consecutive_days': max_consec,
                     'absent_days_count': len(remaining_absent),
                     'absent_dates_summary': ', '.join(d.strftime('%Y-%m-%d') for d in remaining_absent),
-                })
+                }
+
+                # Dynamic de-escalation: If prolonged absence is reduced to 1-2 days
+                if rec.violation_type == 'absence_prolonged' and max_consec < 3 and len(remaining_absent) <= 2:
+                    sev_l4 = self.env.ref('discipline_management.severity_level_4', raise_if_not_found=False)
+                    off_unexcused = self.env['discipline.offense'].search([('name', '=ilike', '%Unexcused Absence from Duty%')], limit=1)
+                    write_vals.update({
+                        'violation_type': 'absence_minor',
+                        'severity_level_id': sev_l4.id if sev_l4 else False,
+                        'offense_id': off_unexcused.id if off_unexcused else False,
+                    })
+
+                rec.write(write_vals)
+                rec._compute_occurrence_count()
                 rec._compute_sanction_details()
                 if len(remaining_absent) < initial_count:
                     clear_src = _('Leave record %s') % leaves[0].display_name if leaves else _('Manager Attendance Acknowledgment')
@@ -1191,6 +1534,135 @@ class DisciplineAttendanceCase(models.Model):
             },
         }
 
+    def _regularize_attendance_records(self):
+        """When an attendance case is acknowledged/exonerated by Coach/Manager,
+        regularize the underlying attendance records in hr.attendance so they reflect
+        Manager Acknowledged (is_acknowledged = True).
+        """
+        AttModel = self.env['hr.attendance'].sudo()
+        ReasonModel = self.env['hr.attendance.reason'].sudo() if 'hr.attendance.reason' in self.env else None
+
+        reason_rec = False
+        if ReasonModel is not None:
+            reason_rec = ReasonModel.search([('code', '=', 'DISCIPLINE_EXONERATION')], limit=1)
+            if not reason_rec:
+                try:
+                    reason_rec = ReasonModel.create({
+                        'name': 'Discipline Case Acknowledgment / Exoneration',
+                        'code': 'DISCIPLINE_EXONERATION',
+                        'action_type': 'both',
+                    })
+                except Exception:
+                    reason_rec = ReasonModel.search([], limit=1)
+
+        for rec in self:
+            emp = rec.employee_id
+            if not emp:
+                continue
+
+            writer_id = self.env.user.id
+
+            if rec.violation_type in ('absence_minor', 'absence_prolonged', 'absence_dismissal'):
+                dates_to_regularize = set()
+                if rec.absent_dates_summary:
+                    for part in rec.absent_dates_summary.replace(',', ' ').split():
+                        try:
+                            dates_to_regularize.add(datetime.strptime(part.strip(), '%Y-%m-%d').date())
+                        except Exception:
+                            pass
+                if not dates_to_regularize and rec.date_from and rec.date_to:
+                    cur = rec.date_from
+                    while cur <= rec.date_to:
+                        dates_to_regularize.add(cur)
+                        cur += timedelta(days=1)
+
+                for d in dates_to_regularize:
+                    dt_min = datetime.combine(d, time.min)
+                    dt_max = datetime.combine(d, time.max)
+                    existing_atts = AttModel.search([
+                        ('employee_id', '=', emp.id),
+                        '|',
+                        '&', ('check_in', '>=', dt_min), ('check_in', '<=', dt_max),
+                        ('work_date', '=', d),
+                    ])
+                    ack_vals = {
+                        'is_acknowledged': True,
+                        'acknowledged_by': writer_id,
+                        'acknowledged_date': fields.Datetime.now(),
+                        'in_mode': 'acknowledged',
+                        'out_mode': 'acknowledged',
+                        'check_in_status': 'Acknowledged Check-In',
+                        'check_out_status': 'Acknowledged Check-Out',
+                        'regularization': True,
+                    }
+                    if reason_rec:
+                        ack_vals['attendance_reason_ids'] = [(4, reason_rec.id)]
+
+                    if existing_atts:
+                        for a in existing_atts:
+                            upd_vals = dict(ack_vals)
+                            if not a.check_in:
+                                upd_vals['check_in'] = datetime.combine(d, time(5, 0, 0))
+                            if not a.check_out:
+                                upd_vals['check_out'] = datetime.combine(d, time(14, 0, 0))
+                            a.with_context(skip_sync_discipline=True, skip_ack_hierarchy_check=True).write(upd_vals)
+                    else:
+                        create_vals = dict(ack_vals)
+                        create_vals.update({
+                            'employee_id': emp.id,
+                            'check_in': datetime.combine(d, time(5, 0, 0)),
+                            'check_out': datetime.combine(d, time(14, 0, 0)),
+                            'work_date': d,
+                        })
+                        AttModel.with_context(skip_sync_discipline=True, skip_ack_hierarchy_check=True, skip_duplicate_check=True).create(create_vals)
+
+            elif rec.violation_type in ('late', 'tardiness_minor', 'tardiness_excessive'):
+                date_start = rec.date_from or rec.incident_date
+                date_stop = rec.date_to or rec.incident_date
+                dt_min = datetime.combine(date_start, time.min)
+                dt_max = datetime.combine(date_stop, time.max)
+                late_atts = AttModel.search([
+                    ('employee_id', '=', emp.id),
+                    '|',
+                    '&', ('check_in', '>=', dt_min), ('check_in', '<=', dt_max),
+                    '&', ('work_date', '>=', date_start), ('work_date', '<=', date_stop),
+                ])
+                if late_atts:
+                    vals = {
+                        'is_acknowledged': True,
+                        'acknowledged_by': writer_id,
+                        'acknowledged_date': fields.Datetime.now(),
+                        'acknowledged_late': 0.0,
+                        'late_time_hour': 0.0,
+                        'check_in_status': 'Acknowledged Lateness',
+                    }
+                    if reason_rec:
+                        vals['attendance_reason_ids'] = [(4, reason_rec.id)]
+                    late_atts.with_context(skip_sync_discipline=True, skip_ack_hierarchy_check=True).write(vals)
+
+            elif rec.violation_type == 'force_checkout':
+                date_start = rec.date_from or rec.incident_date
+                date_stop = rec.date_to or rec.incident_date
+                dt_min = datetime.combine(date_start, time.min)
+                dt_max = datetime.combine(date_stop, time.max)
+                force_atts = AttModel.search([
+                    ('employee_id', '=', emp.id),
+                    '|',
+                    '&', ('check_in', '>=', dt_min), ('check_in', '<=', dt_max),
+                    '&', ('work_date', '>=', date_start), ('work_date', '<=', date_stop),
+                ])
+                if force_atts:
+                    vals = {
+                        'is_acknowledged': True,
+                        'acknowledged_by': writer_id,
+                        'acknowledged_date': fields.Datetime.now(),
+                        'out_mode': 'acknowledged',
+                        'check_out_status': 'Acknowledged Check-Out',
+                    }
+                    if reason_rec:
+                        vals['attendance_reason_ids'] = [(4, reason_rec.id)]
+                    force_atts.with_context(skip_sync_discipline=True, skip_ack_hierarchy_check=True).write(vals)
+
     def action_coach_exonerate(self, justification=None):
         """Direct Coach acknowledges/exonerates the attendance breach with valid justification."""
         today = fields.Date.context_today(self)
@@ -1212,13 +1684,94 @@ class DisciplineAttendanceCase(models.Model):
             pending_pens = rec.payroll_penalty_ids.sudo().filtered(lambda p: p.state == 'pending')
             if pending_pens:
                 pending_pens.write({'state': 'cancelled'})
+            # Regularize the corresponding attendance records
+            rec._regularize_attendance_records()
             rec.message_post(body=Markup(_(
                 '<strong>✅ Attendance Case Acknowledged / Exonerated by Direct Coach (%s):</strong><br/>'
                 '• <strong>Justification:</strong> %s<br/>'
-                '• <strong>Outcome:</strong> Closed with zero penalty.'
+                '• <strong>Outcome:</strong> Closed with zero penalty and attendance records regularized.'
             ) % (self.env.user.name, reason)))
 
+    def action_load_saved_signature(self):
+        """Load the user's previously saved master digital signature onto this case."""
+        self.ensure_one()
+        user = self.env.user
+        sig = user.get_effective_digital_signature()
+        if not sig:
+            # Fall back to user's latest signed case
+            prev_case = self.env['discipline.case'].sudo().search([
+                ('signatory_signature', '!=', False),
+                '|', ('initiator_id', '=', user.id), ('create_uid', '=', user.id)
+            ], order='id desc', limit=1)
+            if prev_case and prev_case.signatory_signature:
+                sig = prev_case.signatory_signature
+                try:
+                    user.save_effective_digital_signature(sig)
+                except Exception:
+                    pass
+        if not sig:
+            raise UserError(_("No saved signature found for %s. Please draw your signature on the canvas and click Save.") % user.name)
+        self.sudo().write({'signatory_signature': sig})
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Master Signature Loaded'),
+                'message': _('Your master digital signature has been loaded onto this case.'),
+                'type': 'success',
+                'sticky': False,
+            }
+        }
+
+    def action_save_as_default_signature(self):
+        """Save the signature currently on the case into employee master & user profile."""
+        self.ensure_one()
+        if not self.signatory_signature:
+            raise UserError(_("Please draw or upload a signature on the canvas first."))
+        self.env.user.save_effective_digital_signature(self.signatory_signature)
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Master Signature Saved'),
+                'message': _('Your digital signature has been saved to your Employee Master profile and will be available across the system.'),
+                'type': 'success',
+                'sticky': False,
+            }
+        }
+
     def action_coach_enforce(self):
+        """Open the digital signature & enforcement modal popup when manager clicks Enforce Penalty."""
+        if not self:
+            return
+        dismissal_cases = self.filtered(lambda c: c.violation_type == 'absence_dismissal')
+        if dismissal_cases:
+            raise UserError(_(
+                'Dismissal Absence (≥5 Consecutive Working Days) cannot be enforced by the Direct Coach. '
+                'It must be reviewed by the Director and enforced by POMD.'
+            ))
+        invalid_cases = self.filtered(lambda c: c.state not in ('coach_review', 'director_review'))
+        if invalid_cases:
+            raise UserError(_('Only pending attendance cases can be enforced.'))
+
+        first_case = self[0]
+        saved_sig = first_case.signatory_signature or self.env.user.get_effective_digital_signature()
+
+        return {
+            'name': _('Enforce Sanction & Sign Official Notice'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'discipline.attendance.enforce.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_case_id': first_case.id,
+                'default_case_ids': [(6, 0, self.ids)],
+                'default_signature': saved_sig or False,
+                'default_coach_hearing_notes': first_case.coach_hearing_notes or '',
+            }
+        }
+
+    def _execute_coach_enforce(self, signature=None, hearing_notes=None):
         """Direct Coach enforces the attendance disciplinary sanction and schedules immediate payroll deduction if applicable."""
         today = fields.Date.context_today(self)
         target_month = str(today.month)
@@ -1230,6 +1783,25 @@ class DisciplineAttendanceCase(models.Model):
                 ))
             if rec.state not in ('coach_review', 'director_review'):
                 raise UserError(_('Only pending attendance cases can be enforced.'))
+
+            effective_sig = signature or rec.signatory_signature or self.env.user.get_effective_digital_signature()
+            if not effective_sig or len(effective_sig) < 50:
+                raise UserError(_(
+                    "Mandatory Digital Signature Required:\n\n"
+                    "Enforcing an attendance disciplinary decision without a digital signature is prevented.\n"
+                    "Please draw your digital signature before confirming."
+                ))
+
+            write_vals = {'signatory_signature': effective_sig}
+            if hearing_notes is not None:
+                write_vals['coach_hearing_notes'] = hearing_notes
+            rec.write(write_vals)
+
+            # Auto-persist signature to employee master & user profile
+            try:
+                self.env.user.save_effective_digital_signature(effective_sig)
+            except Exception:
+                pass
 
             has_financial = (not rec.is_managerial and rec.penalty_percentage > 0.0) or (rec.is_managerial and rec.fine_days > 0.0)
             validity_map = {
@@ -1259,8 +1831,26 @@ class DisciplineAttendanceCase(models.Model):
             if has_financial:
                 rec._schedule_attendance_payroll_penalty()
 
+            # 1. Render and store Official Signed PDF Notice Letter on the case in base64
+            pdf_data = False
+            filename = f"Attendance_Notice_{(rec.name or 'Notice').replace('/', '_')}.pdf"
+            try:
+                pdf_data, _report_format = self.env['ir.actions.report'].sudo()._render_qweb_pdf(
+                    'discipline_management.action_report_attendance_warning_letter',
+                    res_ids=rec.ids
+                )
+            except Exception as e:
+                _logger.warning("Could not auto-render attendance notice letter PDF: %s", e)
+
+            if pdf_data:
+                rec.write({
+                    'notice_letter_pdf': base64.b64encode(pdf_data),
+                    'notice_letter_filename': filename,
+                })
+
             emp_user = emp.user_id if emp else False
-            p_label = dict(self._fields['punishment_type'].selection).get(rec.punishment_type, rec.punishment_type)
+            eff_lang = rec.notice_language or self.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')
+            p_label = rec.get_punishment_display_text_amharic() if eff_lang != 'english' else dict(self._fields['punishment_type'].selection).get(rec.punishment_type, rec.punishment_type)
             msg = Markup(_(
                 '<strong>⚠️ Attendance Disciplinary Sanction Enforced by Direct Coach:</strong><br/>'
                 '• <strong>Case Ref:</strong> %s<br/>'
@@ -1268,12 +1858,84 @@ class DisciplineAttendanceCase(models.Model):
                 '• <strong>Enforced Measure:</strong> %s<br/>'
                 '• <strong>Enforced By:</strong> %s'
             ) % (rec.name, emp.name if emp else _('Staff'), p_label, self.env.user.name))
+            if rec.coach_hearing_notes:
+                msg += Markup(_('<br/>• <strong>Coach Counseling / Hearing Remarks:</strong> %s') % rec.coach_hearing_notes)
+
+            # 2. CC: Office Copy (ለቢሮ ቅጂ) — Case Chatter & Permanent Audit Trail
             rec.message_post(
                 body=msg,
                 partner_ids=[emp_user.partner_id.id] if (emp_user and emp_user.partner_id) else False,
             )
+
+            # 3. Subject Employee Direct Notification (In-App Systray Popover & Unread Badge, without PDF attachment)
             if emp_user:
                 rec._post_discuss_dm_to_user(emp_user, msg)
+                try:
+                    rec.activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        user_id=emp_user.id,
+                        summary=_('Disciplinary Warning Enforced: %s') % rec.name,
+                        note=msg,
+                    )
+                except Exception:
+                    pass
+
+            # 4. CC: Personal File (ለግል ማህደር) — Notification on hr.employee Master Profile
+            if emp:
+                personal_file_msg = Markup(_(
+                    '<strong>📋 Disciplinary Decision Notice Filed into Personal File (ለግል ማህደር):</strong><br/>'
+                    '• <strong>Case Ref:</strong> %s<br/>'
+                    '• <strong>Sanction / Measure:</strong> %s<br/>'
+                    '• <strong>Signatory Coach:</strong> %s<br/>'
+                    '• <strong>Date Enforced:</strong> %s'
+                ) % (rec.name, p_label, self.env.user.name, str(today)))
+                emp.sudo().message_post(
+                    body=personal_file_msg,
+                )
+
+            # 5. CC: POMD / HR Directorate (ለሰው ኃይል እና ድርጅታዊ አስተዳደር ዳይሬክቶሬት)
+            try:
+                pomd_group = self.env.ref('discipline_management.group_discipline_pomd', raise_if_not_found=False)
+                pomd_users = getattr(pomd_group, 'user_ids', getattr(pomd_group, 'users', self.env['res.users'])) if pomd_group else self.env['res.users']
+                if pomd_users:
+                    pomd_partners = pomd_users.mapped('partner_id').filtered(
+                        lambda p: p.id not in (self.env.user.partner_id.id, emp_user.partner_id.id if emp_user else -1)
+                    )
+                    if pomd_partners:
+                        pomd_msg = Markup(_(
+                            '<strong>📢 POMD CC Notification — Disciplinary Sanction Enforced:</strong><br/>'
+                            '• <strong>Case Ref:</strong> %s<br/>'
+                            '• <strong>Employee:</strong> %s (%s)<br/>'
+                            '• <strong>Sanction / Measure:</strong> %s<br/>'
+                            '• <strong>Payroll Deduction:</strong> %s<br/>'
+                            '• <strong>Enforced By Coach:</strong> %s'
+                        ) % (
+                            rec.name,
+                            emp.name if emp else _('Staff'),
+                            emp.department_id.name if (emp and emp.department_id) else '',
+                            p_label,
+                            f"{rec.penalty_percentage}% scheduled" if (rec.penalty_percentage > 0 and not rec.is_managerial) else (f"{int(rec.fine_days)} days scheduled" if (rec.fine_days > 0 and rec.is_managerial) else "None"),
+                            self.env.user.name,
+                        ))
+                        rec.sudo().message_subscribe(partner_ids=pomd_partners.ids)
+                        rec.sudo().message_post(
+                            body=pomd_msg,
+                            partner_ids=pomd_partners.ids,
+                        )
+            except Exception as e:
+                _logger.warning("Could not send POMD CC notification: %s", e)
+
+            # 6. Dispatch Official Branded Email Notice with digitally signed PDF
+            try:
+                pdf_report = 'discipline_management.action_report_attendance_warning_letter'
+                rec._send_discipline_official_email(
+                    event_type='enforce',
+                    recipient_employee=rec.employee_id,
+                    cc_employees=[rec.coach_id],
+                    pdf_report_xmlid=pdf_report,
+                )
+            except Exception as e:
+                _logger.warning("Could not dispatch official attendance email for %s: %s", rec.name, e)
 
     def _schedule_attendance_payroll_penalty(self):
         """Create or update discipline.payroll.penalty line for an enforced attendance case."""
@@ -1442,22 +2104,30 @@ class DisciplineAttendanceCase(models.Model):
     def get_salutation_label(self):
         """Returns formal Ethiopian salutation based on gender (Ato / W/ro / W/t)."""
         self.ensure_one()
+        lang = self.notice_language or self.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')
         emp = self.sudo().employee_id
         gender = getattr(emp, 'gender', False)
         if gender == 'male':
-            return 'አቶ' if self.notice_language != 'english' else 'Ato'
+            return 'አቶ' if lang != 'english' else 'Ato'
         elif gender == 'female':
             marital = getattr(emp, 'marital', False)
-            if self.notice_language != 'english':
+            if lang != 'english':
                 return 'ወ/ሪት' if marital == 'single' else 'ወ/ሮ'
             return 'W/t' if marital == 'single' else 'W/ro'
-        return 'አቶ/ወ/ሮ' if self.notice_language != 'english' else 'Ato/W/ro'
+        return 'አቶ/ወ/ሮ' if lang != 'english' else 'Ato/W/ro'
 
     def get_formatted_employee_name(self):
         """Returns formatted full recipient employee name with formal salutation."""
         self.ensure_one()
         sal = self.get_salutation_label()
-        emp_name = self.employee_id.name if self.employee_id else _('Staff')
+        emp = self.sudo().employee_id
+        lang = self.notice_language or self.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')
+        if lang == 'amharic' and emp and getattr(emp, 'name_amharic', False) and emp.name_amharic.strip():
+            emp_name = emp.name_amharic.strip()
+        else:
+            emp_name = emp.name.strip() if emp and emp.name else _('Staff')
+        if emp_name.startswith(('አቶ ', 'ወ/ሮ ', 'ወ/ሪት ', 'ዶ/ር ', 'Ato ', 'W/ro ', 'W/rt ', 'Dr. ')):
+            return emp_name
         return f"{sal} {emp_name}"
 
     def get_punishment_display_text_amharic(self):
@@ -1473,11 +2143,11 @@ class DisciplineAttendanceCase(models.Model):
         base = labels.get(self.punishment_type, dict(self._fields['punishment_type'].selection).get(self.punishment_type, ''))
         pen_parts = []
         if self.penalty_percentage > 0.0:
-            pen_parts.append(f"የ{self.penalty_percentage}% የአንድ ወር ደመወዝ ቅጣት")
+            pen_parts.append(f"{self.penalty_percentage}% የአንድ ወር ደመወዝ ቅጣት")
         if self.fine_days > 0.0:
-            pen_parts.append(f"የ{int(self.fine_days)} ቀናት የደመወዝ ቅጣት")
+            pen_parts.append(f"{int(self.fine_days)} ቀናት የደመወዝ ቅጣት")
         if pen_parts:
-            return f"{base} ከ{' እና '.join(pen_parts)} ጋር"
+            return f"{base} እና {' እና '.join(pen_parts)}"
         return base
 
     def get_notice_subject_amharic(self):
@@ -1514,3 +2184,59 @@ class DisciplineAttendanceCase(models.Model):
         elif self.state == 'director_review' or (self.signatory_id and self.signatory_id == self.director_id):
             return "የተመለከተው ዳይሬክቶሬት ዳይሬክተር / Directorate Director"
         return "የቅርብ ኃላፊ (Direct Coach / Line Manager)"
+
+    def get_signatory_signature_image(self):
+        """Returns base64 string of the authorized signatory digital signature."""
+        self.ensure_one()
+        sig = self.signatory_signature
+        if not sig and self.signatory_id:
+            user = self.signatory_id
+            emp = self.env['hr.employee'].search([('user_id', '=', user.id)], limit=1)
+            if emp and getattr(emp, 'digital_signature', False):
+                sig = emp.digital_signature
+        if sig:
+            return sig.decode('utf-8') if isinstance(sig, bytes) else sig
+        return False
+
+    def get_official_bank_stamp_image(self):
+        """Returns base64 string of the official Bunna Bank circular seal stamp from company configuration."""
+        self.ensure_one()
+        company = self.company_id or self.env.company
+        stamp = False
+        if company and hasattr(company, 'discipline_bank_stamp') and company.discipline_bank_stamp:
+            stamp = company.discipline_bank_stamp
+        elif hasattr(self, 'bank_stamp') and self.bank_stamp:
+            stamp = self.bank_stamp
+
+        if stamp:
+            b64_str = stamp.decode('utf-8') if isinstance(stamp, bytes) else stamp
+            return self.env['discipline.case']._clean_stamp_image_data(b64_str)
+
+        stamp_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), '..', 'static', 'src', 'img', 'bunna_signature_stamp_clean.png')
+        )
+        if os.path.exists(stamp_path):
+            with open(stamp_path, 'rb') as f:
+                return base64.b64encode(f.read()).decode('utf-8')
+        return False
+
+    def get_official_bank_stamp_watermark(self, opacity=0.28):
+        """Returns base64 PNG string of the official Bunna Bank circular seal stamp with semi-transparency applied.
+        This enables the stamp to sit at the center of the document/table as a watermark allowing the text underneath to be clearly readable."""
+        self.ensure_one()
+        raw_b64 = self.get_official_bank_stamp_image()
+        if not raw_b64:
+            return False
+        try:
+            im_data = base64.b64decode(raw_b64)
+            im = Image.open(io.BytesIO(im_data)).convert('RGBA')
+            r, g, b, alpha = im.split()
+            alpha = alpha.point(lambda p: int(p * opacity))
+            im.putalpha(alpha)
+            buf = io.BytesIO()
+            im.save(buf, format='PNG')
+            return base64.b64encode(buf.getvalue()).decode('utf-8')
+        except Exception:
+            return raw_b64
+
+

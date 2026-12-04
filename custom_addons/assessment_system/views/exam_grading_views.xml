@@ -35,8 +35,8 @@
                     <group string="Question &amp; Expected Answer / Rubric">
                         <field name="question_type" readonly="1"/>
                         <field name="question_text" readonly="1"/>
-                        <field name="correct_text_answer" readonly="1" invisible="question_type != 'fill_blank'"/>
-                        <field name="rubric_guidelines" readonly="1" invisible="question_type not in ['short_answer', 'essay']"/>
+                        <field name="correct_text_answer" readonly="1" string="Expected Answer"/>
+                        <field name="rubric_guidelines" readonly="1" invisible="not rubric_guidelines"/>
                     </group>
                     <group string="Candidate Response">
                         <field name="candidate_response" readonly="1"/>
@@ -79,6 +79,7 @@
                 <field name="job_id" readonly="1" optional="show"/>
                 <field name="operating_unit_id" optional="show" readonly="1"/>
                 <field name="question_text" readonly="1" widget="char" class="text-truncate"/>
+                <field name="correct_text_answer" readonly="1" optional="show" string="Expected Answer" widget="char" class="text-truncate"/>
                 <field name="candidate_response" readonly="1" widget="char" class="text-truncate"/>
                 <field name="marks_available" readonly="1"/>
                 <field name="marks_awarded"/>

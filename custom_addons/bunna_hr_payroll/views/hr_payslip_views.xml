@@ -79,9 +79,17 @@
                     <field name="operating_unit_id" optional="show"/>
                     <field name="name"/>
                     <field name="period_id" optional="show"/>
+                    <field name="payment_type" string="Payment Type" optional="show" widget="badge"
+                           decoration-success="payment_type == 'full'"
+                           decoration-info="payment_type == 'proportional'"
+                           decoration-warning="payment_type == 'partial'"/>
+                    <field name="proportional_days" string="Days (30 Basis)" optional="show"/>
                     <field name="payment_date" optional="hide"/>
                     <field name="date_from"/>
                     <field name="date_to"/>
+                    <field name="is_proportional" string="Proportional" optional="hide"/>
+                    <field name="has_ou_transfer" string="OU Transfer" optional="hide"/>
+                    <field name="is_partition" string="New Hire" optional="hide"/>
                     <field name="state"/>
                     <field name="company_id" groups="base.group_multi_company" options="{'no_create': True}"/>
                     <field name="payslip_run_id" invisible="1"/>
@@ -169,6 +177,54 @@
                                 <field name="employee_id" placeholder="Select Employee..." readonly="state != 'draft'" class="oe_inline"/>
                             </h1>
                         </div>
+                        <!-- Payment Type & Calculation Tracking Banners -->
+                        <field name="is_proportional" invisible="1"/>
+                        <field name="is_partition" invisible="1"/>
+                        <field name="has_ou_transfer" invisible="1"/>
+                        <field name="payment_type" invisible="1"/>
+
+                        <!-- Full Payment Banner -->
+                        <div class="alert alert-success d-flex align-items-center mb-3 shadow-sm rounded-3 py-2 px-3 border-0" role="alert" invisible="payment_type != 'full'">
+                            <i class="fa fa-check-circle fa-2x me-3 text-success" title="Full Payment"/>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center flex-wrap gap-2">
+                                    <span class="badge bg-success px-2 py-1"><i class="fa fa-check me-1"/>Full Payment</span>
+                                    <strong class="text-dark">Full Month Salary (<field name="proportional_days" readonly="1" class="oe_inline"/> / 30 Days Basis)</strong>
+                                </div>
+                                <div class="small text-muted mt-1">Standard 30-day payroll computation without mid-period movements.</div>
+                            </div>
+                        </div>
+
+                        <!-- Proportional Payment Banner (Movement: Promotion, Demotion, or Branch Transfer) -->
+                        <div class="alert alert-primary d-flex align-items-center mb-3 shadow-sm rounded-3 py-2 px-3 border-0" role="alert" invisible="payment_type != 'proportional'">
+                            <i class="fa fa-sliders fa-2x me-3 text-primary" title="Proportional Payment"/>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center flex-wrap gap-2">
+                                    <span class="badge bg-primary px-2 py-1"><i class="fa fa-exchange me-1"/>Proportional Payment</span>
+                                    <strong class="text-dark"><field name="proportional_note" readonly="1" class="oe_inline"/></strong>
+                                </div>
+                                <div class="small text-muted mt-1" invisible="not has_ou_transfer">
+                                    <span>Branch Transfer: </span>
+                                    <span class="badge bg-secondary me-1"><field name="transfer_from_ou_id" readonly="1" class="oe_inline"/> (<field name="transfer_days_from" readonly="1" class="oe_inline"/> days)</span>
+                                    <i class="fa fa-arrow-right mx-1 text-primary"/>
+                                    <span class="badge bg-primary ms-1"><field name="transfer_to_ou_id" readonly="1" class="oe_inline"/> (<field name="transfer_days_to" readonly="1" class="oe_inline"/> days)</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Partial Payment Banner (New Hire / Exit Partition) -->
+                        <div class="alert alert-warning d-flex align-items-center mb-3 shadow-sm rounded-3 py-2 px-3 border-0" role="alert" invisible="payment_type != 'partial'">
+                            <i class="fa fa-pie-chart fa-2x me-3 text-warning" title="Partial Payment"/>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center flex-wrap gap-2">
+                                    <span class="badge bg-warning text-dark px-2 py-1"><i class="fa fa-calendar-times-o me-1"/>Partial Payment</span>
+                                    <strong class="text-dark"><field name="proportional_note" readonly="1" class="oe_inline"/></strong>
+                                </div>
+                                <div class="small text-muted mt-1">
+                                    <span>Calculated for </span><strong><field name="proportional_days" readonly="1" class="oe_inline"/></strong><span> days worked out of 30-day month basis.</span>
+                                </div>
+                            </div>
+                        </div>
                         <div class="row g-3 mb-4">
                             <!-- Card 1: Contract & Structure (Bunna Forest Green #425727) -->
                             <div class="col-12 col-lg-6">
@@ -215,6 +271,11 @@
                                                 <span class="text-muted fw-bold mx-2">-</span>
                                                 <field name="date_to" class="oe_inline" readonly="state != 'draft'"/>
                                             </div>
+                                            <field name="payment_type" string="Payment Type" widget="badge"
+                                                   decoration-success="payment_type == 'full'"
+                                                   decoration-info="payment_type == 'proportional'"
+                                                   decoration-warning="payment_type == 'partial'"/>
+                                            <field name="proportional_days" string="Days (30 Basis)" readonly="1"/>
                                             <field name="payment_date" string="Date of Payment" readonly="state != 'draft'"/>
                                             <field name="name" string="Payslip Name" readonly="state != 'draft'"/>
                                         </group>
@@ -275,6 +336,10 @@
                                         <field name="quantity"/>
                                         <field name="rate"/>
                                         <field name="salary_rule_id"/>
+                                        <field name="amount_seg1" string="Segment 1" optional="hide"/>
+                                        <field name="amount_seg2" string="Segment 2" optional="hide"/>
+                                        <field name="ou_from_id" string="From OU" optional="hide"/>
+                                        <field name="ou_to_id" string="To OU" optional="hide"/>
                                         <field name="amount"/>
                                         <field name="total"/>
                                     </list>
@@ -339,10 +404,18 @@
                     <field name="date_from"/>
                     <filter string="Draft" name="draft" domain="[('state','=','draft')]" help="Draft Slip"/>
                     <filter string="Done" name="done" domain="[('state','=','done')]" help="Done Slip"/>
+                    <separator/>
+                    <filter string="Full Payment" name="filter_full" domain="[('payment_type', '=', 'full')]"/>
+                    <filter string="Proportional Payment" name="filter_proportional" domain="[('payment_type', '=', 'proportional')]"/>
+                    <filter string="Partial Payment" name="filter_partial" domain="[('payment_type', '=', 'partial')]"/>
+                    <separator/>
+                    <filter string="OU Transfer" name="filter_ou_transfer" domain="[('has_ou_transfer', '=', True)]"/>
                     <field name="employee_id"/>
                     <field name="operating_unit_id"/>
                     <field name="payslip_run_id"/>
+                    <field name="payment_type"/>
                     <group>
+                        <filter string="Payment Type" name="group_payment_type" context="{'group_by':'payment_type'}"/>
                         <filter string="Employees" name="employee_id" context="{'group_by':'employee_id'}"/>
                         <filter string="Operating Unit" name="group_operating_unit" context="{'group_by':'operating_unit_id'}"/>
                         <filter string="PaySlip Batch" name="payslip_run_id" context="{'group_by':'payslip_run_id'}"/>

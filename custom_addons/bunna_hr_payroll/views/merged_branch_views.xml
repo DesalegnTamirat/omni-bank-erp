@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- List View (Read-Only: Synced via API) -->
+    <record id="view_merged_branch_list" model="ir.ui.view">
+        <field name="name">merged.branch.list</field>
+        <field name="model">merged.branch</field>
+        <field name="arch" type="xml">
+            <list string="Merged Branches" create="false" edit="false" delete="false">
+                <field name="sol_id"/>
+                <field name="sol_desc"/>
+                <field name="dist_id" optional="hide"/>
+                <field name="dist_name"/>
+                <field name="merged_date"/>
+                <field name="merged_to"/>
+                <field name="to_sol_desc"/>
+                <field name="to_dist_id" optional="hide"/>
+                <field name="to_dist_name"/>
+                <field name="sol_cls_flg" widget="badge"/>
+                <field name="create_date" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Form View (Read-Only: Synced via API) -->
+    <record id="view_merged_branch_form" model="ir.ui.view">
+        <field name="name">merged.branch.form</field>
+        <field name="model">merged.branch</field>
+        <field name="arch" type="xml">
+            <form string="Merged Branch" create="false" edit="false" delete="false">
+                <sheet>
+                    <group>
+                        <group string="Source Branch (Merged From)">
+                            <field name="sol_id"/>
+                            <field name="sol_desc"/>
+                            <field name="dist_id"/>
+                            <field name="dist_name"/>
+                            <field name="sol_cls_flg"/>
+                        </group>
+                        <group string="Target Branch (Merged To)">
+                            <field name="merged_to"/>
+                            <field name="to_sol_desc"/>
+                            <field name="to_dist_id"/>
+                            <field name="to_dist_name"/>
+                            <field name="merged_date"/>
+                            <field name="create_date"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search View -->
+    <record id="view_merged_branch_search" model="ir.ui.view">
+        <field name="name">merged.branch.search</field>
+        <field name="model">merged.branch</field>
+        <field name="arch" type="xml">
+            <search string="Search Merged Branches">
+                <field name="sol_id"/>
+                <field name="sol_desc"/>
+                <field name="merged_to"/>
+                <field name="to_sol_desc"/>
+                <field name="dist_name"/>
+                <field name="to_dist_name"/>
+                <separator/>
+                <group>
+                    <filter string="From District" name="group_dist_name" context="{'group_by': 'dist_name'}"/>
+                    <filter string="To District" name="group_to_dist_name" context="{'group_by': 'to_dist_name'}"/>
+                    <filter string="SOL Close Flag" name="group_cls_flg" context="{'group_by': 'sol_cls_flg'}"/>
+                    <filter string="Merged Date" name="group_merged_date" context="{'group_by': 'merged_date'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Window Action -->
+    <record id="action_merged_branch" model="ir.actions.act_window">
+        <field name="name">Merged Branches</field>
+        <field name="res_model">merged.branch</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_merged_branch_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No Merged Branches Synced Yet
+            </p>
+            <p>
+                Merged branch mappings are synchronized automatically from CBS via API.
+            </p>
+        </field>
+    </record>
+
+    <!-- Menu Item under Payroll > Configuration -->
+    <menuitem id="menu_merged_branch"
+              name="Merged Branches"
+              parent="menu_hr_payroll_configuration"
+              action="action_merged_branch"
+              sequence="26"
+              groups="bunna_hr_payroll.group_hr_payroll_manager"/>
+</odoo>

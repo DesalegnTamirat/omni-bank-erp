@@ -107,13 +107,13 @@
                                             <tr style="text-align: center; vertical-align: middle;">
                                                 <td style="border: 1.5px solid #333; padding: 4px; font-weight: bold;"><t t-esc="sig_num"/></td>
                                                 <td style="border: 1.5px solid #333; padding: 4px 8px; text-align: left; font-weight: bold;">
-                                                    <span t-esc="sig.user_id.name if sig.user_id else (sig.get('name', '') if str(type(sig)) == '&lt;class \'dict\'&gt;' else '')"/>
+                                                    <span t-esc="sig.get('name', '')"/>
                                                 </td>
                                                 <td style="border: 1.5px solid #333; padding: 4px 8px; font-weight: 500;">
-                                                    <span t-esc="sig.role_amharic if sig.role_amharic else (sig.get('role_amharic', '') if str(type(sig)) == '&lt;class \'dict\'&gt;' else '')"/>
+                                                    <span t-esc="sig.get('role_amharic', '')"/>
                                                 </td>
                                                 <td style="border: 1.5px solid #333; padding: 2px;">
-                                                    <t t-set="s_img" t-value="sig.signature_img if sig.signature_img else (sig.get('signature_img', False) if str(type(sig)) == '&lt;class \'dict\'&gt;' else False)"/>
+                                                    <t t-set="s_img" t-value="sig.get('signature_img', False)"/>
                                                     <t t-if="s_img">
                                                         <img t-att-src="image_data_uri(s_img) if not str(s_img).startswith('data:') else s_img" style="max-height: 40px; max-width: 130px;"/>
                                                     </t>
@@ -205,216 +205,8 @@
                     </t>
 
                     <!-- ============================================================== -->
-                    <!-- CASE 1: DISTRICT SELECTION COMMITTEE MINUTE                    -->
-                    <!-- Applicable when Approval Hierarchy is 'non_managerial_district'-->
-                    <!-- ============================================================== -->
-                    <t t-elif="o.approval_hierarchy_type == 'non_managerial_district'">
-                        <div class="page" style="font-size: 14.5px; font-family: 'Ebrima', 'Ethiopic Sadiss', 'Nyala', sans-serif !important; line-height: 1.7; color: #1c2434;">
-                            <t t-set="stats" t-value="doc_stats.get(o.id, {})"/>
-                            
-                            <!-- Header with Bunna Bank Logo & Minute Title -->
-                            <div class="text-center mb-3">
-                                <div class="mb-2">
-                                    <t t-if="bunna_logo_data_uri">
-                                        <img t-att-src="bunna_logo_data_uri" style="max-height: 85px; max-width: 250px;" alt="Bunna Bank Logo"/>
-                                    </t>
-                                    <t t-elif="res_company and res_company.logo">
-                                        <img t-att-src="image_data_uri(res_company.logo)" style="max-height: 85px; max-width: 250px;" alt="Bunna Bank Logo"/>
-                                    </t>
-                                    <t t-elif="env.company and env.company.logo">
-                                        <img t-att-src="image_data_uri(env.company.logo)" style="max-height: 85px; max-width: 250px;" alt="Bunna Bank Logo"/>
-                                    </t>
-                                    <t t-else="">
-                                        <img src="/custom_recruitment/static/src/img/bunna_logo.jpg" style="max-height: 85px; max-width: 250px;" alt="Bunna Bank Logo"/>
-                                    </t>
-                                </div>
-                                <h4 class="font-weight-bold" style="font-size: 18px; letter-spacing: 0.5px; margin-top: 10px; margin-bottom: 8px;">
-                                    ቃለ-ጉባዔ ቁጥር <t t-esc="stats.get('minute_number_display')"/>
-                                </h4>
-                            </div>
-
-                            <!-- 1. Meeting & Position Details Table (District) -->
-                            <table class="table table-bordered table-sm mb-3" style="border-collapse: collapse; width: 100%; border: 1px solid #444; font-size: 14px;">
-                                <tbody>
-                                    <tr>
-                                        <td style="width: 35%; font-weight: bold; background-color: #f8f9fa; border: 1px solid #444; padding: 6px 10px;">የስብሰባው ቀን</td>
-                                        <td style="width: 65%; border: 1px solid #444; padding: 6px 10px;"><t t-esc="stats.get('meeting_date_et')"/></td>
-                                    </tr>
-                                    <tr>
-                                        <td style="font-weight: bold; background-color: #f8f9fa; border: 1px solid #444; padding: 6px 10px;">የስብሰባው ሰዓት</td>
-                                        <td style="border: 1px solid #444; padding: 6px 10px;"><t t-esc="stats.get('meeting_time_et')"/></td>
-                                    </tr>
-                                    <tr>
-                                        <td style="font-weight: bold; background-color: #f8f9fa; border: 1px solid #444; padding: 6px 10px;">የስራ መደብ</td>
-                                        <td style="border: 1px solid #444; padding: 6px 10px;"><span t-field="o.job_position.name"/></td>
-                                    </tr>
-                                    <tr>
-                                        <td style="font-weight: bold; background-color: #f8f9fa; border: 1px solid #444; padding: 6px 10px;">የስራ ደረጃ</td>
-                                        <td style="border: 1px solid #444; padding: 6px 10px;"><span t-field="o.job_grade"/></td>
-                                    </tr>
-                                    <tr>
-                                        <td style="font-weight: bold; background-color: #f8f9fa; border: 1px solid #444; padding: 6px 10px;">የስራ መደቡ የሚገኝበት ክፍል</td>
-                                        <td style="border: 1px solid #444; padding: 6px 10px;"><t t-esc="stats.get('work_unit')"/></td>
-                                    </tr>
-                                </tbody>
-                            </table>
-
-                            <!-- 2. Committee Members List with Signatures -->
-                            <div class="font-weight-bold mb-2" style="font-size: 14.5px;">
-                                <u>በስብሰባው ላይ የተገኙ የኮሚቴ አባላት</u>
-                            </div>
-                            <table class="table table-bordered table-sm mb-3" style="border-collapse: collapse; width: 100%; border: 1px solid #444; font-size: 14px;">
-                                <thead class="bg-light">
-                                    <tr>
-                                        <th class="text-center" style="width: 8%; border: 1px solid #444; padding: 5px;">ተ.ቁ</th>
-                                        <th style="width: 42%; border: 1px solid #444; padding: 5px;">የኮሚቴው አባል ሙሉ ስም</th>
-                                        <th style="width: 30%; border: 1px solid #444; padding: 5px;">ኃላፊነት / ሚና</th>
-                                        <th class="text-center" style="width: 20%; border: 1px solid #444; padding: 5px;">ፊርማ</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <t t-set="com_members" t-value="doc_committee_members.get(o.id, [])"/>
-                                    <t t-if="com_members">
-                                        <t t-set="idx" t-value="1"/>
-                                        <t t-foreach="com_members" t-as="m">
-                                            <tr>
-                                                <td class="text-center" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="idx"/></td>
-                                                <td style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="m.get('name')"/></td>
-                                                <td style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="m.get('role')"/></td>
-                                                <td class="text-center" style="vertical-align: middle; border: 1px solid #444; padding: 2px;">
-                                                    <t t-set="sig" t-value="m.get('signature')"/>
-                                                    <t t-if="sig">
-                                                        <img t-att-src="sig if str(sig).startswith('data:') else image_data_uri(sig)" 
-                                                             style="max-height: 40px; max-width: 110px; object-fit: contain;"/>
-                                                    </t>
-                                                </td>
-                                            </tr>
-                                            <t t-set="idx" t-value="idx + 1"/>
-                                        </t>
-                                    </t>
-                                    <t t-else="">
-                                        <tr>
-                                            <td class="text-center" style="border: 1px solid #444; padding: 4px;">1</td>
-                                            <td style="border: 1px solid #444; padding: 4px;"></td>
-                                            <td style="border: 1px solid #444; padding: 4px;">ሰብሳቢ</td>
-                                            <td style="border: 1px solid #444; padding: 4px;"></td>
-                                        </tr>
-                                        <tr>
-                                            <td class="text-center" style="border: 1px solid #444; padding: 4px;">2</td>
-                                            <td style="border: 1px solid #444; padding: 4px;"></td>
-                                            <td style="border: 1px solid #444; padding: 4px;">አባል</td>
-                                            <td style="border: 1px solid #444; padding: 4px;"></td>
-                                        </tr>
-                                        <tr>
-                                            <td class="text-center" style="border: 1px solid #444; padding: 4px;">3</td>
-                                            <td style="border: 1px solid #444; padding: 4px;"></td>
-                                            <td style="border: 1px solid #444; padding: 4px;">አባል እና ፀሐፊ</td>
-                                            <td style="border: 1px solid #444; padding: 4px;"></td>
-                                        </tr>
-                                    </t>
-                                </tbody>
-                            </table>
-
-                            <!-- 3. Agenda -->
-                            <div class="mb-3 p-2 font-weight-bold" style="background-color: #f8f9fa; border: 1px solid #444; border-radius: 3px; font-size: 15px; line-height: 1.6;">
-                                አጀንዳ ፡- “<span t-field="o.job_position.name"/>” በደረጃ እድገት ስለመመደብ፤
-                            </div>
-
-                            <!-- 4. Narrative Paragraphs (District Template) -->
-                            <div class="mb-3" style="text-align: justify; line-height: 1.8; font-size: 14.5px;">
-                                <p class="mb-2">
-                                    ባንካችን በ<t t-esc="stats.get('fiscal_year')"/> በጀት ዓመት አዲስ የቀጠራቸውን እና ከዚህ በፊት በባንኩ ውስጥ በተለያዬ ጊዜ ዕድገት ያገኙት ጀማሪ <span t-field="o.job_position.name"/> ባለው ክፍት የሥራ ቦታ ላይ በተለያዩ የባንኩ ቅርንጫፎች በመመደብ ለ6 (ስድስት) ወራት በመስራት ላይ የሚገኙ ሲሆን ፤ ሰራተኞቹ ባላቸው የስድስት ወራት ቆይታ የነበራቸውን አፈጻጸም አስተያየት በመቀበል እና የ60ቀን የሙከራ ጊዜ ያላቸውን የስራ አፈጻጸም ከግምት ውስጥ በማስገባት በኮሚቴ ተገምግመው በደረጃ እድገት “<span t-field="o.job_position.name"/>” ሆነው የሚመደቡበት አሰራር መኖሩ ይታወቃል፡፡
-                                </p>
-                                <p class="mb-2">
-                                    በዚህም መሰረት የተወዳዳሪዎችን የተጠቃለለ ውጤት በተመለከተ በባንኩ የደረጃ ዕድገት የውስጥ አሰራር መሰረት የተወዳዳሪዎቹ በ6 ወር ውስጥ ያላቸው የስራ አፈጻጸም በመውሰድ አጠቃላይ ከ100% ከዚህ በታች በሰንጠረዥ የተጠናቀረ መረጃ ከ “People Operation Management Directorate” በኩል መቅረቡን ኮሚቴው ተረድቷል፡፡
-                                </p>
-                            </div>
-
-                            <!-- 5. District Candidate Table (5 Columns from District Min Doc) -->
-                            <table class="table table-bordered table-sm mb-3" style="border-collapse: collapse; width: 100%; border: 1px solid #444; font-size: 13.5px;">
-                                <thead class="bg-light">
-                                    <tr>
-                                        <th class="text-center" style="width: 8%; border: 1px solid #444; vertical-align: middle; padding: 5px;">ተ.ቁ</th>
-                                        <th style="width: 35%; border: 1px solid #444; vertical-align: middle; padding: 5px;">የተወዳዳሪው ሙሉ ስም</th>
-                                        <th style="width: 25%; border: 1px solid #444; vertical-align: middle; padding: 5px;">የስራ ቦታ</th>
-                                        <th class="text-center" style="width: 18%; border: 1px solid #444; vertical-align: middle; padding: 5px;">የስራ አፈፃፀም ውጤት</th>
-                                        <th class="text-center" style="width: 14%; border: 1px solid #444; vertical-align: middle; padding: 5px;">ደረጃ</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <t t-set="all_cands" t-value="doc_all_candidates.get(o.id, [])"/>
-                                    <t t-if="all_cands">
-                                        <t t-set="r_idx" t-value="1"/>
-                                        <t t-foreach="all_cands" t-as="cand">
-                                            <tr>
-                                                <td class="text-center" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="r_idx"/></td>
-                                                <td style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="stats.get('cand_names', {}).get(cand.id, cand.emp_name.name if cand.emp_name else '')"/></td>
-                                                <td style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="stats.get('cand_workplaces', {}).get(cand.id, '')"/></td>
-                                                <td class="text-center font-weight-bold" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><span t-esc="'%.2f' % (cand.pms_score or cand.weighted_score or 0.0)"/></td>
-                                                <td class="text-center font-weight-bold" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="stats.get('cand_ranks', {}).get(cand.id, str(cand.rank) + 'ኛ' if cand.rank else '-')"/></td>
-                                            </tr>
-                                            <t t-set="r_idx" t-value="r_idx + 1"/>
-                                        </t>
-                                    </t>
-                                    <t t-else="">
-                                        <tr>
-                                            <td colspan="5" class="text-center text-muted py-3" style="border: 1px solid #444;">
-                                                ምንም የተመዘገበ ተወዳዳሪ አልተገኘም፡፡
-                                            </td>
-                                        </tr>
-                                    </t>
-                                </tbody>
-                            </table>
-
-                            <!-- 6. District Decision & Adjournment -->
-                            <div class="mt-3 mb-3" style="text-align: justify; line-height: 1.8; font-size: 14.5px;">
-                                <t t-set="sel_info" t-value="stats.get('selected_info_list', [])"/>
-                                <t t-if="len(sel_info) &lt;= 1">
-                                    <p class="mb-2">
-                                        በመጨረሻም ኮሚቴው በባንኩ ውስጥ ባላቸው ቆይታ በቅርንጫፍ ሥራ አስኪያጆች እና በደረጃ ዕድገት ኮሚቴው አማካኝነት ችሎታቸው ተገምግሞ ለስራ መደቡ በቂ እውቀት እንዳዳበሩ የታመነባቸው እና ሥራቸውን በአጥጋቢ ሁኔታ እየተወጡ መሆኑ የተረጋገጠ <t t-esc="stats.get('selected_count', 0)"/> (<t t-esc="stats.get('selected_count_words', '')"/>) ጀማሪ <span t-field="o.job_position.name"/> በሥራ ቆይታቸው ያገኙትን ሙያ እና ወቅታዊ የስራ አፈጻጸማቸውን ከግምት ውስጥ በማስገባት ኮሚቴው <strong><t t-esc="stats.get('district_ranks_text', '')"/></strong> የተጠቀሱት ሰራተኞች እንደየቅድም ተከተላቸው በያሉበት ቅርንጫፍ <strong><span t-field="o.job_position.name"/></strong> ሆነው በእድገት እንዲመደቡ፤ የደመወዝ ክፍያን በተመለከተ፤ <t t-if="sel_info and sel_info[0].get('name')"><strong><t t-esc="sel_info[0]['name']"/></strong> </t><t t-esc="stats.get('salary_clause_amharic', 'በባንኩ የደመወዝ ስኬል መመሪያ መሰረት')"/> የስራ ደረጃ <strong><span t-field="o.job_grade"/></strong> የስራ መደቡ <t t-esc="stats.get('top_cand_salary_step', '1ኛ እርከን')"/> ላይ የተቀመጠውን ደመወዝ 
-                                        <t t-if="stats.get('top_cand_salary_figure')">
-                                            ብር <strong><t t-esc="stats.get('top_cand_salary_figure')"/></strong> (<strong><t t-esc="stats.get('top_cand_salary_words')"/></strong>)
-                                        </t>
-                                        <t t-else="">
-                                            ብር ________ (________________________)
-                                        </t> 
-                                        እንዲከፈላቸው ኮሚቴው ወስኗል፡፡
-                                    </p>
-                                </t>
-                                <t t-else="">
-                                    <p class="mb-2">
-                                        በመጨረሻም ኮሚቴው በባንኩ ውስጥ ባላቸው ቆይታ በቅርንጫፍ ሥራ አስኪያጆች እና በደረጃ ዕድገት ኮሚቴው አማካኝነት ችሎታቸው ተገምግሞ ለስራ መደቡ በቂ እውቀት እንዳዳበሩ የታመነባቸው እና ሥራቸውን በአጥጋቢ ሁኔታ እየተወጡ መሆኑ የተረጋገጠ <t t-esc="stats.get('selected_count', 0)"/> (<t t-esc="stats.get('selected_count_words', '')"/>) ጀማሪ <span t-field="o.job_position.name"/> በሥራ ቆይታቸው ያገኙትን ሙያ እና ወቅታዊ የስራ አፈጻጸማቸውን ከግምት ውስጥ በማስገባት ኮሚቴው <strong><t t-esc="stats.get('district_ranks_text', '')"/></strong> የተጠቀሱት ሰራተኞች እንደየቅድም ተከተላቸው በያሉበት ቅርንጫፍ <strong><span t-field="o.job_position.name"/></strong> ሆነው በእድገት እንዲመደቡ፤ የደመወዝ ክፍያን በተመለከተ፡-
-                                    </p>
-                                    <div class="mb-2" style="padding-left: 15px;">
-                                        <t t-set="cand_idx" t-value="1"/>
-                                        <t t-foreach="sel_info" t-as="s_cand">
-                                            <p class="mb-1" style="line-height: 1.7;">
-                                                <t t-esc="cand_idx"/>. <strong><t t-esc="s_cand['name']"/></strong> (<t t-esc="s_cand['rank']"/> ደረጃ)<t t-if="s_cand.get('work_unit')"> በ “<strong><t t-esc="s_cand['work_unit']"/></strong>” ውስጥ</t> ፡- <t t-esc="s_cand['salary_clause']"/> የስራ ደረጃ <strong><span t-field="o.job_grade"/></strong> የስራ መደቡ <t t-esc="s_cand['salary_step']"/> ላይ የተቀመጠውን ደመወዝ 
-                                                <t t-if="s_cand['salary_fig']">
-                                                    ብር <strong><t t-esc="s_cand['salary_fig']"/></strong> (<strong><t t-esc="s_cand['salary_words']"/></strong>)
-                                                </t>
-                                                <t t-else="">
-                                                    በባንኩ የደመወዝ ስኬል መመሪያ መሰረት
-                                                </t>
-                                                እንዲከፈላቸው፤
-                                            </p>
-                                            <t t-set="cand_idx" t-value="cand_idx + 1"/>
-                                        </t>
-                                    </div>
-                                    <p class="mb-2">
-                                        ኮሚቴው ወስኗል፡፡
-                                    </p>
-                                </t>
-                                <p class="mt-3">
-                                    ኮሚቴው በአጀንዳው ላይ ያደረገውን ስብሰባ <t t-esc="stats.get('meeting_time_end_et')"/> አጠናቋል፡፡
-                                </p>
-                            </div>
-                        </div>
-                    </t>
-
-                    <!-- ============================================================== -->
-                    <!-- CASE 2: HEAD OFFICE SELECTION COMMITTEE MINUTE                 -->
-                    <!-- Applicable when Approval Hierarchy is 'non_managerial_ho' etc. -->
+                    <!-- CASE 1: INTERNAL PROMOTION COMMITTEE SELECTION MINUTE          -->
+                    <!-- Unified official template for all internal promotions         -->
                     <!-- ============================================================== -->
                     <t t-else="">
                         <div class="page" style="font-size: 14.5px; font-family: 'Ebrima', 'Ethiopic Sadiss', 'Nyala', sans-serif !important; line-height: 1.7; color: #1c2434;">
@@ -537,7 +329,7 @@
                             <!-- 4. Narrative Paragraphs (Matching Template Format) -->
                             <div class="mb-3" style="text-align: justify; line-height: 1.8; font-size: 14.5px;">
                                 <p class="mb-2">
-                                    በባንኩ “<t t-esc="stats.get('work_unit')"/>” ውስጥ በ “<span t-field="o.job_position.name"/>” የስራ መደብ ላይ በተፈጠረ ክፍተት ብቁ ተወዳዳሪዎችን አወዳድሮ ለመመደብ <t t-esc="stats.get('vacancy_date_str')"/> Vacancy No <t t-esc="stats.get('vacancy_reference')"/> ባወጣው የደረጃ እድገት ማስታወቂያ መሰረት የስራ መደቡ ላይ ለመወዳደር <t t-esc="stats.get('total_applicants')"/> ተወዳዳሪዎች አመልክተው ዝቅተኛውን መስፈርት አሟልተው የተገኙትን <t t-esc="stats.get('shortlisted_applicants')"/> ተወዳዳሪዎች <t t-if="stats.get('written_weight')">ለፅሁፍ ፈተና እንዲቀርቡ ጥሪ ተደርጎላቸዋል፤ በጥሪውም መሰረት <t t-esc="stats.get('written_participants')"/> ተወዳዳሪዎች <t t-esc="stats.get('exam_venue')"/> በአካል በመገኘት እንዲሁም ከአዲስ አበባ ውጪ የሆኑ ተወዳዳሪዎች በያሉበት አካባቢ ቢሮ በመገኘት በስራ ክፍሉ የተዘጋጀውን የፅሁፍ ፈተና እንዲወስዱ የተደረገ ሲሆን <t t-esc="stats.get('written_absents')"/> ተወዳዳሪዎች ፈተና ላይ አለመቅረባቸውን ኮሚቴው ተረድቷል፡፡ በፅሁፍ ፈተና ከፍተኛ ውጤት ያመጡትን <t t-esc="stats.get('interview_participants')"/> ተወዳዳሪዎች </t>ለቃለ መጠይቅ ፈተና እንዲቀርቡ ጥሪ ተደርጎላቸው በኮሚቴው ከስራው ጋር ተዛማጅነት ያላቸውን ልዩ ልዩ ጥያቄዎች በማቅረብ እንዲመልሱ የተደረገ ሲሆን <t t-if="stats.get('interview_absents')"><t t-esc="stats.get('interview_absents')"/> ተወዳዳሪ በቃለ መጠይቁ ላይ አለመገኘታቸውን </t>ኮሚቴው ተረድቷል፡፡
+                                    በባንኩ “<t t-esc="stats.get('work_unit')"/>” ውስጥ በ “<span t-field="o.job_position.name"/>” የስራ መደብ ላይ በተፈጠረ ክፍተት ብቁ ተወዳዳሪዎችን አወዳድሮ ለመመደብ <t t-if="stats.get('prior_lat_notice')"><t t-esc="stats.get('prior_lat_notice')"/></t><t t-esc="stats.get('vacancy_date_str')"/> Vacancy No <t t-esc="stats.get('vacancy_reference')"/> ባወጣው የደረጃ እድገት ማስታወቂያ መሰረት የስራ መደቡ ላይ ለመወዳደር <t t-esc="stats.get('total_applicants')"/> ተወዳዳሪዎች አመልክተው ዝቅተኛውን መስፈርት አሟልተው የተገኙትን <t t-esc="stats.get('shortlisted_applicants')"/> ተወዳዳሪዎች <t t-if="stats.get('written_weight')">ለፅሁፍ ፈተና እንዲቀርቡ ጥሪ ተደርጎላቸዋል፤ በጥሪውም መሰረት <t t-esc="stats.get('written_participants')"/> ተወዳዳሪዎች <t t-esc="stats.get('exam_venue')"/> በአካል በመገኘት እንዲሁም ከአዲስ አበባ ውጪ የሆኑ ተወዳዳሪዎች በያሉበት አካባቢ ቢሮ በመገኘት በስራ ክፍሉ የተዘጋጀውን የፅሁፍ ፈተና እንዲወስዱ የተደረገ ሲሆን <t t-esc="stats.get('written_absents')"/> ተወዳዳሪዎች ፈተና ላይ አለመቅረባቸውን ኮሚቴው ተረድቷል፡፡ በፅሁፍ ፈተና ከፍተኛ ውጤት ያመጡትን <t t-esc="stats.get('interview_participants')"/> ተወዳዳሪዎች </t>ለቃለ መጠይቅ ፈተና እንዲቀርቡ ጥሪ ተደርጎላቸው በኮሚቴው ከስራው ጋር ተዛማጅነት ያላቸውን ልዩ ልዩ ጥያቄዎች በማቅረብ እንዲመልሱ የተደረገ ሲሆን <t t-if="stats.get('interview_absents')"><t t-esc="stats.get('interview_absents')"/> ተወዳዳሪ በቃለ መጠይቁ ላይ አለመገኘታቸውን </t>ኮሚቴው ተረድቷል፡፡
                                 </p>
                                 <p class="mb-2">
                                     በመጨረሻም በባንኩ የደረጃ ዕድገት መመሪያ አንቀፅ 4.6 ንዑስ አንቀፅ 4.6.14 መሰረት ተወዳዳሪዎቹ በበጀት ዓመቱ ያላቸውን የስራ አፈጻጸም ውጤት ከ<t t-esc="stats.get('pms_weight')"/>% ፤ <t t-if="stats.get('written_weight')">የጽሁፍ ፈተና ውጤት ከ<t t-esc="stats.get('written_weight')"/>% እና </t>የቃለ መጠይቅ ፈተና ውጤት ከ<t t-esc="stats.get('interview_weight')"/>% በመያዝ የተጠቃለለውን ውጤት ከ100% በመውሰድ አጠቃላይ ከዚህ በታች በቀረበው አግባብ ተዘጋጅቷል ፡፡
@@ -568,22 +360,25 @@
                                             <t t-set="c_info" t-value="stats.get('cand_scores', {}).get(cand.id, {})"/>
                                             <tr>
                                                 <td class="text-center" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="r_idx"/></td>
-                                                <td style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="stats.get('cand_names', {}).get(cand.id, cand.emp_name.name if cand.emp_name else '')"/></td>
+                                                <td style="vertical-align: middle; border: 1px solid #444; padding: 4px;">
+                                                    <t t-esc="stats.get('cand_names', {}).get(cand.id, (cand.emp_name.name_amharic or cand.emp_name.name) if cand.emp_name else '')"/>
+                                                    <t t-if="stats.get('cand_assigned_units', {}).get(cand.id)">
+                                                        <br/><span style="font-size: 11px; color: #555;">(<t t-esc="stats.get('cand_assigned_units', {}).get(cand.id)"/>)</span>
+                                                    </t>
+                                                </td>
                                                 <td class="text-center" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="c_info.get('pms_weighted', '0.00')"/></td>
                                                 <t t-if="stats.get('written_weight')">
                                                     <td class="text-center" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="c_info.get('written_weighted', '0.00')"/></td>
                                                 </t>
-                                                <td class="text-center" style="vertical-align: middle; border: 1px solid #444; padding: 4px;">
-                                                    <t t-if="c_info.get('is_interview_absent')">
-                                                        <span style="font-size: 11px;">በቃለ መጠይቁ ያልተገኙ</span>
-                                                    </t>
-                                                    <t t-else="">
-                                                        <t t-esc="c_info.get('interview_weighted', '0.00')"/>
-                                                    </t>
-                                                </td>
-                                                <td class="text-center font-weight-bold" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="c_info.get('total_score', '0.00')"/></td>
-                                                <td class="text-center font-weight-bold" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="c_info.get('rank', '-')"/></td>
-                                                <td class="text-center font-weight-bold" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="c_info.get('remarks', '-')"/></td>
+                                                <t t-if="c_info.get('is_interview_absent')">
+                                                    <td colspan="4" class="text-center" style="vertical-align: middle; border: 1px solid #444; padding: 4px; font-size: 12.5px; color: #555;">በቃለ መጠይቁ ላይ ያልተገኙ</td>
+                                                </t>
+                                                <t t-else="">
+                                                    <td class="text-center" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="c_info.get('interview_weighted', '0.00')"/></td>
+                                                    <td class="text-center font-weight-bold" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="c_info.get('total_score', '0.00')"/></td>
+                                                    <td class="text-center font-weight-bold" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="c_info.get('rank', '-')"/></td>
+                                                    <td class="text-center font-weight-bold" style="vertical-align: middle; border: 1px solid #444; padding: 4px;"><t t-esc="c_info.get('remarks', '-')"/></td>
+                                                </t>
                                             </tr>
                                             <t t-set="r_idx" t-value="r_idx + 1"/>
                                         </t>
@@ -603,7 +398,7 @@
                                 <t t-set="sel_info" t-value="stats.get('selected_info_list', [])"/>
                                 <t t-if="len(sel_info) == 1">
                                     <p class="mb-2">
-                                        በመጨረሻም ኮሚቴው በውድድሩ 1ኛ ደረጃ የወጡትን <strong><t t-esc="sel_info[0]['name']"/></strong> በ “<strong><t t-esc="stats.get('work_unit')"/></strong>” ውስጥ “<strong><span t-field="o.job_position.name"/></strong>” ሆነው በእድገት እንዲመደቡ፤ የደመወዝ ክፍያን በተመለከተ <t t-esc="sel_info[0]['salary_clause']"/> <t t-if="o.job_grade">የስራ ደረጃ <strong><span t-field="o.job_grade"/></strong> </t>የስራ መደቡ <t t-esc="sel_info[0]['salary_step']"/> ላይ የተቀመጠውን ደመወዝ 
+                                        በመጨረሻም ኮሚቴው በውድድሩ 1ኛ ደረጃ የወጡትን <strong><t t-esc="sel_info[0]['name']"/></strong> በ “<strong><t t-esc="sel_info[0].get('work_unit') or stats.get('work_unit')"/></strong>” ውስጥ “<strong><span t-field="o.job_position.name"/></strong>” ሆነው <t t-if="o.job_grade">በስራ ደረጃ <strong><span t-field="o.job_grade"/></strong> </t>በእድገት እንዲመደቡ ኮሚቴው ወስኗል፡፡ የደመወዝ ክፍያን በተመለከተ <t t-esc="sel_info[0]['salary_clause']"/> <t t-if="o.job_grade">የስራ ደረጃ <strong><span t-field="o.job_grade"/></strong> </t>የስራ መደቡ <t t-esc="sel_info[0]['salary_step']"/> ላይ የተቀመጠውን ደመወዝ 
                                         <t t-if="sel_info[0]['salary_fig']">
                                             ብር <strong><t t-esc="sel_info[0]['salary_fig']"/></strong> (<strong><t t-esc="sel_info[0]['salary_words']"/></strong>)
                                         </t>
@@ -619,7 +414,7 @@
                                 </t>
                                 <t t-elif="len(sel_info) > 1">
                                     <p class="mb-2">
-                                        በመጨረሻም ኮሚቴው በውድድሩ <strong><t t-esc="stats.get('sel_ranks_text')"/></strong> የወጡትን ተወዳዳሪዎች በ “<strong><t t-esc="stats.get('work_unit')"/></strong>” ውስጥ “<strong><span t-field="o.job_position.name"/></strong>” ሆነው በእድገት እንዲመደቡ ኮሚቴው ወስኗል፡፡ የደመወዝ ክፍያን በተመለከተ፡-
+                                        በመጨረሻም ኮሚቴው በውድድሩ <strong><t t-esc="stats.get('sel_ranks_text')"/></strong> የወጡትን ተወዳዳሪዎች “<strong><span t-field="o.job_position.name"/></strong>” ሆነው <t t-if="o.job_grade">በስራ ደረጃ <strong><span t-field="o.job_grade"/></strong> </t>በእድገት እንዲመደቡ ኮሚቴው ወስኗል፡፡ የደመወዝ ክፍያን በተመለከተ፡-
                                     </p>
                                     <div class="mb-2" style="padding-left: 15px;">
                                         <t t-set="s_idx" t-value="1"/>

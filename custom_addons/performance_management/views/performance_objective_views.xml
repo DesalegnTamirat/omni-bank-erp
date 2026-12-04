@@ -51,13 +51,23 @@
                             <div class="card border-0 shadow-sm h-100">
                                 <div class="card-body" style="border-left: 4px solid #425727; background-color:#f4f6f2;">
                                     <h6 class="mb-3" style="color:#425727;">
-                                        <i class="fa fa-user-circle me-2"/>Ownership
+                                        <i class="fa fa-user-circle me-2"/>Ownership &amp; Cascade Source
                                     </h6>
                                     <group>
+                                        <field name="is_district_unit" invisible="1"/>
                                         <field name="employee_id"/>
                                         <field name="employee_operating_unit_id" readonly="1"/>
-                                        <field name="coach_id" readonly="1"/>
-                                        <field name="coach_operating_unit_id" readonly="1"/>
+                                        <field name="coach_operating_unit_id"
+                                               readonly="not is_district_unit"
+                                               force_save="1"
+                                               string="Cascading Directorate"
+                                               domain="[('work_unit_type', 'not in', ['branch', 'sub_branch', 'service_center', 'district_office', 'area_office'])]"
+                                               options="{'no_create': True}"/>
+                                        <field name="coach_id"
+                                               readonly="not is_district_unit"
+                                               force_save="1"
+                                               string="Cascading Coach / Director"
+                                               options="{'no_create': True}"/>
                                     </group>
                                 </div>
                             </div>
@@ -70,6 +80,7 @@
                                         <i class="fa fa-sitemap me-2"/>Cascade Configuration
                                     </h6>
                                     <group>
+                                        <field name="allowed_parent_objective_ids" invisible="1"/>
                                         <field name="parent_objective_id" options="{'no_create': True}"/>
                                         <field name="perspective_id" options="{'no_create': True}"/>
                                         <field name="active"/>

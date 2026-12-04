@@ -9,7 +9,7 @@ class ResUsers(models.Model):
     """Succession Management extension for res.users.
 
     Automatically maintains group_succession_line_manager membership
-    so that active direct line managers (parent_id) and coaches (coach_id)
+    so that active direct line managers (parent_id)
     have access to evaluate their subordinate candidates, while non-managers do not.
     """
     _inherit = 'res.users'
@@ -18,9 +18,9 @@ class ResUsers(models.Model):
     def _sync_succession_manager_users(self):
         """Batch-synchronize membership of group_succession_line_manager.
 
-        All active users whose linked employee is designated as parent_id (Manager)
-        or coach_id (Coach) of at least one active employee are automatically granted
-        the succession coach/manager role. Users without active subordinates/coachees
+        All active users whose linked employee is designated as parent_id (Line Manager)
+        of at least one active employee are automatically granted
+        the succession line manager role. Users without active subordinates
         have it removed.
         """
         group = self.env.ref('bunna_succession_management.group_succession_line_manager', raise_if_not_found=False)
@@ -32,7 +32,7 @@ class ResUsers(models.Model):
                 SELECT DISTINCT u.id
                 FROM res_users u
                 JOIN hr_employee m ON m.user_id = u.id
-                JOIN hr_employee e ON (e.parent_id = m.id OR e.coach_id = m.id)
+                JOIN hr_employee e ON e.parent_id = m.id
                 WHERE e.active = true AND m.active = true AND u.active = true
             """)
             target_uids = {r[0] for r in self.env.cr.fetchall()}
@@ -43,7 +43,7 @@ class ResUsers(models.Model):
 
             if to_add:
                 group.sudo().write({'user_ids': [(4, uid) for uid in to_add]})
-                _logger.info("Succession Auto-Manager: Added %s coach/manager users to succession role.", len(to_add))
+                _logger.info("Succession Auto-Manager: Added %s line manager users to succession role.", len(to_add))
             if to_remove:
                 group.sudo().write({'user_ids': [(3, uid) for uid in to_remove]})
                 _logger.info("Succession Auto-Manager: Removed %s users without active subordinates.", len(to_remove))
@@ -63,7 +63,7 @@ class ResUsers(models.Model):
             self.env.cr.execute("""
                 SELECT 1
                 FROM hr_employee m
-                JOIN hr_employee e ON (e.parent_id = m.id OR e.coach_id = m.id)
+                JOIN hr_employee e ON e.parent_id = m.id
                 WHERE m.user_id = %s AND e.active = true AND m.active = true
                 LIMIT 1
             """, (user_id,))

@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_bunna_feedback_list" model="ir.ui.view">
+        <field name="name">bunna.feedback.list</field>
+        <field name="model">bunna.feedback</field>
+        <field name="arch" type="xml">
+            <list string="Anonymous Feedback" create="0" decoration-danger="is_overdue">
+                <field name="name"/>
+                <field name="submitted_at"/>
+                <field name="subject"/>
+                <field name="category_id"/>
+                <field name="department_id" optional="show"/>
+                <field name="sentiment_label" widget="badge" optional="show"
+                       decoration-success="sentiment_label == 'positive'"
+                       decoration-danger="sentiment_label == 'negative'"
+                       decoration-info="sentiment_label == 'neutral'"/>
+                <field name="priority" widget="priority"/>
+                <field name="handler_id" optional="show"/>
+                <field name="due_date"/>
+                <field name="state" widget="badge"/>
+                <field name="is_overdue" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_bunna_feedback_form" model="ir.ui.view">
+        <field name="name">bunna.feedback.form</field>
+        <field name="model">bunna.feedback</field>
+        <field name="arch" type="xml">
+            <form string="Anonymous Feedback" create="0">
+                <header>
+                    <button name="action_review" type="object" string="Start Review"
+                            class="btn-primary" invisible="state != 'submitted'"/>
+                    <button name="action_reviewed" type="object" string="Mark Reviewed"
+                            class="btn-primary" invisible="state != 'review'"/>
+                    <button name="action_actioned" type="object" string="Mark Actioned"
+                            class="btn-primary" invisible="state not in ('review', 'reviewed')"/>
+                    <button name="action_close" type="object" string="Close"
+                            invisible="state in ('submitted', 'closed')"/>
+                    <field name="state" widget="statusbar"
+                           statusbar_visible="submitted,review,reviewed,actioned,closed"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_attachments" type="object" class="oe_stat_button"
+                                icon="fa-paperclip" invisible="attachment_count == 0">
+                            <field name="attachment_count" widget="statinfo" string="Attachments"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="subject" readonly="1"/>
+                            <field name="category_id" readonly="1"/>
+                            <field name="department_id" readonly="1"/>
+                            <field name="submitted_at" readonly="1"/>
+                            <field name="sentiment_label" readonly="1"/>
+                            <field name="sentiment_score" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="priority" widget="priority"/>
+                            <field name="handler_id"/>
+                            <field name="due_date"/>
+                            <field name="is_overdue" invisible="1"/>
+                            <field name="resolved_date"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Submitted Feedback (Read-Only)" name="description">
+                            <field name="description" readonly="1"/>
+                        </page>
+                        <page string="HR Response &amp; Action" name="hr_action">
+                            <group>
+                                <field name="internal_response" placeholder="Internal HR assessment/response (never sent to submitter)…"/>
+                                <field name="action_taken" placeholder="Concrete actions taken…"/>
+                                <field name="resolution_note" placeholder="Final resolution notes…"/>
+                            </group>
+                        </page>
+                        <page string="Status History" name="status_history">
+                            <field name="status_log_ids" readonly="1">
+                                <list>
+                                    <field name="changed_at"/>
+                                    <field name="changed_by"/>
+                                    <field name="from_state"/>
+                                    <field name="to_state"/>
+                                    <field name="note"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_bunna_feedback_kanban" model="ir.ui.view">
+        <field name="name">bunna.feedback.kanban</field>
+        <field name="model">bunna.feedback</field>
+        <field name="arch" type="xml">
+            <kanban default_group_by="state" create="0">
+                <templates>
+                    <t t-name="card">
+                        <field name="name" class="fw-bold"/>
+                        <div><field name="subject"/></div>
+                        <div class="text-muted"><field name="category_id"/></div>
+                        <footer>
+                            <field name="priority" widget="priority"/>
+                            <field name="due_date" class="ms-auto"/>
+                        </footer>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="view_bunna_feedback_search" model="ir.ui.view">
+        <field name="name">bunna.feedback.search</field>
+        <field name="model">bunna.feedback</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="subject"/>
+                <field name="category_id"/>
+                <field name="department_id"/>
+                <field name="handler_id"/>
+                <filter name="f_mine" string="My Items" domain="[('handler_id', '=', uid)]"/>
+                <filter name="f_unassigned" string="Unassigned" domain="[('handler_id', '=', False)]"/>
+                <filter name="f_open" string="Open"
+                        domain="[('state', 'in', ('submitted', 'review', 'reviewed'))]"/>
+                <filter name="f_overdue" string="Overdue" domain="[('is_overdue', '=', True)]"/>
+                <group>
+                    <filter name="g_state" string="Status" context="{'group_by': 'state'}"/>
+                    <filter name="g_category" string="Category" context="{'group_by': 'category_id'}"/>
+                    <filter name="g_dept" string="Department" context="{'group_by': 'department_id'}"/>
+                    <filter name="g_sentiment" string="Sentiment" context="{'group_by': 'sentiment_label'}"/>
+                    <filter name="g_month" string="Month" context="{'group_by': 'submitted_at:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_bunna_feedback_pivot" model="ir.ui.view">
+        <field name="name">bunna.feedback.pivot</field>
+        <field name="model">bunna.feedback</field>
+        <field name="arch" type="xml">
+            <pivot string="Feedback Analysis">
+                <field name="category_id" type="row"/>
+                <field name="state" type="col"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_bunna_feedback_graph" model="ir.ui.view">
+        <field name="name">bunna.feedback.graph</field>
+        <field name="model">bunna.feedback</field>
+        <field name="arch" type="xml">
+            <graph string="Feedback Analysis" type="bar">
+                <field name="category_id"/>
+                <field name="state"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="action_bunna_feedback" model="ir.actions.act_window">
+        <field name="name">Anonymous Feedback</field>
+        <field name="res_model">bunna.feedback</field>
+        <field name="view_mode">kanban,list,form,pivot,graph</field>
+        <field name="search_view_id" ref="view_bunna_feedback_search"/>
+        <field name="context">{'search_default_f_open': 1}</field>
+    </record>
+
+    <record id="action_bunna_feedback_analysis" model="ir.actions.act_window">
+        <field name="name">Feedback Analysis</field>
+        <field name="res_model">bunna.feedback</field>
+        <field name="view_mode">graph,pivot</field>
+        <field name="search_view_id" ref="view_bunna_feedback_search"/>
+    </record>
+
+    <!-- Categories -->
+    <record id="view_bunna_feedback_category_list" model="ir.ui.view">
+        <field name="name">bunna.feedback.category.list</field>
+        <field name="model">bunna.feedback.category</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="sla_days"/>
+                <field name="handler_user_ids" widget="many2many_tags"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_bunna_feedback_category" model="ir.actions.act_window">
+        <field name="name">Feedback Categories</field>
+        <field name="res_model">bunna.feedback.category</field>
+        <field name="view_mode">list</field>
+    </record>
+</odoo>

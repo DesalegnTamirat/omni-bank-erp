@@ -312,8 +312,14 @@ class HrResignationClearance(models.Model):
     @api.depends_context('uid')
     def _compute_can_approve(self):
         user = self.env.user
+        is_role = (
+            user.has_group('hr_resignation.group_pomd_officer')
+            or user.has_group('hr_resignation.group_resignation_hr_manager')
+            or user.has_group('hr_resignation.group_resignation_admin')
+            or user.has_group('base.group_system')
+        )
         for rec in self:
-            is_hr = rec.resignation_id._is_user_acting_hr_manager(user) or user.has_group('hr.group_hr_user')
+            is_hr = is_role or rec.resignation_id._is_user_acting_hr_manager(user)
             resp_user = rec.responsible_user
             is_officer = (resp_user and resp_user.id == user.id)
             if not is_officer and resp_user and resp_user.employee_id:
@@ -470,14 +476,19 @@ class HrResignationClearance(models.Model):
     def _check_clearance_permission(self):
         self.ensure_one()
         user           = self.env.user
-        is_hr          = user.has_group('hr.group_hr_user') or self.resignation_id._is_user_acting_hr_manager(user)
-        is_admin       = user.has_group('base.group_system')
+        is_hr          = (
+            user.has_group('hr_resignation.group_pomd_officer')
+            or user.has_group('hr_resignation.group_resignation_hr_manager')
+            or user.has_group('hr_resignation.group_resignation_admin')
+            or self.resignation_id._is_user_acting_hr_manager(user)
+        )
+        is_admin       = user.has_group('base.group_system') or user.has_group('hr_resignation.group_resignation_admin')
         is_responsible = (self.responsible_user == user)
         if not is_responsible and self.responsible_user and self.responsible_user.employee_id:
             is_responsible = self.resignation_id._is_user_acting_delegate(user, self.responsible_user.employee_id)
         if not (is_hr or is_responsible or is_admin):
             raise AccessError(_(
-                'Only the responsible officer (%s) or their authorized delegate, an HR user, or an administrator '
+                'Only the responsible officer (%s) or their authorized delegate, a POMD Officer, HR Manager, or Administrator '
                 'can update clearance line "%s".')
                 % (self.responsible_user.name, self.work_unit_id.name))
 
@@ -589,9 +600,9 @@ class HrResignationClearance(models.Model):
         if not activity_type:
             activity_type = self.env['mail.activity.type'].sudo().search([], limit=1)
 
-        # Get all HR and POMD users to notify
+        # Get all HR Manager, Administrator, and POMD users to notify
         hr_users = []
-        for group_ref in ['hr_resignation.group_resignation_hr_manager', 'hr_resignation.group_hr_officer', 'hr_resignation.group_pomd_officer']:
+        for group_ref in ['hr_resignation.group_resignation_hr_manager', 'hr_resignation.group_resignation_admin', 'hr_resignation.group_pomd_officer']:
             group = self.env.ref(group_ref, raise_if_not_found=False)
             if group:
                 for user in group.user_ids:

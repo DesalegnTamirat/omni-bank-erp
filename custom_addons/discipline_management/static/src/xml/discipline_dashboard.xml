@@ -39,6 +39,8 @@
                             <p t-elif="state.is_governance_user">Bunna Bank S.C. — Bank-Wide Executive Compliance &amp; Case Surveillance Suite</p>
                             <p t-elif="state.user_role == 'chief' and state.user_title"><t t-esc="state.user_title"/> — Supervised Caseload &amp; Compliance Overview</p>
                             <p t-elif="state.user_role == 'director' and state.user_title"><t t-esc="state.user_title"/> — Directorate Caseload &amp; Surveillance</p>
+                            <p t-elif="state.user_role == 'manager' and state.operating_unit_name"><t t-esc="state.user_title"/> — <t t-esc="state.operating_unit_name"/> Caseload &amp; Surveillance</p>
+                            <p t-elif="state.user_role == 'manager' and state.user_department"><t t-esc="state.user_title"/> — <t t-esc="state.user_department"/> Caseload &amp; Compliance</p>
                             <p t-elif="state.user_department"><t t-esc="state.user_department"/> — Team Caseload &amp; Compliance</p>
                             <p t-else="">Bunna Bank S.C. — Caseload &amp; Compliance Overview</p>
                         </div>
@@ -356,24 +358,24 @@
                     <t t-else="">Disciplinary Cases</t>
                 </div>
 
-                <!-- Self-Service Employee View Cards -->
+                <!-- Self-Service Employee View Cards (When Employee Only) -->
                 <div t-if="state.is_employee_only" class="row g-3 mb-4">
                     <div class="col-6 col-md-3">
                         <div class="o_stat_card o_stat_total" t-on-click="openAllCases">
                             <div class="o_stat_label">MY TOTAL CASES</div>
-                            <div class="o_stat_value text-primary-dark"><t t-esc="state.kpis.total_cases"/></div>
+                            <div class="o_stat_value text-primary-dark"><t t-esc="state.kpis.total_cases || 0"/></div>
                         </div>
                     </div>
                     <div class="col-6 col-md-3">
                         <div class="o_stat_card o_stat_secondary" t-on-click="openActiveCases">
                             <div class="o_stat_label">IN PROGRESS / REVIEW</div>
-                            <div class="o_stat_value text-secondary-dark"><t t-esc="state.kpis.in_progress_cases || state.kpis.active_cases"/></div>
+                            <div class="o_stat_value text-secondary-dark"><t t-esc="state.kpis.in_progress_cases || state.kpis.active_cases || 0"/></div>
                         </div>
                     </div>
                     <div class="col-6 col-md-3">
                         <div class="o_stat_card o_stat_accent" t-on-click="openEnforcedCases">
                             <div class="o_stat_label">ENFORCED SANCTION</div>
-                            <div class="o_stat_value text-accent"><t t-esc="state.kpis.enforced_cases"/></div>
+                            <div class="o_stat_value text-accent"><t t-esc="state.kpis.enforced_cases || 0"/></div>
                         </div>
                     </div>
                     <div class="col-6 col-md-3">
@@ -384,116 +386,7 @@
                     </div>
                 </div>
 
-                <!-- Rich Self-Service Panels for Employee (Eliminates Empty Void) -->
-                <div t-if="state.is_employee_only" class="row g-3 mb-4">
-                    <!-- Left: Compliance Standing & Promotion Eligibility -->
-                    <div class="col-12 col-md-5">
-                        <div class="o_chart_card p-3 h-100">
-                            <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
-                                <h6 class="mb-0 fw-bold text-dark"><i class="fa fa-id-card me-2 text-primary"/>Compliance Standing</h6>
-                                <span t-if="state.employee_standing and state.employee_standing.has_active_sanction" class="badge bg-danger text-white">Active Warning</span>
-                                <span t-else="" class="badge bg-success text-white">Good Standing</span>
-                            </div>
-
-                            <div class="p-3 bg-light rounded border mb-3">
-                                <div class="text-muted small fw-bold">PROMOTION &amp; TRANSFER ELIGIBILITY</div>
-                                <div class="d-flex align-items-center gap-2 mt-1">
-                                    <i t-if="state.employee_standing and !state.employee_standing.is_eligible_promotion" class="fa fa-exclamation-triangle text-warning fs-5"/>
-                                    <i t-else="" class="fa fa-check-circle text-success fs-5"/>
-                                    <div>
-                                        <div class="fw-bold text-dark" t-esc="state.employee_standing ? state.employee_standing.promotion_eligibility_text : 'Eligible'"/>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <table class="table table-sm table-borderless small mb-2">
-                                <tr>
-                                    <td class="text-muted fw-bold" style="width: 45%;">Standing Status:</td>
-                                    <td>
-                                        <strong t-if="state.employee_standing and state.employee_standing.has_active_sanction" class="text-danger">
-                                            <t t-esc="state.employee_standing.active_sanction_name"/>
-                                        </strong>
-                                        <strong t-else="" class="text-success">In Good Standing</strong>
-                                    </td>
-                                </tr>
-                                <tr t-if="state.employee_standing and state.employee_standing.has_active_sanction">
-                                    <td class="text-muted fw-bold">Enforced On:</td>
-                                    <td><t t-esc="state.employee_standing.active_sanction_date"/></td>
-                                </tr>
-                                <tr t-if="state.employee_standing and state.employee_standing.has_active_sanction">
-                                    <td class="text-muted fw-bold">Record Expiration:</td>
-                                    <td class="text-success fw-bold">
-                                        <t t-esc="state.employee_standing.expiration_date"/> (<t t-esc="state.employee_standing.days_remaining"/> d left)
-                                    </td>
-                                </tr>
-                            </table>
-
-                            <div class="alert alert-light border small text-muted py-2 px-3 mb-0 mt-3">
-                                <i class="fa fa-info-circle text-primary me-1"/>Under Bunna Bank HR Policy, clean disciplinary standing is maintained once statutory sanction validity periods conclude.
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Right: My Disciplinary Case History Table -->
-                    <div class="col-12 col-md-7">
-                        <div class="o_chart_card p-3 h-100">
-                            <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
-                                <h6 class="mb-0 fw-bold text-dark"><i class="fa fa-history me-2 text-primary"/>My Disciplinary Case Records</h6>
-                                <span class="badge bg-light text-dark border"><t t-esc="(state.employee_cases and state.employee_cases.length) || 0"/> Case(s)</span>
-                            </div>
-
-                            <div t-if="state.employee_cases and state.employee_cases.length" class="table-responsive">
-                                <table class="table table-sm table-hover align-middle mb-0">
-                                    <thead class="table-light small">
-                                        <tr>
-                                            <th>Case Ref</th>
-                                            <th>Incident Date</th>
-                                            <th>Infraction</th>
-                                            <th>Sanction</th>
-                                            <th>Status</th>
-                                            <th class="text-end">Action</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody class="small">
-                                        <t t-foreach="state.employee_cases" t-as="c" t-key="c.id">
-                                            <tr>
-                                                <td class="fw-bold text-primary"><t t-esc="c.name"/></td>
-                                                <td><t t-esc="c.incident_date"/></td>
-                                                <td class="text-truncate" style="max-width: 180px;"><t t-esc="c.offense_name"/></td>
-                                                <td class="fw-bold"><t t-esc="c.sanction"/></td>
-                                                <td>
-                                                    <span t-attf-class="badge {{ c.is_enforced ? 'bg-success text-white' : 'bg-warning text-dark' }}" t-esc="c.state_label"/>
-                                                </td>
-                                                <td class="text-end">
-                                                    <button class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size: 11px;" t-on-click="() => this.openCase(c.id)">
-                                                        View
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        </t>
-                                    </tbody>
-                                </table>
-                            </div>
-                            <div t-else="" class="text-center py-4 text-muted small">
-                                <i class="fa fa-shield-alt fa-2x text-success mb-2 d-block"/>
-                                No disciplinary infractions or cases recorded on your profile.
-                            </div>
-
-                            <!-- Statutory Appeals Rights Footer -->
-                            <div class="mt-3 pt-3 border-top d-flex justify-content-between align-items-center">
-                                <div>
-                                    <div class="fw-bold small text-dark"><i class="fa fa-scale-balanced me-1 text-primary"/>Statutory Appeal Rights</div>
-                                    <div class="text-muted small">Employees may lodge an appeal within 10 working days of receiving a formal sanction notice.</div>
-                                </div>
-                                <button class="btn btn-sm btn-outline-danger fw-bold" t-on-click="openAllAppeals">
-                                    <i class="fa fa-paper-plane me-1"/>My Appeals
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Manager / Executive / Governance View Cards -->
+                <!-- Manager / Executive / Governance View Cards (When Managing Team / System) -->
                 <div t-else="" class="row g-3 mb-4">
                     <div class="col-6 col-sm-4 col-md">
                         <div class="o_stat_card o_stat_total" t-on-click="openAllCases">
@@ -533,7 +426,52 @@
                     </div>
                 </div>
 
-                <!-- ── SECTION 2: Committee & Investigations (Segregation of Duties) ── -->
+
+                <!-- ── SECTION 1.5: Attendance Disciplinary Cases (Punctuality & Absences) ── -->
+                <div class="mb-4">
+                    <div class="o_dashboard_section_title mb-2 d-flex justify-content-between align-items-center">
+                        <span t-if="state.is_employee_only">My Attendance Disciplinary Cases</span>
+                        <span t-else="">Attendance Disciplinary Cases</span>
+                        <button class="btn btn-sm btn-link text-decoration-none p-0 small fw-semibold text-primary" t-on-click="openAllAttendanceCases">
+                            View All Attendance Cases &gt;
+                        </button>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6 col-sm-4 col-md">
+                            <div class="o_stat_card o_stat_total" t-on-click="openAllAttendanceCases" role="button">
+                                <div class="o_stat_label"><t t-if="state.is_employee_only">MY TOTAL BREACHES</t><t t-else="">TOTAL BREACHES</t></div>
+                                <div class="o_stat_value text-primary-dark"><t t-esc="(state.attendance_kpis and state.attendance_kpis.total_cases) || 0"/></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-sm-4 col-md">
+                            <div class="o_stat_card o_stat_accent" t-on-click="openCoachReviewAttendance" role="button">
+                                <div class="o_stat_label"><t t-if="state.is_employee_only">PENDING ACTION</t><t t-else="">PENDING COACH ACTION</t></div>
+                                <div class="o_stat_value text-accent"><t t-esc="(state.attendance_kpis and state.attendance_kpis.coach_review_cases) || 0"/></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-sm-4 col-md">
+                            <div class="o_stat_card o_stat_secondary" t-on-click="openDirectorReviewAttendance" role="button">
+                                <div class="o_stat_label">DIRECTOR REVIEW</div>
+                                <div class="o_stat_value text-secondary-dark"><t t-esc="(state.attendance_kpis and state.attendance_kpis.director_review_cases) || 0"/></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-sm-4 col-md">
+                            <div class="o_stat_card o_stat_navy" t-on-click="openEnforcedAttendance" role="button">
+                                <div class="o_stat_label">ENFORCED</div>
+                                <div class="o_stat_value text-navy"><t t-esc="(state.attendance_kpis and state.attendance_kpis.enforced_cases) || 0"/></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-sm-4 col-md">
+                            <div class="o_stat_card o_stat_muted" t-on-click="openExoneratedAttendance" role="button">
+                                <div class="o_stat_label">EXCUSED / LEAVE ADJUSTED</div>
+                                <div class="o_stat_value text-muted"><t t-esc="(state.attendance_kpis and state.attendance_kpis.exonerated_cases) || 0"/></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+
+                <!-- ── SECTION 2: Committee &amp; Investigations (Segregation of Duties) ── -->
                 <div t-if="!state.is_manager_only and !state.is_employee_only" class="row g-3 mb-4">
                     <!-- Column A: Committee Hearings (Hidden for pure Auditor) -->
                     <div class="col-12 col-md-6" t-if="!state.is_auditor">
@@ -592,11 +530,11 @@
                     </div>
                 </div>
 
-                <!-- ── SECTION 3: Suspensions (Statutory Art. 27 Without Pay) & Appeals ── -->
+                <!-- ── SECTION 3: Precautionary Suspensions & Appeals ── -->
                 <div t-if="!state.is_employee_only" class="row g-3 mb-4">
                     <!-- Column A: Precautionary Suspensions -->
                     <div t-attf-class="{{ state.is_manager_only ? 'col-12' : 'col-12 col-md-6' }}">
-                        <div class="o_dashboard_section_title mb-2">Precautionary Suspensions (Statutory Art. 27 — Without Pay)</div>
+                        <div class="o_dashboard_section_title mb-2">Precautionary Suspensions</div>
                         <div class="row g-3">
                             <div class="col-4">
                                 <div class="o_stat_card o_stat_accent" t-on-click="openAllSuspensions">
@@ -606,13 +544,13 @@
                             </div>
                             <div class="col-4">
                                 <div class="o_stat_card o_stat_secondary" t-on-click="openAllSuspensions">
-                                    <div class="o_stat_label">&gt;= 20 DAYS</div>
+                                    <div class="o_stat_label">APPROACHING 30 DAYS</div>
                                     <div class="o_stat_value text-warning"><t t-esc="state.kpis.suspensions_approaching_limit || 0"/></div>
                                 </div>
                             </div>
                             <div class="col-4">
                                 <div class="o_stat_card o_stat_burgundy" t-on-click="openAllSuspensions">
-                                    <div class="o_stat_label">&gt; 30 DAYS (LEGAL LIMIT)</div>
+                                    <div class="o_stat_label">EXCEEDING 30 DAYS</div>
                                     <div class="o_stat_value text-burgundy"><t t-esc="state.kpis.suspensions_over_limit || 0"/></div>
                                 </div>
                             </div>
@@ -645,86 +583,165 @@
                     </div>
                 </div>
 
-                <!-- ── SECTION 4: Actionable Analytics & Infraction Breakdown ── -->
+                <!-- ── SECTION 4: Actionable Analytics &amp; Infraction Breakdown ── -->
                 <div t-if="!state.is_employee_only" class="row g-3 mb-4">
-                    <!-- Component 1: Sanction Severity Hierarchy (Clean Progress Matrix) -->
-                    <div class="col-12 col-md-4">
-                        <div class="o_chart_card p-3 h-100">
-                            <div class="o_dashboard_section_title mb-3 d-flex justify-content-between align-items-center">
-                                <span><i class="fa fa-layer-group me-1 text-danger"/>Sanction Severity Matrix</span>
-                                <span class="badge bg-light text-dark border"><t t-esc="state.kpis.total_cases"/> Cases</span>
-                            </div>
-                            <div class="severity-matrix-container">
-                                <t t-foreach="state.severity_matrix" t-as="sev" t-key="sev.code">
-                                    <div class="mb-3">
-                                        <div class="d-flex justify-content-between small mb-1">
-                                            <span class="fw-bold" t-attf-style="color: {{ sev.color }}"><t t-esc="sev.label"/></span>
-                                            <span class="fw-bold"><t t-esc="sev.count"/> (<t t-esc="sev.percentage"/>%)</span>
+
+                    <!-- Left Card: Sanction Severity & Governance Tracks (col-12 col-md-6) -->
+                    <div class="col-12 col-md-6">
+                        <div class="o_chart_card p-3 h-100 d-flex flex-column justify-content-between">
+                            <div>
+                                <div class="o_dashboard_section_title mb-3 d-flex justify-content-between align-items-center">
+                                    <span><i class="fa fa-layer-group me-1 text-danger"/>Sanction Severity &amp; Resolution Tracks</span>
+                                    <span class="badge bg-light text-dark border"><t t-esc="state.kpis.total_cases"/> Cases</span>
+                                </div>
+
+                                <!-- Part 1: Sanction Severity Matrix (5 levels) -->
+                                <div class="mb-3">
+                                    <div class="text-muted small fw-bold mb-2">SANCTION SEVERITY MATRIX</div>
+                                    <t t-foreach="state.severity_matrix" t-as="sev" t-key="sev.code">
+                                        <div class="mb-2">
+                                            <div class="d-flex justify-content-between small mb-1">
+                                                <span class="fw-bold" t-attf-style="color: {{ sev.color }}"><t t-esc="sev.label"/></span>
+                                                <span class="fw-bold"><t t-esc="sev.count"/> (<t t-esc="sev.percentage"/>%)</span>
+                                            </div>
+                                            <div class="progress" style="height: 6px; border-radius: 3px;">
+                                                <div class="progress-bar" t-attf-style="width: {{ sev.percentage }}%; background-color: {{ sev.color }};"/>
+                                            </div>
                                         </div>
-                                        <div class="progress" style="height: 6px; border-radius: 3px;">
-                                            <div class="progress-bar" t-attf-style="width: {{ sev.percentage }}%; background-color: {{ sev.color }};"/>
+                                    </t>
+                                </div>
+                            </div>
+
+                            <!-- Part 2: Workflow Track & Staff Category Side-by-Side Cards -->
+                            <div class="row g-2 pt-2 border-top">
+                                <div class="col-12 col-sm-6">
+                                    <div class="p-2 bg-light rounded border h-100">
+                                        <div class="text-muted small fw-bold mb-1" style="font-size: 11px;">RESOLUTION WORKFLOW</div>
+                                        <div class="d-flex justify-content-between align-items-center mb-1 small">
+                                            <span><i class="fa fa-user-tie text-info me-1"/>Coach Track</span>
+                                            <strong class="text-info"><t t-esc="state.kpis.coach_track_cases"/> (<t t-esc="state.kpis.coach_track_pct"/>%)</strong>
+                                        </div>
+                                        <div class="d-flex justify-content-between align-items-center small">
+                                            <span><i class="fa fa-users text-dark me-1"/>Committee</span>
+                                            <strong class="text-dark"><t t-esc="state.kpis.committee_track_cases"/> (<t t-esc="state.kpis.committee_track_pct"/>%)</strong>
                                         </div>
                                     </div>
-                                </t>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Component 2: Staff Category & Process Track Breakdown -->
-                    <div class="col-12 col-md-4">
-                        <div class="o_chart_card p-3 h-100">
-                            <div class="o_dashboard_section_title mb-3">
-                                <i class="fa fa-code-branch me-1 text-primary"/>Resolution Track &amp; Staff Distribution
-                            </div>
-                            <div class="p-3 bg-light rounded border mb-3">
-                                <div class="text-muted small fw-bold mb-1">RESOLUTION WORKFLOW TRACK</div>
-                                <div class="d-flex justify-content-between align-items-center mb-2">
-                                    <span><i class="fa fa-user-tie text-info me-1"/>Direct Coach Track</span>
-                                    <strong class="text-info"><t t-esc="state.kpis.coach_track_cases"/> Cases (<t t-esc="state.kpis.coach_track_pct"/>%)</strong>
                                 </div>
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <span><i class="fa fa-users text-dark me-1"/>Committee Hearing Track</span>
-                                    <strong class="text-dark"><t t-esc="state.kpis.committee_track_cases"/> Cases (<t t-esc="state.kpis.committee_track_pct"/>%)</strong>
-                                </div>
-                            </div>
-                            <div class="p-3 bg-light rounded border">
-                                <div class="text-muted small fw-bold mb-1">STAFF CATEGORY SPLIT</div>
-                                <div class="d-flex justify-content-between align-items-center mb-2">
-                                    <span><i class="fa fa-briefcase text-danger me-1"/>Managerial Staff</span>
-                                    <strong class="text-danger"><t t-esc="state.kpis.managerial_cases"/> Cases (<t t-esc="state.kpis.managerial_pct"/>%)</strong>
-                                </div>
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <span><i class="fa fa-id-badge text-success me-1"/>Non-Managerial Staff</span>
-                                    <strong class="text-success"><t t-esc="state.kpis.non_managerial_cases"/> Cases (<t t-esc="state.kpis.non_managerial_pct"/>%)</strong>
+                                <div class="col-12 col-sm-6">
+                                    <div class="p-2 bg-light rounded border h-100">
+                                        <div class="text-muted small fw-bold mb-1" style="font-size: 11px;">STAFF CATEGORY SPLIT</div>
+                                        <div class="d-flex justify-content-between align-items-center mb-1 small">
+                                            <span><i class="fa fa-briefcase text-danger me-1"/>Managerial</span>
+                                            <strong class="text-danger"><t t-esc="state.kpis.managerial_cases"/> (<t t-esc="state.kpis.managerial_pct"/>%)</strong>
+                                        </div>
+                                        <div class="d-flex justify-content-between align-items-center small">
+                                            <span><i class="fa fa-id-badge text-success me-1"/>Non-Managerial</span>
+                                            <strong class="text-success"><t t-esc="state.kpis.non_managerial_cases"/> (<t t-esc="state.kpis.non_managerial_pct"/>%)</strong>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Component 3: Top Misconduct Infractions Leaderboard -->
-                    <div class="col-12 col-md-4">
-                        <div class="o_chart_card p-3 h-100">
-                            <div class="o_dashboard_section_title mb-3 d-flex justify-content-between align-items-center">
-                                <span><i class="fa fa-list-ol me-1 text-warning"/>Top Infractions Leaderboard</span>
-                                <span class="badge bg-light text-dark border">Top Infractions</span>
-                            </div>
-                            <div t-if="state.misconduct_breakdown and state.misconduct_breakdown.length" class="table-responsive">
-                                <table class="table table-sm table-borderless align-middle mb-0">
+                    <!-- Right Card: Top Infractions Ranked (col-12 col-md-6) -->
+                    <div class="col-12 col-md-6">
+                        <div class="o_chart_card p-3 h-100 d-flex flex-column justify-content-between">
+                            <div>
+                                <div class="o_dashboard_section_title mb-3 d-flex justify-content-between align-items-center">
+                                    <span><i class="fa fa-chart-bar me-1 text-primary"/>Top Infractions Breakdown</span>
+                                    <span class="badge bg-light text-dark border">Ranked by Frequency</span>
+                                </div>
+
+                                <div class="text-muted small fw-bold mb-2">PRIMARY BREACH CITATIONS</div>
+
+                                <t t-if="state.misconduct_breakdown and state.misconduct_breakdown.length">
+                                    <t t-set="bar_colors" t-value="['#541718', '#7a2325', '#c17540', '#2980b9', '#27ae60', '#6c757d']"/>
                                     <t t-foreach="state.misconduct_breakdown" t-as="inf" t-key="inf.name">
-                                        <tr class="border-bottom">
+                                        <div class="mb-3">
+                                            <div class="d-flex justify-content-between align-items-center small mb-1">
+                                                <span class="fw-bold text-dark text-truncate pe-2" t-att-title="inf.name" t-esc="inf.name"/>
+                                                <span class="badge bg-light text-dark border fw-bold text-nowrap">
+                                                    <t t-esc="inf.count"/> (<t t-esc="inf.percentage"/>%)
+                                                </span>
+                                            </div>
+                                            <div class="progress" style="height: 7px; border-radius: 4px; background-color: #f1f3f5;">
+                                                <div class="progress-bar" t-attf-style="width: {{ inf.percentage }}%; background-color: {{ inf.color || bar_colors[inf_index % 6] }}; border-radius: 4px;"/>
+                                            </div>
+                                        </div>
+                                    </t>
+                                </t>
+                                <div t-else="" class="text-center py-4 text-muted small">
+                                    No infractions recorded in this period.
+                                </div>
+                            </div>
+
+                            <div class="alert alert-light border small text-muted py-2 px-3 mb-0 mt-2 d-flex justify-content-between align-items-center">
+                                <span><i class="fa fa-info-circle text-primary me-1"/>Categorical Pareto ranking of breach articles</span>
+                                <span class="fw-bold text-dark"><t t-esc="(state.misconduct_breakdown and state.misconduct_breakdown.length) || 0"/> Infraction Types</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ── My Disciplinary Case Records (Full Width, End) ── -->
+                <div class="mb-4">
+                    <div class="o_chart_card p-3">
+                        <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                            <h6 class="mb-0 fw-bold text-dark"><i class="fa fa-history me-2 text-primary"/>My Disciplinary Case Records</h6>
+                            <span class="badge bg-light text-dark border"><t t-esc="(state.employee_cases and state.employee_cases.length) || 0"/> Case(s)</span>
+                        </div>
+
+                        <div t-if="state.employee_cases and state.employee_cases.length" class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light small">
+                                    <tr>
+                                        <th>Case Ref</th>
+                                        <th>Incident Date</th>
+                                        <th>Category</th>
+                                        <th>Infraction / Breach</th>
+                                        <th>Prescribed Measure</th>
+                                        <th>Status</th>
+                                        <th class="text-end">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="small">
+                                    <t t-foreach="state.employee_cases" t-as="c" t-key="(c.model || 'case') + '_' + c.id">
+                                        <tr>
+                                            <td class="fw-bold text-primary"><t t-esc="c.name"/></td>
+                                            <td><t t-esc="c.incident_date"/></td>
                                             <td>
-                                                <div class="fw-bold small text-truncate" style="max-width: 220px;" t-esc="inf.name"/>
+                                                <span t-attf-class="badge {{ c.category_badge || 'bg-light text-dark' }}"><t t-esc="c.category || 'Conduct'"/></span>
                                             </td>
-                                            <td class="text-end fw-bold text-danger">
-                                                <t t-esc="inf.count"/> (<t t-esc="inf.percentage"/>%)
+                                            <td class="text-truncate" style="max-width: 180px;"><t t-esc="c.offense_name"/></td>
+                                            <td class="fw-bold"><t t-esc="c.sanction"/></td>
+                                            <td>
+                                                <span t-attf-class="badge {{ c.is_enforced ? 'bg-success text-white' : 'bg-warning text-dark' }}" t-esc="c.state_label"/>
+                                            </td>
+                                            <td class="text-end">
+                                                <button class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size: 11px;" t-on-click="() => this.openAnyCase(c)">
+                                                    View
+                                                </button>
                                             </td>
                                         </tr>
                                     </t>
-                                </table>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div t-else="" class="text-center py-4 text-muted small">
+                            <i class="fa fa-shield-alt fa-2x text-success mb-2 d-block"/>
+                            No disciplinary infractions or cases recorded on your profile.
+                        </div>
+
+                        <!-- Statutory Appeals Rights Footer -->
+                        <div class="mt-3 pt-3 border-top d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="fw-bold small text-dark"><i class="fa fa-scale-balanced me-1 text-primary"/>Statutory Appeal Rights</div>
+                                <div class="text-muted small">Employees may lodge an appeal within 10 working days of receiving a formal sanction notice.</div>
                             </div>
-                            <div t-else="" class="text-center py-4 text-muted small">
-                                No infractions recorded in this period.
-                            </div>
+                            <button class="btn btn-sm btn-outline-danger fw-bold" t-on-click="openAllAppeals">
+                                <i class="fa fa-paper-plane me-1"/>My Appeals
+                            </button>
                         </div>
                     </div>
                 </div>

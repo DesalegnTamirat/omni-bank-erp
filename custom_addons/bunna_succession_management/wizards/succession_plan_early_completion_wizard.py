@@ -79,17 +79,14 @@ class SuccessionPlanEarlyCompletionWizard(models.TransientModel):
                 raise ValidationError(_('Please provide a substantive justification (at least 15 characters) explaining the early completion.'))
 
     def _validate_manager_or_ppdd_access(self):
-        """Allow PPDD, Admin, or the candidate's direct Manager."""
+        """Allow PPDD or Admin."""
         self.ensure_one()
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd')
-        is_admin = user.has_group('bunna_succession_management.group_succession_admin')
-        is_manager = (
-            self.plan_id.employee_id.parent_id.user_id == user
-        )
-        if not (is_ppdd or is_admin or is_manager):
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+        is_admin = user.has_group('bunna_succession_management.group_succession_admin') or user._is_admin()
+        if not (is_ppdd or is_admin):
             raise AccessError(_(
-                'Only the candidate\'s direct Manager or a PPDD Officer can '
+                'Only PPDD Officers or Talent Management Administrators can '
                 'complete a development plan ahead of schedule.'))
 
     def action_confirm_early_completion(self):
@@ -104,14 +101,14 @@ class SuccessionPlanEarlyCompletionWizard(models.TransientModel):
             pending_acts = plan.development_activity_ids.filtered(
                 lambda a: a.status in ('planned', 'in_progress'))
             for act in pending_acts:
-                act.write({
+                act.sudo().write({
                     'status': 'completed',
                     'progress_percent': 100,
                     'outcome_notes': (act.outcome_notes or '') + '\n' + _('Completed ahead of schedule on %s.') % self.actual_completion_date,
                 })
 
         # Update Plan — single justification recorded
-        plan.with_context(force_write=True).write({
+        plan.sudo().with_context(force_write=True).write({
             'state': 'completed_ahead',
             'completion_type': 'early',
             'actual_completion_date': self.actual_completion_date,
@@ -129,7 +126,10 @@ class SuccessionPlanEarlyCompletionWizard(models.TransientModel):
                     ('code', '=', 'ready_now')
                 ], limit=1)
             if ready_now:
-                plan.candidate_id.write({'readiness_level_id': ready_now.id})
+                plan.candidate_id.sudo().with_context(force_write=True).write({'readiness_level_id': ready_now.id})
+                plan.candidate_id.sudo().message_post(body=_(
+                    'Readiness Level upgraded to "%s" following early completion of Development Plan %s.'
+                ) % (ready_now.name, plan.name))
 
         # Post audit log
         plan.message_post(body=_(
@@ -150,7 +150,7 @@ class SuccessionPlanEarlyCompletionWizard(models.TransientModel):
 
         # Log candidate governance event
         if hasattr(plan.candidate_id, '_log_candidate_event'):
-            plan.candidate_id._log_candidate_event(
+            plan.candidate_id.sudo()._log_candidate_event(
                 'development_completed_early',
                 'Development Plan %s completed %d days ahead of schedule. Submitted by: %s. Reason: %s' % (
                     plan.name, self.days_ahead, self.env.user.name, self.justification)
@@ -164,6 +164,6 @@ class SuccessionPlanEarlyCompletionWizard(models.TransientModel):
                 'message': _('Development Plan %s marked completed ahead of schedule (%d days early).') % (plan.name, self.days_ahead),
                 'type': 'success',
                 'sticky': False,
-                'next': {'type': 'ir.actions.act_window_close'},
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }

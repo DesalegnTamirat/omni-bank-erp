@@ -11,25 +11,24 @@ patch(ListController.prototype, {
         }
         let evalContext = this.model && this.model.root ? { ...this.model.root.evalContext } : {};
         
-        // Always provide default values for state-related variables to prevent NameError
+        // Default state value when no records selected or empty
         evalContext.state = false;
-        evalContext.states = [];
-        evalContext.has_under_review = false;
-        evalContext.all_under_review = false;
-        evalContext.all_submitted = false;
 
         const selection = this.model && this.model.root && this.model.root.selection;
         if (selection && selection.length > 0) {
             const states = new Set(
                 selection.map((r) => r.data && r.data.state).filter(Boolean)
             );
-            const isSingleState = states.size === 1;
-            const singleState = isSingleState ? states.values().next().value : false;
-            evalContext.state = singleState || (states.has("under_review") ? "under_review" : false);
-            evalContext.states = Array.from(states);
-            evalContext.has_under_review = states.has("under_review");
-            evalContext.all_under_review = isSingleState && states.has("under_review");
-            evalContext.all_submitted = isSingleState && states.has("submitted");
+            // If submitted records are present, state is treated as 'submitted' for review buttons
+            if (states.has("submitted")) {
+                evalContext.state = "submitted";
+            } else if (states.has("under_review")) {
+                evalContext.state = "under_review";
+            } else if (states.has("approved")) {
+                evalContext.state = "approved";
+            } else {
+                evalContext.state = states.values().next().value || false;
+            }
         }
 
         try {
@@ -38,4 +37,21 @@ patch(ListController.prototype, {
             return false;
         }
     },
+
+    async afterExecuteActionButton(clickParams) {
+        await super.afterExecuteActionButton(...arguments);
+        if (clickParams && (clickParams.name === "action_bulk_start_review" || clickParams.name === "action_bulk_approve")) {
+            const root = this.model && this.model.root;
+            if (root && root.selection) {
+                [...root.selection].forEach((record) => {
+                    record.toggleSelection(false);
+                });
+                if (root.selectDomain) {
+                    root.selectDomain(false);
+                }
+            }
+        }
+    },
 });
+
+

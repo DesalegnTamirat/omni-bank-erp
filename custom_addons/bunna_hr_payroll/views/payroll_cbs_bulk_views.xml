@@ -17,10 +17,11 @@
 
                 <filter string="Active Open Period" name="filter_open_period" domain="[('period_state', '=', 'open')]"/>
                 <separator/>
-                <filter string="Submitted" name="filter_submitted" domain="[('status', '=', 'SUBMITTED')]"/>
-                <filter string="In Progress" name="filter_in_progress" domain="[('status', '=', 'IN_PROGRESS')]"/>
+                <filter string="Submitted" name="filter_submitted" domain="[('status', 'in', ('SUBMITTED', 'GROUPED'))]"/>
+                <filter string="Validated" name="filter_validated" domain="[('status', 'in', ('VALIDATED', 'ACCOUNTVALIDATED'))]"/>
+                <filter string="Processing / In Progress" name="filter_in_progress" domain="[('status', 'in', ('PROCESSING', 'IN_PROGRESS'))]"/>
                 <filter string="Completed / Posted" name="filter_completed" domain="[('status', 'in', ('COMPLETED', 'POSTED'))]"/>
-                <filter string="Failed" name="filter_failed" domain="[('status', '=', 'FAILED')]"/>
+                <filter string="Failed / Issue / Timeout" name="filter_failed" domain="[('status', 'in', ('FAILED', 'TIMEOUT', 'VALIDATION_FAILED', 'ACCOUNTVALIDATIONFAILED', 'UNBALANCED'))]"/>
                 <separator/>
                 <filter string="Group 10 - Base" name="filter_grp_10" domain="[('group_code', '=', '10')]"/>
                 <filter string="Group 20 - Net Salary" name="filter_grp_20" domain="[('group_code', '=', '20')]"/>
@@ -47,10 +48,10 @@
         <field name="name">payroll.cbs.bulk.list</field>
         <field name="model">payroll.cbs.bulk</field>
         <field name="arch" type="xml">
-            <list string="CBS Bulk &amp; Posting" class="bunna-process-view bunna-cbs-bulk-list" create="false"
+            <list string="CBS Bulk &amp; Posting" class="bunna-process-view bunna-cbs-bulk-list" create="false" edit="false" delete="false"
                   decoration-success="status in ('COMPLETED', 'POSTED')"
-                  decoration-warning="status in ('SUBMITTED', 'IN_PROGRESS')"
-                  decoration-danger="status == 'FAILED'">
+                  decoration-warning="status in ('SUBMITTED', 'GROUPED', 'PROCESSING', 'IN_PROGRESS', 'PARTIAL')"
+                  decoration-danger="status in ('FAILED', 'TIMEOUT', 'VALIDATION_FAILED', 'ACCOUNTVALIDATIONFAILED', 'UNBALANCED')">
                 <header>
                     <button name="action_bulk_generate"
                             string="Bulk Generate"
@@ -68,9 +69,9 @@
                 <field name="posted_rows" sum="Total Posted"/>
                 <field name="failed_rows" sum="Total Failed" decoration-danger="failed_rows &gt; 0"/>
                 <field name="status" widget="badge"
-                       decoration-success="status in ('COMPLETED', 'POSTED')"
-                       decoration-warning="status in ('SUBMITTED', 'IN_PROGRESS')"
-                       decoration-danger="status == 'FAILED'"/>
+                       decoration-success="status in ('COMPLETED', 'POSTED', 'VALIDATED', 'ACCOUNTVALIDATED')"
+                       decoration-warning="status in ('SUBMITTED', 'GROUPED', 'PROCESSING', 'IN_PROGRESS', 'PARTIAL')"
+                       decoration-danger="status in ('FAILED', 'TIMEOUT', 'VALIDATION_FAILED', 'ACCOUNTVALIDATIONFAILED', 'UNBALANCED')"/>
                 <field name="submitted_by" optional="show"/>
                 <field name="submitted_at" optional="show"/>
                 <field name="completed_at" optional="hide"/>
@@ -86,14 +87,24 @@
         <field name="name">payroll.cbs.bulk.form</field>
         <field name="model">payroll.cbs.bulk</field>
         <field name="arch" type="xml">
-            <form string="CBS Bulk Upload Batch" create="false">
+            <form string="CBS Bulk Upload Batch" create="false" edit="false" delete="false">
                 <header>
-                    <button name="action_bulk_generate"
-                            string="Bulk Generate"
+                    <button name="action_validate_account"
+                            string="Validate Account"
+                            type="object"
+                            class="btn-secondary"
+                            icon="fa-check-circle"/>
+                    <button name="action_replace_account"
+                            string="Replace Account"
+                            type="object"
+                            class="btn-warning"
+                            icon="fa-exchange"/>
+                    <button name="action_post_bulk"
+                            string="Post"
                             type="object"
                             class="btn-primary"
-                            icon="fa-cubes"/>
-                    <field name="status" widget="statusbar" statusbar_visible="SUBMITTED,IN_PROGRESS,COMPLETED"/>
+                            icon="fa-cloud-upload"/>
+                    <field name="status" widget="statusbar" statusbar_visible="SUBMITTED,VALIDATED,IN_PROGRESS,COMPLETED"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">

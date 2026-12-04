@@ -696,11 +696,10 @@ class HrAttendanceDashboardService(models.Model):
                        OR a.pre_defined_attendance_id IS NOT NULL
                 ) AS preapproved_count,
                 COUNT(DISTINCT a.employee_id) FILTER (
-                    WHERE a.check_in_status IN ('Late', 'Very Late')
+                    WHERE a.check_in_status IN ('Late', 'Very Late', 'Acknowledged Lateness')
                       AND (a.pre_defined_lateness IS NULL OR a.pre_defined_lateness = 0)
                       AND a.check_in_status != 'Pre-Defined Lateness'
                       AND (a.pre_defined_attendance_id IS NULL OR a.pre_approved_early_checkout IS NULL OR a.pre_approved_early_checkout = 0)
-                      AND (a.is_acknowledged IS NOT TRUE AND a.in_mode != 'acknowledged')
                 ) AS unexcused_late,
                 COUNT(DISTINCT a.employee_id) FILTER (
                     WHERE a.is_acknowledged = TRUE
@@ -1164,7 +1163,7 @@ class HrAttendanceDashboardService(models.Model):
             """
         elif metric_type == 'late_unexcused':
             where_cond += """
-                AND a.check_in_status IN ('Late', 'Very Late')
+                AND a.check_in_status IN ('Late', 'Very Late', 'Acknowledged Lateness')
                 AND (a.pre_defined_lateness IS NULL OR a.pre_defined_lateness = 0)
                 AND a.check_in_status != 'Pre-Defined Lateness'
                 AND (a.pre_defined_attendance_id IS NULL OR a.pre_approved_early_checkout IS NULL OR a.pre_approved_early_checkout = 0)
@@ -1192,9 +1191,9 @@ class HrAttendanceDashboardService(models.Model):
                 e.name AS emp_name,
                 COALESCE(j.name->>'en_US', j.name::text, '') AS job_title,
                 ou.name AS work_unit,
-                to_char(a.check_in AT TIME ZONE 'Africa/Addis_Ababa', 'HH12:MI AM') AS in_time,
+                to_char((a.check_in AT TIME ZONE 'UTC') AT TIME ZONE 'Africa/Addis_Ababa', 'HH12:MI AM') AS in_time,
                 CASE 
-                    WHEN a.check_out IS NOT NULL THEN to_char(a.check_out AT TIME ZONE 'Africa/Addis_Ababa', 'HH12:MI AM')
+                    WHEN a.check_out IS NOT NULL THEN to_char((a.check_out AT TIME ZONE 'UTC') AT TIME ZONE 'Africa/Addis_Ababa', 'HH12:MI AM')
                     ELSE 'Ongoing'
                 END AS out_time,
                 a.check_in_status,
@@ -1225,7 +1224,12 @@ class HrAttendanceDashboardService(models.Model):
 
             is_ack = r.get('is_acknowledged') or r.get('in_mode') == 'acknowledged' or r.get('out_mode') == 'acknowledged'
 
-            if is_ack:
+            if metric_type == 'late_unexcused' and r['check_in_status'] == 'Acknowledged Lateness':
+                status_label = 'Acknowledged Lateness'
+                status_color = 'amber'
+                delay_mins = int(round((r['late_time_hour'] or 0) * 60))
+                detail_text = f"{delay_mins} mins unexcused arrival delay (Manager Entry)" if delay_mins > 0 else 'Late Arrival (Manager Entry)'
+            elif is_ack:
                 status_label = 'Acknowledged Attendance'
                 status_color = 'emerald'
                 detail_text = f"Formally regularized ({r['check_in_status'] or 'Approved'})"
@@ -1276,7 +1280,13 @@ class HrAttendanceDashboardService(models.Model):
             'acknowledged': 'Acknowledged Attendance Cases',
             'force': 'Force Checkout Records',
         }
-        return {'records': records, 'count': len(records), 'title': titles_map.get(metric_type, 'Employee Attendance Records')}
+        unique_count = len({r['emp_id'] for r in records if r.get('emp_id')})
+        return {
+            'records': records,
+            'count': len(records),
+            'unique_count': unique_count,
+            'title': titles_map.get(metric_type, 'Employee Attendance Records'),
+        }
 
     # ------------------------------------------------------------------
     # Personal Dashboard Summary Engine (Bunna Bank Metrics)

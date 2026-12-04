@@ -100,4 +100,13 @@
         <field name="number_increment">1</field>
     </record>
 
+    <record id="seq_exam_interruption_log" model="ir.sequence">
+        <field name="name">Exam Interruption Log Sequence</field>
+        <field name="code">exam.interruption.log</field>
+        <field name="prefix">INTR/</field>
+        <field name="padding">5</field>
+        <field name="number_next">1</field>
+        <field name="number_increment">1</field>
+    </record>
+
 </odoo>

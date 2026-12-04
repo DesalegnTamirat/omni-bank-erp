@@ -15,7 +15,7 @@
     </record>
 
     <record id="group_pbms_branch_user" model="res.groups">
-        <field name="name">Branch / Head Office User</field>
+        <field name="name">User</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
         <field name="implied_ids" eval="[(4, g) for g in [ref('base.group_allow_export', raise_if_not_found=False)] if g]"/>
         <field name="comment">Create, edit, and delete own work unit plans before submission. View only after submission.</field>
@@ -34,7 +34,7 @@
     </record>
 
     <record id="group_pbms_ho_reviewer" model="res.groups">
-        <field name="name">Head Office Functional Reviewer</field>
+        <field name="name">Planning Reviewer</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
         <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user'))] + [(4, g) for g in [ref('base.group_allow_export', raise_if_not_found=False)] if g]"/>
         <field name="comment">Review, edit, approve, return, reject, and comment on child work unit plans while under head office review. Create and manage own work unit workforce, general expense, and fixed asset plans.</field>
@@ -48,46 +48,46 @@
     </record>
 
     <record id="group_pbms_budget_hiring_committee" model="res.groups">
-        <field name="name">PBMS Budget Hiring Committee</field>
+        <field name="name"> Budget Hiring Committee</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
         <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
         <field name="comment">Reviews, edits, and approves requested manpower targets before HR sourcing and fulfillment planning.</field>
     </record>
     <record id="group_pbms_respective_chief" model="res.groups">
-        <field name="name">PBMS Respective Chief</field>
+        <field name="name">Chief</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
         <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
         <field name="comment">Respective Chief: reviews district and department annual workforce plans, approves and escalates, reduces headcount, or rejects.</field>
     </record>
     <record id="group_pbms_ceo" model="res.groups">
-        <field name="name">PBMS Chief Executive Officer (CEO)</field>
+        <field name="name">Chief Executive Officer</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
         <field name="implied_ids" eval="[(4, ref('group_pbms_respective_chief')), (4, ref('base.group_user'))]"/>
         <field name="comment">Executive authority: reviews and grants final executive approval for external vacancy workforce fulfillment and performs Respective Chief reviews.</field>
     </record>
     <record id="group_pbms_people_solutions" model="res.groups">
-        <field name="name">PBMS People Solutions Directorate</field>
+        <field name="name">People Solutions Directorate</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
         <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user')), (4, ref('base.group_user'))]"/>
         <field name="comment">People Solutions Directorate: sets submission window, reviews exceptional and annual workforce plans, escalates to CPCO.</field>
     </record>
 
     <record id="group_pbms_cpco" model="res.groups">
-        <field name="name">PBMS Chief of People &amp; Culture Office (CPCO)</field>
+        <field name="name">Chief of People &amp; Culture Office</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
         <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user')), (4, ref('base.group_user'))]"/>
         <field name="comment">CPCO: prepares memos, submits to CEO / Board, records decisions in the system.</field>
     </record>
 
     <record id="group_pbms_people_operations" model="res.groups">
-        <field name="name">PBMS People Operations &amp; Management Directorate</field>
+        <field name="name">People Operations &amp; Management Directorate</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
         <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user')), (4, ref('base.group_user'))]"/>
         <field name="comment">People Operations &amp; Management: receives auto-initiated vacancy requests and takes recruitment action.</field>
     </record>
 
     <record id="group_pbms_manager" model="res.groups">
-        <field name="name">SPPMD Administrator</field>
+        <field name="name">Administrator</field>
         <field name="privilege_id" eval="ref('bunna_pbms.privilege_pbms', raise_if_not_found=False) or ref('privilege_pbms', raise_if_not_found=False)"/>
         <field name="implied_ids" eval="[(4, ref('group_pbms_branch_user')), (4, ref('group_pbms_district_reviewer')), (4, ref('group_pbms_ho_reviewer')), (4, ref('group_pbms_approver')), (4, ref('group_pbms_budget_hiring_committee')), (4, ref('group_pbms_ceo')), (4, ref('group_pbms_respective_chief')), (4, ref('group_pbms_people_solutions')), (4, ref('group_pbms_cpco')), (4, ref('group_pbms_people_operations')), (4, ref('base.group_user'))] + [(4, g) for g in [ref('base.group_allow_export', raise_if_not_found=False)] if g]"/>
         <field name="comment">Administrator privilege: manages planning cycles, configurations, master data, bank-wide consolidation, and plan reopening.</field>
@@ -479,7 +479,7 @@
         <field name="model_id" ref="model_pbms_exceptional_workforce_request"/>
         <field name="domain_force">
             ['|', '|',
-             ('operating_unit_id', 'in', user.operating_unit_ids.ids),
+             ('operating_unit_id', 'in', user._pbms_operating_unit_ids()),
              ('create_uid', '=', user.id),
              ('initiator_id', '=', user.id)]
         </field>
@@ -490,9 +490,8 @@
         <field name="name">Exceptional Workforce: district child units</field>
         <field name="model_id" ref="model_pbms_exceptional_workforce_request"/>
         <field name="domain_force">
-            ['|', '|', '|',
-             ('operating_unit_id', 'in', user.operating_unit_ids.ids),
-             ('operating_unit_id.parent_unit', 'in', user.operating_unit_ids.ids),
+            ['|', '|',
+             ('operating_unit_id', 'in', user._pbms_operating_unit_ids() + user._pbms_child_operating_unit_ids()),
              ('create_uid', '=', user.id),
              ('initiator_id', '=', user.id)]
         </field>

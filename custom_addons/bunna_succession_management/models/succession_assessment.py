@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import api, fields, models, _, SUPERUSER_ID
-from odoo.exceptions import ValidationError, UserError
+from odoo.exceptions import ValidationError, UserError, AccessError
 
 
 class SuccessionCandidateEvalLine(models.Model):
@@ -200,15 +200,18 @@ class SuccessionCandidateEvalLine(models.Model):
             is_self = bool(emp and emp.user_id and emp.user_id.id == user.id)
             is_coach_or_mgr = bool(emp and (
                 (emp.parent_id and emp.parent_id.user_id and emp.parent_id.user_id.id == user.id) or
-                (emp.coach_id and emp.coach_id.user_id and emp.coach_id.user_id.id == user.id) or
-                (cand and cand.sudo().parent_id and cand.sudo().parent_id.user_id and cand.sudo().parent_id.user_id.id == user.id) or
-                (cand and cand.sudo().coach_id and cand.sudo().coach_id.user_id and cand.sudo().coach_id.user_id.id == user.id)
+                (cand and cand.sudo().parent_id and cand.sudo().parent_id.user_id and cand.sudo().parent_id.user_id.id == user.id)
             ))
-            is_assigned_spmc = bool(cand and (
-                (cand.spmc_assigned_user_id and cand.spmc_assigned_user_id.id == user.id) or
-                (cand.spmc_assessor_ids and user.id in cand.spmc_assessor_ids.ids)
-            ))
-            is_spmc = bool(is_spmc_group or is_assigned_spmc)
+            has_assigned_spmc = bool(cand and (cand.spmc_assigned_user_id or cand.spmc_assessor_ids))
+            if has_assigned_spmc:
+                is_authorized_spmc = bool(
+                    is_admin or
+                    (cand.spmc_assigned_user_id and cand.spmc_assigned_user_id.id == user.id) or
+                    (cand.spmc_assessor_ids and user.id in cand.spmc_assessor_ids.ids)
+                )
+            else:
+                is_authorized_spmc = bool(is_spmc_group or is_admin)
+            is_spmc = is_authorized_spmc
 
             user_spmc_eval = cand.spmc_eval_ids.filtered(lambda e: e.user_id.id == user.id) if cand else False
             is_in_assessor_list = bool(cand and cand.spmc_assessor_ids and user.id in cand.spmc_assessor_ids.ids)
@@ -226,7 +229,7 @@ class SuccessionCandidateEvalLine(models.Model):
                 )
             )
             rec.can_edit_spmc = bool(
-                cand and cand.plan_include_spmc and not user_spmc_submitted and (is_spmc or is_admin)
+                cand and cand.plan_include_spmc and not user_spmc_submitted and is_authorized_spmc
             )
 
             can_submit_mgr = bool(
@@ -236,7 +239,7 @@ class SuccessionCandidateEvalLine(models.Model):
             )
             can_submit_spmc = bool(
                 cand and cand.state == 'nominated' and cand.plan_include_spmc and
-                not user_spmc_submitted and (is_spmc or is_admin)
+                not user_spmc_submitted and is_authorized_spmc
             )
 
             if is_self and rec.plan_include_self:
@@ -247,7 +250,7 @@ class SuccessionCandidateEvalLine(models.Model):
                 rec.is_spmc_rater = False
                 rec.can_edit_current_user = rec.can_edit_self
                 rec.can_submit_current_role = False
-            elif is_spmc and rec.plan_include_spmc and not is_coach_or_mgr:
+            elif is_authorized_spmc and rec.plan_include_spmc and not is_coach_or_mgr:
                 rec.current_user_role = 'spmc'
                 spmc_line = rec.spmc_eval_line_ids.filtered(lambda l: l.user_id.id == user.id)
                 has_spmc_panel = bool(cand and (cand.spmc_eval_ids or cand.spmc_assessor_ids))
@@ -260,7 +263,7 @@ class SuccessionCandidateEvalLine(models.Model):
                 rec.is_self_rater = False
                 rec.can_edit_current_user = rec.can_edit_spmc
                 rec.can_submit_current_role = can_submit_spmc
-            elif rec.plan_include_manager and (is_coach_or_mgr or is_ppdd or is_admin):
+            elif rec.plan_include_manager and (is_coach_or_mgr or is_admin):
                 rec.current_user_role = 'manager'
                 rec.current_user_score = rec.manager_score
                 rec.is_manager_rater = True
@@ -268,21 +271,22 @@ class SuccessionCandidateEvalLine(models.Model):
                 rec.is_self_rater = False
                 rec.can_edit_current_user = rec.can_edit_manager
                 rec.can_submit_current_role = can_submit_mgr
-            elif rec.plan_include_spmc:
-                rec.current_user_role = 'spmc'
-                spmc_line = rec.spmc_eval_line_ids.filtered(lambda l: l.user_id.id == user.id)
-                has_spmc_panel = bool(cand and (cand.spmc_eval_ids or cand.spmc_assessor_ids))
-                rec.current_user_score = (
-                    spmc_line[0].score if (spmc_line and spmc_line[0].score)
-                    else (False if has_spmc_panel else rec.spmc_score)
-                )
-                rec.is_spmc_rater = True
+            elif is_admin:
+                rec.current_user_role = 'general'
+                rec.current_user_score = rec.score
                 rec.is_manager_rater = False
+                rec.is_spmc_rater = False
                 rec.is_self_rater = False
-                rec.can_edit_current_user = rec.can_edit_spmc
-                rec.can_submit_current_role = can_submit_spmc
+                rec.can_edit_current_user = True
+                rec.can_submit_current_role = False
             else:
                 rec.current_user_role = 'general'
+                rec.current_user_score = False
+                rec.is_manager_rater = False
+                rec.is_spmc_rater = False
+                rec.is_self_rater = False
+                rec.can_edit_current_user = False
+                rec.can_submit_current_role = False
                 rec.current_user_score = rec.score
                 rec.is_manager_rater = False
                 rec.is_spmc_rater = False
@@ -604,16 +608,17 @@ class SuccessionCandidateEvalLine(models.Model):
         is_self = bool(emp and emp.user_id and emp.user_id.id == user.id)
         is_coach_or_mgr = bool(emp and (
             (emp.parent_id and emp.parent_id.user_id and emp.parent_id.user_id.id == user.id) or
-            (emp.coach_id and emp.coach_id.user_id and emp.coach_id.user_id.id == user.id) or
-            (cand and cand.sudo().parent_id and cand.sudo().parent_id.user_id and cand.sudo().parent_id.user_id.id == user.id) or
-            (cand and cand.sudo().coach_id and cand.sudo().coach_id.user_id and cand.sudo().coach_id.user_id.id == user.id)
+            (cand and cand.sudo().parent_id and cand.sudo().parent_id.user_id and cand.sudo().parent_id.user_id.id == user.id)
         ))
-        is_spmc = user.has_group('bunna_succession_management.group_succession_spmc')
-        is_assigned_spmc = bool(cand and (
-            (cand.spmc_assigned_user_id and cand.spmc_assigned_user_id.id == user.id) or
-            (cand.spmc_assessor_ids and user.id in cand.spmc_assessor_ids.ids)
-        ))
-        is_authorized_spmc = bool(is_spmc or is_assigned_spmc)
+        has_assigned_spmc = bool(cand and (cand.spmc_assigned_user_id or cand.spmc_assessor_ids))
+        if has_assigned_spmc:
+            is_authorized_spmc = bool(
+                is_admin or
+                (cand.spmc_assigned_user_id and cand.spmc_assigned_user_id.id == user.id) or
+                (cand.spmc_assessor_ids and user.id in cand.spmc_assessor_ids.ids)
+            )
+        else:
+            is_authorized_spmc = bool(is_spmc or is_admin)
 
         vals = {}
         if is_self and self.plan_include_self:
@@ -634,7 +639,7 @@ class SuccessionCandidateEvalLine(models.Model):
                     'candidate_id': cand.id,
                     'user_id': user.id,
                 })
-                if user.id not in cand.spmc_assessor_ids.ids:
+                if not has_assigned_spmc and user.id not in cand.spmc_assessor_ids.ids:
                     cand.sudo().write({'spmc_assessor_ids': [(4, user.id)]})
 
             spmc_line = self.spmc_eval_line_ids.filtered(lambda l: l.user_id.id == user.id)
@@ -661,18 +666,21 @@ class SuccessionCandidateEvalLine(models.Model):
                 else:
                     vals['spmc_score'] = str(level)
 
-            if cand and is_spmc and not cand.spmc_assigned_user_id:
+            if cand and not has_assigned_spmc and not cand.spmc_assigned_user_id:
                 cand.sudo().write({'spmc_assigned_user_id': user.id})
-        elif self.plan_include_manager and (is_coach_or_mgr or not is_authorized_spmc or is_admin):
+        elif self.plan_include_manager and (is_coach_or_mgr or is_admin):
             if cand and cand.manager_evaluation_submitted and not is_admin:
                 raise UserError(_("You have already submitted your manager evaluation. It cannot be modified."))
             vals['manager_score'] = str(level)
-        elif self.plan_include_spmc:
-            if cand and cand.spmc_evaluation_submitted and not is_admin:
-                raise UserError(_("You have already submitted your SPMC evaluation. It cannot be modified."))
-            vals['spmc_score'] = str(level)
+        elif is_admin:
+            if self.plan_include_spmc:
+                vals['spmc_score'] = str(level)
+            elif self.plan_include_manager:
+                vals['manager_score'] = str(level)
+            else:
+                vals['score'] = str(level)
         else:
-            vals['score'] = str(level)
+            raise AccessError(_("Security Restriction: You are not authorized to evaluate competencies for this candidate."))
 
         self.with_context(skip_candidate_refresh=True).sudo().write(vals)
         return self._switch_eval_modal_action(self)
@@ -779,24 +787,27 @@ class SuccessionCandidateEvalLine(models.Model):
                     emp = cand.sudo().employee_id if cand else False
                     is_mgr = bool(emp and (
                         (emp.parent_id and emp.parent_id.user_id and emp.parent_id.user_id.id == user.id) or
-                        (emp.coach_id and emp.coach_id.user_id and emp.coach_id.user_id.id == user.id) or
-                        (cand and cand.sudo().parent_id and cand.sudo().parent_id.user_id and cand.sudo().parent_id.user_id.id == user.id) or
-                        (cand and cand.sudo().coach_id and cand.sudo().coach_id.user_id and cand.sudo().coach_id.user_id.id == user.id)
+                        (cand and cand.sudo().parent_id and cand.sudo().parent_id.user_id and cand.sudo().parent_id.user_id.id == user.id)
                     ))
                     if not is_mgr:
-                        raise AccessError(_("Only the direct manager or coach can modify manager ratings."))
+                        raise AccessError(_("Only the direct line manager can modify manager ratings."))
                     if cand and cand.manager_evaluation_submitted:
                         raise UserError(_("Manager evaluation has already been submitted and cannot be modified."))
             if any(f in vals for f in ('spmc_score', 'spmc_evidence')):
                 is_spmc = user.has_group('bunna_succession_management.group_succession_spmc')
                 for rec in self:
                     cand = rec.candidate_id
-                    is_assigned = bool(cand and (
-                        (cand.spmc_assigned_user_id and cand.spmc_assigned_user_id.id == user.id) or
-                        (cand.spmc_assessor_ids and user.id in cand.spmc_assessor_ids.ids)
-                    ))
-                    if not (is_spmc or is_assigned):
-                        raise AccessError(_("Only SPMC committee members can modify committee scores."))
+                    has_assigned_spmc = bool(cand and (cand.spmc_assigned_user_id or cand.spmc_assessor_ids))
+                    if has_assigned_spmc:
+                        is_authorized_spmc = bool(
+                            is_admin or
+                            (cand.spmc_assigned_user_id and cand.spmc_assigned_user_id.id == user.id) or
+                            (cand.spmc_assessor_ids and user.id in cand.spmc_assessor_ids.ids)
+                        )
+                    else:
+                        is_authorized_spmc = bool(is_spmc or is_admin)
+                    if not is_authorized_spmc:
+                        raise AccessError(_("Security Restriction: Only assigned SPMC committee members can modify committee scores."))
                     user_spmc_eval = cand.spmc_eval_ids.filtered(lambda e: e.user_id.id == user.id) if cand else False
                     is_in_assessor_list = bool(cand and cand.spmc_assessor_ids and user.id in cand.spmc_assessor_ids.ids)
                     is_locked_for_user = bool(user_spmc_eval[0].submitted) if user_spmc_eval else (False if is_in_assessor_list else bool(cand and cand.spmc_evaluation_submitted))

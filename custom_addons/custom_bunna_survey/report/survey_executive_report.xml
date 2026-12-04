@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_bunna_survey_executive" model="ir.actions.report">
+        <field name="name">Bunna Survey Executive Report</field>
+        <field name="model">survey.survey</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">custom_bunna_survey.report_bunna_survey_executive</field>
+        <field name="report_file">custom_bunna_survey.report_bunna_survey_executive</field>
+        <field name="binding_model_id" ref="survey.model_survey_survey"/>
+        <field name="binding_type">report</field>
+        <field name="group_ids" eval="[(6, 0, [ref('survey.group_survey_manager'), ref('custom_bunna_survey.group_bunna_senior_management')])]"/>
+    </record>
+
+    <template id="report_bunna_survey_executive">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-set="rdata" t-value="o._bunna_get_report_data()"/>
+                <t t-call="web.external_layout">
+                    <div class="page" style="font-size:12px;color:#1D2B32;">
+                        <div style="background:#541718;color:#fff;padding:16px 20px;border-bottom:3px solid #C17540;margin-bottom:16px;">
+                            <h2 style="margin:0;color:#fff;font-size:20px;">Bunna Bank S.C. — Survey Executive Report</h2>
+                            <div style="color:#f3d7c5;font-size:14px;margin-top:4px;" t-out="o.title"/>
+                        </div>
+
+                        <table style="width:100%;margin-bottom:14px;border-collapse:collapse;">
+                            <tr>
+                                <td style="width:33%;padding:4px 8px;"><strong>Survey Type:</strong> <t t-out="dict(o._fields['bunna_survey_type'].selection).get(o.bunna_survey_type)"/></td>
+                                <td style="width:33%;padding:4px 8px;"><strong>Cycle:</strong> <t t-out="o.bunna_cycle_id.name or '—'"/></td>
+                                <td style="width:34%;padding:4px 8px;"><strong>Period:</strong> <t t-out="o.bunna_start_date or '—'"/> to <t t-out="o.bunna_deadline or '—'"/></td>
+                            </tr>
+                        </table>
+
+                        <!-- Response Summary KPIs -->
+                        <h4 style="color:#541718;border-bottom:1px solid #e2e8f0;padding-bottom:4px;">1. Response Summary</h4>
+                        <table style="width:100%;border-collapse:collapse;margin-bottom:14px;text-align:center;">
+                            <tr>
+                                <td style="border:1px solid #cbd5e1;padding:8px;background:#f8fafc;">
+                                    <div style="font-size:10px;color:#64748b;">ASSIGNED</div>
+                                    <div style="font-size:18px;font-weight:bold;" t-out="rdata['total_assigned']"/>
+                                </td>
+                                <td style="border:1px solid #cbd5e1;padding:8px;background:#f4f7f2;">
+                                    <div style="font-size:10px;color:#425727;">COMPLETED</div>
+                                    <div style="font-size:18px;font-weight:bold;color:#425727;" t-out="rdata['completed']"/>
+                                </td>
+                                <td style="border:1px solid #cbd5e1;padding:8px;background:#f8fafc;">
+                                    <div style="font-size:10px;color:#726732;">IN PROGRESS</div>
+                                    <div style="font-size:18px;font-weight:bold;color:#726732;" t-out="rdata['in_progress']"/>
+                                </td>
+                                <td style="border:1px solid #cbd5e1;padding:8px;background:#f8fafc;">
+                                    <div style="font-size:10px;color:#541718;">NOT STARTED</div>
+                                    <div style="font-size:18px;font-weight:bold;color:#541718;" t-out="rdata['not_started']"/>
+                                </td>
+                                <td style="border:1px solid #cbd5e1;padding:8px;background:#fff7ed;">
+                                    <div style="font-size:10px;color:#C17540;">OVERDUE</div>
+                                    <div style="font-size:18px;font-weight:bold;color:#C17540;" t-out="rdata['overdue']"/>
+                                </td>
+                                <td style="border:1px solid #cbd5e1;padding:8px;background:#f4f7f2;">
+                                    <div style="font-size:10px;color:#425727;">RESPONSE RATE</div>
+                                    <div style="font-size:18px;font-weight:bold;color:#425727;"><t t-out="rdata['response_rate']"/>%</div>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <!-- Visual Participation Distribution Bar -->
+                        <div style="margin-bottom:16px;">
+                            <div style="font-weight:bold;margin-bottom:4px;">Participation Status Distribution</div>
+                            <div style="width:100%;height:16px;background:#e2e8f0;border-radius:4px;overflow:hidden;">
+                                <div t-attf-style="display:inline-block;height:16px;background:#425727;width:#{rdata['completed_pct']}%;"/>
+                                <div t-attf-style="display:inline-block;height:16px;background:#726732;width:#{rdata['in_progress_pct']}%;"/>
+                                <div t-attf-style="display:inline-block;height:16px;background:#cbd5e1;width:#{rdata['not_started_pct']}%;"/>
+                            </div>
+                            <div style="font-size:10px;margin-top:4px;color:#475569;">
+                                <span style="color:#425727;">■ Completed (<t t-out="rdata['completed_pct']"/>%)</span> &#160;
+                                <span style="color:#726732;">■ In Progress (<t t-out="rdata['in_progress_pct']"/>%)</span> &#160;
+                                <span style="color:#64748b;">■ Not Started (<t t-out="rdata['not_started_pct']"/>%)</span>
+                            </div>
+                        </div>
+
+                        <!-- Key Insights -->
+                        <h4 style="color:#541718;border-bottom:1px solid #e2e8f0;padding-bottom:4px;">2. Key Insights &amp; Executive Summary</h4>
+                        <ul t-if="rdata['insights']" style="margin-bottom:12px;">
+                            <t t-foreach="rdata['insights']" t-as="ins">
+                                <li style="margin-bottom:3px;" t-out="ins"/>
+                            </t>
+                        </ul>
+                        <div t-if="o.bunna_executive_summary" style="margin-bottom:14px;" t-out="o.bunna_executive_summary"/>
+
+                        <!-- Sentiment Chart -->
+                        <t t-if="rdata['sentiment']['total'] > 0">
+                            <h4 style="color:#541718;border-bottom:1px solid #e2e8f0;padding-bottom:4px;">3. Text Response Sentiment Visualization</h4>
+                            <table style="width:100%;margin-bottom:14px;border-collapse:collapse;">
+                                <tr>
+                                    <td style="width:20%;padding:4px;">Positive (<t t-out="rdata['sentiment']['positive']"/>)</td>
+                                    <td style="width:65%;padding:4px;">
+                                        <div style="background:#e2e8f0;height:12px;border-radius:3px;">
+                                            <div t-attf-style="background:#425727;height:12px;border-radius:3px;width:#{rdata['sentiment']['pos_pct']}%;"/>
+                                        </div>
+                                    </td>
+                                    <td style="width:15%;padding:4px;text-align:right;"><t t-out="rdata['sentiment']['pos_pct']"/>%</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:4px;">Neutral (<t t-out="rdata['sentiment']['neutral']"/>)</td>
+                                    <td style="padding:4px;">
+                                        <div style="background:#e2e8f0;height:12px;border-radius:3px;">
+                                            <div t-attf-style="background:#726732;height:12px;border-radius:3px;width:#{rdata['sentiment']['neu_pct']}%;"/>
+                                        </div>
+                                    </td>
+                                    <td style="padding:4px;text-align:right;"><t t-out="rdata['sentiment']['neu_pct']"/>%</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:4px;">Negative (<t t-out="rdata['sentiment']['negative']"/>)</td>
+                                    <td style="padding:4px;">
+                                        <div style="background:#e2e8f0;height:12px;border-radius:3px;">
+                                            <div t-attf-style="background:#541718;height:12px;border-radius:3px;width:#{rdata['sentiment']['neg_pct']}%;"/>
+                                        </div>
+                                    </td>
+                                    <td style="padding:4px;text-align:right;"><t t-out="rdata['sentiment']['neg_pct']"/>%</td>
+                                </tr>
+                            </table>
+                        </t>
+
+                        <!-- Department Breakdown -->
+                        <t t-if="rdata['departments']">
+                            <h4 style="color:#541718;border-bottom:1px solid #e2e8f0;padding-bottom:4px;">Department Participation</h4>
+                            <table style="width:100%;border-collapse:collapse;margin-bottom:14px;">
+                                <t t-foreach="rdata['departments']" t-as="dept">
+                                    <tr>
+                                        <td style="width:30%;padding:4px;" t-out="dept['name']"/>
+                                        <td style="width:50%;padding:4px;">
+                                            <div style="background:#e2e8f0;height:10px;border-radius:3px;">
+                                                <div t-attf-style="background:#425727;height:10px;border-radius:3px;width:#{dept['rate']}%;"/>
+                                            </div>
+                                        </td>
+                                        <td style="width:20%;padding:4px;text-align:right;">
+                                            <t t-out="dept['completed']"/> / <t t-out="dept['total']"/> (<t t-out="dept['rate']"/>%)
+                                        </td>
+                                    </tr>
+                                </t>
+                            </table>
+                        </t>
+
+                        <!-- Question-by-Question Visualization -->
+                        <t t-if="rdata['questions']">
+                            <h4 style="color:#541718;border-bottom:1px solid #e2e8f0;padding-bottom:4px;">Question-by-Question Breakdown</h4>
+                            <t t-foreach="rdata['questions']" t-as="q">
+                                <div style="margin-bottom:12px;padding:8px;border:1px solid #e2e8f0;border-radius:4px;">
+                                    <div style="font-weight:bold;margin-bottom:4px;">
+                                        <t t-out="q['title']"/>
+                                        <span style="font-weight:normal;color:#64748b;"> (<t t-out="q['response_count']"/> responses)</span>
+                                    </div>
+                                    <t t-if="q['options']">
+                                        <table style="width:100%;border-collapse:collapse;">
+                                            <t t-foreach="q['options']" t-as="opt">
+                                                <tr>
+                                                    <td style="width:35%;padding:2px 4px;" t-out="opt['label']"/>
+                                                    <td style="width:45%;padding:2px 4px;">
+                                                        <div style="background:#e2e8f0;height:10px;border-radius:3px;">
+                                                            <div t-attf-style="background:#541718;height:10px;border-radius:3px;width:#{opt['pct']}%;"/>
+                                                        </div>
+                                                    </td>
+                                                    <td style="width:20%;padding:2px 4px;text-align:right;">
+                                                        <t t-out="opt['count']"/> (<t t-out="opt['pct']"/>%)
+                                                    </td>
+                                                </tr>
+                                            </t>
+                                        </table>
+                                    </t>
+                                </div>
+                            </t>
+                        </t>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

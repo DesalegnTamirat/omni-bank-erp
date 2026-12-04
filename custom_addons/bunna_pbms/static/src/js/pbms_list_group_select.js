@@ -7,9 +7,10 @@
  *
  * Behaviour:
  *  • Click table header checkbox → Selects / deselects ALL records across ALL groups (domain-wide)
- *  • Click group header checkbox → Selects / deselects ALL child records in that group
- *  • When all selected           → All checkboxes show checked (✓)
- *  • When partially selected     → Group checkboxes show indeterminate (–)
+ *  • Click group header checkbox → Selects / deselects ALL child records in that group (and subgroups)
+ *  • When all selected           → Group checkbox shows checked (✓)
+ *  • When partially selected     → Group checkbox shows indeterminate (–)
+ *  • When none selected          → Group checkbox shows unchecked ( )
  */
 
 import { patch } from "@web/core/utils/patch";
@@ -54,7 +55,7 @@ patch(ListRenderer.prototype, {
     setup() {
         super.setup(...arguments);
 
-        // After every render, update checked & indeterminate states on group checkboxes
+        // After every render, sync checked & indeterminate states on all group checkboxes
         useEffect(() => {
             this._syncGroupCheckboxes();
         });
@@ -111,25 +112,46 @@ patch(ListRenderer.prototype, {
             if (list.selectDomain) {
                 await list.selectDomain(false);
             }
-            for (const rec of allLoaded) {
-                if (rec.selected) {
-                    rec.toggleSelection(false);
+            if (list.model?.mutex) {
+                await list.model.mutex.exec(() => {
+                    for (const rec of allLoaded) {
+                        if (rec.selected) {
+                            rec._toggleSelection(false);
+                        }
+                    }
+                });
+            } else {
+                for (const rec of allLoaded) {
+                    if (rec.selected) {
+                        rec.toggleSelection(false);
+                    }
                 }
             }
-            if (list.selection && list.selection.length) {
-                for (const rec of [...list.selection]) {
-                    rec.toggleSelection(false);
-                }
+            if (list.model?.notify) {
+                list.model.notify();
             }
         } else {
             // Select all records across all groups and domain
             if (list.selectDomain) {
                 await list.selectDomain(true);
             }
-            for (const rec of allLoaded) {
-                if (!rec.selected) {
-                    rec.toggleSelection(true);
+            if (list.model?.mutex) {
+                await list.model.mutex.exec(() => {
+                    for (const rec of allLoaded) {
+                        if (!rec.selected) {
+                            rec._toggleSelection(true);
+                        }
+                    }
+                });
+            } else {
+                for (const rec of allLoaded) {
+                    if (!rec.selected) {
+                        rec.toggleSelection(true);
+                    }
                 }
+            }
+            if (list.model?.notify) {
+                list.model.notify();
             }
         }
         this._syncGroupCheckboxes();
@@ -149,7 +171,7 @@ patch(ListRenderer.prototype, {
         }
         const isDomainSelected = Boolean(this.props.list?.isDomainSelected);
         const checkboxes = this.rootRef.el.querySelectorAll(
-            "tr.o_group_header .o_pbms_group_checkbox"
+            "tr.o_group_header input.o_pbms_group_selector"
         );
         checkboxes.forEach((cb) => {
             const tr = cb.closest("tr.o_group_header");
@@ -193,7 +215,9 @@ patch(ListRenderer.prototype, {
      * @param {Group}      group
      */
     async onGroupCheckboxChange(ev, group) {
-        ev.stopPropagation();
+        if (ev) {
+            ev.stopPropagation();
+        }
         if (!this.canSelectRecord) {
             return;
         }
@@ -201,17 +225,49 @@ patch(ListRenderer.prototype, {
         if (this.props.list?.isDomainSelected && this.props.list.selectDomain) {
             await this.props.list.selectDomain(false);
         }
-        const records = getAllRecordsInGroup(group);
+
+        // If group or subgroups are folded, expand and load their records
+        const ensureGroupLoaded = async (g) => {
+            if (g.isFolded && typeof g.toggle === "function") {
+                await g.toggle();
+            }
+            if (g.list?.groups?.length) {
+                for (const sub of g.list.groups) {
+                    await ensureGroupLoaded(sub);
+                }
+            }
+        };
+
+        let records = getAllRecordsInGroup(group);
+        if (!records.length && group.isFolded) {
+            await ensureGroupLoaded(group);
+            records = getAllRecordsInGroup(group);
+        }
         if (!records.length) {
             return;
         }
+
         // If all are selected → deselect all; otherwise → select all
         const allSelected = records.every((rec) => rec.selected);
         const targetState = !allSelected;
-        for (const record of records) {
-            if (record.selected !== targetState) {
-                record.toggleSelection(targetState);
+
+        if (this.props.list?.model?.mutex) {
+            await this.props.list.model.mutex.exec(() => {
+                for (const record of records) {
+                    if (record.selected !== targetState) {
+                        record._toggleSelection(targetState);
+                    }
+                }
+            });
+        } else {
+            for (const record of records) {
+                if (record.selected !== targetState) {
+                    record.toggleSelection(targetState);
+                }
             }
+        }
+        if (this.props.list?.model?.notify) {
+            this.props.list.model.notify();
         }
         this._syncGroupCheckboxes();
     },
@@ -233,8 +289,6 @@ patch(ListRenderer.prototype, {
 
     /**
      * True when some (but not all) records in the group (and all nested subgroups) are selected.
-     * Used in the template for the initial `data-indeterminate` attribute
-     * (actual `indeterminate` JS property is set in _syncGroupCheckboxes).
      */
     isGroupPartiallySelected(group) {
         if (this.props.list?.isDomainSelected) {

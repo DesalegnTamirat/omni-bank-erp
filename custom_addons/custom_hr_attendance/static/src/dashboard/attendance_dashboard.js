@@ -11,7 +11,7 @@ const BUNNA_COLORS = {
     present: "#425727",       // Forest Green (On-Time Normal)
     preapproved: "#0284c7",   // Sky Blue (Pre-Approved Exceptions)
     late: "#c17540",          // Terracotta Gold (Unexcused Late)
-    leave: "#726732",         // Olive Gold (On Leave)
+    leave: "#7c3aed",         // Violet Purple (On Leave)
     absent: "#541718",        // Crimson Maroon (Absent)
     navy: "#1d2b32",          // Deep Navy (Total Staff)
     darkForest: "#1e2917",    // Dark Forest
@@ -88,6 +88,7 @@ export class AttendanceDashboard extends Component {
                 title: "",
                 metricType: "",
                 records: [],
+                uniqueCount: 0,
             },
         });
 
@@ -221,6 +222,7 @@ export class AttendanceDashboard extends Component {
         this.state.drilldown.title = title || metricType.toUpperCase();
         this.state.drilldown.metricType = metricType;
         this.state.drilldown.records = [];
+        this.state.drilldown.uniqueCount = 0;
 
         try {
             const officeVal = this.state.selectedOffice || this.state.selectedDeptOrDist || false;
@@ -234,13 +236,16 @@ export class AttendanceDashboard extends Component {
             ]);
             if (res && res.records) {
                 this.state.drilldown.records = res.records;
+                this.state.drilldown.uniqueCount = res.unique_count || res.records.length;
                 if (res.title) {
                     this.state.drilldown.title = res.title;
                 }
             } else if (Array.isArray(res)) {
                 this.state.drilldown.records = res;
+                this.state.drilldown.uniqueCount = res.length;
             } else {
                 this.state.drilldown.records = [];
+                this.state.drilldown.uniqueCount = 0;
             }
         } catch (err) {
             console.error("Failed to load drilldown data:", err);
@@ -466,8 +471,9 @@ export class AttendanceDashboard extends Component {
                     {
                         label: _t("Present Workforce"),
                         data: items.map((w) => w.count),
-                        backgroundColor: BUNNA_COLORS.absent,
+                        backgroundColor: BUNNA_COLORS.present,
                         borderRadius: 6,
+                        maxBarThickness: 48,
                     },
                 ],
             },

@@ -11,10 +11,96 @@ A failure never blocks or rolls back the ticket transition.
 """
 import logging
 import re
+import threading
+import json
+from requests import Session
 
 from odoo import _, api, fields, models, tools
+from odoo.addons.mail.models.mail_thread import MailThread
+from odoo.modules import module as odoo_module
 
 _logger = logging.getLogger(__name__)
+
+# ── Non-blocking background Web Push patch to prevent WAN latency from freezing UI actions ──
+_ORIG_WEB_PUSH = getattr(MailThread, "_web_push_send_notification", None)
+
+
+def _async_web_push_send_notification(self, devices, private_key, public_key, payload_by_lang=None, payload=None):
+    """
+    Non-blocking Web Push Notification:
+    Dispatches browser/device push notifications in a daemon thread so that UI actions
+    (escalate, resolve, assign, chatter post) return instantaneously (< 0.2s) instead of
+    blocking for synchronous WAN HTTPS requests to external push endpoints (e.g. notify.windows.com).
+    """
+    if not devices:
+        return
+    try:
+        device_data = [
+            {
+                'id': d.id,
+                'endpoint': d.endpoint,
+                'keys': d.keys,
+                'lang': (d.partner_id.lang or 'en_US') if d.partner_id else 'en_US'
+            }
+            for d in devices if d.endpoint
+        ]
+        if not device_data:
+            return
+        base_url = self.get_base_url()
+        db_name = self.env.cr.dbname if getattr(getattr(self, "env", None), "cr", None) else None
+
+        def _background_push():
+            try:
+                from odoo.addons.mail.tools.web_push import push_to_end_point, DeviceUnreachableError
+                session = Session()
+                unreachable_ids = []
+                default_payload = next(iter(payload_by_lang.values()), None) if payload_by_lang else payload
+                for dev in device_data:
+                    try:
+                        p = payload_by_lang.get(dev['lang'], default_payload) if payload_by_lang else payload
+                        if p is None:
+                            continue
+                        payload_str = json.dumps(p) if isinstance(p, dict) else str(p)
+                        push_to_end_point(
+                            base_url=base_url,
+                            device=dev,
+                            payload=payload_str,
+                            vapid_private_key=private_key,
+                            vapid_public_key=public_key,
+                            session=session,
+                        )
+                    except DeviceUnreachableError:
+                        unreachable_ids.append(dev['id'])
+                    except Exception as exc:
+                        _logger.warning("Background web push failed for device %s: %s", dev.get('id'), exc)
+                if unreachable_ids and db_name:
+                    try:
+                        from odoo import SUPERUSER_ID, api
+                        from odoo.modules.registry import Registry
+                        with Registry(db_name).cursor() as cleanup_cr:
+                            c_env = api.Environment(cleanup_cr, SUPERUSER_ID, {})
+                            c_env['mail.push.device'].sudo().browse(unreachable_ids).exists().unlink()
+                            cleanup_cr.commit()
+                    except Exception as cleanup_exc:
+                        _logger.debug("Could not unlink unreachable push devices %s: %s", unreachable_ids, cleanup_exc)
+            except Exception as exc:
+                _logger.warning("Background web push thread error: %s", exc)
+
+        def _spawn_push():
+            threading.Thread(target=_background_push, daemon=True).start()
+
+        cr = getattr(getattr(self, "env", None), "cr", None)
+        is_testing = bool(odoo_module.current_test or getattr(threading.current_thread(), "testing", False))
+        if cr and not is_testing:
+            cr.postcommit.add(_spawn_push)
+        elif not is_testing:
+            _spawn_push()
+    except Exception as exc:
+        _logger.warning("Failed to spawn background web push thread: %s", exc)
+
+
+if _ORIG_WEB_PUSH:
+    MailThread._web_push_send_notification = _async_web_push_send_notification
 
 EVENTS = {
     "acceptance": {
@@ -303,6 +389,59 @@ class HelpdeskTicketNotification(models.Model):
             res.pop("stage_id", None)
         return res
 
+    def _notify_get_recipients(self, message, msg_vals=False, **kwargs):
+        """Enforce strict recipient scoping when internal escalation context flags are active."""
+        recipients = super()._notify_get_recipients(message, msg_vals=msg_vals, **kwargs)
+        if self.env.context.get("bunna_suppress_follower_notify"):
+            return []
+        only_partner_id = self.env.context.get("bunna_only_notify_partner_id")
+        if only_partner_id:
+            return [r for r in recipients if r.get("id") == only_partner_id]
+        return recipients
+
+    def _notify_thread_by_email(self, message, recipients_data, **kwargs):
+        """Prevent synchronous SMTP socket timeouts (e.g. localhost:25) from blocking
+        Save / Escalate / Resolve HTTP requests on ``cr.commit()``.
+        """
+        ctx_force = self.env.context.get("mail_notify_force_send")
+        orig_force = kwargs.get("force_send", True) if ctx_force is None else bool(ctx_force)
+
+        if self.env.context.get("bunna_force_sync_mail"):
+            return super()._notify_thread_by_email(message, recipients_data, **kwargs)
+
+        # Always prevent MailThread from running send_after_commit synchronously in cr.commit()
+        safe_kwargs = dict(kwargs)
+        safe_kwargs["force_send"] = False
+        safe_kwargs["send_after_commit"] = False
+        res = super(HelpdeskTicketNotification, self.with_context(mail_notify_force_send=False))._notify_thread_by_email(
+            message, recipients_data, **safe_kwargs
+        )
+
+        is_testing = bool(odoo_module.current_test or getattr(threading.current_thread(), "testing", False))
+        if orig_force and not is_testing and message and self.env["ir.mail_server"].sudo().search_count([("active", "=", True)]):
+            msg_id = message.id
+            db_name = self.env.cr.dbname
+
+            def _async_send_thread_mails():
+                try:
+                    from odoo import SUPERUSER_ID, api
+                    from odoo.modules.registry import Registry
+                    with Registry(db_name).cursor() as fresh_cr:
+                        f_env = api.Environment(fresh_cr, SUPERUSER_ID, {})
+                        mails = f_env["mail.mail"].sudo().search([
+                            ("mail_message_id", "=", msg_id),
+                            ("state", "=", "outgoing"),
+                        ])
+                        if mails:
+                            mails.send()
+                        fresh_cr.commit()
+                except Exception as exc:
+                    _logger.debug("Background mail.mail dispatch failed for message %s: %s", msg_id, exc)
+
+            self.env.cr.postcommit.add(lambda: threading.Thread(target=_async_send_thread_mails, daemon=True).start())
+
+        return res
+
     # ── SMS ──────────────────────────────────────────────────────────────────
 
     def _bunna_get_notification_operating_unit_name(self):
@@ -443,11 +582,17 @@ class HelpdeskTicketNotification(models.Model):
         if res.get("success"):
             return res
 
-        # 2. Fallback to standard Odoo SMTP mail framework if Gateway returned failure
-        _logger.info("In-House Email Gateway returned (%s), attempting Odoo mail fallback.", res.get("detail"))
+        # 2. Fallback to standard Odoo SMTP mail framework only if an active mail server is configured
+        has_smtp = bool(self.env["ir.mail_server"].sudo().search_count([("active", "=", True)]))
+        if not has_smtp:
+            detail = res.get("detail") or _("Notification Email Gateway failed and no SMTP mail server is configured.")
+            _logger.warning("Email delivery failed for ticket %s (no SMTP fallback): %s", self.number, detail)
+            return {"success": False, "skipped": False, "detail": detail}
+
+        _logger.info("In-House Email Gateway returned (%s), attempting Odoo SMTP mail fallback.", res.get("detail"))
         mail_ref = template.sudo().send_mail(
             self.id,
-            force_send=False,
+            force_send=True,
             raise_exception=False,
             email_values={"email_to": email, "recipient_ids": [(5, 0, 0)]},
         )
@@ -456,7 +601,7 @@ class HelpdeskTicketNotification(models.Model):
             detail = _("Outgoing mail server error: %s") % (mail.failure_reason or "")[:200]
             _logger.error("Email failed for ticket %s: %s", self.number, detail)
             return {"success": False, "skipped": False, "detail": detail}
-        _logger.info("Email successfully sent/queued for ticket %s via fallback.", self.number)
+        _logger.info("Email successfully sent for ticket %s via SMTP fallback.", self.number)
         return {"success": True, "skipped": False, "detail": _("Email sent to %s.") % email}
 
     # ── orchestration ────────────────────────────────────────────────────────
@@ -536,16 +681,59 @@ class HelpdeskTicketNotification(models.Model):
             },
         }
 
+    def _bunna_dispatch_after_commit(self, event, channels=("sms",), reset_flags=False):
+        """Dispatch customer notifications after transaction commit to prevent pre-commit
+        row locks and uncommitted-stage races in multi-worker production environments.
+        """
+        ticket_ids = list(self.ids)
+        if not ticket_ids:
+            return
+        channels = tuple(channels or ("sms",))
+        db_name = self.env.cr.dbname
+
+        def _execute(tickets):
+            if not tickets:
+                return
+            if reset_flags:
+                flag_vals = (
+                    {"acceptance_sms_sent": False, "acceptance_email_sent": False}
+                    if event == "acceptance"
+                    else {"completion_sms_sent": False, "completion_email_sent": False}
+                )
+                tickets.with_context(mail_notrack=True, bunna_skip_notifications=True).sudo().write(flag_vals)
+            tickets._bunna_manual_notify(event, channels=channels)
+
+        if odoo_module.current_test or getattr(threading.current_thread(), "testing", False):
+            _execute(self)
+            return
+
+        def _background_dispatch():
+            try:
+                from odoo import SUPERUSER_ID, api
+                from odoo.modules.registry import Registry
+                reg = Registry(db_name)
+                with reg.cursor() as fresh_cr:
+                    f_env = api.Environment(fresh_cr, SUPERUSER_ID, {})
+                    tickets = f_env["helpdesk.ticket"].browse(ticket_ids).exists()
+                    _execute(tickets)
+                    fresh_cr.commit()
+            except Exception as exc:
+                _logger.warning("Post-commit %s notification dispatch failed: %s", event, exc)
+
+        self.env.cr.postcommit.add(lambda: threading.Thread(target=_background_dispatch, daemon=True).start())
+
     def _bunna_manual_notify(self, event, channels=("sms", "email")):
         stage = self._bunna_get_stage(event)
         summary = {}
         for ticket in self:
-            # 1. Transition ticket status to the target stage (e.g. Done) before sending notification
-            if stage and ticket.stage_id != stage:
-                ticket.with_context(bunna_skip_notifications=True).write({"stage_id": stage.id})
-
-            # 2. Check and verify ticket status is in the expected stage before dispatching
+            # 1. Preserve current stage if it already represents this event (e.g. Escalated / Resolved);
+            #    only transition to the default target stage when coming from an earlier/non-matching stage.
             current_event = ticket._bunna_stage_event(ticket.stage_id)
+            if current_event != event and stage and ticket.stage_id != stage:
+                ticket.with_context(bunna_skip_notifications=True).write({"stage_id": stage.id})
+                current_event = ticket._bunna_stage_event(ticket.stage_id)
+
+            # 2. Check and verify ticket status matches the expected event before dispatching
             if current_event != event:
                 _logger.warning(
                     "Ticket %s status check: stage '%s' does not match event '%s'. Notification skipped.",

@@ -115,12 +115,9 @@ class BunnaEmployeeHome(Home):
                                 response.headers['Cache-Control'] = 'no-cache'
                                 response.headers['X-Frame-Options'] = 'SAMEORIGIN'
                                 return response
-                except Exception as e:
-                    _logger.warning("Custom login session check encountered an error: %s", e)
-                    try:
-                        request.env.cr.rollback()
-                    except Exception:
-                        pass
+                except Exception:
+                    _logger.warning("Custom login session check encountered an error.")
+                    pass
 
         response = super().web_login(redirect=redirect, **kw)
 

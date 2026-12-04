@@ -1,32 +1,87 @@
 # -*- coding: utf-8 -*-
-from odoo import models, api
+from datetime import timedelta
+from dateutil.relativedelta import relativedelta
+from odoo import models, api, fields
+
 
 class HrResignationDashboard(models.AbstractModel):
     _name = 'hr.resignation.dashboard'
     _description = 'HR Resignation Dashboard'
 
     @api.model
-    def get_dashboard_data(self):
+    def _resolve_period_dates(self, period='all', date_from=None, date_to=None):
+        """Resolve (start_date, end_date, label) for the selected dashboard period."""
+        today = fields.Date.context_today(self)
+        period = (period or 'all').strip().lower()
+
+        if period == 'today':
+            return today, today, today.strftime('%b %d, %Y')
+        if period == 'this_week':
+            start = today - timedelta(days=today.weekday())
+            end = start + timedelta(days=6)
+            return start, end, f"{start.strftime('%b %d')} – {end.strftime('%b %d, %Y')}"
+        if period == 'this_month':
+            start = today.replace(day=1)
+            end = start + relativedelta(months=1, days=-1)
+            return start, end, start.strftime('%B %Y')
+        if period == 'custom':
+            d_from = fields.Date.from_string(date_from) if date_from else None
+            d_to = fields.Date.from_string(date_to) if date_to else None
+            if d_from and d_to and d_from > d_to:
+                d_from, d_to = d_to, d_from
+            if d_from and d_to:
+                lbl = f"{d_from.strftime('%b %d, %Y')} – {d_to.strftime('%b %d, %Y')}"
+            elif d_from:
+                lbl = f"From {d_from.strftime('%b %d, %Y')}"
+            elif d_to:
+                lbl = f"Until {d_to.strftime('%b %d, %Y')}"
+            else:
+                lbl = "Custom Date Range"
+            return d_from, d_to, lbl
+        return None, None, "All Time"
+
+    @api.model
+    def get_dashboard_data(self, period='all', date_from=None, date_to=None, sep_type_id=False):
         Resignation = self.env['hr.resignation']
         Settlement = self.env['hr.resignation.settlement']
+        Clearance = self.env['hr.resignation.clearance']
+
+        d_from, d_to, period_label = self._resolve_period_dates(period=period, date_from=date_from, date_to=date_to)
+
+        res_date_domain = []
+        rel_date_domain = []
+        if d_from:
+            res_date_domain.append(('application_date', '>=', d_from))
+            rel_date_domain.append(('resignation_id.application_date', '>=', d_from))
+        if d_to:
+            res_date_domain.append(('application_date', '<=', d_to))
+            rel_date_domain.append(('resignation_id.application_date', '<=', d_to))
+
+        if sep_type_id and str(sep_type_id).lower() != 'all':
+            try:
+                sep_id = int(sep_type_id)
+                res_date_domain.append(('resignation_type_id', '=', sep_id))
+                rel_date_domain.append(('resignation_id.resignation_type_id', '=', sep_id))
+            except (TypeError, ValueError):
+                pass
 
         # Metrics
-        total_requests = Resignation.search_count([])
-        draft_requests = Resignation.search_count([('state', 'in', ['draft', 'submitted'])])
-        manager_reviewed = Resignation.search_count([('state', '=', 'submitted')]) # 'submitted' is waiting for HR, meaning manager already saw it if they needed to
-        approved_count = Resignation.search_count([('state', 'in', ['approved', 'release_date_set', 'handover_completed'])])
-        clearance_in_progress = Resignation.search_count([('state', '=', 'clearance_in_progress')])
-        cleared_awaiting_settlement = Resignation.search_count([('state', '=', 'cleared')])
-        completed_requests = Resignation.search_count([('state', '=', 'completed')])
+        total_requests = Resignation.search_count(res_date_domain)
+        draft_requests = Resignation.search_count(res_date_domain + [('state', 'in', ['draft', 'submitted'])])
+        manager_reviewed = Resignation.search_count(res_date_domain + [('state', '=', 'submitted')])
+        approved_count = Resignation.search_count(res_date_domain + [('state', 'in', ['approved', 'release_date_set', 'handover_completed'])])
+        clearance_in_progress = Resignation.search_count(res_date_domain + [('state', '=', 'clearance_in_progress')])
+        cleared_awaiting_settlement = Resignation.search_count(res_date_domain + [('state', '=', 'cleared'), ('settlement_id', '=', False)])
+        payment_completed = Resignation.search_count(res_date_domain + [('state', '=', 'settled')])
+        completed_requests = Resignation.search_count(res_date_domain + [('state', '=', 'completed')])
 
-        # Settlement metrics (settlement records)
-        settlement_in_progress = Settlement.search_count([('state', 'in', ['draft', 'waiting_audit'])])
-        waiting_payment = Settlement.search_count([('state', '=', 'waiting_payment')])
+        # Settlement metrics (settlement records filtered by linked resignation application_date)
+        settlement_in_progress = Settlement.search_count(rel_date_domain + [('state', 'in', ['draft', 'waiting_audit'])])
+        waiting_payment = Settlement.search_count(rel_date_domain + [('state', '=', 'waiting_payment')])
 
-        Clearance = self.env['hr.resignation.clearance']
-        pending_clearances = Clearance.search([('state', '=', 'pending')])
+        pending_clearances = Clearance.search(rel_date_domain + [('state', '=', 'pending')])
         pending_clearances._compute_is_overdue() # Force SLA check update in DB
-        overdue_clearances = Clearance.search_count([('is_overdue', '=', True), ('state', '=', 'pending')])
+        overdue_clearances = Clearance.search_count(rel_date_domain + [('is_overdue', '=', True), ('state', '=', 'pending')])
 
         # Charts Data
 
@@ -35,7 +90,7 @@ class HrResignationDashboard(models.AbstractModel):
         pie_labels = []
         all_types = self.env['hr.separation.type'].search([])
         types_group = Resignation._read_group(
-            domain=[],
+            domain=res_date_domain,
             groupby=['resignation_type_id'],
             aggregates=['__count'],
         )
@@ -49,7 +104,7 @@ class HrResignationDashboard(models.AbstractModel):
         bar_data = []
         bar_labels = []
         depts_group = Resignation._read_group(
-            domain=[],
+            domain=res_date_domain,
             groupby=['department_id'],
             aggregates=['__count'],
             order='__count desc',
@@ -64,7 +119,7 @@ class HrResignationDashboard(models.AbstractModel):
         clearance_bar_labels = []
         clearance_bottlenecks = []
         work_unit_group = Clearance._read_group(
-            domain=[('state', '=', 'pending')],
+            domain=rel_date_domain + [('state', '=', 'pending')],
             groupby=['work_unit_id'],
             aggregates=['__count'],
             order='__count desc',
@@ -82,7 +137,7 @@ class HrResignationDashboard(models.AbstractModel):
 
         # 4. Recent Resignations for Dashboard Table
         recent_resignations = []
-        for r in Resignation.search([], order='id desc', limit=10):
+        for r in Resignation.search(res_date_domain, order='id desc', limit=10):
             # SLA status
             clearance_pending = r.clearance_line_ids.filtered(lambda c: c.state == 'pending')
             if any(c.is_overdue for c in clearance_pending):
@@ -95,11 +150,12 @@ class HrResignationDashboard(models.AbstractModel):
                 sla_status = 'normal'
 
             state_labels = dict(r._fields['state'].selection)
+            emp_sudo = r.employee_id.sudo()
             recent_resignations.append({
                 'id': r.id,
                 'name': r.name or f'RES/{r.id}',
-                'employee_name': r.employee_id.name or 'Unknown',
-                'job_title': r.job_id.name or (r.employee_id.job_id.name if r.employee_id.job_id else ''),
+                'employee_name': r.employee_sudo_name or 'Unknown',
+                'job_title': r.job_id.name or (emp_sudo.job_id.name if emp_sudo.job_id else ''),
                 'department': r.department_id.name or 'No Department',
                 'resignation_type': r.resignation_type_id.name or 'Resignation',
                 'expected_date': str(r.release_date or r.expected_last_day) if r.release_date or r.expected_last_day else '',
@@ -109,6 +165,13 @@ class HrResignationDashboard(models.AbstractModel):
             })
 
         return {
+            'period': {
+                'key': period,
+                'date_from': str(d_from) if d_from else '',
+                'date_to': str(d_to) if d_to else '',
+                'label': period_label,
+            },
+            'separation_types': [{'id': st.id, 'name': st.name} for st in all_types],
             'stats': {
                 'total_requests': total_requests,
                 'draft_requests': draft_requests,
@@ -117,6 +180,7 @@ class HrResignationDashboard(models.AbstractModel):
                 'clearance_in_progress': clearance_in_progress,
                 'cleared_awaiting_settlement': cleared_awaiting_settlement,
                 'settlement_in_progress': settlement_in_progress,
+                'payment_completed': payment_completed,
                 'completed_requests': completed_requests,
                 'waiting_payment': waiting_payment,
                 'overdue_clearances': overdue_clearances,

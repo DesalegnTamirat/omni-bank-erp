@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="mail_template_survey_assignment" model="mail.template">
+        <field name="name">Survey: Assignment</field>
+        <field name="model_id" ref="survey.model_survey_user_input"/>
+        <field name="subject">Bunna Survey Assigned: {{ object.survey_id.title }}</field>
+        <field name="email_from">{{ (object.survey_id.user_id.email_formatted or user.email_formatted) }}</field>
+        <field name="email_to">{{ object.email if not object.partner_id else '' }}</field>
+        <field name="partner_to">{{ object.partner_id.id or '' }}</field>
+        <field name="auto_delete" eval="True"/>
+        <field name="body_html" type="html">
+            <div style="margin:0;padding:16px;background:#f7f9f6;font-family:'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;color:#1D2B32;">
+                <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0;">
+                    <div style="background:#541718;color:#ffffff;padding:16px 24px;border-bottom:3px solid #C17540;">
+                        <strong style="font-size:16px;">Bunna Bank Survey Portal</strong>
+                    </div>
+                    <div style="padding:24px;">
+                        <p>Hello <t t-out="object.partner_id.name or ''"/>,</p>
+                        <p>A new survey has been assigned to you:</p>
+                        <p style="font-size:16px;color:#541718;"><strong><t t-out="object.survey_id.title or ''"/></strong></p>
+                        <p t-if="object.bunna_deadline" style="color:#726732;"><strong>Deadline:</strong> <t t-out="object.bunna_deadline"/></p>
+                        <p style="margin-top:20px;">
+                            <a t-attf-href="{{ object.survey_id.get_base_url() }}{{ object.get_start_url() }}"
+                               style="display:inline-block;padding:10px 20px;background:#541718;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">
+                                Open Survey
+                            </a>
+                        </p>
+                    </div>
+                    <div style="background:#f4f7f2;padding:12px 24px;font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;">
+                        Bunna Bank S.C. &amp;middot; Employee Survey &amp; Engagement
+                    </div>
+                </div>
+            </div>
+        </field>
+    </record>
+    <record id="mail_template_survey_reminder" model="mail.template">
+        <field name="name">Survey: Reminder</field>
+        <field name="model_id" ref="survey.model_survey_user_input"/>
+        <field name="subject">Bunna Survey Reminder: {{ object.survey_id.title }}</field>
+        <field name="email_from">{{ (object.survey_id.user_id.email_formatted or user.email_formatted) }}</field>
+        <field name="email_to">{{ object.email if not object.partner_id else '' }}</field>
+        <field name="partner_to">{{ object.partner_id.id or '' }}</field>
+        <field name="auto_delete" eval="True"/>
+        <field name="body_html" type="html">
+            <div style="margin:0;padding:16px;background:#f7f9f6;font-family:'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;color:#1D2B32;">
+                <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0;">
+                    <div style="background:#541718;color:#ffffff;padding:16px 24px;border-bottom:3px solid #C17540;">
+                        <strong style="font-size:16px;">Bunna Bank Survey Reminder</strong>
+                    </div>
+                    <div style="padding:24px;">
+                        <p>Hello <t t-out="object.partner_id.name or ''"/>,</p>
+                        <p>This is a friendly reminder that the following survey is due soon:</p>
+                        <p style="font-size:16px;color:#541718;"><strong><t t-out="object.survey_id.title or ''"/></strong></p>
+                        <p t-if="object.bunna_deadline" style="color:#C17540;"><strong>Deadline:</strong> <t t-out="object.bunna_deadline"/></p>
+                        <p style="margin-top:20px;">
+                            <a t-attf-href="{{ object.survey_id.get_base_url() }}{{ object.get_start_url() }}"
+                               style="display:inline-block;padding:10px 20px;background:#C17540;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">
+                                Complete Survey
+                            </a>
+                        </p>
+                    </div>
+                    <div style="background:#f4f7f2;padding:12px 24px;font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;">
+                        Bunna Bank S.C. &amp;middot; Employee Survey &amp; Engagement
+                    </div>
+                </div>
+            </div>
+        </field>
+    </record>
+    <record id="mail_template_survey_overdue" model="mail.template">
+        <field name="name">Survey: Overdue</field>
+        <field name="model_id" ref="survey.model_survey_user_input"/>
+        <field name="subject">Bunna Survey Overdue: {{ object.survey_id.title }}</field>
+        <field name="email_from">{{ (object.survey_id.user_id.email_formatted or user.email_formatted) }}</field>
+        <field name="email_to">{{ object.email if not object.partner_id else '' }}</field>
+        <field name="partner_to">{{ object.partner_id.id or '' }}</field>
+        <field name="auto_delete" eval="True"/>
+        <field name="body_html" type="html">
+            <div style="margin:0;padding:16px;background:#f7f9f6;font-family:'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;color:#1D2B32;">
+                <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0;">
+                    <div style="background:#541718;color:#ffffff;padding:16px 24px;border-bottom:3px solid #C17540;">
+                        <strong style="font-size:16px;">Bunna Bank Survey — Action Required</strong>
+                    </div>
+                    <div style="padding:24px;">
+                        <p>Hello <t t-out="object.partner_id.name or ''"/>,</p>
+                        <p>The following survey is now overdue. Please complete it as soon as possible:</p>
+                        <p style="font-size:16px;color:#541718;"><strong><t t-out="object.survey_id.title or ''"/></strong></p>
+                        <p t-if="object.bunna_deadline" style="color:#541718;"><strong>Deadline:</strong> <t t-out="object.bunna_deadline"/></p>
+                        <p style="margin-top:20px;">
+                            <a t-attf-href="{{ object.survey_id.get_base_url() }}{{ object.get_start_url() }}"
+                               style="display:inline-block;padding:10px 20px;background:#541718;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">
+                                Answer Now
+                            </a>
+                        </p>
+                    </div>
+                    <div style="background:#f4f7f2;padding:12px 24px;font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;">
+                        Bunna Bank S.C. &amp;middot; Employee Survey &amp; Engagement
+                    </div>
+                </div>
+            </div>
+        </field>
+    </record>
+    <record id="mail_template_survey_closure" model="mail.template">
+        <field name="name">Survey: Closure</field>
+        <field name="model_id" ref="survey.model_survey_user_input"/>
+        <field name="subject">Bunna Survey Closed: {{ object.survey_id.title }}</field>
+        <field name="email_from">{{ (object.survey_id.user_id.email_formatted or user.email_formatted) }}</field>
+        <field name="email_to">{{ object.email if not object.partner_id else '' }}</field>
+        <field name="partner_to">{{ object.partner_id.id or '' }}</field>
+        <field name="auto_delete" eval="True"/>
+        <field name="body_html" type="html">
+            <div style="margin:0;padding:16px;background:#f7f9f6;font-family:'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;color:#1D2B32;">
+                <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0;">
+                    <div style="background:#1D2B32;color:#ffffff;padding:16px 24px;border-bottom:3px solid #C17540;">
+                        <strong style="font-size:16px;">Bunna Bank Survey Closed</strong>
+                    </div>
+                    <div style="padding:24px;">
+                        <p>Hello <t t-out="object.partner_id.name or ''"/>,</p>
+                        <p>The following survey has been closed and can no longer be answered:</p>
+                        <p style="font-size:16px;color:#1D2B32;"><strong><t t-out="object.survey_id.title or ''"/></strong></p>
+                        <p t-if="object.bunna_deadline" style="color:#64748b;"><strong>Deadline:</strong> <t t-out="object.bunna_deadline"/></p>
+                    </div>
+                    <div style="background:#f4f7f2;padding:12px 24px;font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;">
+                        Bunna Bank S.C. &amp;middot; Employee Survey &amp; Engagement
+                    </div>
+                </div>
+            </div>
+        </field>
+    </record>
+</odoo>

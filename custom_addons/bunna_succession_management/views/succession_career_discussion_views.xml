@@ -48,7 +48,7 @@
                                 <field name="can_select_all_employees" invisible="1"/>
                                 <field name="employee_id" required="1"
                                        readonly="state == 'confirmed'"
-                                       domain="['|', '&amp;', ('active', '=', True), ('active', '=', can_select_all_employees), '|', ('parent_id.user_id', '=', uid), ('coach_id.user_id', '=', uid)]"/>
+                                       domain="['|', '&amp;', ('active', '=', True), ('active', '=', can_select_all_employees), ('parent_id.user_id', '=', uid)]"/>
                                 <field name="manager_id" required="1" readonly="state == 'confirmed'"/>
                                 <field name="candidate_id" required="1" domain="[('state', 'in', ('approved', 'placed'))]" options="{'no_create': True}" readonly="state == 'confirmed'"/>
                                 <field name="discussion_date" required="1" readonly="state == 'confirmed'"/>

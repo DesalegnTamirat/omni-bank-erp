@@ -539,6 +539,16 @@ class DisciplineInvestigation(models.Model):
                     ) % (rec.name, ceo_name)),
                     partner_ids=[ceo_user.partner_id.id] if (ceo_user and ceo_user.partner_id) else False,
                 )
+                if ceo_user:
+                    try:
+                        rec.case_id._send_executive_routing_official_email(
+                            stage_key='audit_submitted_ceo',
+                            recipient_user=ceo_user,
+                            cc_users=[self.env.user],
+                            extra_details={'extra_remarks': f"Audit Finding: {outcome_label}. Shortage: ETB {rec.financial_loss_amount}"},
+                        )
+                    except Exception as e:
+                        _logger.warning("Failed to dispatch audit conclusion email to CEO: %s", e)
 
             # Direct confidential Discuss chat notification sent exclusively to CEO
             rec._send_investigation_completed_discuss_notification()

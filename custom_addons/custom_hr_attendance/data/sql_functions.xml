@@ -588,88 +588,15 @@ env.cr.execute(sql)
             <field name="model_id" ref="base.model_res_partner"/>
             <field name="state">code</field>
             <field name="code"><![CDATA[
-# High-Performance Job Abandonment Detection PostgreSQL Function
+# High-Performance Job Abandonment Detection PostgreSQL Function - Deprecated
 sql = """
 CREATE OR REPLACE FUNCTION detect_job_abandonment_cases()
 RETURNS void
 LANGUAGE plpgsql
 AS $$
-DECLARE
-    v_offense_id INT;
-    p_check_from DATE := (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date - INTERVAL '4 days';
-    p_today DATE := (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date;
 BEGIN
-    /*
-    =========================================================
-    Function: detect_job_abandonment_cases()
-    Purpose: Detects employees absent for 3+ consecutive working days without approved leave,
-             and automatically creates a discipline case for Job Abandonment.
-    Execution: Triggered via Odoo 19 Scheduled Action daily at 03:00 AM (Addis Ababa time).
-    =========================================================
-    */
-    -- Guard: Only run if automated attendance discipline cases are explicitly enabled in settings
-    IF NOT EXISTS (
-        SELECT 1 FROM ir_config_parameter 
-        WHERE key = 'discipline.enable_attendance_discipline_cases' 
-          AND value IN ('True', 'true', '1')
-    ) THEN
-        RETURN;
-    END IF;
-
-    SELECT id INTO v_offense_id
-    FROM discipline_offense
-    WHERE name ILIKE '%job abandonment%' OR name ILIKE '%unexcused absence%'
-    LIMIT 1;
-
-    IF v_offense_id IS NOT NULL THEN
-        INSERT INTO discipline_case (
-            employee_id,
-            offense_id,
-            description,
-            reference,
-            state,
-            incident_date,
-            create_uid,
-            write_uid,
-            create_date,
-            write_date
-        )
-        SELECT 
-            emp.id AS employee_id,
-            v_offense_id AS offense_id,
-            'Automatically flagged by System Audit: Unexcused absence for 3+ consecutive working days.',
-            'JOB-ABANDON-' || emp.id || '-' || TO_CHAR(p_today, 'YYYYMMDD'),
-            'draft' AS state,
-            p_today AS incident_date,
-            1 AS create_uid,
-            1 AS write_uid,
-            NOW() AS create_date,
-            NOW() AS write_date
-        FROM hr_employee emp
-        WHERE emp.active = TRUE
-          AND NOT EXISTS (
-              SELECT 1 FROM discipline_case dc
-              WHERE dc.employee_id = emp.id
-                AND dc.reference LIKE 'JOB-ABANDON-%'
-                AND dc.state NOT IN ('revoked', 'closed')
-                AND dc.incident_date >= p_check_from
-          )
-          AND (
-              SELECT COUNT(DISTINCT (att.check_in AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Addis_Ababa')::date)
-              FROM hr_attendance att
-              WHERE att.employee_id = emp.id
-                AND (att.check_in AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Addis_Ababa')::date >= p_check_from
-                AND (att.active = TRUE OR att.active IS NULL)
-          ) = 0
-          AND NOT EXISTS (
-              SELECT 1 FROM hr_leave l
-              WHERE l.employee_id = emp.id
-                AND l.state = 'validate'
-                AND l.date_from::date <= p_today
-                AND l.date_to::date >= p_check_from
-          );
-    END IF;
-
+    -- Attendance discipline is managed exclusively by discipline_management
+    RETURN;
 END;
 $$ LANGUAGE plpgsql;
 

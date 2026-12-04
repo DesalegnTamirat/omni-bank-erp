@@ -334,13 +334,11 @@ class OperatingUnit(models.Model):
 
     # ── Button Actions ────────────────────────────────────────────────────
     def action_recompute_establishment(self):
-        """Recomputes baseline, active, total, and vacant counts for all job positions in this unit."""
+        """Recomputes active, total, and vacant counts for all job positions in this unit
+        without overwriting the baseline establishment."""
         self.ensure_one()
         if self.job_position_ids:
-            self.job_position_ids._compute_baseline_count()
-            self.job_position_ids._compute_active_employee_count()
-            self.job_position_ids._compute_total_headcount()
-            self.job_position_ids._compute_vacant_position_count()
+            self.job_position_ids._recompute_all_counts()
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',

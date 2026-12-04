@@ -296,11 +296,6 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
         if step and not step.can_edit_content and not (user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su):
             return False
 
-        if dyn_edit is True:
-            if self.state in ("approved", "rejected"):
-                return False
-            return True
-
         return super()._pbms_can_edit_plan_content()
 
     def _pbms_can_delete_plan(self):
@@ -309,10 +304,6 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
         dyn_del = self._check_dynamic_privilege("delete")
         if dyn_del is False:
             return False
-        if dyn_del is True:
-            if self.state in ("approved", "rejected"):
-                return False
-            return True
         return super()._pbms_can_delete_plan()
 
     def _get_submission_destination_and_state(self):
@@ -324,6 +315,26 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
         is_ho = self._is_head_office_plan() or self.org_unit_type == "head_office" or (self.org_unit_id and getattr(self.org_unit_id, "work_unit_type", False) == "head_office")
         is_dist = self._is_district_plan() or self.org_unit_type == "district_office"
         target_cat = getattr(self, "category", False)
+
+        # 0. Respective Chief Submission Routing (Configured in 1. Planning Categories Configuration)
+        if self.env.user._pbms_is_respective_chief():
+            chief_dest = getattr(cat_def, "chief_submission_destination", False) if cat_def else "default"
+
+            if chief_dest == "ho_reviewer":
+                return "submitted", False
+            elif chief_dest == "people_solutions":
+                return "people_solutions_review", False
+            elif chief_dest in ("respective_chief", "ceo"):
+                return "chief_review", False
+            elif chief_dest == "sppmd_approver":
+                return "ho_reviewed", False
+            elif chief_dest == "final_approved":
+                return "approved", False
+            else:
+                # Default behavior: Workforce to People Solutions, others to HO Functional Reviewer
+                if target_cat == "manpower" or (cat_def and getattr(cat_def, "code", False) == "manpower"):
+                    return "people_solutions_review", False
+                return "submitted", False
 
         # 1. Dynamic category destination configuration (when explicitly configured away from default)
         if cat_def:
@@ -340,6 +351,10 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
             elif is_ho and cat_def.ho_submission_destination and cat_def.ho_submission_destination != "default":
                 dest = cat_def.ho_submission_destination
                 if dest == "respective_chief":
+                    if self.env.user._pbms_is_respective_chief():
+                        if target_cat == "manpower":
+                            return "people_solutions_review", False
+                        return "submitted", False
                     return "chief_review", False
                 elif dest == "ho_reviewer":
                     return "district_endorsed", False
@@ -369,6 +384,10 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
         is_people_ops = self.env.user.has_group("bunna_pbms.group_pbms_people_operations") or (self.org_unit_id and "people" in (self.org_unit_id.name or "").lower() and "operation" in (self.org_unit_id.name or "").lower())
 
         if (is_ho and is_ho_cascade_cat) or is_people_ops:
+            if self.env.user._pbms_is_respective_chief():
+                if target_cat == "manpower":
+                    return "people_solutions_review", False
+                return "submitted", False
             return "chief_review", False
         elif is_dist and target_cat == "manpower":
             return "chief_review", False
@@ -477,44 +496,35 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
 
     def _pbms_can_submit_plan(self):
         self.ensure_one()
+        if self.state not in ("draft", "returned", "info_requested"):
+            return False
         cat_def = self._get_category_def()
 
         req_action = cat_def.submission_required_privilege_id.action_type if (cat_def and cat_def.submission_required_privilege_id) else "submit"
         dyn_submit = self._check_dynamic_privilege(req_action)
         if dyn_submit is False:
             return False
-        if dyn_submit is True:
-            user = self.env.user
-            if self.cycle_id and self.cycle_id.state != "open":
-                return False
-            if self._is_own_operating_unit_plan() or user._pbms_is_sppmd_admin() or self.env.is_admin() or self.env.su:
-                return True
         return super()._pbms_can_submit_plan()
 
     def _pbms_can_district_review_plan(self):
         self.ensure_one()
+        if self.state not in ("submitted", "info_requested"):
+            return False
         cat_def = self._get_category_def()
 
-        if self.state in ("submitted", "info_requested"):
-            req_priv = False
-            if cat_def and cat_def.destination_required_privilege_id:
-                req_priv = cat_def.destination_required_privilege_id
-            if req_priv:
-                check_dest = self._check_dynamic_privilege(req_priv.action_type)
-                if check_dest is False:
-                    return False
-                if check_dest is True:
-                    return True
+        req_priv = False
+        if cat_def and cat_def.destination_required_privilege_id:
+            req_priv = cat_def.destination_required_privilege_id
+        if req_priv:
+            check_dest = self._check_dynamic_privilege(req_priv.action_type)
+            if check_dest is False:
+                return False
 
         dyn_appr = self._check_dynamic_privilege("district_approve")
         dyn_end = self._check_dynamic_privilege("district_endorse")
         dyn_rev = self._check_dynamic_privilege("district_review")
         if dyn_appr is False and dyn_end is False and dyn_rev is False:
             return False
-        if dyn_appr is True or dyn_end is True or dyn_rev is True:
-            if self.state not in ("submitted", "info_requested"):
-                return False
-            return True
         return super()._pbms_can_district_review_plan()
 
     def _pbms_can_ho_review_plan(self):
@@ -537,16 +547,12 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
                 check_dest = self._check_dynamic_privilege(req_priv.action_type)
                 if check_dest is False:
                     return False
-                if check_dest is True:
-                    return True
 
         dyn_appr = self._check_dynamic_privilege("ho_approve")
         dyn_end = self._check_dynamic_privilege("ho_endorse")
         dyn_rev = self._check_dynamic_privilege("ho_review")
         if dyn_appr is False and dyn_end is False and dyn_rev is False:
             return False
-        if dyn_appr is True or dyn_end is True or dyn_rev is True:
-            return True
         return super()._pbms_can_ho_review_plan()
 
     def action_submit(self):
@@ -560,7 +566,6 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
                     ("org_unit_id", "=", rec.org_unit_id.id),
                     ("cycle_id", "=", rec.cycle_id.id),
                     ("active", "=", True),
-                    ("state", "in", ("draft", "returned", "info_requested")),
                 ])
                 candidate_all |= siblings
 
@@ -583,21 +588,24 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
 
         # Check if any plan has a custom destination configured
         has_custom_destination = False
-        for p in self:
-            cat_def = p._get_category_def()
-            if cat_def:
-                if p.is_branch_unit and cat_def.branch_submission_destination not in ("default", False):
+        if self.env.user._pbms_is_respective_chief():
+            has_custom_destination = True
+        else:
+            for p in self:
+                cat_def = p._get_category_def()
+                if cat_def:
+                    if p.is_branch_unit and cat_def.branch_submission_destination not in ("default", False):
+                        has_custom_destination = True
+                        break
+                    elif p.is_head_office_unit and cat_def.ho_submission_destination not in ("default", False):
+                        has_custom_destination = True
+                        break
+                    elif p.is_district_unit and cat_def.district_submission_destination not in ("default", False):
+                        has_custom_destination = True
+                        break
+                if p._get_dynamic_transition("submit"):
                     has_custom_destination = True
                     break
-                elif p.is_head_office_unit and cat_def.ho_submission_destination not in ("default", False):
-                    has_custom_destination = True
-                    break
-                elif p.is_district_unit and cat_def.district_submission_destination not in ("default", False):
-                    has_custom_destination = True
-                    break
-            if p._get_dynamic_transition("submit"):
-                has_custom_destination = True
-                break
 
         if not has_custom_destination:
             return super().action_submit()
@@ -626,14 +634,14 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
 
         all_plans = self.env[self._name]
         for p in candidate_plans:
-            if hasattr(p, "_pbms_has_valid_planning_data"):
-                if p._pbms_has_valid_planning_data():
-                    all_plans |= p
-            else:
-                all_plans |= p
+            all_plans |= p
 
         if not all_plans:
             raise ValidationError(_("You cannot submit an empty planning request. Please plan at least one planning category before submitting."))
+
+        all_plans.flush_recordset()
+        if hasattr(all_plans, "_check_all_dropdowns_planned"):
+            all_plans.with_context(force_validate_dropdowns=True)._check_all_dropdowns_planned()
 
         plans_by_action = {}
         old_states = {p.id: p.state for p in all_plans}
@@ -653,6 +661,9 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
             if is_dist_endorsed:
                 write_vals["district_reviewer_id"] = self.env.uid
                 write_vals["district_review_date"] = now
+            if self.env.user._pbms_is_respective_chief() and next_state != "chief_review":
+                write_vals["chief_approver_id"] = self.env.uid
+                write_vals["chief_approval_date"] = now
             plan_group.sudo().with_context(
                 bypass_plan_lock=True,
                 skip_sync_category_records=True,
@@ -665,12 +676,18 @@ class PbmsWorkflowDynamicEngine(models.AbstractModel):
                 if next_state == "chief_review":
                     line._log_audit_action("submit", old_s, "chief_review", _("%s submitted to Respective Chief for review.") % (line.plan_category_title or _("Plan")))
                     line._notify_pending_approval("chief_review", _("Respective Chief Review"))
+                elif next_state == "people_solutions_review":
+                    line._log_audit_action("submit", old_s, "people_solutions_review", _("%s submitted to People Solutions Directorate.") % (line.plan_category_title or _("Plan")))
+                    line._notify_pending_approval("people_solutions_review", _("People Solutions Directorate Review"))
                 elif next_state == "district_endorsed":
                     line._log_audit_action("submit", old_s, "district_endorsed", _("%s submitted to Head Office Functional Reviewer.") % (line.plan_category_title or _("Plan")))
                     line._notify_pending_approval("district_endorsed", _("Head Office Functional Review"))
                 elif next_state == "ho_reviewed":
                     line._log_audit_action("submit", old_s, "ho_reviewed", _("%s submitted to SPPMD Reviewer / Approver.") % (line.plan_category_title or _("Plan")))
                     line._notify_pending_approval("ho_reviewed", _("SPPMD Review"))
+                elif line.is_head_office_unit or self.env.user._pbms_is_respective_chief():
+                    line._log_audit_action("submit", old_s, "submitted", _("%s submitted to Head Office Functional Reviewer.") % (line.plan_category_title or _("Plan")))
+                    line._notify_pending_approval("submitted", _("Head Office Functional Review"))
                 else:
                     line._log_audit_action("submit", old_s, "submitted", _("%s submitted for district review.") % (line.plan_category_title or _("Plan")))
                     line._notify_pending_approval("submitted", _("District Review"))

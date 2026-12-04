@@ -208,6 +208,88 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }, true);
 
+    // Network Disruption & Offline Telemetry (FR-EXM-INTERRUPTION)
+    let isOffline = !navigator.onLine;
+
+    const offlineBanner = document.createElement("div");
+    offlineBanner.id = "exam_offline_notification_banner";
+    offlineBanner.style.cssText = `
+        display: ${isOffline ? "block" : "none"};
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #991b1b;
+        color: #ffffff;
+        padding: 12px 24px;
+        border-radius: 10px;
+        box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        z-index: 100000;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-size: 0.95rem;
+        font-weight: 600;
+        text-align: center;
+        border: 2px solid #f87171;
+    `;
+    offlineBanner.innerHTML = `
+        <div style="display:flex; align-items:center; gap:10px;">
+            <i class="fa-solid fa-wifi-slash" style="font-size:1.2rem;"></i>
+            <span>Network Disconnection Detected. Answers saved locally. Proctoring tracking paused. Please reconnect to resume.</span>
+        </div>
+    `;
+    document.body.appendChild(offlineBanner);
+
+    function reportInterruption(type, details) {
+        const remainingSec = parseInt(examContainer.dataset.durationSeconds || "0", 10);
+        const curIdx = window.examCurrentQuestionIndex || 0;
+        fetch(`/exam/session/${token}/report_interruption`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                method: "call",
+                params: {
+                    interruption_type: type,
+                    details: details,
+                    remaining_seconds: remainingSec,
+                    last_sequence: curIdx + 1,
+                },
+                id: Date.now()
+            })
+        }).catch(err => console.log("Report interruption error:", err));
+    }
+
+    window.addEventListener("offline", () => {
+        isOffline = true;
+        offlineBanner.style.display = "block";
+        reportInterruption("network_disconnection", "Browser detected client offline / internet disconnected.");
+    });
+
+    window.addEventListener("online", () => {
+        isOffline = false;
+        offlineBanner.style.display = "none";
+        showSecurityWarning("Network connection restored. Syncing answers with server...");
+        if (window.triggerAutoSave) {
+            window.triggerAutoSave();
+        }
+    });
+
+    // Handle sudden browser window close / page unload
+    window.addEventListener("beforeunload", () => {
+        const remainingSec = parseInt(examContainer.dataset.durationSeconds || "0", 10);
+        const curIdx = window.examCurrentQuestionIndex || 0;
+        const beaconData = JSON.stringify({
+            interruption_type: "browser_crash",
+            details: "Browser window closed or reloaded unexpectedly by candidate/system.",
+            remaining_seconds: remainingSec,
+            last_sequence: curIdx + 1,
+        });
+        if (navigator.sendBeacon) {
+            const blob = new Blob([beaconData], { type: "application/json" });
+            navigator.sendBeacon(`/exam/session/${token}/beacon`, blob);
+        }
+    });
+
     // 4. Screen Privacy Shield on Focus Loss
     function showPrivacyShieldTemporarily() {
         privacyShield.style.display = "block";
@@ -217,6 +299,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function handleSwitchAway(reason) {
+        if (isOffline) {
+            console.log("Window switch ignored due to active network disconnection.");
+            return;
+        }
         const now = Date.now();
         if (now - lastSwitchTime < 1000) {
             return; // Debounce rapid blur + visibilitychange events within 1s

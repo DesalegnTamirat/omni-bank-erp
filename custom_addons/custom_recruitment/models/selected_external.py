@@ -1586,10 +1586,10 @@ class ExternalRecruitmentSelected(models.Model):
                 minute_rec.action_load_panel_members_from_vacancy()
             elif minute_rec.state in ('draft', 'pending_approval'):
                 if signature_vals:
-                    minute_rec.committee_signature_ids.unlink()
+                    minute_rec.committee_signature_ids.with_context(line_unlink=True).unlink()
                     minute_rec.write({'committee_signature_ids': signature_vals})
             if minute_rec.state in ('draft', 'pending_approval') and line_vals:
-                minute_rec.ranking_line_ids.unlink()
+                minute_rec.ranking_line_ids.with_context(line_unlink=True).unlink()
                 minute_rec.write({'ranking_line_ids': line_vals})
         else:
             if not vac_id:

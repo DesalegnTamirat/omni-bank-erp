@@ -36,16 +36,86 @@ class RecruitmentRequest(models.Model):
         employee = user.employee_id or self.env["hr.employee"].search([("user_id", "=", user.id)], limit=1)
         return employee.department_id.id if employee and employee.department_id else False
 
+    _CROSS_UNIT_RECRUITMENT_GROUPS = (
+        "custom_recruitment.group_recruitment_officer",
+        "custom_recruitment.group_recruitment_manager",
+        "custom_recruitment.group_recruitment_administrator",
+        "hr_recruitment.group_hr_recruitment_user",
+        "hr_recruitment.group_hr_recruitment_manager",
+        "hr.group_hr_user",
+        "hr.group_hr_manager",
+    )
+
+    @api.model
+    def _user_has_cross_unit_recruitment_access(self, user=None):
+        """Return True if the user belongs to an authorized Recruitment or HR group
+        permitted to initiate recruitment requests across Operating Units."""
+        if self.env.su:
+            return True
+        target_user = user or self.env.user
+        return any(target_user.has_group(group_xmlid) for group_xmlid in self._CROSS_UNIT_RECRUITMENT_GROUPS)
+
+    @api.model
+    def _real_id(self, value):
+        """Extract an integer database ID from a recordset, NewId proxy, or int."""
+        if not value:
+            return False
+        if isinstance(value, int):
+            return value
+        origin = getattr(value, "_origin", False)
+        if origin and isinstance(origin.id, int):
+            return origin.id
+        if isinstance(value.id, int):
+            return value.id
+        origin_id = getattr(value.id, "origin", False)
+        return origin_id if isinstance(origin_id, int) else False
+
+    @api.model
+    def _get_approved_manpower_plans(self, operating_unit):
+        """Return active, approved PBMS Manpower Plans for the given Operating Unit."""
+        ou_id = self._real_id(operating_unit)
+        if not ou_id:
+            return self.env["pbms.planning.category"]
+        return self.env["pbms.planning.category"].sudo().search([
+            ("category", "=", "manpower"),
+            ("org_unit_id", "=", ou_id),
+            ("state", "=", "approved"),
+            ("active", "=", True),
+        ], order="id desc")
+
+    @api.model
+    def _get_approved_exceptional_requests(self, operating_unit, job=None):
+        """Return approved PBMS Exceptional Workforce Requisitions scoped strictly
+        to the given Operating Unit (and optional Job Position)."""
+        ou_id = self._real_id(operating_unit)
+        if not ou_id:
+            return self.env["pbms.exceptional.workforce.request"]
+        domain = [
+            ("state", "=", "approved"),
+            ("operating_unit_id", "=", ou_id),
+        ]
+        if job:
+            job_id = self._real_id(job)
+            if not job_id:
+                return self.env["pbms.exceptional.workforce.request"]
+            domain.append(("job_id", "=", job_id))
+        return self.env["pbms.exceptional.workforce.request"].sudo().search(domain, order="id desc")
+
+    def _find_matching_exceptional_request(self, operating_unit, job, exclude=None):
+        """Find the best matching approved Exceptional Workforce Requisition for
+        `(operating_unit, job)`, preferring one with remaining headcount > 0."""
+        exc_reqs = self._get_approved_exceptional_requests(operating_unit, job=job)
+        for exc in exc_reqs:
+            consumed = self._get_exceptional_consumed_headcount(exc, exclude=exclude)
+            if exc.headcount - consumed > 0:
+                return exc
+        return exc_reqs[:1]
+
     def _default_workforce_plan_id(self):
         unit_id = self._default_operating_unit_id()
         if not unit_id:
             return False
-        plans = self.env["pbms.planning.category"].search([
-            ("category", "=", "manpower"),
-            ("org_unit_id", "=", unit_id),
-            ("state", "=", "approved"),
-            ("active", "=", True),
-        ], order="id desc")
+        plans = self._get_approved_manpower_plans(unit_id)
         return plans[0].id if plans else False
 
     # -- Reference --------------------------------------------------------
@@ -177,26 +247,7 @@ class RecruitmentRequest(models.Model):
 
     def _compute_is_hr(self):
         for rec in self:
-            user = rec.env.user
-            has_hr_group = (
-                user.has_group("custom_recruitment.group_recruitment_officer") or
-                user.has_group("custom_recruitment.group_recruitment_manager") or
-                user.has_group("custom_recruitment.group_recruitment_administrator") or
-                user.has_group("hr.group_hr_user") or
-                user.has_group("hr.group_hr_manager") or
-                user.has_group("hr_recruitment.group_hr_recruitment_user") or
-                user.has_group("hr_recruitment.group_hr_recruitment_manager")
-            )
-            emp = user.employee_id
-            ou_name = emp.default_operating_unit_id.name.lower() if emp and emp.default_operating_unit_id else ""
-            dept_name = emp.department_id.name.lower() if emp and emp.department_id else ""
-
-            is_people_team = (
-                has_hr_group or
-                "people" in ou_name or "people" in dept_name or
-                "culture" in ou_name or "hr" in ou_name or "hr" in dept_name
-            )
-            rec.is_hr = is_people_team
+            rec.is_hr = rec._user_has_cross_unit_recruitment_access(rec.env.user)
 
     allowed_job_ids = fields.Many2many(
         "hr.job", compute="_compute_allowed_jobs", string="Allowed Job Positions",
@@ -213,10 +264,7 @@ class RecruitmentRequest(models.Model):
         for rec in self:
             jobs = self.env["hr.job"]
             if rec.request_type == "unplanned":
-                domain = [("state", "=", "approved")]
-                if rec.operating_unit_id:
-                    domain.append(("operating_unit_id", "=", rec.operating_unit_id.id))
-                exc_reqs = self.env["pbms.exceptional.workforce.request"].search(domain)
+                exc_reqs = rec._get_approved_exceptional_requests(rec.operating_unit_id)
                 valid_jobs = self.env["hr.job"]
                 for exc in exc_reqs:
                     if exc.job_id:
@@ -226,16 +274,15 @@ class RecruitmentRequest(models.Model):
                         if remaining > 0 or (rec.exceptional_workforce_id and rec.exceptional_workforce_id == exc):
                             valid_jobs |= exc.job_id
                 jobs = valid_jobs
-            elif rec.workforce_plan_id:
-                lines = rec.workforce_plan_id.line_ids.filtered(lambda l: l.line_type == "manpower" and l.job_id)
+            elif rec.workforce_plan_id and (
+                not rec.operating_unit_id or rec.workforce_plan_id.sudo().org_unit_id == rec.operating_unit_id
+            ):
+                lines = rec.workforce_plan_id.sudo().line_ids.filtered(
+                    lambda l: l.line_type == "manpower" and l.job_id
+                )
                 jobs = lines.mapped("job_id")
             elif rec.operating_unit_id:
-                plans = self.env["pbms.planning.category"].search([
-                    ("category", "=", "manpower"),
-                    ("org_unit_id", "=", rec.operating_unit_id.id),
-                    ("state", "=", "approved"),
-                    ("active", "=", True),
-                ])
+                plans = rec._get_approved_manpower_plans(rec.operating_unit_id)
                 lines = plans.mapped("line_ids").filtered(lambda l: l.line_type == "manpower" and l.job_id)
                 jobs = lines.mapped("job_id")
             rec.allowed_job_ids = jobs
@@ -243,23 +290,19 @@ class RecruitmentRequest(models.Model):
     @api.depends("operating_unit_id", "workforce_plan_id", "job_position_id", "request_type")
     def _compute_allowed_grades(self):
         for rec in self:
-            if not rec.job_position_id:
+            job_id = rec._real_id(rec.job_position_id)
+            if not job_id:
                 rec.allowed_grade_ids = self.env["employee.grade"].search([])
                 continue
             lines = self.env["pbms.plan.category.line"]
-            if rec.workforce_plan_id:
-                lines = rec.workforce_plan_id.line_ids.filtered(
-                    lambda l: l.line_type == "manpower" and l.job_id == rec.job_position_id
+            if rec.request_type != "unplanned" and rec.workforce_plan_id:
+                lines = rec.workforce_plan_id.sudo().line_ids.filtered(
+                    lambda l: l.line_type == "manpower" and l.job_id.id == job_id
                 )
-            elif rec.operating_unit_id:
-                plans = self.env["pbms.planning.category"].search([
-                    ("category", "=", "manpower"),
-                    ("org_unit_id", "=", rec.operating_unit_id.id),
-                    ("state", "=", "approved"),
-                    ("active", "=", True),
-                ])
+            elif rec.request_type != "unplanned" and rec.operating_unit_id:
+                plans = rec._get_approved_manpower_plans(rec.operating_unit_id)
                 lines = plans.mapped("line_ids").filtered(
-                    lambda l: l.line_type == "manpower" and l.job_id == rec.job_position_id
+                    lambda l: l.line_type == "manpower" and l.job_id.id == job_id
                 )
             grades = lines.mapped("job_grade_id")
             if not grades and getattr(rec.job_position_id, 'grade', False):
@@ -323,25 +366,16 @@ class RecruitmentRequest(models.Model):
                 )
             if vals.get("request_type") == "unplanned":
                 exc_id = vals.get("exceptional_workforce_id")
-                if not exc_id and vals.get("job_position_id"):
-                    domain = [
-                        ("state", "=", "approved"),
-                        ("job_id", "=", vals["job_position_id"]),
-                    ]
-                    if vals.get("operating_unit_id"):
-                        domain.append(("operating_unit_id", "=", vals["operating_unit_id"]))
-                    exc = self.env["pbms.exceptional.workforce.request"].search(domain, order="id desc", limit=1)
-                    if not exc:
-                        exc = self.env["pbms.exceptional.workforce.request"].search([
-                            ("state", "=", "approved"),
-                            ("job_id", "=", vals["job_position_id"]),
-                        ], order="id desc", limit=1)
+                ou_id = vals.get("operating_unit_id") or self._default_operating_unit_id()
+                job_id = vals.get("job_position_id")
+                if not exc_id and job_id and ou_id:
+                    exc = self._find_matching_exceptional_request(ou_id, job_id)
                     if exc:
                         vals["exceptional_workforce_id"] = exc.id
                         exc_id = exc.id
 
                 if exc_id:
-                    exc = self.env["pbms.exceptional.workforce.request"].browse(exc_id)
+                    exc = self.env["pbms.exceptional.workforce.request"].sudo().browse(exc_id)
                     if not vals.get("justification"):
                         cat_name = exc.justification_category_id.name if getattr(exc, 'justification_category_id', False) else ""
                         text = f"{cat_name}: {exc.justification}" if cat_name and exc.justification else (cat_name or exc.justification)
@@ -355,7 +389,7 @@ class RecruitmentRequest(models.Model):
                     if not vals.get("employment_type") and exc.employment_type:
                         vals["employment_type"] = exc.employment_type
             if vals.get("job_position_id"):
-                job = self.env["hr.job"].browse(vals["job_position_id"])
+                job = self.env["hr.job"].sudo().browse(vals["job_position_id"])
                 if job.exists():
                     if not vals.get("job_description"):
                         job_desc = getattr(job, 'job_description', False) or getattr(job, 'description', False)
@@ -382,11 +416,15 @@ class RecruitmentRequest(models.Model):
         """Return the manpower lines on `plan` that correspond to `job`
         (and `grade`, if one is set on the request). If no grade is set on
         the request, all grades/categories for that job are summed."""
-        if not plan or not job:
+        plan_id = self._real_id(plan)
+        job_id = self._real_id(job)
+        if not plan_id or not job_id:
             return self.env["pbms.plan.category.line"]
-        lines = plan.line_ids.filtered(lambda l: l.line_type == "manpower" and l.job_id == job)
-        if grade:
-            lines = lines.filtered(lambda l: l.job_grade_id == grade)
+        plan_rec = self.env["pbms.planning.category"].sudo().browse(plan_id)
+        lines = plan_rec.line_ids.filtered(lambda l: l.line_type == "manpower" and l.job_id.id == job_id)
+        grade_id = self._real_id(grade)
+        if grade_id:
+            lines = lines.filtered(lambda l: l.job_grade_id.id == grade_id)
         return lines
 
     def _get_plan_total_headcount(self, plan, job, grade):
@@ -396,41 +434,48 @@ class RecruitmentRequest(models.Model):
         """Sum of required_headcount from other active (submitted / under
         review / approved) Planned requests referencing the same plan and
         job (and grade, if set), excluding `exclude` (normally self)."""
-        if not plan or not job:
+        plan_id = self._real_id(plan)
+        job_id = self._real_id(job)
+        if not plan_id or not job_id:
             return 0
         domain = [
-            ("workforce_plan_id", "=", plan.id),
-            ("job_position_id", "=", job.id),
+            ("workforce_plan_id", "=", plan_id),
+            ("job_position_id", "=", job_id),
             ("request_type", "=", "planned"),
             ("state", "in", list(self._ACTIVE_STATES)),
         ]
-        if grade:
-            domain.append(("job_grade_id", "=", grade.id))
-        others = self.search(domain)
-        if exclude:
-            others = others - exclude
+        grade_id = self._real_id(grade)
+        if grade_id:
+            domain.append(("job_grade_id", "=", grade_id))
+        others = self.sudo().search(domain)
+        exclude_id = self._real_id(exclude)
+        if exclude_id:
+            others = others.filtered(lambda r: r.id != exclude_id)
         return sum(others.mapped("required_headcount"))
 
     def _get_exceptional_consumed_headcount(self, exc_req, exclude=None):
         """Sum of required_headcount from active (submitted, under_review, approved)
         unplanned requests referencing this exceptional workforce request or matching position & unit."""
-        if not exc_req:
+        exc_id = self._real_id(exc_req)
+        if not exc_id:
             return 0
-        job_id = exc_req.job_id.id if exc_req.job_id else False
-        ou_id = exc_req.operating_unit_id.id if exc_req.operating_unit_id else False
-        
+        exc_sudo = self.env["pbms.exceptional.workforce.request"].sudo().browse(exc_id)
+        job_id = exc_sudo.job_id.id if exc_sudo.job_id else False
+        ou_id = exc_sudo.operating_unit_id.id if exc_sudo.operating_unit_id else False
+
         domain = [
             ("request_type", "=", "unplanned"),
             ("state", "in", list(self._ACTIVE_STATES)),
             "|",
-            ("exceptional_workforce_id", "=", exc_req.id),
+            ("exceptional_workforce_id", "=", exc_sudo.id),
             "&",
             ("job_position_id", "=", job_id),
             ("operating_unit_id", "=", ou_id),
         ]
-        others = self.search(domain)
-        if exclude:
-            others = others - exclude
+        others = self.sudo().search(domain)
+        exclude_id = self._real_id(exclude)
+        if exclude_id:
+            others = others.filtered(lambda r: r.id != exclude_id)
         return sum(others.mapped("required_headcount"))
 
     @api.depends(
@@ -454,12 +499,11 @@ class RecruitmentRequest(models.Model):
                 rec.plan_consumed_headcount = consumed
                 rec.plan_remaining_headcount = max(0, total - consumed)
             elif rec.request_type == "unplanned":
-                exc = rec.exceptional_workforce_id
-                if not exc and rec.job_position_id:
-                    domain = [("state", "=", "approved"), ("job_id", "=", rec.job_position_id.id)]
-                    if rec.operating_unit_id:
-                        domain.append(("operating_unit_id", "=", rec.operating_unit_id.id))
-                    exc = self.env["pbms.exceptional.workforce.request"].search(domain, order="id desc", limit=1)
+                exc = rec.exceptional_workforce_id.sudo() if rec.exceptional_workforce_id else self.env["pbms.exceptional.workforce.request"]
+                if not exc and rec.job_position_id and rec.operating_unit_id:
+                    exc = rec._find_matching_exceptional_request(
+                        rec.operating_unit_id, rec.job_position_id, exclude=rec if rec.id else None
+                    )
                 if exc:
                     total = exc.headcount
                     consumed = rec._get_exceptional_consumed_headcount(exc, exclude=rec)
@@ -484,7 +528,7 @@ class RecruitmentRequest(models.Model):
         for rec in self:
             if rec.request_type == "unplanned":
                 if not rec.justification and rec.exceptional_workforce_id:
-                    exc = rec.exceptional_workforce_id
+                    exc = rec.exceptional_workforce_id.sudo()
                     cat_name = exc.justification_category_id.name if getattr(exc, 'justification_category_id', False) else ""
                     text = f"{cat_name}: {exc.justification}" if cat_name and exc.justification else (cat_name or exc.justification)
                     rec.justification = f"[{exc.name}] {text}" if text else f"[{exc.name}] Exceptional workforce need"
@@ -498,19 +542,42 @@ class RecruitmentRequest(models.Model):
         self.ensure_one()
         failures = []
         if self.request_type == "unplanned":
-            exc = self.exceptional_workforce_id
-            if not exc and self.job_position_id:
-                domain = [("state", "=", "approved"), ("job_id", "=", self.job_position_id.id)]
-                if self.operating_unit_id:
-                    domain.append(("operating_unit_id", "=", self.operating_unit_id.id))
-                exc = self.env["pbms.exceptional.workforce.request"].search(domain, order="id desc", limit=1)
+            exc = self.exceptional_workforce_id.sudo() if self.exceptional_workforce_id else self.env["pbms.exceptional.workforce.request"]
+            if not exc and self.job_position_id and self.operating_unit_id:
+                exc = self._find_matching_exceptional_request(self.operating_unit_id, self.job_position_id, exclude=self)
             if not exc:
                 failures.append((
                     "no_exceptional_request",
-                    _("There is no approved PBMS Exceptional Workforce Requisition for position '%s' in your Work Unit.") % (
-                        self.job_position_id.name if self.job_position_id else ""
+                    _("There is no approved PBMS Exceptional Workforce Requisition for position '%s' in Work Unit '%s'.") % (
+                        self.job_position_id.name if self.job_position_id else "",
+                        self.operating_unit_id.name if self.operating_unit_id else "",
                     )
                 ))
+                return failures
+            if exc.state != "approved":
+                failures.append((
+                    "exceptional_not_approved",
+                    _("Exceptional Workforce Requisition '%s' is not Approved.") % exc.name
+                ))
+            if exc.operating_unit_id != self.operating_unit_id:
+                failures.append((
+                    "exceptional_work_unit_mismatch",
+                    _("Exceptional Workforce Requisition '%(exc)s' belongs to Work Unit '%(exc_ou)s', not '%(req_ou)s'.") % {
+                        "exc": exc.name,
+                        "exc_ou": exc.operating_unit_id.name if exc.operating_unit_id else "",
+                        "req_ou": self.operating_unit_id.name if self.operating_unit_id else "",
+                    }
+                ))
+            if self.job_position_id and exc.job_id != self.job_position_id:
+                failures.append((
+                    "exceptional_job_mismatch",
+                    _("Job Position '%(job)s' does not match Exceptional Workforce Requisition '%(exc)s' ('%(exc_job)s').") % {
+                        "job": self.job_position_id.name,
+                        "exc": exc.name,
+                        "exc_job": exc.job_id.name if exc.job_id else "",
+                    }
+                ))
+            if failures:
                 return failures
             total = exc.headcount
             consumed = self._get_exceptional_consumed_headcount(exc, exclude=self)
@@ -531,7 +598,7 @@ class RecruitmentRequest(models.Model):
                 ))
             return failures
 
-        plan = self.workforce_plan_id
+        plan = self.workforce_plan_id.sudo()
         if not plan:
             failures.append((
                 "no_plan",
@@ -633,7 +700,7 @@ class RecruitmentRequest(models.Model):
             if rec.state == "cancelled":
                 continue
             if rec.request_type == "planned":
-                plan = rec.workforce_plan_id
+                plan = rec.workforce_plan_id.sudo()
                 job = rec.job_position_id
                 if not plan or not job or not rec.required_headcount:
                     continue
@@ -653,16 +720,13 @@ class RecruitmentRequest(models.Model):
                         "to other active requests: %(consumed)s, remaining: %(avail)s."
                     ) % {
                         "req": rec.required_headcount, "job": job.name,
-                        "plan": plan.name, "total": plan_total,
+                        "plan": plan.display_name, "total": plan_total,
                         "consumed": consumed_by_others, "avail": max(0, available),
                     })
             elif rec.request_type == "unplanned":
-                exc = rec.exceptional_workforce_id
-                if not exc and rec.job_position_id:
-                    domain = [("state", "=", "approved"), ("job_id", "=", rec.job_position_id.id)]
-                    if rec.operating_unit_id:
-                        domain.append(("operating_unit_id", "=", rec.operating_unit_id.id))
-                    exc = self.env["pbms.exceptional.workforce.request"].search(domain, order="id desc", limit=1)
+                exc = rec.exceptional_workforce_id.sudo() if rec.exceptional_workforce_id else self.env["pbms.exceptional.workforce.request"]
+                if not exc and rec.job_position_id and rec.operating_unit_id:
+                    exc = rec._find_matching_exceptional_request(rec.operating_unit_id, rec.job_position_id, exclude=rec)
                 if exc and rec.required_headcount:
                     plan_total = exc.headcount
                     consumed_by_others = rec._get_exceptional_consumed_headcount(exc, exclude=rec)
@@ -723,29 +787,37 @@ class RecruitmentRequest(models.Model):
     @api.onchange("operating_unit_id")
     def _onchange_operating_unit_id(self):
         """If the Work Unit changes, auto-sync the approved workforce plan for that unit
-        and clear selected job position if no longer valid under the new unit."""
+        and clear stale exceptional requisition / job position selections."""
         if self.operating_unit_id:
-            plans = self.env["pbms.planning.category"].search([
-                ("category", "=", "manpower"),
-                ("org_unit_id", "=", self.operating_unit_id.id),
-                ("state", "=", "approved"),
-                ("active", "=", True),
-            ])
-            if len(plans) == 1:
-                self.workforce_plan_id = plans.id
-            elif plans and self.workforce_plan_id not in plans:
-                self.workforce_plan_id = plans[0].id
-            elif not plans:
+            if self.request_type == "unplanned":
                 self.workforce_plan_id = False
+                if (
+                    self.exceptional_workforce_id
+                    and self.exceptional_workforce_id.sudo().operating_unit_id != self.operating_unit_id
+                ):
+                    self.exceptional_workforce_id = False
+            else:
+                plans = self._get_approved_manpower_plans(self.operating_unit_id)
+                if len(plans) == 1:
+                    self.workforce_plan_id = plans.id
+                elif plans and self.workforce_plan_id not in plans:
+                    self.workforce_plan_id = plans[0].id
+                elif not plans:
+                    self.workforce_plan_id = False
 
             if hasattr(self.operating_unit_id, "department") and self.operating_unit_id.department:
                 self.department_id = self.operating_unit_id.department
+        else:
+            self.workforce_plan_id = False
+            self.exceptional_workforce_id = False
 
-        if self.workforce_plan_id and self.workforce_plan_id.org_unit_id != self.operating_unit_id:
+        if self.workforce_plan_id and self.workforce_plan_id.sudo().org_unit_id != self.operating_unit_id:
             self.workforce_plan_id = False
 
-        if self.job_position_id and self.allowed_job_ids and self.job_position_id not in self.allowed_job_ids:
+        if self.job_position_id and self.job_position_id not in self.allowed_job_ids:
             self.job_position_id = False
+            if self.request_type == "unplanned":
+                self.exceptional_workforce_id = False
 
     @api.onchange("job_position_id", "workforce_plan_id", "operating_unit_id")
     def _onchange_job_position_id_sync_fields(self):
@@ -787,23 +859,19 @@ class RecruitmentRequest(models.Model):
 
         # For Unplanned requests, automatically find and sync with the corresponding Exceptional Workforce Request
         if self.request_type == "unplanned":
-            job_db_id = getattr(self.job_position_id._origin, 'id', False) or (self.job_position_id.id if isinstance(self.job_position_id.id, int) else False)
-            ou_db_id = getattr(self.operating_unit_id._origin, 'id', False) if self.operating_unit_id else (self.operating_unit_id.id if self.operating_unit_id and isinstance(self.operating_unit_id.id, int) else False)
+            job_db_id = self._real_id(self.job_position_id)
+            ou_db_id = self._real_id(self.operating_unit_id)
 
-            domain = [
-                ("state", "=", "approved"),
-                ("job_id", "=", job_db_id),
-            ]
-            if ou_db_id:
-                domain.append(("operating_unit_id", "=", ou_db_id))
-            exc_req = self.env["pbms.exceptional.workforce.request"].search(domain, order="id desc", limit=1)
-            if not exc_req and self.exceptional_workforce_id and (getattr(self.exceptional_workforce_id.job_id, 'id', False) == job_db_id):
-                exc_req = self.exceptional_workforce_id
-            if not exc_req:
-                exc_req = self.env["pbms.exceptional.workforce.request"].search([
-                    ("state", "=", "approved"),
-                    ("job_id", "=", job_db_id),
-                ], order="id desc", limit=1)
+            exc_req = self._find_matching_exceptional_request(
+                ou_db_id, job_db_id, exclude=self if self.id else None
+            )
+            if (
+                not exc_req
+                and self.exceptional_workforce_id
+                and getattr(self.exceptional_workforce_id.sudo().job_id, 'id', False) == job_db_id
+                and getattr(self.exceptional_workforce_id.sudo().operating_unit_id, 'id', False) == ou_db_id
+            ):
+                exc_req = self.exceptional_workforce_id.sudo()
 
             if exc_req:
                 self.exceptional_workforce_id = exc_req.id
@@ -832,20 +900,16 @@ class RecruitmentRequest(models.Model):
             return
 
         # Auto-sync grade if exactly one grade planned
+        job_db_id = self._real_id(self.job_position_id)
         lines = self.env["pbms.plan.category.line"]
-        if self.workforce_plan_id:
-            lines = self.workforce_plan_id.line_ids.filtered(
-                lambda l: l.line_type == "manpower" and l.job_id == self.job_position_id
+        if self.workforce_plan_id and job_db_id:
+            lines = self.workforce_plan_id.sudo().line_ids.filtered(
+                lambda l: l.line_type == "manpower" and l.job_id.id == job_db_id
             )
-        elif self.operating_unit_id:
-            plans = self.env["pbms.planning.category"].search([
-                ("category", "=", "manpower"),
-                ("org_unit_id", "=", self.operating_unit_id.id),
-                ("state", "=", "approved"),
-                ("active", "=", True),
-            ])
+        elif self.operating_unit_id and job_db_id:
+            plans = self._get_approved_manpower_plans(self.operating_unit_id)
             lines = plans.mapped("line_ids").filtered(
-                lambda l: l.line_type == "manpower" and l.job_id == self.job_position_id
+                lambda l: l.line_type == "manpower" and l.job_id.id == job_db_id
             )
 
         grades = lines.mapped("job_grade_id")
@@ -916,13 +980,7 @@ class RecruitmentRequest(models.Model):
 
     def _check_submission_work_unit(self):
         self.ensure_one()
-        is_hr = (
-                self.env.user.has_group("hr.group_hr_user") or
-                self.env.user.has_group("hr.group_hr_manager") or
-                self.env.user.has_group("hr_recruitment.group_hr_recruitment_user") or
-                self.env.user.has_group("hr_recruitment.group_hr_recruitment_manager")
-        )
-        if is_hr:
+        if self._user_has_cross_unit_recruitment_access(self.env.user):
             return
 
         user_emp = self.env.user.employee_id
@@ -1196,10 +1254,10 @@ class RecruitmentRequest(models.Model):
         }
 
         # Route to specific recruitment responsible if defined on the job position
-        target_user = self.job_position_id.user_id if self.job_position_id and self.job_position_id.user_id else False
-        if target_user and target_user.partner_id:
-            channel = self.env["discuss.channel"]._get_or_create_chat(
-                partners_to=[target_user.partner_id.id]
+        target_user = self.job_position_id.sudo().user_id if self.job_position_id and self.job_position_id.sudo().user_id else False
+        if target_user and target_user.sudo().partner_id:
+            channel = self.env["discuss.channel"].sudo()._get_or_create_chat(
+                partners_to=[target_user.sudo().partner_id.id]
             )
             channel.message_post(body=body, message_type="comment", subtype_xmlid="mail.mt_comment")
         else:
@@ -1222,7 +1280,7 @@ class RecruitmentRequest(models.Model):
         """Auto-populate headcount, position, grade, justification, sourcing,
         employment type, department, category, and level from the approved
         PBMS Exceptional Workforce Requisition."""
-        req = self.exceptional_workforce_id
+        req = self.exceptional_workforce_id.sudo() if self.exceptional_workforce_id else False
         if not req:
             return
 

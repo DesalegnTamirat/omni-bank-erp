@@ -68,15 +68,99 @@
                 <field name="sequence" widget="handle"/>
                 <field name="code" readonly="1" force_save="1"/>
                 <field name="name"/>
+                <field name="subcategory_ids" widget="many2many_tags" string="Sub Categories" options="{'no_create_edit': False}"/>
+                <button name="action_open_subcategories" type="object" string="Manage Subcategories" icon="fa-list" title="View &amp; Manage Subcategories"/>
+                <field name="currency_id" column_invisible="1"/>
                 <field name="reference_unit_price" widget="monetary"/>
                 <field name="active" widget="boolean_toggle"/>
             </list>
         </field>
     </record>
+
+    <record id="view_pbms_fixed_asset_category_form" model="ir.ui.view">
+        <field name="name">pbms.fixed.asset.category.form</field>
+        <field name="model">pbms.fixed.asset.category</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Category Name"/>
+                        <h1><field name="name" placeholder="e.g. Computer and Accessories"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="code" readonly="1" force_save="1"/>
+                            <field name="sequence"/>
+                        </group>
+                        <group>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="reference_unit_price" widget="monetary"/>
+                            <field name="active" widget="boolean_toggle"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Sub Categories / Item Descriptions" name="subcategories">
+                            <field name="subcategory_ids">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="code" readonly="1" force_save="1"/>
+                                    <field name="name" string="Sub Category / Item Description"/>
+                                    <field name="reference_unit_price" widget="monetary"/>
+                                    <field name="active" widget="boolean_toggle"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
     <record id="action_pbms_fixed_asset_category" model="ir.actions.act_window">
         <field name="name">Fixed Asset Categories</field>
         <field name="res_model">pbms.fixed.asset.category</field>
-        <field name="view_mode">list</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- Fixed Asset Subcategory -->
+    <record id="view_pbms_fixed_asset_subcategory_list" model="ir.ui.view">
+        <field name="name">pbms.fixed.asset.subcategory.list</field>
+        <field name="model">pbms.fixed.asset.subcategory</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="code" readonly="1" force_save="1"/>
+                <field name="category_id" string="Parent Category"/>
+                <field name="name" string="Subcategory / Item Description"/>
+                <field name="reference_unit_price" widget="monetary"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_pbms_fixed_asset_subcategory_search" model="ir.ui.view">
+        <field name="name">pbms.fixed.asset.subcategory.search</field>
+        <field name="model">pbms.fixed.asset.subcategory</field>
+        <field name="arch" type="xml">
+            <search string="Search Sub Categories">
+                <field name="name" string="Subcategory / Item Description"/>
+                <field name="category_id" string="Parent Category"/>
+                <field name="code"/>
+                <separator/>
+                <filter string="Active" name="filter_active" domain="[('active', '=', True)]"/>
+                <filter string="Archived" name="filter_archived" domain="[('active', '=', False)]"/>
+                <separator/>
+                <filter string="Parent Category" name="group_by_category" context="{'group_by': 'category_id'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_pbms_fixed_asset_subcategory" model="ir.actions.act_window">
+        <field name="name">Fixed Asset Sub Categories</field>
+        <field name="res_model">pbms.fixed.asset.subcategory</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_pbms_fixed_asset_subcategory_search"/>
+        <field name="context">{'search_default_group_by_category': 1}</field>
     </record>
 
     <!-- Digital Channel -->
@@ -138,6 +222,26 @@
         <field name="view_mode">list</field>
     </record>
 
+    <!-- Loan Disbursement & Collection -->
+    <record id="view_pbms_loan_disbursement_collection_list" model="ir.ui.view">
+        <field name="name">pbms.loan.disbursement.collection.list</field>
+        <field name="model">pbms.loan.disbursement.collection</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="code" readonly="1" force_save="1"/>
+                <field name="name" string="Name"/>
+                <field name="flow_type"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_pbms_loan_disbursement_collection" model="ir.actions.act_window">
+        <field name="name">Loan Disbursement &amp; Collection</field>
+        <field name="res_model">pbms.loan.disbursement.collection</field>
+        <field name="view_mode">list</field>
+    </record>
+
     <!-- Loan Product -->
     <record id="view_pbms_loan_product_list" model="ir.ui.view">
         <field name="name">pbms.loan.product.list</field>
@@ -148,13 +252,12 @@
                 <field name="code" readonly="1" force_save="1"/>
                 <field name="name"/>
                 <field name="category_type"/>
-                <field name="applies_to"/>
                 <field name="active" widget="boolean_toggle"/>
             </list>
         </field>
     </record>
     <record id="action_pbms_loan_product" model="ir.actions.act_window">
-        <field name="name">Loan Products</field>
+        <field name="name">Loan &amp; Advances Products</field>
         <field name="res_model">pbms.loan.product</field>
         <field name="view_mode">list</field>
     </record>

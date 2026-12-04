@@ -81,8 +81,9 @@
         <field name="arch" type="xml">
             <form string="Internal Candidate Selection Response">
                 <header>
-                    <button name="action_accept_promotion" string="Accept Promotion Offer" type="object" class="btn-success" icon="fa-check-circle" invisible="acceptance_status == 'accepted'"/>
-                    <button name="action_decline_promotion" string="Decline / Reject Promotion Offer" type="object" class="btn-danger" icon="fa-times-circle" invisible="acceptance_status == 'rejected'"/>
+                    <button name="action_open_offer_response_wizard" string="Respond to Offer (Accept / Decline)" type="object" class="oe_highlight btn-primary" icon="fa-check-square-o" invisible="selection_type not in ('selected', 'Selected') or acceptance_status in ('accepted', 'rejected')"/>
+                    <button name="action_accept_promotion" string="Accept Offer" type="object" class="btn-success" icon="fa-check-circle" invisible="acceptance_status == 'accepted'"/>
+                    <button name="action_decline_promotion" string="Decline / Reject Offer" type="object" class="btn-danger" icon="fa-times-circle" invisible="acceptance_status == 'rejected'"/>
                     <field name="acceptance_status" widget="statusbar" statusbar_visible="pending,accepted,rejected"/>
                 </header>
                 <sheet>
@@ -106,6 +107,7 @@
                         </group>
                     </group>
                 </sheet>
+                <chatter/>
             </form>
         </field>
     </record>
@@ -208,8 +210,8 @@
                     <notebook>
                         <page string="Selected Employees">
                             <div class="mb-2">
-                                <button name="action_select_all_candidates" string="Select All" type="object" class="btn btn-secondary btn-sm me-2" icon="fa-check-square-o"/>
-                                <button name="action_deselect_all_candidates" string="Deselect All" type="object" class="btn btn-secondary btn-sm" icon="fa-square-o"/>
+                                <button name="action_select_all_candidates" string="Select All" type="object" class="btn btn-sm btn-bunna-burgundy me-2" icon="fa-check-square-o"/>
+                                <button name="action_deselect_all_candidates" string="Deselect All" type="object" class="btn btn-sm btn-bunna-burgundy" icon="fa-square-o"/>
                             </div>
                             <field name="new_int_rec_sel" readonly="scores_computed == True">
                                 <list string="Selected Employees" default_order="rank asc, weighted_score desc, id asc" editable="bottom" delete="0" decoration-success="selection_type in ['selected', 'Selected']" decoration-warning="selection_type in ['reserve', 'reserved', 'Reserve', 'Reserved']" decoration-danger="selection_type in ['rejected', 'Disqualified']" decoration-muted="selection_type in ['pending', 'Pending Evaluation']">
@@ -218,7 +220,8 @@
                                     <field name="emp_position" readonly="parent.scores_computed == True"/>
                                     <field name="current_work_unit" readonly="parent.scores_computed == True"/>
                                     <field name="current_department" readonly="parent.scores_computed == True"/>
-                                    <field name="preferred_location" readonly="parent.scores_computed == True"/>
+                                    <field name="allowed_hiring_operating_unit_ids" column_invisible="True"/>
+                                    <field name="assigned_work_unit_id" string="Hiring Work Unit" domain="[('id', 'in', allowed_hiring_operating_unit_ids)]" options="{'no_create': True, 'no_open': True}" readonly="parent.scores_computed == True"/>
                                     <field name="pms_score" readonly="parent.scores_computed == True"/>
                                     <field name="written_exam_score" readonly="parent.scores_computed == True" column_invisible="parent.is_lateral_transfer or parent.transfer_eval_mode in ['interview_only', 'transfer_matrix_only']"/>
                                     <field name="interview_score" readonly="parent.scores_computed == True" column_invisible="parent.is_lateral_transfer or parent.transfer_eval_mode == 'transfer_matrix_only'"/>

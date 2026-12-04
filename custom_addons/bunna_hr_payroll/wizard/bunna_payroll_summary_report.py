@@ -201,12 +201,35 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
         else:
             wage_expr = "0.0"
 
+        self.env.cr.execute("SELECT 1 FROM information_schema.tables WHERE table_name = 'employee_grade'")
+        has_grade_table = bool(self.env.cr.fetchone())
+        if has_grade_table:
+            grade_join = "LEFT JOIN employee_grade eg ON eg.id = COALESCE(v.job_grade, e.job_grade, e.grade_id)"
+            grade_expr = "COALESCE(eg.grade_name, eg.grade_code, '')"
+        else:
+            grade_join = ""
+            grade_expr = "''"
+
+        job_join = "LEFT JOIN hr_job hj ON hj.id = COALESCE(v.job_id, e.job_position)"
+        # hj.name is a JSONB translation field — extract 'en_US' key directly in SQL
+        # Fallback chain: hj.name->>'en_US', first value from hj.name, then v.job_title, e.job_name
+        job_expr = (
+            "COALESCE("
+            "NULLIF(hj.name->>'en_US', ''), "
+            "NULLIF(hj.name->>0, ''), "
+            "NULLIF(v.job_title, ''), "
+            "NULLIF(e.job_name, ''), "
+            "'')"
+        )
+
         query = f"""
             SELECT
                 p.id AS slip_id,
                 p.employee_id,
                 MAX(COALESCE(NULLIF(e.barcode, ''), NULLIF(e.identification_id, ''), e.id::text)) AS emp_code,
                 MAX({emp_expr}) AS emp_name,
+                MAX({grade_expr}) AS grade_name,
+                MAX({job_expr}) AS job_position,
                 MAX(COALESCE(r.name, '')) AS batch_name,
                 MAX({dept_expr}) AS dept_name,
                 MAX({ou_expr}) AS ou_name,
@@ -214,6 +237,11 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                 p.date_from,
                 p.date_to,
                 p.state,
+                COALESCE(p.payment_type, 'full') AS payment_type,
+                COALESCE(p.proportional_days, 30) AS proportional_days,
+                COALESCE(p.proportional_note, '') AS proportional_note,
+                COALESCE(p.is_proportional, FALSE) AS is_proportional,
+                COALESCE(p.is_partition, FALSE) AS is_partition,
                 {c_start_expr} AS contract_start,
                 {c_end_expr} AS contract_end,
                 {wage_expr} AS contract_wage,
@@ -250,6 +278,8 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
             {dept_join}
             {ou_join}
             {bank_join}
+            {grade_join}
+            {job_join}
             LEFT JOIN (
                 SELECT payslip_id, SUM(number_of_days) as total_days
                 FROM hr_payslip_worked_days
@@ -257,22 +287,59 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
             ) wd ON wd.payslip_id = p.id
             LEFT JOIN hr_payslip_line pl ON pl.slip_id = p.id
             WHERE {where_sql}
-            GROUP BY p.id, p.employee_id, p.date_from, p.date_to, p.state
+            GROUP BY p.id, p.employee_id, p.date_from, p.date_to, p.state, p.payment_type, p.proportional_days, p.proportional_note, p.is_proportional, p.is_partition
             ORDER BY MAX(e.name), MAX(e.barcode)
         """
         self.env.cr.execute(query, tuple(params))
         rows = self.env.cr.dictfetchall()
 
-        # Helper to ensure any JSON/dict return is safely converted to clean string
+        # Fetch previous period Gross Salary per employee for audit comparison
+        prev_gross_map = {}
+        prev_period = False
+        if self.period_id and self.period_id.date_from:
+            prev_domain = [('date_from', '<', self.period_id.date_from)]
+            if self.period_id.company_id:
+                prev_domain.append(('company_id', '=', self.period_id.company_id.id))
+            prev_period = self.env['hr.payroll.period'].search(prev_domain, order='date_from desc', limit=1)
+
+        if prev_period and rows:
+            emp_ids = list({r['employee_id'] for r in rows if r.get('employee_id')})
+            if emp_ids:
+                self.env.cr.execute("""
+                    SELECT p.employee_id, COALESCE(SUM(pl.amount), 0.0) AS prev_gross
+                    FROM hr_payslip p
+                    LEFT JOIN hr_payslip_line pl ON pl.slip_id = p.id AND pl.code = 'GROSS'
+                    WHERE p.period_id = %s
+                      AND p.state != 'cancel'
+                      AND p.employee_id IN %s
+                    GROUP BY p.employee_id
+                """, (prev_period.id, tuple(emp_ids)))
+                for e_id, p_gross in self.env.cr.fetchall():
+                    prev_gross_map[e_id] = float(p_gross or 0.0)
+
+        # Helper to ensure any JSON/dict or JSON string return is safely converted to clean string
         def clean_str(val):
+            if not val:
+                return ''
+            lang = self.env.lang or 'en_US'
             if isinstance(val, dict):
-                lang = self.env.lang or 'en_US'
                 return str(val.get(lang) or val.get('en_US') or next(iter(val.values()), ''))
-            return str(val or '')
+            s = str(val).strip()
+            if s.startswith('{') and s.endswith('}'):
+                try:
+                    import json
+                    parsed = json.loads(s)
+                    if isinstance(parsed, dict):
+                        return str(parsed.get(lang) or parsed.get('en_US') or next(iter(parsed.values()), ''))
+                except Exception:
+                    pass
+            return s
 
         # Calculate other allowances & total deductions dynamically
         for r in rows:
             r['emp_name'] = clean_str(r.get('emp_name'))
+            r['grade_name'] = clean_str(r.get('grade_name'))
+            r['job_position'] = clean_str(r.get('job_position'))
             r['dept_name'] = clean_str(r.get('dept_name'))
             r['ou_name'] = clean_str(r.get('ou_name'))
             r['bank_acc'] = clean_str(r.get('bank_acc'))
@@ -291,41 +358,43 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
             )
             r['total_ded'] = ded_sum if ded_sum > 0 else max(0.0, r['gross'] - r['net'])
 
-            # Determine payment type: Full, Partial, or Proportional
-            c_start = r.get('contract_start')
-            c_end = r.get('contract_end')
-            p_from = r.get('date_from')
-            p_to = r.get('date_to')
-            contract_wage = float(r.get('contract_wage') or 0.0)
-            basic_amt = float(r.get('basic') or 0.0)
-            worked_days = float(r.get('worked_days') or 0.0)
-            net_amt = float(r.get('net') or 0.0)
-            period_cal_days = ((p_to - p_from).days + 1) if (p_from and p_to) else 30
+            # Determine payment type: Full, Partial, or Proportional directly from payslip
+            ptype = str(r.get('payment_type') or '').lower().strip()
+            if ptype not in ('full', 'proportional', 'partial'):
+                if r.get('is_partition'):
+                    ptype = 'partial'
+                elif r.get('is_proportional'):
+                    ptype = 'proportional'
+                else:
+                    ptype = 'full'
 
-            is_proportional = False
-            if c_start and p_from and c_start > p_from:
-                is_proportional = True
-            if c_end and p_to and c_end < p_to:
-                is_proportional = True
-
-            is_partial = False
-            if not is_proportional:
-                if contract_wage > 0 and basic_amt < (contract_wage - 1.0):
-                    is_partial = True
-                elif 0 < worked_days < 20 and period_cal_days >= 20:
-                    is_partial = True
-                elif basic_amt <= 0 or net_amt <= 0:
-                    is_partial = True
-
-            if is_proportional:
-                r['payment_type'] = 'proportional'
+            r['payment_type'] = ptype
+            if ptype == 'proportional':
                 r['payment_type_label'] = 'Proportional'
-            elif is_partial:
-                r['payment_type'] = 'partial'
+            elif ptype == 'partial':
                 r['payment_type_label'] = 'Partial'
             else:
-                r['payment_type'] = 'full'
                 r['payment_type_label'] = 'Full'
+
+            # Gross comparison vs previous period
+            curr_gross = round(float(r.get('gross') or 0.0), 2)
+            emp_id = r.get('employee_id')
+            if not prev_period or emp_id not in prev_gross_map:
+                r['prev_gross'] = 0.0
+                r['gross_diff'] = curr_gross
+                r['is_gross_changed'] = False
+                r['gross_change_status'] = 'new'
+            else:
+                p_gross = round(prev_gross_map[emp_id], 2)
+                diff = round(curr_gross - p_gross, 2)
+                r['prev_gross'] = p_gross
+                r['gross_diff'] = diff
+                if abs(diff) > 0.01:
+                    r['is_gross_changed'] = True
+                    r['gross_change_status'] = 'increased' if diff > 0 else 'decreased'
+                else:
+                    r['is_gross_changed'] = False
+                    r['gross_change_status'] = 'unchanged'
 
         return rows
 
@@ -338,6 +407,16 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
         if not rows:
             raise UserError(_("No payslips found for period '%s' matching the selected criteria.") % self.period_id.name)
 
+        # ── Audit gate: check period state, filter selection, and payslip states ──
+        period_is_open = (self.period_id.state == 'open')
+        filter_is_done_only = (self.state == 'done')
+        slip_states = self.env['hr.payslip'].search([
+            ('period_id', '=', self.period_id.id),
+            ('state', '!=', 'cancel'),
+        ]).mapped('state')
+        all_payslips_done = bool(slip_states) and all(s == 'done' for s in slip_states)
+        can_mark_audited = period_is_open and filter_is_done_only and all_payslips_done
+
         lines_val = []
         payment_date = self.payment_date or self.period_id.payment_date or self.date_to
         for r in rows:
@@ -347,8 +426,12 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                 'employee_id': r['employee_id'],
                 'employee_code': r['emp_code'],
                 'employee_name': r['emp_name'],
+                'grade_name': r.get('grade_name', ''),
+                'job_position': r.get('job_position', ''),
                 'payment_type': r.get('payment_type', 'full'),
                 'payment_type_label': r.get('payment_type_label', 'Full'),
+                'proportional_days': r.get('proportional_days', 30),
+                'proportional_note': r.get('proportional_note', ''),
                 'batch_name': r['batch_name'],
                 'operating_unit_name': r.get('ou_name', ''),
                 'department_name': r.get('dept_name', ''),
@@ -372,6 +455,10 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                 'overtime': r['overtime'],
                 'other_alw': r['other_alw'],
                 'gross': r['gross'],
+                'prev_gross': r.get('prev_gross', 0.0),
+                'gross_diff': r.get('gross_diff', 0.0),
+                'is_gross_changed': r.get('is_gross_changed', False),
+                'gross_change_status': r.get('gross_change_status', 'new'),
                 'totexe': r['totexe'],
                 'taxinc': r['taxinc'],
                 'income_tax': r['income_tax'],
@@ -386,14 +473,19 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
                 'other_ded': r['other_ded'],
                 'total_ded': r['total_ded'],
                 'net': r['net'],
+                # Audit gate flags (same value for all lines in this report run)
+                'period_is_open': period_is_open,
+                'all_payslips_done': all_payslips_done,
+                'can_mark_audited': can_mark_audited,
             })
 
         self.env['bunna.payroll.summary.report.line'].create(lines_val)
+        return can_mark_audited
 
     def action_view_list(self):
         """Displays all payslip horizontal information in an interactive Tree/List view without batch grouping."""
         self.ensure_one()
-        self._populate_lines()
+        can_mark_audited = self._populate_lines()
         list_view = self.env.ref('bunna_hr_payroll.view_bunna_payroll_summary_report_line_list', raise_if_not_found=False)
         search_view = self.env.ref('bunna_hr_payroll.view_bunna_payroll_summary_report_line_filter', raise_if_not_found=False)
         action = {
@@ -403,7 +495,12 @@ class BunnaPayrollSummaryReportWizard(models.TransientModel):
             'view_mode': 'list',
             'views': [(list_view.id if list_view else False, 'list')],
             'domain': [('wizard_id', '=', self.id)],
-            'context': self.env.context,
+            'context': {
+                **self.env.context,
+                'default_period_id': self.period_id.id,
+                'default_wizard_id': self.id,
+                'can_mark_audited': can_mark_audited,
+            },
             'target': 'current',
         }
         if search_view:
@@ -590,12 +687,16 @@ class BunnaPayrollSummaryReportLine(models.TransientModel):
     employee_id = fields.Many2one('hr.employee', string='Employee', readonly=True)
     employee_code = fields.Char(string='Employee ID', readonly=True)
     employee_name = fields.Char(string='Employee Name', readonly=True)
+    grade_name = fields.Char(string='Grade', readonly=True)
+    job_position = fields.Char(string='Position', readonly=True)
     payment_type = fields.Selection([
         ('full', 'Full'),
         ('partial', 'Partial'),
         ('proportional', 'Proportional')
     ], string='Pay Type', index=True, readonly=True)
     payment_type_label = fields.Char(string='Pay Type', readonly=True)
+    proportional_days = fields.Integer(string='Days (Basis 30)', readonly=True)
+    proportional_note = fields.Char(string='Movement / Partition Detail', readonly=True)
     batch_name = fields.Char(string='Payslip Batch', readonly=True)
     operating_unit_name = fields.Char(string='Branch / Operating Unit', readonly=True)
     department_name = fields.Char(string='Department', readonly=True)
@@ -621,6 +722,15 @@ class BunnaPayrollSummaryReportLine(models.TransientModel):
     overtime = fields.Float(string='Overtime', digits=(16, 2), readonly=True)
     other_alw = fields.Float(string='Other Alw', digits=(16, 2), readonly=True)
     gross = fields.Float(string='Gross Salary', digits=(16, 2), readonly=True)
+    prev_gross = fields.Float(string='Prev Gross', digits=(16, 2), readonly=True)
+    gross_diff = fields.Float(string='Gross Diff', digits=(16, 2), readonly=True)
+    is_gross_changed = fields.Boolean(string='Wage Changed', readonly=True, index=True)
+    gross_change_status = fields.Selection([
+        ('unchanged', 'Unchanged'),
+        ('increased', 'Increased'),
+        ('decreased', 'Decreased'),
+        ('new', 'New / No Prior'),
+    ], string='Gross Change', readonly=True, index=True)
 
     # Tax & Exemption
     totexe = fields.Float(string='Tax Exemption', digits=(16, 2), readonly=True)
@@ -643,3 +753,123 @@ class BunnaPayrollSummaryReportLine(models.TransientModel):
 
     # Net
     net = fields.Float(string='Net Salary', digits=(16, 2), readonly=True)
+
+    # Audit gate flags — set once at populate time, same value across all lines for the period
+    period_is_open = fields.Boolean(string='Period Open', default=False)
+    all_payslips_done = fields.Boolean(string='All Payslips Done', default=False)
+    can_mark_audited = fields.Boolean(string='Can Mark Audited', default=False)
+
+    def action_open_payslip(self):
+        """Redirect directly to the employee's payslip form view."""
+        self.ensure_one()
+        if not self.slip_id:
+            return False
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Payslip - %s') % (self.employee_name or ''),
+            'res_model': 'hr.payslip',
+            'res_id': self.slip_id.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'current',
+        }
+
+    def action_mark_period_audited(self):
+        """Marks CBS journal entries for the report's payroll period as Audited."""
+        period = self[:1].period_id if self else False
+        if not period:
+            ctx_period_id = self.env.context.get('default_period_id') or self.env.context.get('period_id')
+            if ctx_period_id:
+                period = self.env['hr.payroll.period'].browse(int(ctx_period_id)).exists()
+        if not period:
+            ctx_wiz_id = self.env.context.get('default_wizard_id')
+            if ctx_wiz_id:
+                wiz = self.env['bunna.payroll.summary.report.wizard'].browse(int(ctx_wiz_id)).exists()
+                period = wiz.period_id if wiz else False
+        if not period:
+            last_line = self.search([('create_uid', '=', self.env.uid)], order='id desc', limit=1)
+            period = last_line.period_id if last_line else False
+
+        if not period:
+            raise UserError(_("Could not determine the Payroll Period from this report."))
+
+        # ── Server-side guard: period must be open, filter = 'done only', and all payslips done ──
+        if period.state != 'open':
+            raise UserError(_(
+                "Cannot mark period '%s' as Audited: the payroll period must be in 'Open' state (current: %s)."
+            ) % (period.name, period.state.capitalize()))
+
+        # Guard: report must have been generated with 'Done Only' filter
+        wiz_state = None
+        ctx_wiz_id = self.env.context.get('default_wizard_id')
+        if ctx_wiz_id:
+            wiz = self.env['bunna.payroll.summary.report.wizard'].browse(int(ctx_wiz_id)).exists()
+            wiz_state = wiz.state if wiz else None
+        if not wiz_state and self:
+            line = self[:1]
+            wiz_state = line.wizard_id.state if hasattr(line, 'wizard_id') and line.wizard_id else None
+        if wiz_state and wiz_state != 'done':
+            raise UserError(_(
+                "Cannot mark period as Audited: please regenerate the report using 'Done Only' filter."
+            ))
+
+        slip_states = self.env['hr.payslip'].search([
+            ('period_id', '=', period.id),
+            ('state', '!=', 'cancel'),
+        ]).mapped('state')
+        if not slip_states:
+            raise UserError(_("No payslips found for period '%s'.") % period.name)
+        not_done = [s for s in slip_states if s != 'done']
+        if not_done:
+            raise UserError(_(
+                "Cannot mark period '%s' as Audited: %d payslip(s) are not in 'Done' state yet. "
+                "All payslips must be confirmed/done before auditing."
+            ) % (period.name, len(not_done)))
+
+        JournalEntry = self.env['bunna.payroll.journal.entry']
+        all_entries = JournalEntry.search([('period_id', '=', period.id)])
+        if not all_entries:
+            raise UserError(_("No CBS journal entries found for period '%s'.") % period.name)
+
+        locked_states = (
+            'CBSTRANSFERRED', 'cbs_transferred',
+            'GROUPED', 'VALIDATED', 'VALIDATION_FAILED',
+            'PROCESSING', 'IN_PROGRESS', 'POSTED', 'PARTIAL', 'COMPLETED', 'FAILED', 'TIMEOUT',
+        )
+        entries_to_audit = all_entries.filtered(lambda e: e.state not in locked_states)
+        if not entries_to_audit:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Already Transferred (%s)') % period.name,
+                    'message': _('All %d journal entries for %s are already CBS Transferred.') % (
+                        len(all_entries), period.name
+                    ),
+                    'type': 'warning',
+                    'sticky': False,
+                }
+            }
+
+        now = fields.Datetime.now()
+        entries_to_audit.write({
+            'state': 'audited',
+            'audited_date': now,
+            'audited_by': self.env.user.id,
+        })
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Period Marked Audited (%s)') % period.name,
+                'message': _('%d journal entries for %s updated to Audited by %s on %s.') % (
+                    len(entries_to_audit),
+                    period.name,
+                    self.env.user.name,
+                    fields.Datetime.to_string(now),
+                ),
+                'type': 'success',
+                'sticky': True,
+            }
+        }

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- List View -->
+    <record id="view_payroll_notify_recipient_list" model="ir.ui.view">
+        <field name="name">payroll.notify.recipient.list</field>
+        <field name="model">payroll.notify.recipient</field>
+        <field name="arch" type="xml">
+            <list string="Payroll Notification Recipients" editable="bottom">
+                <field name="employee_name"/>
+                <field name="phone_number"/>
+                <field name="event_type"/>
+                <field name="group_code" placeholder="Optional"/>
+                <field name="active" widget="boolean_toggle"/>
+                <field name="created_at" readonly="1"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Form View -->
+    <record id="view_payroll_notify_recipient_form" model="ir.ui.view">
+        <field name="name">payroll.notify.recipient.form</field>
+        <field name="model">payroll.notify.recipient</field>
+        <field name="arch" type="xml">
+            <form string="Payroll Notification Recipient">
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <group>
+                        <group>
+                            <field name="employee_name"/>
+                            <field name="phone_number"/>
+                        </group>
+                        <group>
+                            <field name="event_type"/>
+                            <field name="group_code" placeholder="Optional (e.g. 10, 20)"/>
+                            <field name="active"/>
+                            <field name="created_at"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search View -->
+    <record id="view_payroll_notify_recipient_search" model="ir.ui.view">
+        <field name="name">payroll.notify.recipient.search</field>
+        <field name="model">payroll.notify.recipient</field>
+        <field name="arch" type="xml">
+            <search string="Search Notification Recipients">
+                <field name="employee_name"/>
+                <field name="phone_number"/>
+                <field name="event_type"/>
+                <field name="group_code"/>
+                <separator/>
+                <filter string="Active" name="active" domain="[('active', '=', True)]"/>
+                <filter string="Archived" name="inactive" domain="[('active', '=', False)]"/>
+                <separator/>
+                <group>
+                    <filter string="Event Type" name="group_event_type" context="{'group_by': 'event_type'}"/>
+                    <filter string="Group Code" name="group_code" context="{'group_by': 'group_code'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Window Action -->
+    <record id="action_payroll_notify_recipient" model="ir.actions.act_window">
+        <field name="name">Notification Recipients</field>
+        <field name="res_model">payroll.notify.recipient</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_payroll_notify_recipient_search"/>
+        <field name="context">{'active_test': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Add a Payroll Notification Recipient
+            </p>
+            <p>
+                Configure employee names, phone numbers, event types, and optional group codes for payroll notifications.
+            </p>
+        </field>
+    </record>
+
+    <!-- Menu Item under Payroll > Configuration -->
+    <menuitem id="menu_payroll_notify_recipient"
+              name="Notification Recipients"
+              parent="menu_hr_payroll_configuration"
+              action="action_payroll_notify_recipient"
+              sequence="25"
+              groups="bunna_hr_payroll.group_hr_payroll_manager"/>
+</odoo>

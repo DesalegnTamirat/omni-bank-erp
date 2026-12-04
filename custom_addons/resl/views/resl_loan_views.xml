@@ -31,7 +31,7 @@
                     <filter string="Rejected Requests" name="filter_rejected" domain="[('status','=','rejected')]"/>
                     <separator/>
                     <filter string="Needs Replacement" name="filter_replacement" domain="[('needs_guarantor_replacement','=',True)]"/>
-                    <filter string="Clearance Settlement Pending" name="filter_clearance" domain="[('settlement_status','=','pending_clearance')]"/>
+                    <filter string="Guarantor Leaving the Bank" name="filter_guarantor_leaving" domain="[('guarantor_resigning','=',True)]"/>
                     <filter string="Core Banking Disbursed" name="filter_disbursed" domain="[('core_banking_status','=','disbursed')]"/>
                     <filter string="Disbursement Requested" name="filter_disbursement_requested"
                         domain="[('disbursement_requested','=',True),('core_banking_status','!=','disbursed')]"/>
@@ -44,7 +44,6 @@
                         <filter string="Status" name="group_status" context="{'group_by':'status'}"/>
                         <filter string="Approver Role" name="group_approver_role" context="{'group_by':'designated_approver_role'}"/>
                         <filter string="Core Banking Status" name="group_cb_status" context="{'group_by':'core_banking_status'}"/>
-                        <filter string="Settlement Status" name="group_settlement" context="{'group_by':'settlement_status'}"/>
                         <filter string="Request Month" name="group_request_date" context="{'group_by':'request_date:month'}"/>
                         <filter string="Disbursement Level" name="group_disb_level" context="{'group_by':'disbursement_level'}"/>
                         <filter string="Disbursement Requested By" name="group_disb_req_by" context="{'group_by':'disbursement_requested_by_id'}"/>
@@ -71,6 +70,20 @@
                 <p class="oe_view_nocontent_create">Create staff loan requests.</p>
             </field>
         </record>
+
+        <!-- My Loans: only the loans requested by the logged-in employee -->
+        <record id="action_resl_my_loans" model="ir.actions.act_window">
+            <field name="name">My Loans</field>
+            <field name="res_model">resl.loan</field>
+            <field name="view_mode">list,kanban,form,pivot,graph</field>
+            <field name="search_view_id" ref="view_resl_loan_search"/>
+            <field name="domain">[('custom_saved','=',True),('name','!=','New'),('employee_id.user_id','=',uid)]</field>
+            <field name="context">{'resl_check_on_new': True}</field>
+            <field name="help" type="html">
+            <p class="oe_view_nocontent_create">You have no loan requests yet.</p>
+            </field>
+        </record>
+
 
         <!-- Print Agreements: open approved / manager-review loans to print the signed agreement.
              Visible only to managers, HR, auditors, accountants (groups enforced in the menu too).
@@ -102,15 +115,7 @@
             <field name="name">Active RSSA Loans</field>
             <field name="res_model">resl.loan</field>
             <field name="view_mode">list,kanban,form,pivot</field>
-            <field name="domain">[('status','=','approved')]</field>
-            <field name="search_view_id" ref="view_resl_loan_search"/>
-        </record>
-
-        <record id="action_resl_settlement_pending" model="ir.actions.act_window">
-            <field name="name">Clearance &amp; Settlements</field>
-            <field name="res_model">resl.loan</field>
-            <field name="view_mode">list,form</field>
-            <field name="domain">[('settlement_status','=','pending_clearance')]</field>
+            <field name="domain">[('status','=','approved'),('core_banking_status','=','disbursed')]</field>
             <field name="search_view_id" ref="view_resl_loan_search"/>
         </record>
 
@@ -146,7 +151,8 @@
             <field name="name">Loans Needing Replacement</field>
             <field name="res_model">resl.loan</field>
             <field name="view_mode">list,kanban,form</field>
-            <field name="domain">[('needs_guarantor_replacement','=',True)]</field>
+            <field name="domain">['|', ('needs_guarantor_replacement','=',True), ('guarantor_resigning','=',True)]</field>
+            <field name="search_view_id" ref="view_resl_loan_search"/>
         </record>
 
         <record id="action_resl_employee_guarantee_lines" model="ir.actions.act_window">
@@ -372,7 +378,7 @@
                                  borrower-only buttons above when the current user is
                                  the guarantor with a pending request on this loan. -->
                             <button name="action_guarantor_accept" type="object"
-                                string="Accept" icon="fa-thumbs-up" class="btn-primary"
+                                string="Accept and Agree" icon="fa-thumbs-up" class="btn-primary"
                                 invisible="not can_respond_as_guarantor"/>
                             <button name="action_guarantor_reject" type="object"
                                 string="Reject" icon="fa-thumbs-down" class="btn-secondary"
@@ -424,24 +430,14 @@
 
                             <!-- Approve -->
                             <field name="can_approve" invisible="1"/>
-                            <button name="action_manager_approve" type="object"
-                                string="Approve" icon="fa-check" class="btn-primary"
+                            <button name="action_approve_and_agree" type="object"
+                                string="Approve and Agree" icon="fa-check" class="btn-primary"
                                 invisible="status != 'manager_review' or is_employee_user or not show_approve_button or not can_approve"/>
 
                             <!-- Reject (opens the dialog asking for the mandatory comment) -->
                             <button name="action_manager_reject" type="object"
                                 string="Reject" icon="fa-times" class="btn-secondary"
                                 invisible="status != 'manager_review' or is_employee_user or not show_approve_button or not can_approve"/>
-
-                            <!-- HR Auditor -> HR Accountant handoff (FR-RESL-020).
-                                 Auditor is read-only everywhere else; this is the
-                                 one action they get, and it only raises an
-                                 activity/chatter note for HR Accountant — it does
-                                 not disburse anything itself. Hidden once already
-                                 requested (avoid duplicate pings) or once disbursed. -->
-                            <button name="action_request_disbursement" type="object"
-                                string="Request Disbursement" icon="fa-paper-plane" class="btn-secondary"
-                                invisible="not can_audit_request or status != 'approved' or core_banking_status == 'disbursed' or disbursement_requested"/>
 
                             <!-- Core Banking Disbursement (FR-RESL-019) -->
                             <button name="action_disburse_core_banking" type="object"
@@ -507,6 +503,17 @@
                             <i class="fa fa-exclamation-triangle me-2"/>
                             <span>One or more guarantors have separated from the Bank.
                             Borrower must nominate a replacement.</span>
+                        </div>
+
+                        <!-- A guarantor has a release date in hr_resignation: he / she
+                             is leaving the Bank, the guarantor must be replaced. -->
+                        <field name="guarantor_resigning" invisible="1"/>
+                        <div class="alert alert-danger d-flex align-items-center"
+                            invisible="not guarantor_resigning">
+                            <i class="fa fa-exclamation-triangle me-2"/>
+                            <span><b>Guarantor leaving the Bank:</b>
+                            <field name="guarantor_resigning_notice" readonly="1" nolabel="1" class="d-inline"/>.
+                            Please replace the guarantor.</span>
                         </div>
 
                         <div class="alert alert-info d-flex align-items-center"
@@ -601,6 +608,8 @@
                                             context="{'resl_sudo_search': True, 'resl_exclude_loan_id': parent.id}"
                                             options="{'no_open': True, 'no_create': True}"/>
                                         <field name="guarantor_guarantee_count" readonly="1"/>
+                                        <field name="guarantor_release_date" readonly="1"
+                                            decoration-danger="guarantor_release_date"/>
                                         <field name="replaces_id" readonly="1" string="Replacing" optional="show"
                                             options="{'no_open': True}"/>
                                         <field name="replacement_guarantor_id"
@@ -614,8 +623,8 @@
                                             decoration-warning="state in ('draft','pending')"
                                             decoration-info="state == 'replaced'"/>
                                         <field name="can_act_as_guarantor" column_invisible="1"/>
-                                        <button name="action_accept" type="object"
-                                            string="Accept" icon="fa-thumbs-up"
+                                        <button name="action_accept_and_agree" type="object"
+                                            string="Accept and Agree" icon="fa-thumbs-up"
                                             invisible="not can_act_as_guarantor"/>
                                         <button name="action_reject" type="object"
                                             string="Reject" icon="fa-thumbs-down"
@@ -658,7 +667,19 @@
                             <page string="Log">
                                 <field name="message_follower_ids" widget="many2many_tags"
                                     options="{'no_create': True}"/>
-                                <field name="message_ids" widget="mail_thread"/>
+                                <!-- Only the Odoo Administrator gets the delete (bin) button;
+                                     everyone else sees the same list read-only. -->
+                                <field name="message_ids" widget="mail_thread" groups="base.group_system"/>
+                                <field name="message_ids" widget="mail_thread"
+                                       groups="!base.group_system" readonly="1">
+                                    <list create="0" delete="0" edit="0">
+                                        <field name="date"/>
+                                        <field name="subject"/>
+                                        <field name="author_id"/>
+                                        <field name="model"/>
+                                        <field name="res_id"/>
+                                    </list>
+                                </field>
                             </page>
                         </notebook>
                     </sheet>

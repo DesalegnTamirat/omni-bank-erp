@@ -23,6 +23,8 @@ class HrAttendanceNotificationLog(models.Model):
         ('missing_checkin', 'Missing Check-In'),
         ('missing_checkout', 'Missing Check-Out'),
         ('violation_supervisor', 'Violation — Supervisor Notified'),
+        ('late_supervisor', 'Late — Supervisor Notified'),
+        ('force_checkout_supervisor', 'Force Checkout — Supervisor Notified'),
         ('violation_hr_escalation', 'Violation — HR Escalated'),
     ], string='Notification Type', required=True, index=True)
 

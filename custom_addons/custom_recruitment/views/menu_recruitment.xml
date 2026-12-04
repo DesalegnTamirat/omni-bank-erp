@@ -202,13 +202,6 @@
                   groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,base.group_user"
                   sequence="9"/>
 
-        <!-- Candidate Release Form (Different Work Unit Placement) -->
-        <!--        <menuitem id="menu_candidate_release_form"-->
-        <!--                  name="Release Form"-->
-        <!--                  action="action_candidate_release_forms"-->
-        <!--                  parent="menu_internal_recruitment"-->
-        <!--                  groups="group_recruitment_user,group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,base.group_user"-->
-        <!--                  sequence="10"/>-->
 
         <!-- Digital Selection Minutes (Under Applications Menu) -->
         <menuitem id="menu_recruitment_selection_minute"
@@ -230,13 +223,7 @@
         <!-- EXTERNAL RECRUITMENT - Officer, Manager, Administrator -->
         <!-- ============================================ -->
 
-        <!-- External Recruitment Process - Manager & Administrator only -->
-<!--        <menuitem id="new_recruitment_process_external"-->
-<!--                  name="External Recruitment Process"-->
-<!--                  action="action_employee_recruitment_external"-->
-<!--                  parent="menu_external_recruitment"-->
-<!--                  groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,base.group_user"-->
-<!--                  sequence="2"/>-->
+
 
         <!-- Application Windows - Manager & Administrator only -->
         <menuitem id="menu_external_application_window"
@@ -254,13 +241,7 @@
                   groups="group_recruitment_manager,group_recruitment_administrator"
                   sequence="4"/>
 
-        <!-- External Recruitment Process Selected - Manager & Administrator only -->
-<!--        <menuitem id="menu_external_recruitment_selected"-->
-<!--                  name="External Recruitment Process Selected"-->
-<!--                  action="action_external_recruitment_selected"-->
-<!--                  parent="menu_external_recruitment"-->
-<!--                  groups="group_recruitment_officer,group_recruitment_manager,group_recruitment_administrator,base.group_user"-->
-<!--                  sequence="8"/>-->
+
 
         <!-- Offer Letters (Selected Candidates) - 3-Day Response Window & Tracking -->
         <menuitem id="menu_recruitment_offer_letter_external"

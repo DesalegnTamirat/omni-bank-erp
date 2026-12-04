@@ -130,7 +130,7 @@ class SuccessionManagerCareerDiscussion(models.Model):
 
     @api.constrains('employee_id')
     def _check_employee_selection_scope(self):
-        """Restrict non-privileged managers to their subordinates and coachees."""
+        """Restrict non-privileged managers to their direct subordinates."""
         if self._is_privileged_discussion_user():
             return
         uid = self.env.uid
@@ -139,11 +139,9 @@ class SuccessionManagerCareerDiscussion(models.Model):
             if not emp:
                 continue
             is_subordinate = emp.parent_id and emp.parent_id.user_id.id == uid
-            is_coachee = emp.coach_id and emp.coach_id.user_id.id == uid
-            if not (is_subordinate or is_coachee):
+            if not is_subordinate:
                 raise ValidationError(_(
-                    'You can only create career discussions for employees under you '
-                    'or employees for whom you are their coach.'
+                    'You can only create career discussions for employees under you as their Line Manager.'
                 ))
 
     @api.constrains('candidate_id')
@@ -164,10 +162,8 @@ class SuccessionManagerCareerDiscussion(models.Model):
     def _onchange_employee_id(self):
         if self.employee_id:
             current_user_emp = self.env.user.employee_id
-            if current_user_emp and (self.employee_id.coach_id == current_user_emp or self.employee_id.parent_id == current_user_emp):
+            if current_user_emp and self.employee_id.parent_id == current_user_emp:
                 self.manager_id = current_user_emp
-            elif self.employee_id.coach_id:
-                self.manager_id = self.employee_id.coach_id
             elif self.employee_id.parent_id:
                 self.manager_id = self.employee_id.parent_id
 

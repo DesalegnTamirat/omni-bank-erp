@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
+import logging
+import threading
+
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 import odoo.tools as tools
+
+_logger = logging.getLogger(__name__)
 
 
 class HelpdeskTicketDoneWizard(models.TransientModel):
@@ -169,9 +174,9 @@ class HelpdeskTicketDoneWizard(models.TransientModel):
             or getattr(user, "helpdesk_role", "") in ("back_line", "contact_center_back_line", "team_leader", "contact_center_team_leader", "contact_center_director", "manager", "admin")
         )
 
-        if is_frontline and not is_backline:
-            # Once Front-line Agent resolves a ticket, it moves to the Review Stage
-            # where Back-line Team audits the registered case.
+        if is_frontline and not is_backline and not ticket.is_audit_approved:
+            # Once Front-line Agent initiates resolution (fresolve), it moves to Review Stage
+            # where Contact Center Back-line Team (Getaye) audits and approves the registered case.
             review_stage = self.env["helpdesk.ticket.stage"].search(
                 ["|", ("name", "=ilike", "Review"), ("name", "=ilike", "Under Review")], limit=1
             )
@@ -183,24 +188,50 @@ class HelpdeskTicketDoneWizard(models.TransientModel):
                     "company_id": ticket.company_id.id or self.env.company.id or 1,
                 })
             vals["stage_id"] = review_stage.id
+            vals["is_under_review"] = True
+            vals["is_audit_approved"] = False
             vals["review_submitted_by_id"] = user.id
             vals["review_submitted_at"] = fields.Datetime.now()
-            ticket.sudo().with_context(from_done_wizard=True).write(vals)
+
+            # Route ticket to Contact Center Back-line agent for audit review
+            bl_user = ticket._find_target_backline_user()
+            if bl_user:
+                vals["user_id"] = bl_user.id
+
+            ticket.sudo().with_context(from_done_wizard=True, skip_ou_user_constraint=True).write(vals)
+
+            bl_info = f"<br/>• <strong>Assigned Back-line Auditor:</strong> {bl_user.name}" if bl_user else ""
             ticket.sudo().message_post(
                 body=_(
-                    "<div><strong>📋 Front-line Resolution ➔ Moved to Review Stage</strong><br/>"
+                    "<div><strong>📋 Front-line Resolution (fresolve) ➔ Sent to Contact Center Back-line for Review</strong><br/>"
                     "• <strong>Front-line Agent:</strong> %s<br/>"
                     "• <strong>Root Case:</strong> %s<br/>"
-                    "• <strong>Resolution / Response:</strong> %s<br/>"
-                    "• <strong>Status:</strong> Case moved to <strong>Review Stage</strong> for Back-line Team audit "
-                    "to ensure that it has been properly documented and that the resolution reason is accurate and appropriate.</div>"
-                ) % (user.name, root_case_val, response_text),
+                    "• <strong>Resolution / Response:</strong> %s%s<br/>"
+                    "• <strong>Status:</strong> Case moved to <strong>Review Stage</strong> awaiting Back-line audit &amp; approval "
+                    "to verify documentation and confirm resolution reason accuracy.</div>"
+                ) % (user.name, root_case_val, response_text, bl_info),
                 author_id=user.partner_id.id,
                 subtype_xmlid="mail.mt_note",
                 body_is_html=True,
             )
+
+            if bl_user:
+                try:
+                    ticket.sudo().activity_schedule(
+                        "mail.mail_activity_data_todo",
+                        summary=_("Audit & Review Front-Line Resolved Ticket"),
+                        note=_(
+                            "Front-line agent %s submitted this ticket for resolution review. Please audit and verify case registration, root cause, and resolution."
+                        ) % user.name,
+                        user_id=bl_user.id,
+                    )
+                except Exception:
+                    pass
+
             return {"type": "ir.actions.act_window_close"}
         else:
+            # Audit has been approved by Back-line OR resolver is Back-line/Manager:
+            # Complete the final resolution!
             done_stage = self.target_stage_id
             if not done_stage:
                 done_stage = self.env["helpdesk.ticket.stage"].search(
@@ -217,9 +248,27 @@ class HelpdeskTicketDoneWizard(models.TransientModel):
 
             if done_stage:
                 vals["stage_id"] = done_stage.id
-            vals["reviewed_by_id"] = user.id
-            vals["reviewed_at"] = fields.Datetime.now()
-            ticket.sudo().with_context(from_done_wizard=True).write(vals)
+            vals["is_resolved"] = True
+            vals["resolved_by_id"] = user.id
+            vals["closed_date"] = fields.Datetime.now()
+            if is_frontline and ticket.review_submitted_by_id:
+                vals["user_id"] = ticket.review_submitted_by_id.id
+
+            ticket.sudo().with_context(from_done_wizard=True, skip_ou_user_constraint=True).write(vals)
+
+            auditor_info = f"<br/>• <strong>Audit Verified By:</strong> {ticket.reviewed_by_id.name}" if ticket.reviewed_by_id else ""
+            ticket.sudo().message_post(
+                body=_(
+                    "<div><strong>🎉 Ticket Officially Resolved by Front-line Agent %s</strong><br/>"
+                    "• <strong>Resolved By:</strong> %s (Front-line)%s<br/>"
+                    "• <strong>Root Case:</strong> %s<br/>"
+                    "• <strong>Resolution:</strong> %s<br/>"
+                    "• <strong>Status:</strong> Case transitioned to <strong>Resolved</strong>.</div>"
+                ) % (user.name, user.name, auditor_info, root_case_val, response_text),
+                author_id=user.partner_id.id,
+                subtype_xmlid="mail.mt_comment",
+                body_is_html=True,
+            )
 
         # Save to Knowledge Base if checked
         kb_article = False
@@ -286,14 +335,7 @@ class HelpdeskTicketDoneWizard(models.TransientModel):
             )
 
         if self.notify_customer:
-            try:
-                ticket.with_context(mail_notrack=True, bunna_skip_notifications=True).sudo().write({
-                    "completion_sms_sent": False,
-                    "completion_email_sent": False,
-                })
-                ticket._bunna_manual_notify("completion", channels=(self.notification_channel or "sms",))
-            except Exception as exc:
-                import logging
-                logging.getLogger(__name__).warning("Could not dispatch resolved customer notification: %s", exc)
+            channel = self.notification_channel or "sms"
+            ticket._bunna_dispatch_after_commit("completion", channels=(channel,), reset_flags=True)
 
         return {"type": "ir.actions.act_window_close"}

@@ -177,6 +177,8 @@ class ResUsers(models.Model):
         res = super().write(vals)
         if ("group_ids" in vals or "helpdesk_role" in vals) and not self.env.context.get("skip_helpdesk_group_cleanup"):
             self.with_context(skip_helpdesk_group_cleanup=True)._cleanup_orphaned_helpdesk_groups()
+        if any(f in vals for f in ("group_ids", "helpdesk_role", "default_operating_unit_id", "assigned_operating_unit_ids", "active", "share", "operating_unit_ids")):
+            self.env.registry.clear_cache()
         return res
 
     def _cleanup_orphaned_helpdesk_groups(self, force_all=False):
@@ -214,11 +216,43 @@ class ResUsers(models.Model):
 
     @api.depends("agent_manual_duty_status")
     def _compute_is_on_leave(self):
+        if not self:
+            return
         now = fields.Datetime.now()
         today = fields.Date.today()
         leave_model = self.env.get("hr.leave")
+        Emp = self.env["hr.employee"].sudo()
+
+        emp_by_uid = {}
+        for emp in Emp.search([("user_id", "in", self.ids)]):
+            if emp.user_id.id not in emp_by_uid:
+                emp_by_uid[emp.user_id.id] = emp
         for user in self:
-            emp = getattr(user.sudo(), "employee_id", False) or (user.sudo().employee_ids[0] if getattr(user.sudo(), "employee_ids", False) else False)
+            if user.id not in emp_by_uid:
+                u_sudo = user.sudo()
+                emp = getattr(u_sudo, "employee_id", False) or (
+                    u_sudo.employee_ids[0] if getattr(u_sudo, "employee_ids", False) else False
+                )
+                if emp:
+                    emp_by_uid[user.id] = emp
+
+        active_leave_by_emp_id = {}
+        if leave_model and emp_by_uid:
+            emp_ids = [e.id for e in emp_by_uid.values() if getattr(e, "id", None)]
+            if emp_ids:
+                active_leaves = leave_model.sudo().search([
+                    ("employee_id", "in", emp_ids),
+                    ("date_from", "<=", now),
+                    ("date_to", ">=", now),
+                    ("state", "in", ("validate", "validate1")),
+                ])
+                for al in active_leaves:
+                    eid = al.employee_id.id
+                    if eid not in active_leave_by_emp_id:
+                        active_leave_by_emp_id[eid] = al
+
+        for user in self:
+            emp = emp_by_uid.get(user.id, False)
             on_leave = False
             leave_desc = ""
 
@@ -239,12 +273,7 @@ class ResUsers(models.Model):
 
                 # 3. Check hr.leave directly
                 if leave_model and getattr(emp, "id", None) and not on_leave:
-                    active_leave = leave_model.sudo().search([
-                        ("employee_id", "=", emp.id),
-                        ("date_from", "<=", now),
-                        ("date_to", ">=", now),
-                        ("state", "in", ("validate", "validate1")),
-                    ], limit=1)
+                    active_leave = active_leave_by_emp_id.get(emp.id)
                     if active_leave:
                         on_leave = True
                         h_name = active_leave.holiday_status_id.name if active_leave.holiday_status_id else _("Leave")
@@ -439,6 +468,100 @@ class ResUsers(models.Model):
         res = set()
         for u in self:
             res.update(u._get_single_user_helpdesk_ou_ids(include_children=include_children))
+        return list(res)
+
+    def _is_helpdesk_global_access_role(self):
+        """Return True ONLY for Helpdesk Administrator and bank-wide Contact Center
+        Backline/Team Leader/Director roles.
+        Front Line, Back Line, Team Leader, Director, Deputy Chief, Chief, and CEO
+        are all scoped strictly by their HR Organizational Chart subordinates.
+        """
+        self.ensure_one()
+        if self._is_admin():
+            return True
+        for xmlid in (
+            "bunna_helpdesk.group_helpdesk_manager",
+            "bunna_helpdesk.group_helpdesk_contact_center_back_line",
+            "bunna_helpdesk.group_helpdesk_contact_center_team_leader",
+            "bunna_helpdesk.group_helpdesk_contact_center_director",
+        ):
+            if self.has_group(xmlid):
+                return True
+        return getattr(self, "helpdesk_role", "") in (
+            "admin",
+            "contact_center_back_line",
+            "contact_center_team_leader",
+            "contact_center_director",
+        )
+
+    @tools.ormcache("self.id")
+    def _get_single_user_helpdesk_access_scope(self):
+        """Compute HR Organizational Chart access scope for a single user.
+        Returns (is_org_scoped, ou_ids_tuple, sub_user_ids_tuple, sub_emp_ids_tuple).
+        - Non-global privileges (Front Line, Back Line, Team Leader, Director,
+          Deputy Chief, Chief, CEO) see ONLY themselves and their HR Organizational
+          Chart descendant subordinates (parent_id / coach_id tree) in both
+          Subordinates/Agent Performance views and Tickets views.
+        - Pure Contact Center Front Line remains restricted to self only.
+        """
+        self.ensure_one()
+        Emp = self.env["hr.employee"].sudo()
+
+        user_emps = Emp.search([("user_id", "=", self.id), ("active", "=", True)])
+        if not user_emps and getattr(self.sudo(), "employee_ids", False):
+            user_emps = self.sudo().employee_ids.filtered(lambda e: e.active)
+
+        if self._is_contact_center_frontline_only():
+            return (
+                True,
+                (),
+                (self.id,),
+                tuple(sorted(user_emps.ids)),
+            )
+
+        if not self._is_helpdesk_global_access_role():
+            sub_emp_ids = set(Emp._get_org_chart_descendant_emp_ids(user_emps.ids)) if user_emps else set()
+            sub_emp_ids.update(user_emps.ids)
+            sub_users = (
+                Emp.browse(list(sub_emp_ids))
+                .mapped("user_id")
+                .filtered(lambda u: u.active and not u.share and u.id not in (1, 2))
+            ) if sub_emp_ids else self.env["res.users"].browse()
+            sub_user_ids = set(sub_users.ids) | {self.id}
+            return (
+                True,
+                (),
+                tuple(sorted(sub_user_ids)),
+                tuple(sorted(sub_emp_ids)),
+            )
+
+        ou_ids = set(self._get_single_user_helpdesk_ou_ids(include_children=True))
+        return (
+            False,
+            tuple(sorted(ou_ids)),
+            (self.id,),
+            tuple(sorted(user_emps.ids)),
+        )
+
+    def _is_helpdesk_coach_or_ssp_scoped(self):
+        return any(u._get_single_user_helpdesk_access_scope()[0] for u in self)
+
+    def _get_helpdesk_access_ou_ids(self):
+        res = set()
+        for u in self:
+            res.update(u._get_single_user_helpdesk_access_scope()[1])
+        return list(res)
+
+    def _get_helpdesk_access_user_ids(self):
+        res = set()
+        for u in self:
+            res.update(u._get_single_user_helpdesk_access_scope()[2])
+        return list(res)
+
+    def _get_helpdesk_access_emp_ids(self):
+        res = set()
+        for u in self:
+            res.update(u._get_single_user_helpdesk_access_scope()[3])
         return list(res)
 
 

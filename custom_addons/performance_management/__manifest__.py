@@ -43,6 +43,7 @@ Custom module to measure employee and work unit performance.
         'views/performance_rejection_wizard_views.xml',
         'views/performance_rejection_reply_wizard_views.xml',
         'views/performance_comprehensive_report_views.xml',
+        'views/branch_position_assignment_views.xml',
         'views/performance_menus.xml',
         'views/performance_dashboard_views.xml',
         'views/performance_master_data_views.xml',

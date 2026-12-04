@@ -196,21 +196,27 @@ class HrEmployee(models.Model):
             return 'chief'
 
         # 3. Director check
-        is_dir_kw = any(kw in job_name for kw in ['director', 'directorate', 'regional manager'])
-        if is_dir_kw or exec_level == 'director' or user.has_group('discipline_management.group_discipline_director'):
+        is_branch_mgr = any(kw in job_name for kw in ['branch manager', 'acting branch manager']) or (
+            emp.operating_unit_id and emp.operating_unit_id.work_unit_type == 'branch'
+        )
+
+        is_dir_kw = any(kw in job_name for kw in ['director', 'directorate', 'regional manager', 'district director'])
+        if not is_branch_mgr and (is_dir_kw or exec_level == 'director' or user.has_group('discipline_management.group_discipline_director')):
             return 'director'
         # Check if department manager of directorate-level department or supervises managers
-        if emp.department_id and emp.department_id.manager_id and emp.department_id.manager_id.id == emp.id:
+        if not is_branch_mgr and emp.department_id and emp.department_id.manager_id and emp.department_id.manager_id.id == emp.id:
             dept_name = (emp.department_id.name or '').lower()
             if 'director' in dept_name or 'directorate' in dept_name or 'region' in dept_name:
                 return 'director'
-        has_mgr_subs = bool(EmpModel.search_count([
-            ('id', 'child_of', emp.id),
-            ('id', '!=', emp.id),
-            '|', ('executive_level', '=', 'manager'), ('job_id.name', 'ilike', 'manager')
-        ]))
-        if has_mgr_subs:
-            return 'director'
+        if not is_branch_mgr:
+            has_mgr_subs = bool(EmpModel.search_count([
+                ('id', 'child_of', emp.id),
+                ('id', '!=', emp.id),
+                ('job_id.name', 'not ilike', 'branch'),
+                '|', ('executive_level', '=', 'manager'), ('job_id.name', 'ilike', 'division manager')
+            ]))
+            if has_mgr_subs:
+                return 'director'
 
         # 4. Manager / Coach check
         has_subs = bool(EmpModel.search_count([('id', 'child_of', emp.id), ('id', '!=', emp.id)]))
@@ -473,4 +479,22 @@ class HrJob(models.Model):
         default=False,
         help='Check if this job position belongs to Managerial Staff'
     )
+
+
+class HrVersion(models.Model):
+    _inherit = 'hr.version'
+
+    def write(self, vals):
+        if 'active' in vals and not vals['active'] and self.env.context.get('force_archive_version'):
+            # Allow archiving employment version/contract when employee is dismissed / separated
+            v_vals = dict(vals)
+            v_vals.pop('active')
+            if v_vals:
+                super().write(v_vals)
+            if self.ids:
+                self.env.cr.execute("UPDATE hr_version SET active = %s WHERE id IN %s", (False, tuple(self.ids)))
+                self.invalidate_recordset(['active'])
+            return True
+        return super().write(vals)
+
 

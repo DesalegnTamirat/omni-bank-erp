@@ -130,6 +130,9 @@ class HrExitInterviewDashboard(models.AbstractModel):
             operating_unit - work unit or operating unit name
             position     - job position name
             sep_type     - separation type name
+            period       - all | today | this_week | this_month | custom
+            date_from    - ISO date string (YYYY-MM-DD) for custom period
+            date_to      - ISO date string (YYYY-MM-DD) for custom period
         """
         if filters is None:
             filters = {}
@@ -156,295 +159,434 @@ class HrExitInterviewDashboard(models.AbstractModel):
             domain.append(sep_clause)
             all_domain.append(sep_clause)
 
+        period = (filters.get('period') or 'all').strip().lower()
+        d_from, d_to, period_label = self.env['hr.resignation.dashboard']._resolve_period_dates(
+            period=period,
+            date_from=filters.get('date_from'),
+            date_to=filters.get('date_to'),
+        )
+        if d_from:
+            domain.append(('interview_date', '>=', d_from))
+            all_domain.append(('interview_date', '>=', d_from))
+        if d_to:
+            domain.append(('interview_date', '<=', d_to))
+            all_domain.append(('interview_date', '<=', d_to))
+
+        period_info = {
+            'key': period,
+            'date_from': d_from.isoformat() if d_from else '',
+            'date_to': d_to.isoformat() if d_to else '',
+            'label': period_label,
+        }
+
         interviews = self.env['hr.exit.interview'].search(domain)
         total = len(interviews)
-
-        all_count = self.env['hr.exit.interview'].search_count(all_domain)
-        completion_pct = round(total / all_count * 100) if all_count else 0
-        if completion_pct > 100:
-            completion_pct = 100
 
         if total == 0:
             return {
                 'kpis': {
                     'total': 0,
-                    'completion_pct': 0,
-                    'recommend_pct': 0,
-                    'regrettable_pct': 0,
-                    'avg_sat': '—',
-                    'avg_tenure': '—',
-                    'avg_tenure_median': '—',
                 },
-                'bars': [],
-                'keeps': [],
-                'donuts': [],
-                'cg': "#e5e7eb 0% 100%",
-                'likerts': [],
-                'yes_no': [],
-                'text_qs': [],
+                'period': period_info,
+                'sections': [],
                 'interviews': [],
             }
 
         lines = self.env['hr.exit.interview.line'].search(
-            [('interview_id', 'in', interviews.ids)])
+            [('interview_id', 'in', interviews.ids)],
+            order='sequence, id',
+        )
 
-        # ── Helpers ─────────────────────────────────────────────────────────
-        def q_lines(keyword, q_type=None):
-            kw = keyword.lower()
-            res = [l for l in lines if kw in (l.question_name or '').lower()]
-            if q_type:
-                res = [l for l in res if l.question_type == q_type]
-            return res
+        # ── Dynamic Section Helpers ──────────────────────────────────────────
+        minor_words = {'for', 'and', 'of', 'the', 'in', 'on', 'at', 'to', 'with', 'a', 'an', 'or', 'vs'}
 
-        def choice_tally(line_list):
-            counts = {}
-            for l in line_list:
-                opts = []
-                if l.answer:
-                    if l.question_type == 'checkbox':
-                        opts = [x.strip() for x in l.answer.split(',')]
+        def _clean_section_title(raw_sec):
+            sec = (raw_sec or '').strip()
+            if not sec:
+                return 'General Questions'
+            sec = re.sub(r'^section\s+[a-z0-9]+\s*[:\-–.]\s*', '', sec, flags=re.IGNORECASE).strip()
+            if not sec:
+                return 'General Questions'
+            if sec.isupper():
+                words = sec.split()
+                titled = []
+                for idx, w in enumerate(words):
+                    if w in ('&', '/', '-', '–'):
+                        titled.append(w)
+                    elif idx > 0 and w.lower() in minor_words:
+                        titled.append(w.lower())
                     else:
-                        opts = [l.answer]
-                for o in opts:
-                    if isinstance(o, list) and len(o) > 0:
-                        o = o[0]
-                    if isinstance(o, dict):
-                        o = o.get('en_US') or o.get('en') or next(iter(o.values()), str(o))
-                    if isinstance(o, (list, dict)):
-                        o = str(o)
+                        titled.append(w.capitalize())
+                sec = ' '.join(titled)
+            return sec
 
-                    if not isinstance(o, str):
-                        o = str(o)
+        def _is_likert_custom(question, q_lines):
+            opt_texts = []
+            if question and question.option_ids:
+                opt_texts.extend(o.name or '' for o in question.option_ids)
+            opt_texts.extend(l.answer or '' for l in q_lines if l.answer)
+            for t in opt_texts:
+                ts = t.strip().lower()
+                if re.match(r'^[1-5]\s*[-:]', ts) or 'strongly disagree' in ts or 'strongly agree' in ts:
+                    return True
+            return False
 
-                    counts[o] = counts.get(o, 0) + 1
-            return counts
+        def _classify_sentiment(l):
+            qt = l.question_type
+            if qt == 'rating':
+                v = (l.rating_value or '').lower()
+                if v in ('excellent', 'good'):
+                    return 'pos'
+                if v == 'fair':
+                    return 'neu'
+                if v == 'poor':
+                    return 'neg'
+                return None
+            if qt == 'satisfaction':
+                v = (l.satisfaction_value or '').lower()
+                if v in ('very_satisfied', 'satisfied'):
+                    return 'pos'
+                if v == 'neutral':
+                    return 'neu'
+                if v in ('dissatisfied', 'very_dissatisfied'):
+                    return 'neg'
+                return None
+            if qt == 'agreement':
+                v = (l.agreement_value or '').lower()
+                if v in ('strongly_agree', 'agree'):
+                    return 'pos'
+                if v in ('disagree', 'strongly_disagree'):
+                    return 'neg'
+                return None
+            # Custom 1-5 Likert
+            ans = (l.answer or (l.choice_id.name if l.choice_id else '') or '').strip().lower()
+            if not ans:
+                return None
+            m = re.match(r'^([1-5])\b', ans)
+            if m:
+                num = int(m.group(1))
+                if num >= 4:
+                    return 'pos'
+                if num == 3:
+                    return 'neu'
+                return 'neg'
+            if 'disagree' in ans or 'poor' in ans or 'never' in ans:
+                return 'neg'
+            if 'neutral' in ans or 'fair' in ans:
+                return 'neu'
+            if 'agree' in ans or 'excellent' in ans or 'good' in ans:
+                return 'pos'
+            return None
 
-        # ── KPIs ─────────────────────────────────────────────────────────────
+        def _sentiment_summary(qt, pos, neu, neg):
+            pos_lbl = 'Positive' if qt == 'rating' else 'Agree'
+            neg_lbl = 'Poor' if qt == 'rating' else 'Disagree'
+            parts = []
+            if pos:
+                parts.append(f"{pos} {pos_lbl}")
+            if neu:
+                parts.append(f"{neu} Neutral")
+            if neg:
+                parts.append(f"{neg} {neg_lbl}")
+            return ' · '.join(parts) if parts else 'No responses'
 
-        # Would recommend — question: "Would you recommend Bunna Bank as a good place to work?"
-        # Answer types: boolean (yes/no), custom (Highly recommend, Recommend, etc.)
-        rec_lines = q_lines('recommend')
-        positive_answers = {'yes', 'agree', 'highly recommend', 'recommend'}
-        rec_yes = sum(
-            1 for l in rec_lines
-            if (l.boolean_value or '').lower() == 'yes'
-            or (l.answer or '').lower() in positive_answers
-            or any(w in (l.answer or '').lower() for w in ('recommend',))
-        )
-        recommend_pct = round(rec_yes / len(rec_lines) * 100) if rec_lines else 0
-
-        # Regrettable exits (High performance rating from resignation)
-        regrettable_count = sum(
-            1 for i in interviews
-            if i.resignation_id and
-            getattr(i.resignation_id, 'performance_rating', None) in ('high', 'excellent')
-        )
-        regrettable_pct = round(regrettable_count / total * 100) if total else 0
-
-        # Avg tenure
-        from datetime import date
-        tenure_months = []
-        for i in interviews:
-            emp = i.employee_id
-            if emp.date_start:
-                ref = i.interview_date or date.today()
-                months = (ref.year - emp.date_start.year) * 12 + \
-                         (ref.month - emp.date_start.month)
-                if months > 0:
-                    tenure_months.append(months)
-
-        if tenure_months:
-            avg_m = sum(tenure_months) / len(tenure_months)
-            sorted_m = sorted(tenure_months)
-            mid = len(sorted_m) // 2
-            med_m = sorted_m[mid]
-            avg_yrs = f"{avg_m / 12:.1f} yrs"
-            med_yrs = f"Median {med_m / 12:.1f}"
-        else:
-            avg_yrs = '—'
-            med_yrs = '—'
-
-        # Avg satisfaction (all rating/satisfaction questions)
-        all_ratings = []
-        rating_map = {'excellent': 5, 'good': 4, 'fair': 3, 'poor': 1,
-                      'very_satisfied': 5, 'satisfied': 4, 'neutral': 3,
-                      'dissatisfied': 2, 'very_dissatisfied': 1}
+        # ── Group Lines by Question (preserving sequence order) ──────────────
+        q_buckets = {}
+        q_order = []
         for l in lines:
-            if l.question_type == 'rating' and l.rating_value:
-                v = rating_map.get(l.rating_value)
-                if v:
-                    all_ratings.append(v)
-            elif l.question_type == 'satisfaction' and l.satisfaction_value:
-                v = rating_map.get(l.satisfaction_value)
-                if v:
-                    all_ratings.append(v)
+            qn = l.question_name or ''
+            if isinstance(qn, dict):
+                qn = qn.get('en_US', str(qn))
+            qn = str(qn).strip()
+            if not qn:
+                continue
+            qkey = f"id:{l.question_id.id}" if l.question_id else f"name:{qn}"
+            if qkey not in q_buckets:
+                raw_sec = l.section or (l.question_id.section if l.question_id else '') or ''
+                q_buckets[qkey] = {
+                    'key': qkey,
+                    'question': l.question_id,
+                    'name': qn,
+                    'type': l.question_type,
+                    'sequence': l.sequence if l.sequence is not None else (l.question_id.sequence if l.question_id else 999),
+                    'section_key': _clean_section_title(raw_sec),
+                    'lines': [],
+                }
+                q_order.append(qkey)
+            q_buckets[qkey]['lines'].append(l)
 
-        avg_sat = round(sum(all_ratings) / len(all_ratings), 1) if all_ratings else 0.0
+        q_order.sort(key=lambda k: (q_buckets[k]['sequence'], q_buckets[k]['name']))
 
-        # ── Primary reason for leaving ────────────────────────────────────
-        # Matches: "What is the MAIN reason you are leaving? (select all that apply)"
-        reason_keywords = ['main reason', 'reason you are leaving', 'reason for leaving',
-                           'primary reason', 'why leaving']
-        reason_lines = []
-        for kw in reason_keywords:
-            reason_lines = q_lines(kw)
-            if reason_lines:
-                break
-
-        reason_tally = choice_tally(reason_lines)
-        # Also catch text answers
-        for l in reason_lines:
-            if l.question_type == 'text' and l.text_value:
-                reason_tally[l.text_value.strip()] = reason_tally.get(l.text_value.strip(), 0) + 1
-
-        bars = sorted(
-            [{'l': k, 'v': round(v / total * 100)} for k, v in reason_tally.items()],
-            key=lambda x: x['v'], reverse=True
-        )[:8]
-
-        # ── What would have kept you ──────────────────────────────────────
-        # Matches: "Is there anything the company could have done differently to retain you?"
-        keep_keywords = ['retain you', 'kept you', 'keep you', 'differently to retain',
-                         'could have done', 'retained', 'retain']
-        keep_lines = []
-        for kw in keep_keywords:
-            keep_lines = q_lines(kw)
-            if keep_lines:
-                break
-
-        keep_tally = choice_tally(keep_lines)
-        # Also catch text answers for open-ended keep questions
-        for l in keep_lines:
-            if l.question_type == 'text' and l.text_value and l.text_value.strip():
-                keep_tally[l.text_value.strip()[:60]] = keep_tally.get(l.text_value.strip()[:60], 0) + 1
-
-        keeps = sorted(
-            [{'l': k, 'v': round(v / total * 100)} for k, v in keep_tally.items()],
-            key=lambda x: x['v'], reverse=True
-        )[:6]
-
-        # ── Destination / Sector ─────────────────────────────────────────
-        # Matches: "Which sector will you be joining next?"
-        dest_keywords = ['sector will you', 'joining next', 'going next', 'next sector',
-                         'sector', 'destination', 'next employer']
-        dest_lines = []
-        for kw in dest_keywords:
-            dest_lines = q_lines(kw)
-            if dest_lines:
-                break
-
-        dest_tally = choice_tally(dest_lines)
+        # ── Build Per-Section Widgets ────────────────────────────────────────
         donut_colors = ['#425727', '#c17540', '#726732', '#1d2b32', '#541718', '#1e2917']
-        donuts = []
-        total_dest = sum(dest_tally.values()) or 1
-        for idx, (k, v) in enumerate(sorted(dest_tally.items(), key=lambda x: x[1], reverse=True)[:6]):
-            donuts.append({
-                'l': k,
-                'v': round(v / total_dest * 100),
-                'c': donut_colors[idx % len(donut_colors)],
+        sections_map = {}
+        section_order = []
+
+        for qkey in q_order:
+            qb = q_buckets[qkey]
+            sec_title = qb['section_key']
+            if sec_title not in sections_map:
+                sections_map[sec_title] = {
+                    'key': sec_title,
+                    'title': sec_title,
+                    'q_count': 0,
+                    'widgets': [],
+                    '_sentiment_rows': [],
+                    '_yes_no_rows': [],
+                }
+                section_order.append(sec_title)
+
+            sec = sections_map[sec_title]
+            sec['q_count'] += 1
+            qn = qb['name']
+            qt = qb['type']
+            qls = qb['lines']
+            q_rec = qb['question']
+            qn_low = qn.lower()
+
+            if qt == 'text':
+                texts = []
+                for l in qls:
+                    txt = (l.text_value or l.answer or '').strip()
+                    if txt:
+                        texts.append(txt[:180])
+                sec['widgets'].append({
+                    'kind': 'text_card',
+                    'id': qkey,
+                    'question': qn,
+                    'count': len(texts),
+                })
+
+            elif qt in ('boolean', 'boolean_agree'):
+                yes_cnt = 0
+                no_cnt = 0
+                for l in qls:
+                    if qt == 'boolean':
+                        v = (l.boolean_value or l.answer or '').strip().lower()
+                        if v in ('yes', 'true', '1'):
+                            yes_cnt += 1
+                        elif v in ('no', 'false', '0'):
+                            no_cnt += 1
+                    else:
+                        v = (l.boolean_agree_value or l.answer or '').strip().lower()
+                        if v == 'agree':
+                            yes_cnt += 1
+                        elif v == 'disagree':
+                            no_cnt += 1
+                tot_yn = yes_cnt + no_cnt
+                yes_pct = round(yes_cnt / tot_yn * 100) if tot_yn else 0
+                no_pct = 100 - yes_pct if tot_yn else 0
+                sec['_yes_no_rows'].append({
+                    'id': qkey,
+                    'question': qn,
+                    'yes_count': yes_cnt,
+                    'no_count': no_cnt,
+                    'total': tot_yn or total,
+                    'yes_pct': yes_pct,
+                    'no_pct': no_pct,
+                    'summary': f"{yes_cnt} of {tot_yn or total} {'Agree' if qt == 'boolean_agree' else 'Yes'}",
+                    'is_agree': (qt == 'boolean_agree'),
+                })
+
+            elif qt in ('rating', 'satisfaction', 'agreement') or (qt == 'custom' and _is_likert_custom(q_rec, qls)):
+                pos = neu = neg = 0
+                for l in qls:
+                    bucket = _classify_sentiment(l)
+                    if bucket == 'pos':
+                        pos += 1
+                    elif bucket == 'neu':
+                        neu += 1
+                    elif bucket == 'neg':
+                        neg += 1
+                tot_s = pos + neu + neg
+                neg_pct = round(neg / tot_s * 100) if tot_s else 0
+                neu_pct = round(neu / tot_s * 100) if tot_s else 0
+                pos_pct = max(0, 100 - neg_pct - neu_pct) if tot_s else 0
+                sec['_sentiment_rows'].append({
+                    'id': qkey,
+                    'question': qn,
+                    'pos': pos,
+                    'neu': neu,
+                    'neg': neg,
+                    'total': tot_s,
+                    'neg_pct': neg_pct,
+                    'neu_pct': neu_pct,
+                    'pos_pct': pos_pct,
+                    'summary': _sentiment_summary(qt, pos, neu, neg),
+                })
+
+            elif qt == 'custom' and any(k in qn_low for k in ('sector', 'going next', 'joining next', 'destination')):
+                counts = {}
+                for l in qls:
+                    ans = (l.choice_id.name if l.choice_id else l.answer or '').strip()
+                    if ans:
+                        counts[ans] = counts.get(ans, 0) + 1
+                total_dest = sum(counts.values()) or 1
+                donuts = []
+                for idx, (lbl, cnt) in enumerate(sorted(counts.items(), key=lambda x: x[1], reverse=True)[:6]):
+                    donuts.append({
+                        'l': lbl,
+                        'count': cnt,
+                        'total': total_dest,
+                        'pct': round(cnt / total_dest * 100),
+                        'c': donut_colors[idx % len(donut_colors)],
+                    })
+                cg_parts = []
+                acc = 0
+                for idx, d in enumerate(donuts):
+                    end = 100 if idx == len(donuts) - 1 else acc + d['pct']
+                    cg_parts.append(f"{d['c']} {acc}% {end}%")
+                    acc = end
+                cg = ','.join(cg_parts) if cg_parts else '#e5e7eb 0% 100%'
+                sec['widgets'].append({
+                    'kind': 'donut',
+                    'id': qkey,
+                    'kicker': 'DROPDOWN',
+                    'question': qn,
+                    'subtitle': 'Destination sector',
+                    'donuts': donuts,
+                    'cg': cg,
+                })
+
+            else:
+                # Checkbox (multi-select) or Custom single-choice
+                counts = {}
+                opt_seq = {}
+                if qt == 'custom' and q_rec and q_rec.option_ids:
+                    for idx, opt in enumerate(q_rec.option_ids):
+                        oname = (opt.name or '').strip()
+                        if oname:
+                            counts.setdefault(oname, 0)
+                            opt_seq[oname] = idx
+                for l in qls:
+                    if qt == 'checkbox':
+                        if l.choice_ids:
+                            chosen = [o.name.strip() for o in l.choice_ids if o.name and o.name.strip()]
+                        elif l.answer:
+                            chosen = [x.strip() for x in l.answer.split(',') if x.strip()]
+                        else:
+                            chosen = []
+                        for ch in set(chosen):
+                            counts[ch] = counts.get(ch, 0) + 1
+                    else:
+                        ans = (l.choice_id.name if l.choice_id else l.answer or '').strip()
+                        if ans:
+                            counts[ans] = counts.get(ans, 0) + 1
+                sorted_opts = sorted(
+                    counts.items(),
+                    key=lambda item: (-item[1], opt_seq.get(item[0], 999), item[0]),
+                )
+                bars = [
+                    {
+                        'l': lbl,
+                        'count': cnt,
+                        'total': total,
+                        'pct': round(cnt / total * 100) if total else 0,
+                    }
+                    for lbl, cnt in sorted_opts
+                ]
+                sec['widgets'].append({
+                    'kind': 'choice_bars',
+                    'id': qkey,
+                    'kicker': 'MULTIPLE CHOICE · SELECT ALL THAT APPLY' if qt == 'checkbox' else 'SINGLE CHOICE',
+                    'question': qn,
+                    'subtitle': f"Share of {total} respondents",
+                    'bars': bars,
+                    'collapsible': (qt == 'checkbox' and len(bars) > 4),
+                })
+
+        # ── Assemble Grouped Section Cards + Responsive 6-Column Spans ───────
+        sections = []
+        for s_title in section_order:
+            sec = sections_map[s_title]
+            cards = list(sec['widgets'])
+
+            if sec['_yes_no_rows']:
+                is_agree_only = all(r['is_agree'] for r in sec['_yes_no_rows'])
+                cards.append({
+                    'kind': 'yes_no_card',
+                    'id': f"yn_{s_title}",
+                    'kicker': 'AGREE / DISAGREE' if is_agree_only else 'YES / NO',
+                    'question': 'Response summary' if is_agree_only else 'Would you…',
+                    'subtitle': 'Green = Agree · Red = Disagree' if is_agree_only else 'Green = Yes · Red = No',
+                    'rows': sec['_yes_no_rows'],
+                })
+
+            if sec['_sentiment_rows']:
+                has_rating = any('Positive' in r['summary'] or 'Poor' in r['summary'] for r in sec['_sentiment_rows'])
+                has_neu = any(r['neu'] > 0 for r in sec['_sentiment_rows'])
+                sub_parts = ['Red = Disagree / Poor' if has_rating else 'Red = Disagree']
+                if has_neu or has_rating:
+                    sub_parts.append('Amber = Neutral')
+                sub_parts.append('Green = Agree / Good' if has_rating else 'Green = Agree')
+                cards.append({
+                    'kind': 'sentiment_card',
+                    'id': f"sent_{s_title}",
+                    'kicker': 'RESPONSE BREAKDOWN · COUNTS',
+                    'question': f"{s_title} ratings",
+                    'subtitle': ' · '.join(sub_parts),
+                    'rows': sec['_sentiment_rows'],
+                })
+
+            # Order cards cleanly inside each section and assign 6-column spans
+            sent_cards = [c for c in cards if c['kind'] == 'sentiment_card']
+            text_cards = [c for c in cards if c['kind'] == 'text_card']
+            yn_cards = [c for c in cards if c['kind'] == 'yes_no_card']
+            donut_cards = [c for c in cards if c['kind'] == 'donut']
+            choice_cards = [c for c in cards if c['kind'] == 'choice_bars']
+
+            items = []
+
+            # Case 1: Large checkbox/choice on left spanning rows beside stacked Yes/No + text cards
+            if len(choice_cards) == 1 and not donut_cards and not sent_cards and yn_cards and text_cards:
+                right_cards = yn_cards + text_cards
+                items.append(dict(choice_cards[0], span=3, row_span=len(right_cards)))
+                for rc in right_cards:
+                    items.append(dict(rc, span=3))
+            else:
+                # Pair donuts + choice_bars cleanly (3+3 for 2 cards, 2+2+2 for 3 choice cards)
+                non_sent = donut_cards + choice_cards + yn_cards
+                if len(non_sent) == 3 and all(c['kind'] in ('choice_bars', 'donut', 'yes_no_card') for c in non_sent):
+                    for c in non_sent:
+                        items.append(dict(c, span=2))
+                else:
+                    idx = 0
+                    while idx < len(non_sent):
+                        if idx + 1 < len(non_sent):
+                            items.append(dict(non_sent[idx], span=3))
+                            items.append(dict(non_sent[idx + 1], span=3))
+                            idx += 2
+                        else:
+                            # Pair single leftover choice/yn with text_card if available and no sentiment card
+                            if not sent_cards and text_cards:
+                                items.append(dict(non_sent[idx], span=4))
+                                items.append(dict(text_cards.pop(0), span=2))
+                            else:
+                                items.append(dict(non_sent[idx], span=6))
+                            idx += 1
+
+                # Pair sentiment_card (span 4) with text_card (span 2)
+                for sc in sent_cards:
+                    if text_cards:
+                        items.append(dict(sc, span=4))
+                        items.append(dict(text_cards.pop(0), span=2))
+                    else:
+                        items.append(dict(sc, span=6))
+
+                # Any remaining text cards
+                if text_cards:
+                    span_val = 2 if len(text_cards) == 3 else (3 if len(text_cards) in (2, 4) else 6)
+                    for tc in text_cards:
+                        items.append(dict(tc, span=span_val))
+
+            sections.append({
+                'key': sec['key'],
+                'title': sec['title'],
+                'q_count': sec['q_count'],
+                'items': items,
             })
 
-        # Build conic-gradient string for donut
-        cg_parts = []
-        acc = 0
-        for d in donuts:
-            end = acc + d['v']
-            cg_parts.append(f"{d['c']} {acc}% {end}%")
-            acc = end
-        cg = ','.join(cg_parts) if cg_parts else '#e5e7eb 0% 100%'
-
-        # ── Satisfaction / Likert ─────────────────────────────────────────
-        # Group all rating/satisfaction/agreement questions
-        q_groups = {}
-        for l in lines:
-            if l.question_type in ('rating', 'satisfaction', 'agreement'):
-                qn = l.question_name or ''
-                if isinstance(qn, dict): qn = qn.get('en_US', str(qn))
-                qn = str(qn).strip()
-                if qn not in q_groups:
-                    q_groups[qn] = {'type': l.question_type, 'vals': []}
-                v = None
-                if l.question_type == 'rating':
-                    v = rating_map.get(l.rating_value)
-                elif l.question_type == 'satisfaction':
-                    v = rating_map.get(l.satisfaction_value)
-                elif l.question_type == 'agreement':
-                    ag = {'strongly_agree': 5, 'agree': 4, 'disagree': 2, 'strongly_disagree': 1}
-                    v = ag.get(l.agreement_value)
-                if v:
-                    q_groups[qn]['vals'].append(v)
-
-        likerts = []
-        for qn, data in q_groups.items():
-            vals = data['vals']
-            if not vals:
-                continue
-            avg_v = sum(vals) / len(vals)
-            # Distribution across 5 buckets (Likert 1-5)
-            dist = [0, 0, 0, 0, 0]
-            for v in vals:
-                idx = min(max(int(v) - 1, 0), 4)
-                dist[idx] += 1
-            pct_dist = [round(d / len(vals) * 100) for d in dist]
-            likerts.append({
-                'id': qn,  # Unique key for XML
-                'l': qn[:50],  # Truncated string for UI
-                'm': round(avg_v, 1),
-                'vals': pct_dist,
-            })
-        likerts = likerts[:6]
-
-        # ── Yes / No questions ────────────────────────────────────────────
-        yes_no_qs = {}
-        for l in lines:
-            if l.question_type in ('boolean', 'boolean_agree'):
-                qn = l.question_name or ''
-                if isinstance(qn, dict): qn = qn.get('en_US', str(qn))
-                qn = str(qn).strip()
-                if qn not in yes_no_qs:
-                    yes_no_qs[qn] = {'yes': 0, 'no': 0}
-                v = (l.boolean_value or '').lower()
-                if v == 'yes':
-                    yes_no_qs[qn]['yes'] += 1
-                elif v == 'no':
-                    yes_no_qs[qn]['no'] += 1
-
-        yes_no = []
-        for qn, counts in yes_no_qs.items():
-            total_yn = counts['yes'] + counts['no']
-            if total_yn == 0:
-                continue
-            yes_pct = round(counts['yes'] / total_yn * 100)
-            yes_no.append({
-                'id': qn,  # Unique key for XML
-                'l': qn[:55],  # Truncated string for UI
-                'yes': yes_pct,
-                'no': 100 - yes_pct
-            })
-
-        # ── Text questions (Grouped) ──────────────────────────────────────
-        text_qs_dict = {}
-        for l in lines:
-            if l.question_type == 'text' and l.text_value and len(l.text_value.strip()) > 5:
-                qn = l.question_name or ''
-                if isinstance(qn, dict): qn = qn.get('en_US', str(qn))
-                qn = str(qn).strip()
-                if qn not in text_qs_dict:
-                    text_qs_dict[qn] = {'count': 0, 'sample': []}
-                text_qs_dict[qn]['count'] += 1
-                if len(text_qs_dict[qn]['sample']) < 5:
-                    text_qs_dict[qn]['sample'].append(l.text_value.strip()[:180])
-
-        text_qs = []
-        for i, (qn, data) in enumerate(text_qs_dict.items()):
-            text_qs.append({
-                'id': i,
-                'l': qn,
-                'count': data['count'],
-                'sample': data['sample']
-            })
-
-        # ── Interview list for the table ──────────────────────────────────
+        # ── Interview list for Employee Report / List tab ────────────────────
         interview_list = []
         for i in interviews:
             emp = i.employee_id
@@ -471,27 +613,56 @@ class HrExitInterviewDashboard(models.AbstractModel):
         return {
             'kpis': {
                 'total': total,
-                'completion_pct': completion_pct,
-                'recommend_pct': recommend_pct,
-                'regrettable_pct': regrettable_pct,
-                'avg_sat': avg_sat,
-                'avg_tenure': avg_yrs,
-                'avg_tenure_median': med_yrs,
             },
-            'bars': bars,
-            'keeps': keeps,
-            'donuts': donuts,
-            'cg': cg,
-            'likerts': likerts,
-            'yes_no': yes_no,
-            'text_qs': text_qs,
+            'period': period_info,
+            'sections': sections,
             'interviews': interview_list,
         }
     @api.model
-    def get_employee_report(self, interview_id):
+    def get_employee_report(self, interview_id=False):
+        def _build_question_item(q_id, question, q_type, q_type_label, answer='', options=None, rating_val=0):
+            return {
+                'id': q_id,
+                'question': question,
+                'answer': answer or '',
+                'type': q_type,
+                'type_label': q_type_label,
+                'options': options or [],
+                'rating_val': rating_val,
+            }
+
+        rating_types = ('rating', 'satisfaction', 'agreement')
+        if not interview_id:
+            template = self.env['hr.exit.interview.template'].sudo().search([('active', '=', True)], order='sequence, name, id', limit=1)
+            q_reason = []
+            q_rating = []
+            if template:
+                q_type_sel = dict(self.env['hr.exit.interview.question']._fields['question_type'].selection)
+                for q in template.question_ids.filtered('active'):
+                    item = _build_question_item(
+                        f'tpl_{q.id}', q.name, q.question_type,
+                        q_type_sel.get(q.question_type, ''),
+                    )
+                    if q.question_type in rating_types:
+                        q_rating.append(item)
+                    else:
+                        q_reason.append(item)
+            return {
+                'id': False, 'emp_name': '',
+                'emp_id': '',
+                'job': '',
+                'dept': '',
+                'branch': '',
+                'sep_type': '',
+                'tenure': '',
+                'last_day': '',
+                'questions_reason': q_reason,
+                'questions_rating': q_rating,
+            }
+
         interview = self.env['hr.exit.interview'].browse(interview_id)
         if not interview.exists():
-            return None
+            return self.get_employee_report(False)
 
         emp = interview.employee_id
         resig = interview.resignation_id
@@ -499,32 +670,31 @@ class HrExitInterviewDashboard(models.AbstractModel):
         # Group lines
         q_reason = []
         q_rating = []
+        map_val = {'excellent': 5, 'good': 4, 'fair': 3, 'poor': 1}
+        sat_map = {'very_satisfied': 5, 'satisfied': 4, 'neutral': 3, 'dissatisfied': 2, 'very_dissatisfied': 1}
+        ag_map = {'strongly_agree': 5, 'agree': 4, 'neutral': 3, 'disagree': 2, 'strongly_disagree': 1}
+        q_type_sel = dict(self.env['hr.exit.interview.line']._fields['question_type'].selection)
+
         for line in interview.line_ids:
-            item = {
-                'id': line.id,
-                'question': line.question_name,
-                'answer': line.answer,
-                'type': line.question_type,
-                'type_label': dict(line._fields['question_type'].selection).get(line.question_type, ''),
-                'options': [],
-                'rating_val': 0
-            }
-            if line.question_type in ('rating', 'satisfaction'):
-                val = getattr(line, f"{line.question_type}_value", '')
-                map_val = {'excellent': 5, 'good': 4, 'fair': 3, 'poor': 2, 'very_poor': 1}
-                sat_map = {'very_satisfied': 5, 'satisfied': 4, 'neutral': 3, 'dissatisfied': 2, 'very_dissatisfied': 1}
-                item['rating_val'] = map_val.get(val, 0) if line.question_type == 'rating' else sat_map.get(val, 0)
-                q_rating.append(item)
+            opts = []
+            r_val = 0
+            if line.question_type == 'rating':
+                r_val = map_val.get(line.rating_value, 0)
+            elif line.question_type == 'satisfaction':
+                r_val = sat_map.get(line.satisfaction_value, 0)
             elif line.question_type == 'agreement':
-                val = line.agreement_value
-                ag_map = {'strongly_agree': 5, 'agree': 4, 'neutral': 3, 'disagree': 2, 'strongly_disagree': 1}
-                item['rating_val'] = ag_map.get(val, 0)
+                r_val = ag_map.get(line.agreement_value, 0)
+            elif line.question_type in ('custom', 'checkbox') and line.answer:
+                opts = [{'name': line.answer, 'selected': True}]
+
+            item = _build_question_item(
+                line.id, line.question_name, line.question_type,
+                q_type_sel.get(line.question_type, ''),
+                answer=line.answer or '', options=opts, rating_val=r_val,
+            )
+            if line.question_type in rating_types:
                 q_rating.append(item)
             else:
-                # Custom, text, etc
-                if line.question_type in ('custom', 'checkbox'):
-                    # Mock options since we don't have historical option choices easily
-                    item['options'] = [{'name': line.answer, 'selected': True}]
                 q_reason.append(item)
 
         pos_name = (emp.job_id.name if emp.job_id else False) or (emp.job_position.name if hasattr(emp, 'job_position') and emp.job_position else False) or 'N/A'

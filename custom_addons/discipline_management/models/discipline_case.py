@@ -10,7 +10,7 @@ from odoo.tools import html_escape
 class DisciplineCase(models.Model):
     _name = 'discipline.case'
     _description = 'Disciplinary Case Record'
-    _inherit = ['mail.thread']
+    _inherit = ['mail.thread', 'discipline.email.mixin']
     _order = 'incident_date desc, id desc'
 
     name = fields.Char(string='Case Reference', required=True, copy=False, readonly=True, default=lambda self: _('New'))
@@ -49,18 +49,32 @@ class DisciplineCase(models.Model):
             rec.department_id = emp.department_id.id if (emp and emp.department_id) else False
             rec.job_id = emp.job_id.id if (emp and emp.job_id) else False
             rec.work_location_id = emp.work_location_id.id if (emp and emp.work_location_id) else False
-            if emp and not rec.employee_name_amharic:
-                rec.employee_name_amharic = getattr(emp, 'name_amharic', False) or emp.name
+            if emp:
+                lang = rec.notice_language or self.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')
+                if lang == 'amharic' and getattr(emp, 'name_amharic', False) and emp.name_amharic.strip():
+                    rec.employee_name_amharic = emp.name_amharic.strip()
+                elif emp.name:
+                    rec.employee_name_amharic = emp.name.strip()
+                else:
+                    rec.employee_name_amharic = False
+            else:
+                rec.employee_name_amharic = False
 
     @api.onchange('employee_id')
     def _onchange_employee_id_amharic_name(self):
         for rec in self:
+            lang = self.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')
+            rec.notice_language = lang
             if rec.employee_id:
                 emp = rec.employee_id.sudo()
-                if hasattr(emp, 'name_amharic') and emp.name_amharic:
-                    rec.employee_name_amharic = emp.name_amharic
-                elif not rec.employee_name_amharic:
-                    rec.employee_name_amharic = emp.name
+                if lang == 'amharic' and hasattr(emp, 'name_amharic') and emp.name_amharic and emp.name_amharic.strip():
+                    rec.employee_name_amharic = emp.name_amharic.strip()
+                elif emp and emp.name:
+                    rec.employee_name_amharic = emp.name.strip()
+                else:
+                    rec.employee_name_amharic = False
+            else:
+                rec.employee_name_amharic = False
 
     policy_version_id = fields.Many2one('discipline.policy.version', string='Governing Regulation', tracking=True)
     article_id = fields.Many2one('discipline.article', string='Regulatory Article', tracking=True)
@@ -220,7 +234,7 @@ class DisciplineCase(models.Model):
     @api.model
     def _default_signatory_signature(self):
         user = self.env.user
-        sig = getattr(user, 'discipline_digital_signature', False) or getattr(user, 'digital_signature', False)
+        sig = user.get_effective_digital_signature()
         if not sig:
             # Fall back to the user's latest signed case
             prev_case = self.search([
@@ -230,7 +244,7 @@ class DisciplineCase(models.Model):
             if prev_case and prev_case.signatory_signature:
                 sig = prev_case.signatory_signature
                 try:
-                    user.sudo().write({'discipline_digital_signature': sig})
+                    user.save_effective_digital_signature(sig)
                 except Exception:
                     pass
         return sig or False
@@ -249,7 +263,7 @@ class DisciplineCase(models.Model):
         tracking=True,
         help='Language format for the formal disciplinary notice letter. Amharic is the official standard for Bunna Bank.'
     )
-    signatory_signature = fields.Binary(string='Signatory Digital Signature', copy=False, default=_default_signatory_signature, help='Authorized signatory signature image rendered on the notice letter.')
+    signatory_signature = fields.Binary(string='Signatory Digital Signature', copy=False, help='Authorized signatory signature image rendered on the notice letter.')
     signatory_id = fields.Many2one(
         'res.users',
         string='Authorized Signatory',
@@ -257,7 +271,29 @@ class DisciplineCase(models.Model):
         tracking=True,
         help='The authorized user who digitally signed and enforced this disciplinary decision notice.'
     )
+    digital_signature_hash = fields.Char(string='Digital Signature Hash', readonly=True, copy=False)
+    signature_timestamp = fields.Datetime(string='Signature Timestamp', readonly=True, copy=False)
     bank_stamp = fields.Binary(string='Bank Official Stamp', related='company_id.discipline_bank_stamp', readonly=True, help='Official circular Bunna Bank seal stamp rendered on the notice letter.')
+
+    # Official Email Notification Tracking
+    email_sent_state = fields.Char(
+        string='Email Sent in Stage',
+        copy=False,
+        help='Tracks the stage in which the automated email was already dispatched to prevent duplicate delivery.'
+    )
+    last_email_sent_date = fields.Datetime(
+        string='Last Email Sent On',
+        readonly=True,
+        copy=False,
+        help='Timestamp of the most recent official email dispatch.'
+    )
+    email_sent_count = fields.Integer(
+        string='Email Delivery Count',
+        default=0,
+        readonly=True,
+        copy=False,
+        help='Total number of times an official notice email was dispatched for this case.'
+    )
 
     # Executive SLA & Expiration Tracking (Secretary & Executive Monitoring)
     stage_entry_date = fields.Datetime(string='Stage Entry Date', default=fields.Datetime.now, copy=False)
@@ -1599,6 +1635,20 @@ class DisciplineCase(models.Model):
     is_case_director_user = fields.Boolean(string='Is Case Director User', compute='_compute_is_coach_or_manager')
     is_case_chief_user = fields.Boolean(string='Is Case Chief User', compute='_compute_is_coach_or_manager')
     is_exonerated_case = fields.Boolean(string='Is Exonerated Case', compute='_compute_is_exonerated_case')
+    can_user_delete_case = fields.Boolean(
+        string='Can User Delete Case',
+        compute='_compute_can_user_delete_case',
+        help='True if current user is the creator or an HR administrator, and case is pre-enforcement.'
+    )
+
+    @api.depends_context('uid')
+    @api.depends('state', 'create_uid')
+    def _compute_can_user_delete_case(self):
+        current_user = self.env.user
+        is_admin = current_user.has_group('discipline_management.group_discipline_admin') or current_user.has_group('base.group_system')
+        for rec in self:
+            is_creator = bool(rec.create_uid and rec.create_uid.id == current_user.id)
+            rec.can_user_delete_case = (is_admin or is_creator) and rec.state in ('draft', 'initiated')
 
     @api.depends('punishment_type', 'decided_punishment_type', 'appeal_outcome_type', 'state', 'fine_days', 'penalty_percentage')
     def _compute_is_exonerated_case(self):
@@ -1949,7 +1999,7 @@ class DisciplineCase(models.Model):
     )
     
     reference = fields.Char(string='Reference')
-    active = fields.Boolean(string='Active', default=True, tracking=True)
+    active = fields.Boolean(string='Active', default=True, readonly=True, tracking=True)
     chief_review_notes = fields.Text(string='Executive Remark', tracking=True)
     # State Machine
     state = fields.Selection([
@@ -2860,9 +2910,47 @@ class DisciplineCase(models.Model):
                 if not rec.dismissal_authority_id:
                     rec.dismissal_authority_id = current_user
 
+    @api.model
+    def _user_can_create_cases(self, user):
+        """Determine if user has managerial/coach authority to initiate disciplinary cases."""
+        if self.env.su or user._is_admin() or user.has_group('base.group_system'):
+            return True
+        privileged_groups = [
+            'discipline_management.group_discipline_pomd',
+            'discipline_management.group_discipline_pomd_director',
+            'discipline_management.group_discipline_admin',
+            'discipline_management.group_discipline_ceo',
+            'discipline_management.group_discipline_cpco',
+            'discipline_management.group_discipline_auditor',
+            'discipline_management.group_discipline_legal',
+        ]
+        if any(user.has_group(g) for g in privileged_groups):
+            return True
+        emp = user.sudo().employee_id
+        if not emp:
+            return False
+        # Direct reports or coachees
+        subs = self.env['hr.employee'].sudo().search_count([
+            '|', ('parent_id', '=', emp.id), ('coach_id', '=', emp.id)
+        ])
+        if subs > 0:
+            return True
+        # Subordinate delegations (strictly excluding self)
+        if hasattr(emp, '_get_delegation_visible_employee_ids'):
+            try:
+                delegated = [e for e in emp._get_delegation_visible_employee_ids() if e != emp.id]
+                if delegated:
+                    return True
+            except Exception:
+                pass
+        return False
+
     @api.model_create_multi
     def create(self, vals_list):
         user = self.env.user
+        if not self._user_can_create_cases(user):
+            raise exceptions.AccessError(_("Permission Denied: You do not have supervisory authority to initiate disciplinary cases. Only coaches, line managers, and authorized governance personnel can initiate cases."))
+
         is_privileged = (
             user.has_group('discipline_management.group_discipline_pomd') or
             user.has_group('discipline_management.group_discipline_admin') or
@@ -2873,8 +2961,6 @@ class DisciplineCase(models.Model):
         )
         if not is_privileged:
             emp = user.sudo().employee_id
-            if not emp:
-                raise ValidationError(_("Permission Denied: You do not have supervisory authority to initiate disciplinary cases."))
             child_subs = self.env['hr.employee'].sudo().search([
                 '|', ('parent_id', '=', emp.id),
                 ('coach_id', '=', emp.id)
@@ -2882,18 +2968,26 @@ class DisciplineCase(models.Model):
             delegated_ids = []
             if hasattr(self.env['hr.employee'], '_get_delegation_visible_employee_ids'):
                 try:
-                    delegated_ids = self.env['hr.employee'].with_user(user)._get_delegation_visible_employee_ids()
+                    delegated_ids = [e for e in self.env['hr.employee'].with_user(user)._get_delegation_visible_employee_ids() if e != emp.id]
                 except Exception:
                     delegated_ids = []
             all_allowed_sub_ids = set(child_subs.ids) | set(delegated_ids or [])
-            if not all_allowed_sub_ids:
-                raise ValidationError(_("Permission Denied: You do not have supervisory authority to initiate disciplinary cases."))
             for vals in vals_list:
                 subj_emp_id = vals.get('employee_id')
                 if subj_emp_id and subj_emp_id not in all_allowed_sub_ids:
                     raise ValidationError(_("Permission Denied: You can only initiate disciplinary cases for your direct subordinates."))
 
+        default_lang = self.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')
         for vals in vals_list:
+            if not vals.get('notice_language'):
+                vals['notice_language'] = default_lang
+            if vals.get('employee_id') and not vals.get('employee_name_amharic'):
+                emp = self.env['hr.employee'].sudo().browse(vals['employee_id'])
+                lang = vals.get('notice_language', default_lang)
+                if lang == 'amharic' and getattr(emp, 'name_amharic', False) and emp.name_amharic.strip():
+                    vals['employee_name_amharic'] = emp.name_amharic.strip()
+                elif emp and emp.name:
+                    vals['employee_name_amharic'] = emp.name.strip()
             if vals.get('name', _('New')) == _('New'):
                 vals['name'] = self.env['ir.sequence'].sudo().next_by_code('discipline.case') or _('New')
             if vals.get('offense_id'):
@@ -2913,6 +3007,46 @@ class DisciplineCase(models.Model):
         cases._compute_active_duration_days()
         cases._compute_statutory_deadline()
         return cases
+
+    def _check_access(self, operation: str):
+        """Restrict record creation rights dynamically for non-managerial staff."""
+        res = super()._check_access(operation)
+        if res is not None:
+            return res
+        if operation == 'create':
+            if not self._user_can_create_cases(self.env.user):
+                Access = self.env['ir.model.access']
+                import functools
+                return self, functools.partial(Access._make_access_error, self._name, operation)
+        return None
+
+    @api.model
+    def get_views(self, views, options=None):
+        res = super().get_views(views, options)
+        if not self._user_can_create_cases(self.env.user):
+            import xml.etree.ElementTree as ET
+            for vtype in ('list', 'form'):
+                if vtype in res.get('views', {}):
+                    try:
+                        root = ET.fromstring(res['views'][vtype]['arch'])
+                        root.set('create', 'false')
+                        res['views'][vtype]['arch'] = ET.tostring(root, encoding='utf-8').decode('utf-8')
+                    except Exception:
+                        pass
+        return res
+
+    @api.model
+    def get_view(self, view_id=None, view_type='form', **options):
+        res = super().get_view(view_id=view_id, view_type=view_type, **options)
+        if view_type in ('list', 'form') and not self._user_can_create_cases(self.env.user):
+            import xml.etree.ElementTree as ET
+            try:
+                root = ET.fromstring(res['arch'])
+                root.set('create', 'false')
+                res['arch'] = ET.tostring(root, encoding='utf-8').decode('utf-8')
+            except Exception:
+                pass
+        return res
 
 
     @api.depends('state', 'coach_id', 'coach_id.user_id', 'director_id', 'chief_id')
@@ -3006,6 +3140,12 @@ class DisciplineCase(models.Model):
         if is_secretary and not is_governance:
             domain.append(('employee_id.user_id', '=', user.id))
 
+        tree_view = self.env.ref('discipline_management.view_discipline_case_tree', raise_if_not_found=False)
+        form_view = self.env.ref('discipline_management.view_discipline_case_form', raise_if_not_found=False)
+        if tree_view and form_view:
+            action['views'] = [(tree_view.id, 'list'), (form_view.id, 'form')]
+            action['view_id'] = tree_view.id
+
         action['domain'] = domain
         return action
 
@@ -3019,7 +3159,7 @@ class DisciplineCase(models.Model):
         if self.state in ('enforced', 'closed', 'appealed', 'revoked'):
             raise UserError(_("Case is already finalized and enforced. Digital signature cannot be modified."))
         user = self.env.user
-        sig = getattr(user, 'discipline_digital_signature', False) or getattr(user, 'digital_signature', False)
+        sig = user.get_effective_digital_signature()
         if not sig:
             # Fall back to the user's latest signed case
             prev_case = self.search([
@@ -3029,7 +3169,7 @@ class DisciplineCase(models.Model):
             if prev_case and prev_case.signatory_signature:
                 sig = prev_case.signatory_signature
                 try:
-                    user.sudo().write({'discipline_digital_signature': sig})
+                    user.save_effective_digital_signature(sig)
                 except Exception:
                     pass
         if not sig:
@@ -3040,26 +3180,26 @@ class DisciplineCase(models.Model):
             'tag': 'display_notification',
             'params': {
                 'title': _('Signature Loaded'),
-                'message': _('Your saved signature has been loaded onto this case.'),
+                'message': _('Your master digital signature has been loaded onto this case.'),
                 'type': 'success',
                 'sticky': False,
             }
         }
 
     def action_save_as_default_signature(self):
-        """Save the signature currently on the case into the user profile for future cases."""
+        """Save the signature currently on the case into employee master & user profile."""
         self.ensure_one()
         if not self.can_user_sign_notice:
             raise UserError(_("Access Restriction: You are not authorized to update digital signatures on this case."))
         if not self.signatory_signature:
             raise UserError(_("Please draw or upload a signature on the canvas first."))
-        self.env.user.sudo().write({'discipline_digital_signature': self.signatory_signature})
+        self.env.user.save_effective_digital_signature(self.signatory_signature)
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': _('Default Signature Saved'),
-                'message': _('Your digital signature has been saved to your profile and will be available for future cases.'),
+                'title': _('Master Signature Saved'),
+                'message': _('Your digital signature has been saved to your Employee Master profile and will be available across the system.'),
                 'type': 'success',
                 'sticky': False,
             }
@@ -3297,7 +3437,7 @@ class DisciplineCase(models.Model):
                 'statutory_deadline_date', 'is_deadline_exceeded', 'active_penalty_end_date',
                 'active_duration_days', 'legal_article_display', 'legal_clause_text',
                 'appeal_outcome_type', 'appeal_outcome_display', 'appeal_ids',
-                'deduction_status', 'computed_deduction_month', 'payroll_month', 'active',
+                'deduction_status', 'computed_deduction_month', 'payroll_month',
                 'chief_review_notes', 'notice_language', 'signatory_signature', 'bank_stamp',
                 'stage_entry_date', 'stage_target_days', 'days_in_stage', 'stage_deadline',
                 'prescription_deadline', 'sla_status', 'executive_summary_misconduct', 'executive_summary_sanction', 'executive_summary_financial', 'executive_summary_committee', 'current_stage_authority_name', 'last_secretary_reminder_date',
@@ -3320,8 +3460,10 @@ class DisciplineCase(models.Model):
         if vals.get('employee_name_amharic'):
             for rec in self:
                 emp = rec.employee_id.sudo() if rec.employee_id else False
-                if emp and getattr(emp, 'name_amharic', None) != vals['employee_name_amharic']:
-                    emp.write({'name_amharic': vals['employee_name_amharic']})
+                val = (vals['employee_name_amharic'] or '').strip()
+                is_ethiopic = any(0x1200 <= ord(c) <= 0x137F for c in val)
+                if emp and is_ethiopic and getattr(emp, 'name_amharic', None) != val:
+                    emp.write({'name_amharic': val})
         return res
 
     def unlink(self):
@@ -3343,17 +3485,15 @@ class DisciplineCase(models.Model):
                     'Cases that have advanced to executive or committee review cannot be deleted.'
                 ) % (rec.name, state_label))
 
-            # 3. Role-based authorization: Only case creator, reporting manager, direct supervisor, or HR Admin
+            # 3. Role-based authorization: Only case creator or HR Administrator can delete pre-enforcement cases
             user = self.env.user
             is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
             is_creator = bool(rec.create_uid and rec.create_uid.id == user.id)
-            is_rep_manager = bool(rec.reported_by_id and rec.reported_by_id.user_id and rec.reported_by_id.user_id.id == user.id)
-            is_supervisor = bool(rec.is_case_direct_supervisor or rec.is_director_user)
 
-            if not (is_admin or is_creator or is_rep_manager or is_supervisor or self.env.su):
+            if not (is_admin or is_creator or self.env.su):
                 raise UserError(_(
                     'Permission Denied: You are not authorized to delete case %s. '
-                    'Only the case initiator, reporting supervisor, or an HR Administrator can delete it.'
+                    'Only the case creator or an HR Administrator can delete pre-enforcement cases.'
                 ) % rec.name)
 
         if self.env.context.get('force_unlink'):
@@ -3363,10 +3503,48 @@ class DisciplineCase(models.Model):
         self.with_context(force_write=True).write({'active': False})
         for rec in self:
             rec.message_post(
-                body=Markup(_('Case <strong>%s</strong> was soft-deleted / archived by %s.') % (rec.name, self.env.user.name))
+                body=Markup(_('Case <strong>%s</strong> was soft-deleted / discarded by %s.') % (rec.name, self.env.user.name))
             )
 
         return True
+
+    def action_discard_draft_case(self):
+        """Safely soft-delete/discard a pre-enforcement draft case by creator or admin."""
+        self.ensure_one()
+        self.unlink()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'history_back',
+        }
+
+    def action_archive(self):
+        for rec in self:
+            if rec.state in ['enforced', 'closed', 'appealed', 'revoked']:
+                state_label = dict(rec._fields['state'].selection).get(rec.state, rec.state)
+                raise UserError(_(
+                    'Preservation Policy Violation: Case %s is %s and cannot be archived. '
+                    'Enforced or finalized disciplinary records are legally protected and immutable for statutory compliance.'
+                ) % (rec.name, state_label))
+            if rec.state not in ['draft', 'initiated']:
+                state_label = dict(rec._fields['state'].selection).get(rec.state, rec.state)
+                raise UserError(_(
+                    'Active Workflow Protection: Case %s is in stage "%s" and cannot be archived.'
+                ) % (rec.name, state_label))
+            user = self.env.user
+            is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+            is_creator = bool(rec.create_uid and rec.create_uid.id == user.id)
+            if not (is_admin or is_creator or self.env.su):
+                raise UserError(_(
+                    'Permission Denied: Only the case creator or an HR Administrator can archive draft case %s.'
+                ) % rec.name)
+        return super().action_archive()
+
+    def action_unarchive(self):
+        user = self.env.user
+        is_admin = user.has_group('discipline_management.group_discipline_admin') or user.has_group('base.group_system')
+        if not (is_admin or self.env.su):
+            raise UserError(_('Permission Denied: Only HR Administrators can unarchive disciplinary cases.'))
+        return super().action_unarchive()
 
     def action_view_full_offense_clause(self):
         """Open the complete verbatim statutory definition of the selected misconduct offense clause."""

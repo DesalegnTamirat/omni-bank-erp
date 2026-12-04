@@ -487,10 +487,28 @@
 }
 
 /* ========================================================= */
-/* Performance Menu Navigation - Minimal / Default Styling  */
+/* Performance Menu Navigation - Clean White Navbar Styling  */
 /* ========================================================= */
 
-/* Smooth dropdown animation only - no color overrides */
+/* Ensure navbar menu section links are crisp white/light, not default blue links */
+.o_main_navbar .o_menu_sections .o_nav_entry,
+.o_main_navbar .o_menu_sections .dropdown-toggle,
+.o_main_navbar .o_menu_sections > button,
+.o_main_navbar .o_menu_sections > a,
+.o_main_navbar .o_menu_sections .nav-link {
+    color: rgba(255, 255, 255, 0.9) !important;
+    text-decoration: none !important;
+}
+
+.o_main_navbar .o_menu_sections .o_nav_entry:hover,
+.o_main_navbar .o_menu_sections .dropdown-toggle:hover,
+.o_main_navbar .o_menu_sections > button:hover,
+.o_main_navbar .o_menu_sections > a:hover,
+.o_main_navbar .o_menu_sections .nav-link:hover {
+    color: #ffffff !important;
+}
+
+/* Smooth dropdown animation */
 @keyframes pmsDropdownPop {
     from {
         opacity: 0;

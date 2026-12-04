@@ -164,9 +164,9 @@
 
                 <!-- 6 PRIMARY WORKFORCE KPI CARDS (CLICKABLE FOR DRILLDOWN) -->
                 <div class="row g-3 mb-3">
-                    <!-- TOTAL STAFF -->
+                    <!-- TOTAL STAFF (NON-CLICKABLE SUMMARY) -->
                     <div class="col-xl-2 col-md-4 col-sm-6">
-                        <div class="bunna_card_clickable p-3 bg-white rounded-3 border shadow-sm h-100 d-flex flex-column justify-content-between" t-on-click="() => this.openDrilldown('total', 'Total Registered Staff')">
+                        <div class="p-3 bg-white rounded-3 border shadow-sm h-100 d-flex flex-column justify-content-between">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="text-muted small fw-bold text-uppercase">Total Staff</span>
                                 <span class="p-2 rounded bg-navy-light text-navy"><i class="fa fa-users"/></span>
@@ -637,7 +637,7 @@
                         <div class="d-flex align-items-center gap-2">
                             <i class="fa fa-list-alt fa-lg text-warning"/>
                             <h5 class="modal-title fw-bold mb-0" t-esc="state.drilldown.title"/>
-                            <span class="badge bg-warning text-dark fw-bold ms-2" t-esc="state.drilldown.records.length + ' Records'"/>
+                            <span class="badge bg-warning text-dark fw-bold ms-2" t-esc="(state.drilldown.uniqueCount and state.drilldown.uniqueCount !== state.drilldown.records.length) ? (state.drilldown.uniqueCount + ' Staff · ' + state.drilldown.records.length + ' Sessions') : (state.drilldown.records.length + ' Records')"/>
                         </div>
                         <button type="button" class="btn-close btn-close-white" t-on-click="closeDrilldown"/>
                     </div>
@@ -691,7 +691,7 @@
                                             <span class="badge bg-light text-dark border" t-esc="row.punch_out"/>
                                         </td>
                                         <td>
-                                            <span t-attf-class="badge #{row.status_color === 'emerald' ? 'bg-success' : (row.status_color === 'sky' ? 'bg-primary' : (row.status_color === 'amber' ? 'bg-warning text-dark' : (row.status_color === 'red' ? 'bg-danger' : 'bg-secondary')))}" t-esc="row.status_label"/>
+                                            <span t-attf-class="badge #{row.status_color === 'emerald' ? 'bg-success' : (row.status_color === 'sky' ? 'bg-primary' : (row.status_color === 'amber' ? 'bg-warning text-dark' : (row.status_color === 'purple' ? 'bg-info text-dark' : (row.status_color === 'red' ? 'bg-danger' : 'bg-secondary'))))}" t-esc="row.status_label"/>
                                             <div t-if="row.detail_text" class="small text-muted mt-1" t-esc="row.detail_text"/>
                                         </td>
                                     </tr>

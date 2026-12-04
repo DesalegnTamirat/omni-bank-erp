@@ -131,27 +131,205 @@
                             </group>
                         </group>
                         <notebook>
-                            <page string="Case &amp; Misconduct Summary" name="case_summary">
-                                <group>
-                                    <group string="Misconduct &amp; Statutory Legal Provision">
-                                        <field name="case_action_track" readonly="1"/>
-                                        <field name="case_incident_date" readonly="1"/>
-                                        <field name="original_offense_id" readonly="1"/>
-                                        <field name="case_legal_article_display" readonly="1"/>
-                                        <field name="case_severity_level_id" readonly="1" widget="badge"/>
-                                        <field name="case_occurrence_count" readonly="1"/>
-                                    </group>
-                                    <group string="Original Decision &amp; Reporting Channel">
-                                        <field name="original_decision_date" readonly="1"/>
-                                        <field name="original_punishment_type" readonly="1" widget="badge"/>
-                                        <field name="case_initiator_id" readonly="1"/>
-                                    </group>
-                                </group>
-                                <separator string="Summary of Case Facts / Details"/>
-                                <field name="case_description" readonly="1" class="w-100" style="min-height: 80px;"/>
+                            <page string="Appeal Grounds" name="appeal_grounds">
+                                <field name="appeal_grounds" readonly="state != 'draft'" placeholder="Explain grounds for appeal, new evidence, or mitigating circumstances..." class="w-100" style="min-height: 120px;"/>
                             </page>
-                            <page string="Appeal Grounds">
-                                <field name="appeal_grounds" readonly="state != 'draft'" placeholder="Explain grounds for appeal, new evidence, or mitigating circumstances..."/>
+                            <page string="Case &amp; Misconduct Summary" name="case_summary">
+                                <!-- ROW 1: EMPLOYEE PROFILE & MISCONDUCT/PENALTY (2 BALANCED CARDS) -->
+                                <div class="row mt-2 mb-3">
+                                    <!-- Left Column: Employee & Initiation Profile -->
+                                    <div class="col-md-6 mb-3">
+                                        <div class="card shadow-sm h-100 border p-3 bg-white">
+                                            <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                                                <h6 class="text-primary fw-bold mb-0">
+                                                    <i class="fa fa-user-circle me-2"/>Employee &amp; Initiation Profile
+                                                </h6>
+                                                <field name="case_staff_category" widget="badge"/>
+                                            </div>
+                                            <table class="table table-sm table-borderless mb-0">
+                                                <tr>
+                                                    <td class="text-muted fw-bold" style="width: 38%;"><i class="fa fa-user me-2 text-muted"/>Employee Name:</td>
+                                                    <td><field name="employee_id" readonly="1" class="fw-bold text-dark"/></td>
+                                                </tr>
+                                                <tr>
+                                                    <td class="text-muted fw-bold"><i class="fa fa-building me-2 text-muted"/>Work Unit:</td>
+                                                    <td><field name="case_operating_unit_id" readonly="1" class="fw-bold text-dark"/></td>
+                                                </tr>
+                                                <tr>
+                                                    <td class="text-muted fw-bold"><i class="fa fa-id-badge me-2 text-muted"/>Job Position:</td>
+                                                    <td><field name="case_job_id" readonly="1"/></td>
+                                                </tr>
+                                                <tr>
+                                                    <td class="text-muted fw-bold"><i class="fa fa-user-tie me-2 text-muted"/>Direct Coach:</td>
+                                                    <td><field name="case_coach_id" readonly="1" class="fw-bold text-dark"/></td>
+                                                </tr>
+                                                <tr class="border-top">
+                                                    <td class="text-muted fw-bold pt-2"><i class="fa fa-paper-plane me-2 text-muted"/>Case Initiator:</td>
+                                                    <td class="pt-2"><field name="case_initiator_id" readonly="1" class="fw-bold text-dark"/></td>
+                                                </tr>
+                                                <tr>
+                                                    <td class="text-muted fw-bold"><i class="fa fa-tag me-2 text-muted"/>Initiator Source:</td>
+                                                    <td><field name="case_initiator_type" readonly="1"/></td>
+                                                </tr>
+                                                <tr>
+                                                    <td class="text-muted fw-bold"><i class="fa fa-calendar-alt me-2 text-muted"/>Incident Date:</td>
+                                                    <td><field name="case_incident_date" readonly="1"/></td>
+                                                </tr>
+                                            </table>
+                                        </div>
+                                    </div>
+
+                                    <!-- Right Column: Misconduct, Legal Article & Prescribed Penalty -->
+                                    <div class="col-md-6 mb-3">
+                                        <div class="card shadow-sm h-100 border p-3 bg-white">
+                                            <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                                                <h6 class="text-danger fw-bold mb-0">
+                                                    <i class="fa fa-gavel me-2"/>Misconduct, Article &amp; Prescribed Penalty
+                                                </h6>
+                                                <field name="case_severity_level_id" widget="badge"/>
+                                            </div>
+                                            <table class="table table-sm table-borderless mb-2">
+                                                <tr>
+                                                    <td class="text-muted fw-bold" style="width: 38%;"><i class="fa fa-book me-2 text-muted"/>Legal Article:</td>
+                                                    <td><field name="case_legal_article_display" readonly="1" class="fw-bold text-primary"/></td>
+                                                </tr>
+                                                <tr>
+                                                    <td class="text-muted fw-bold"><i class="fa fa-balance-scale me-2 text-muted"/>Prescribed Penalty:</td>
+                                                    <td><field name="case_executive_summary_sanction" readonly="1" class="fw-bold text-danger"/></td>
+                                                </tr>
+                                                <tr>
+                                                    <td class="text-muted fw-bold"><i class="fa fa-money-bill-wave me-2 text-muted"/>Financial Exposure:</td>
+                                                    <td><field name="case_executive_summary_financial" readonly="1" class="fw-bold"/></td>
+                                                </tr>
+                                            </table>
+                                            <div class="mt-2 pt-2 border-top">
+                                                <strong class="text-muted small"><i class="fa fa-align-left me-1"/>Summary of Case Details:</strong>
+                                                <div class="p-2 bg-light rounded border small mt-1 text-dark" style="max-height: 110px; overflow-y: auto;">
+                                                    <field name="case_executive_summary_misconduct" readonly="1"/>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- ROW 2: CASE STATUS & GOVERNANCE ROUTING FLOW -->
+                                <div class="card shadow-sm border p-3 mb-3 bg-white">
+                                    <field name="case_executive_flow_step" invisible="1"/>
+                                    <div class="d-flex justify-content-between align-items-center mb-3 border-bottom pb-2 flex-wrap gap-2">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <h6 class="text-dark fw-bold mb-0">
+                                                <i class="fa fa-refresh me-2 text-warning"/>Case Status &amp; Governance Routing Flow
+                                            </h6>
+                                            <span class="text-muted small ms-2">Stage:</span>
+                                            <field name="case_state" widget="badge"/>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                                            <span class="text-muted small">Current Reviewer:</span>
+                                            <field name="case_current_stage_authority_name" readonly="1" class="fw-bold text-dark"/>
+                                            <span class="text-muted small ms-2">Stage Target:</span>
+                                            <field name="case_stage_deadline" readonly="1" class="fw-bold text-danger"/>
+                                            <field name="case_sla_countdown_display" readonly="1" class="badge bg-danger-subtle text-danger ms-1"/>
+                                        </div>
+                                    </div>
+
+                                    <!-- 4-Milestone Linear Flow Stepper -->
+                                    <div class="row g-2">
+                                        <!-- Step 1: Initiated -->
+                                        <div class="col-md-3">
+                                            <div class="p-2 rounded border h-100 bg-light" invisible="case_executive_flow_step != 1" style="border-left: 4px solid #f59e0b !important;">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-warning"><i class="fa fa-hourglass-half me-1"/>1. Initiated</span>
+                                                    <span class="badge bg-warning text-dark py-0 px-1">ACTIVE</span>
+                                                </div>
+                                                <div class="small text-truncate"><strong>By:</strong> <field name="case_initiator_id" readonly="1"/></div>
+                                                <div class="text-muted small text-truncate"><field name="case_initiator_type" readonly="1"/></div>
+                                                <div class="text-muted small"><field name="case_incident_date" readonly="1"/></div>
+                                            </div>
+                                            <div class="p-2 rounded border h-100 bg-white" invisible="case_executive_flow_step &lt; 2" style="border-left: 4px solid #16a34a !important;">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-success"><i class="fa fa-check-circle me-1" title="Initiated"/>1. Initiated</span>
+                                                    <i class="fa fa-check text-success" title="Completed"/>
+                                                </div>
+                                                <div class="small text-truncate"><strong>By:</strong> <field name="case_initiator_id" readonly="1"/></div>
+                                                <div class="text-muted small text-truncate"><field name="case_initiator_type" readonly="1"/></div>
+                                                <div class="text-muted small"><field name="case_incident_date" readonly="1"/></div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Step 2: Hearing / Panel -->
+                                        <div class="col-md-3">
+                                            <div class="p-2 rounded border h-100 bg-white opacity-75" invisible="case_executive_flow_step &gt;= 2">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-muted"><i class="fa fa-circle-o me-1"/>2. Hearing / Panel</span>
+                                                </div>
+                                                <div class="text-muted small">Committee or Audit Review</div>
+                                                <div class="text-muted small">Pending escalation</div>
+                                            </div>
+                                            <div class="p-2 rounded border h-100 bg-light" invisible="case_executive_flow_step != 2" style="border-left: 4px solid #f59e0b !important;">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-warning"><i class="fa fa-hourglass-half me-1"/>2. Hearing / Panel</span>
+                                                    <span class="badge bg-warning text-dark py-0 px-1">ACTIVE</span>
+                                                </div>
+                                                <div class="small text-truncate"><field name="case_executive_summary_committee" readonly="1"/></div>
+                                                <div class="text-danger small fw-bold">Target: <field name="case_stage_deadline" readonly="1"/></div>
+                                            </div>
+                                            <div class="p-2 rounded border h-100 bg-white" invisible="case_executive_flow_step &lt; 3" style="border-left: 4px solid #16a34a !important;">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-success"><i class="fa fa-check-circle me-1" title="Hearing Concluded"/>2. Hearing / Panel</span>
+                                                    <i class="fa fa-check text-success" title="Completed"/>
+                                                </div>
+                                                <div class="small text-truncate"><field name="case_executive_summary_committee" readonly="1"/></div>
+                                                <div class="text-muted small">Investigation concluded</div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Step 3: Executive Review -->
+                                        <div class="col-md-3">
+                                            <div class="p-2 rounded border h-100 bg-white opacity-75" invisible="case_executive_flow_step &gt;= 3">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-muted"><i class="fa fa-circle-o me-1"/>3. Executive Review</span>
+                                                </div>
+                                                <div class="text-muted small">Directorate / Chief / CEO</div>
+                                                <div class="text-muted small">Pending routing</div>
+                                            </div>
+                                            <div class="p-2 rounded border h-100 bg-light" invisible="case_executive_flow_step != 3" style="border-left: 4px solid #f59e0b !important;">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-warning"><i class="fa fa-hourglass-half me-1"/>3. Executive Review</span>
+                                                    <span class="badge bg-warning text-dark py-0 px-1">ACTIVE</span>
+                                                </div>
+                                                <div class="small text-truncate"><strong>Reviewer:</strong> <field name="case_current_stage_authority_name" readonly="1"/></div>
+                                                <div class="text-danger small fw-bold">Target: <field name="case_stage_deadline" readonly="1"/></div>
+                                            </div>
+                                            <div class="p-2 rounded border h-100 bg-white" invisible="case_executive_flow_step &lt; 4" style="border-left: 4px solid #16a34a !important;">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-success"><i class="fa fa-check-circle me-1" title="Review Concluded"/>3. Executive Review</span>
+                                                    <i class="fa fa-check text-success" title="Completed"/>
+                                                </div>
+                                                <div class="small text-truncate"><strong>Reviewer:</strong> <field name="case_current_stage_authority_name" readonly="1"/></div>
+                                                <div class="text-muted small">Sanction approved</div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Step 4: Decision & Enforcement -->
+                                        <div class="col-md-3">
+                                            <div class="p-2 rounded border h-100 bg-white opacity-75" invisible="case_executive_flow_step == 4">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-muted"><i class="fa fa-circle-o me-1"/>4. Decision &amp; Notice</span>
+                                                </div>
+                                                <div class="text-muted small">Formal Sanction Notice</div>
+                                                <div class="text-muted small">Sign-off &amp; Enforce</div>
+                                            </div>
+                                            <div class="p-2 rounded border h-100 bg-white" invisible="case_executive_flow_step != 4" style="border-left: 4px solid #16a34a !important;">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="fw-bold small text-success"><i class="fa fa-check-circle me-1"/>4. Decision &amp; Notice</span>
+                                                    <span class="badge bg-success text-white py-0 px-1">ENFORCED</span>
+                                                </div>
+                                                <div class="small text-truncate"><strong>Signatory:</strong> <field name="case_signatory_id" readonly="1"/></div>
+                                                <div class="text-muted small">Decision Enforced &amp; Served</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
                             </page>
                             <page string="Committee Review &amp; Recommendations" invisible="state not in ('committee_review', 'under_review', 'decided') or (not committee_appeal_recommendation and state != 'committee_review')">
                                 <group>
@@ -176,7 +354,14 @@
                                 <separator string="Decision Justification &amp; Rationale"/>
                                 <field name="appeal_decision_notes" placeholder="Appeal authority justification for upholding, overturning, or reducing penalty..." readonly="state not in ('under_review', 'committee_review') or not can_user_review_current_stage" required="state in ('under_review', 'committee_review')" class="w-100" style="min-height: 120px;"/>
                                 <group string="Appellate Authority Digital Sign-off" invisible="state in ('draft', 'submitted')">
+                                    <field name="designated_appeal_authority_display" string="Authorized Appellate Reviewer" readonly="1"/>
                                     <field name="reviewer_signature" widget="signature" string="Digital Signature" readonly="state in ('decided', 'closed') or not can_user_review_current_stage" required="state in ('under_review', 'committee_review') and decision_outcome in ('upheld', 'penalty_reduced')" help="Draw your digital signature to authenticate the official appeal decision notice."/>
+                                    <div class="mt-2" invisible="state in ('decided', 'closed') or not can_user_review_current_stage">
+                                        <button name="action_load_saved_signature" string="Load My Saved Signature" type="object" class="btn btn-outline-primary btn-sm" icon="fa-download"/>
+                                    </div>
+                                    <div class="text-muted small mt-1" invisible="state not in ('decided', 'closed')">
+                                        <span invisible="not reviewer_signature"><i class="fa fa-lock text-success me-1"/> Appellate authority signature authenticated and locked upon decision enforcement.</span>
+                                    </div>
                                 </group>
                             </page>
                         </notebook>

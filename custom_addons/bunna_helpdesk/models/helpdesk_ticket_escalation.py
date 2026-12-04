@@ -31,6 +31,7 @@ class HelpdeskTicketEscalationHistory(models.Model):
     current_operating_unit_id = fields.Many2one(
         comodel_name="operating.unit",
         string="Current Operating Unit",
+        index=True,
     )
     previous_escalation_level = fields.Integer(
         string="Previous Escalation Level",
@@ -94,6 +95,7 @@ class HelpdeskTicketEscalationHistory(models.Model):
     previous_user_id = fields.Many2one(
         comodel_name="res.users",
         string="Previous Assignee",
+        index=True,
     )
     new_user_id = fields.Many2one(
         comodel_name="res.users",

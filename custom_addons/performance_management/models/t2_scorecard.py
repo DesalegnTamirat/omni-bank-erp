@@ -288,11 +288,21 @@ class T2Scorecard(models.Model):
             parts = [unit, 'Scorecard Plan', fy, period]
             rec.planning_name = ' '.join([p for p in parts if p]).strip() or 'Tier 2 Scorecard Plan'
 
-    @api.onchange('employee_id')
+    @api.onchange('employee_id', 'operating_unit_id')
     def _onchange_employee_id(self):
         if self.employee_id:
             self.job_id = self.employee_id.job_id
             self.company_id = self.employee_id.company_id
+            ou = self.operating_unit_id or getattr(self.employee_id, 'default_operating_unit_id', False)
+            branch_types = ('branch', 'sub_branch', 'service_center')
+            if ou and getattr(ou, 'work_unit_type', False) in branch_types:
+                self.manager_id = (
+                    (ou.parent_unit.manager_id if ou.parent_unit and ou.parent_unit.manager_id else False)
+                    or (self.employee_id.sudo().planning_parent_id if hasattr(self.employee_id.sudo(), 'planning_parent_id') and self.employee_id.sudo().planning_parent_id else False)
+                    or (self.employee_id.parent_id if self.employee_id.parent_id else False)
+                )
+            else:
+                self.manager_id = self.employee_id.coach_id or self.employee_id.parent_id or False
 
 
     def _compute_department_id(self):
@@ -351,11 +361,24 @@ class T2Scorecard(models.Model):
             mgr_id = mgr_sudo.id if mgr_sudo else False
             coach_user = emp_sudo.coach_id.user_id.id if emp_sudo and emp_sudo.coach_id else False
             parent_user = emp_sudo.parent_id.user_id.id if emp_sudo and emp_sudo.parent_id else False
+
+            planning_parent = getattr(emp_sudo, 'planning_parent_id', False)
+            planning_parent_user = planning_parent.user_id.id if planning_parent else False
+            planning_parent_id = planning_parent.id if planning_parent else False
+
+            parent_ou_mgr = rec.operating_unit_id.parent_unit.manager_id if rec.operating_unit_id and rec.operating_unit_id.parent_unit else False
+            parent_ou_mgr_user = parent_ou_mgr.user_id.id if parent_ou_mgr else False
+            parent_ou_mgr_id = parent_ou_mgr.id if parent_ou_mgr else False
+
             rec.is_current_manager = bool(
                 (mgr_user and mgr_user == user.id) or
                 (mgr_id and mgr_id in user_emp_ids) or
                 (coach_user and coach_user == user.id) or
-                (parent_user and parent_user == user.id)
+                (parent_user and parent_user == user.id) or
+                (planning_parent_user and planning_parent_user == user.id) or
+                (planning_parent_id and planning_parent_id in user_emp_ids) or
+                (parent_ou_mgr_user and parent_ou_mgr_user == user.id) or
+                (parent_ou_mgr_id and parent_ou_mgr_id in user_emp_ids)
             )
 
     def _validate_period_targets_for_notify(self):
@@ -385,11 +408,12 @@ class T2Scorecard(models.Model):
             invalid_measures = []
             for line in rec.line_ids:
                 target_val = getattr(line, target_field, 0.0) or 0.0
-                if target_val <= 0.0:
-                    measure_name = line.measure_id.name if line.measure_id else 'KPI Measure'
+                measure_name = line.measure_id.name if line.measure_id else 'KPI Measure'
+                if target_val == 0.0:
                     invalid_measures.append(f"{measure_name} (Current {target_label}: {target_val})")
+                elif line.target_type == 'percent' and target_val < 0.0:
+                    invalid_measures.append(f"{measure_name} (Percentage target cannot be negative: {target_val}%)")
                 elif line.target_type == 'percent' and target_val > 100.0:
-                    measure_name = line.measure_id.name if line.measure_id else 'KPI Measure'
                     invalid_measures.append(f"{measure_name} (Percentage target cannot exceed 100%: {target_val}%)")
 
             if invalid_measures:
@@ -490,7 +514,13 @@ class T2Scorecard(models.Model):
                 'accepted_by': user_emp_id,
             })
             
-            manager = rec.manager_id or rec.employee_id.parent_id or rec.employee_id.coach_id
+            manager = (
+                rec.manager_id
+                or (rec.operating_unit_id.parent_unit.manager_id if rec.operating_unit_id and rec.operating_unit_id.parent_unit else False)
+                or getattr(rec.employee_id, 'planning_parent_id', False)
+                or rec.employee_id.parent_id
+                or rec.employee_id.coach_id
+            )
             mgr_user = manager.user_id if manager else False
             mgr_partner = mgr_user.partner_id if mgr_user else False
             partner_ids = [mgr_partner.id] if mgr_partner else []

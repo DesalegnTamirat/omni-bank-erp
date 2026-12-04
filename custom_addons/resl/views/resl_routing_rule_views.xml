@@ -17,7 +17,7 @@
                     <field name="source" optional="hide"/>
                     <field name="mode" optional="hide"/>
                     <field name="job_summary" string="Job positions (in order)"/>
-                    <field name="employee_ids" widget="many2many_tags" string="Employees" context="{'resl_show_ou': True, 'resl_employee_picker': True}"/>
+                    <field name="employee_ids" widget="many2many_tags" string="Employees" context="{'resl_show_ou': True, 'resl_employee_picker': True, 'resl_sudo_search': True}"/>
                     <field name="max_count" string="Number"/>
                     <field name="active" column_invisible="1"/>
                 </list>
@@ -90,8 +90,8 @@
                             <group invisible="mode != 'employee'" colspan="2">
                                 <field name="employee_ids" widget="many2many_tags" colspan="2"
                                        options="{'no_create': True}"
-                                       context="{'resl_show_ou': True, 'resl_employee_picker': True}"
-                                       domain="[('user_id', '!=', False), ('default_operating_unit_id', 'in', scope_ou_ids)]"/>
+                                       context="{'resl_show_ou': True, 'resl_employee_picker': True, 'resl_sudo_search': True}"
+                                       domain="[('default_operating_unit_id', 'in', scope_ou_ids)] + ([('department_id', 'in', scope_dept_ids)] if scope_dept_ids else [])"/>
                                 <field name="scope_ou_ids" invisible="1"/>
                                 <field name="scope_dept_ids" invisible="1"/>
                                 <field name="scope_job_ids" invisible="1"/>
@@ -152,7 +152,7 @@
                 <list string="Approvers &amp; Disbursors" create="0" delete="0">
                     <field name="role"/>
                     <field name="job_summary" string="Job positions (in order)"/>
-                    <field name="employee_ids" widget="many2many_tags" string="Employees" context="{'resl_show_ou': True, 'resl_employee_picker': True}"/>
+                    <field name="employee_ids" widget="many2many_tags" string="Employees" context="{'resl_show_ou': True, 'resl_employee_picker': True, 'resl_sudo_search': True}"/>
                     <field name="allow_self_disburse" string="Disburses own loan"
                            invisible="role not in ('disbursor', 'hr_accountant')"/>
                 </list>
@@ -185,8 +185,8 @@
                 (0, 0, {'view_mode': 'list', 'view_id': ref('view_resl_routing_rule_simple_list')}),
                 (0, 0, {'view_mode': 'form'})]"/>
             <field name="help" type="html">
-                <p>Head Office: HO Approver, HO Approver's Approver, HR Auditor, HR Disburser
-                   and HR Disburser's Disburser. Open a line to choose job positions and / or
+                <p>Head Office: HO Approver, HO Approver's Approver, HO Disburser
+                   and HO Disburser's Disburser. Open a line to choose job positions and / or
                    employees.</p>
             </field>
         </record>
@@ -222,7 +222,7 @@
                                 <list create="0" delete="0">
                                     <field name="role"/>
                                     <field name="job_summary" string="Job positions"/>
-                                    <field name="employee_ids" widget="many2many_tags" string="Employees" context="{'resl_show_ou': True, 'resl_employee_picker': True}"/>
+                                    <field name="employee_ids" widget="many2many_tags" string="Employees" context="{'resl_show_ou': True, 'resl_employee_picker': True, 'resl_sudo_search': True}"/>
                                     <field name="allow_self_disburse" string="Disburses own loan"
                                            invisible="role not in ('disbursor', 'hr_accountant')"/>
                                 </list>

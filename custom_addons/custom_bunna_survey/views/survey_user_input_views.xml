@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Assignments -->
+    <record id="view_bunna_assignment_list" model="ir.ui.view">
+        <field name="name">survey.user_input.assignment.list</field>
+        <field name="model">survey.user_input</field>
+        <field name="arch" type="xml">
+            <list string="Survey Assignments" create="0"
+                  decoration-danger="bunna_status == 'overdue'"
+                  decoration-success="bunna_status == 'completed'"
+                  decoration-info="bunna_status == 'started'">
+                <field name="survey_id"/>
+                <field name="bunna_respondent"/>
+                <field name="bunna_department_id" optional="show"/>
+                <field name="bunna_assigned_date" optional="show"/>
+                <field name="bunna_deadline"/>
+                <field name="bunna_status" widget="badge"
+                       decoration-danger="bunna_status == 'overdue'"
+                       decoration-success="bunna_status == 'completed'"
+                       decoration-info="bunna_status == 'started'"/>
+                <field name="bunna_completion" widget="progressbar"/>
+                <field name="state" column_invisible="1"/>
+                <button name="action_bunna_unassign" type="object" icon="fa-trash"
+                        string="Remove" invisible="state != 'new'" confirm="Remove this assignment?"
+                        groups="survey.group_survey_manager"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_bunna_assignment_search" model="ir.ui.view">
+        <field name="name">survey.user_input.assignment.search</field>
+        <field name="model">survey.user_input</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="survey_id"/>
+                <field name="partner_id"/>
+                <filter name="f_assigned" string="Assigned" domain="[('state', '=', 'new')]"/>
+                <filter name="f_started" string="Started" domain="[('state', '=', 'in_progress')]"/>
+                <filter name="f_completed" string="Completed" domain="[('state', '=', 'done')]"/>
+                <filter name="f_overdue" string="Overdue"
+                        domain="[('state', '!=', 'done'), ('bunna_deadline', '&lt;', context_today().strftime('%Y-%m-%d'))]"/>
+                <group>
+                    <filter name="g_survey" string="Survey" context="{'group_by': 'survey_id'}"/>
+                    <filter name="g_dept" string="Department" context="{'group_by': 'bunna_department_id'}"/>
+                    <filter name="g_state" string="Status" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_bunna_assignments" model="ir.actions.act_window">
+        <field name="name">Assignments</field>
+        <field name="res_model">survey.user_input</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('bunna_assigned', '=', True)]</field>
+        <field name="search_view_id" ref="view_bunna_assignment_search"/>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'list', 'view_id': ref('view_bunna_assignment_list')}), (0, 0, {'view_mode': 'form'})]"/>
+    </record>
+
+    <record id="view_bunna_my_surveys_list" model="ir.ui.view">
+        <field name="name">bunna.my.surveys.list</field>
+        <field name="model">bunna.survey.participation</field>
+        <field name="arch" type="xml">
+            <list string="My Surveys" create="0" edit="0" delete="0">
+                <field name="survey_id"/>
+                <field name="department_id" optional="show"/>
+                <field name="assigned_date" string="Assigned On"/>
+                <field name="deadline" string="Deadline"/>
+                <field name="state" string="Status" widget="badge"
+                       decoration-success="state == 'completed'"
+                       decoration-info="state == 'in_progress'"
+                       decoration-warning="state == 'not_started'"/>
+                <field name="responded_date" string="Completed On" optional="show"/>
+                <button name="action_bunna_open_survey" type="object" string="Open Survey"
+                        icon="fa-external-link" class="btn-link"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_bunna_my_surveys_search" model="ir.ui.view">
+        <field name="name">bunna.my.surveys.search</field>
+        <field name="model">bunna.survey.participation</field>
+        <field name="arch" type="xml">
+            <search string="My Surveys">
+                <field name="survey_id"/>
+                <field name="department_id"/>
+                <filter string="Not Started" name="not_started" domain="[('state', '=', 'not_started')]"/>
+                <filter string="In Progress" name="in_progress" domain="[('state', '=', 'in_progress')]"/>
+                <filter string="Completed" name="completed" domain="[('state', '=', 'completed')]"/>
+                <group>
+                    <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
+                    <filter string="Survey" name="group_survey" context="{'group_by': 'survey_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_bunna_my_surveys" model="ir.actions.act_window">
+        <field name="name">My Surveys</field>
+        <field name="res_model">bunna.survey.participation</field>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_bunna_my_surveys_list"/>
+        <field name="search_view_id" ref="view_bunna_my_surveys_search"/>
+        <field name="domain">[('employee_id.user_id', '=', uid), ('survey_id.bunna_state', '!=', 'closed')]</field>
+    </record>
+
+    <!-- Response collection -->
+    <record id="view_bunna_response_list" model="ir.ui.view">
+        <field name="name">survey.user_input.response.list</field>
+        <field name="model">survey.user_input</field>
+        <field name="arch" type="xml">
+            <list string="Responses" create="0" multi_edit="0">
+                <field name="survey_id"/>
+                <field name="bunna_respondent"/>
+                <field name="bunna_department_id" optional="show"/>
+                <field name="bunna_answers_summary" string="Answers" optional="hide"/>
+                <field name="state" widget="badge"/>
+                <field name="create_date" string="Started" optional="show"/>
+                <field name="end_datetime" string="Completed" optional="show"/>
+                <field name="bunna_completion" widget="progressbar"/>
+                <field name="scoring_percentage" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_bunna_response_search" model="ir.ui.view">
+        <field name="name">survey.user_input.response.search</field>
+        <field name="model">survey.user_input</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="survey_id"/>
+                <field name="partner_id"/>
+                <field name="bunna_department_id"/>
+                <field name="user_input_line_ids" string="Answer text"
+                       filter_domain="['|', ('user_input_line_ids.value_char_box', 'ilike', self), ('user_input_line_ids.value_text_box', 'ilike', self)]"/>
+                <field name="user_input_line_ids" string="Question"
+                       filter_domain="[('user_input_line_ids.question_id.title', 'ilike', self)]"/>
+                <filter name="f_done" string="Completed" domain="[('state', '=', 'done')]"/>
+                <filter name="f_progress" string="In Progress" domain="[('state', '=', 'in_progress')]"/>
+                <filter name="f_new" string="Not Started" domain="[('state', '=', 'new')]"/>
+                <separator/>
+                <filter name="f_today" string="Today" domain="[('create_date', '&gt;=', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter name="f_month" string="This Month"
+                        domain="[('create_date', '&gt;=', context_today().strftime('%Y-%m-01'))]"/>
+                <filter name="f_year" string="This Year"
+                        domain="[('create_date', '&gt;=', context_today().strftime('%Y-01-01'))]"/>
+                <separator/>
+                <filter name="f_no_test" string="Hide Test Entries" domain="[('test_entry', '=', False)]"/>
+                <group>
+                    <filter name="g_survey" string="Survey" context="{'group_by': 'survey_id'}"/>
+                    <filter name="g_dept" string="Department" context="{'group_by': 'bunna_department_id'}"/>
+                    <filter name="g_state" string="Status" context="{'group_by': 'state'}"/>
+                    <filter name="g_month" string="Month" context="{'group_by': 'create_date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_bunna_response_pivot" model="ir.ui.view">
+        <field name="name">survey.user_input.response.pivot</field>
+        <field name="model">survey.user_input</field>
+        <field name="arch" type="xml">
+            <pivot string="Responses">
+                <field name="survey_id" type="row"/>
+                <field name="state" type="col"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_bunna_response_graph" model="ir.ui.view">
+        <field name="name">survey.user_input.response.graph</field>
+        <field name="model">survey.user_input</field>
+        <field name="arch" type="xml">
+            <graph string="Responses" type="bar">
+                <field name="survey_id"/>
+                <field name="state"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="action_bunna_responses" model="ir.actions.act_window">
+        <field name="name">Responses</field>
+        <field name="res_model">survey.user_input</field>
+        <field name="view_mode">list,pivot,graph,form</field>
+        <field name="search_view_id" ref="view_bunna_response_search"/>
+        <field name="context">{'search_default_f_no_test': 1}</field>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_bunna_response_list')}),
+            (0, 0, {'view_mode': 'pivot', 'view_id': ref('view_bunna_response_pivot')}),
+            (0, 0, {'view_mode': 'graph', 'view_id': ref('view_bunna_response_graph')}),
+            (0, 0, {'view_mode': 'form'})]"/>
+    </record>
+
+    <!-- Hide partner_id / email in stock Participants views when anonymous/hidden -->
+    <record id="survey_user_input_view_tree_bunna" model="ir.ui.view">
+        <field name="name">survey.user_input.list.bunna</field>
+        <field name="model">survey.user_input</field>
+        <field name="inherit_id" ref="survey.survey_user_input_view_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='partner_id']" position="before">
+                <field name="bunna_is_anonymous" column_invisible="1"/>
+                <field name="bunna_respondent" optional="show"/>
+            </xpath>
+            <xpath expr="//field[@name='partner_id']" position="attributes">
+                <attribute name="invisible">bunna_is_anonymous</attribute>
+            </xpath>
+            <xpath expr="//field[@name='email']" position="attributes">
+                <attribute name="invisible">bunna_is_anonymous</attribute>
+            </xpath>
+            <xpath expr="//field[@name='nickname']" position="attributes">
+                <attribute name="invisible">bunna_is_anonymous</attribute>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="survey_user_input_view_form_bunna" model="ir.ui.view">
+        <field name="name">survey.user_input.form.bunna</field>
+        <field name="model">survey.user_input</field>
+        <field name="inherit_id" ref="survey.survey_user_input_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='partner_id']" position="before">
+                <field name="bunna_is_anonymous" invisible="1"/>
+                <field name="bunna_respondent" invisible="not bunna_is_anonymous"/>
+            </xpath>
+            <xpath expr="//field[@name='partner_id']" position="attributes">
+                <attribute name="invisible">bunna_is_anonymous</attribute>
+            </xpath>
+            <xpath expr="//field[@name='email']" position="attributes">
+                <attribute name="invisible">bunna_is_anonymous</attribute>
+            </xpath>
+        </field>
+    </record>
+</odoo>

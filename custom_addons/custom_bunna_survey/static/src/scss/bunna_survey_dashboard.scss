@@ -1,0 +1,279 @@
+/* ==========================================================================
+   Bunna Bank S.C. — Survey & Feedback OWL Dashboard Styles
+   ========================================================================== */
+
+$bunna-primary-slate: #1D2B32;
+$bunna-primary-maroon: #541718;
+$bunna-secondary-forest: #425727;
+$bunna-secondary-bronze: #726732;
+$bunna-secondary-terracotta: #C17540;
+$bunna-secondary-pine: #1E2917;
+$bunna-bg-light: #f7f9f6;
+
+.o_bunna_survey_dashboard {
+    height: 100%;
+    overflow-y: auto;
+    background-color: $bunna-bg-light;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    padding-bottom: 2.5rem;
+
+    /* --- Sticky Top Header Banner --- */
+    .bunna-sticky-header {
+        position: sticky;
+        top: 0;
+        z-index: 100;
+        background: $bunna-bg-light;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+        margin-bottom: 1.25rem;
+    }
+
+    .bunna-header-banner {
+        background: linear-gradient(135deg, $bunna-primary-maroon 0%, #3a0d0e 60%, $bunna-primary-slate 100%);
+        color: #ffffff;
+        padding: 0.9rem 1.5rem;
+        border-bottom: 3px solid $bunna-secondary-terracotta;
+
+        .bunna-logo-img {
+            height: 46px;
+            width: auto;
+            border-radius: 6px;
+            background: #ffffff;
+            padding: 3px 7px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+            object-fit: contain;
+        }
+
+        .bunna-title {
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: #ffffff;
+            letter-spacing: 0.3px;
+            margin: 0;
+        }
+
+        .bunna-subtitle {
+            font-size: 0.82rem;
+            color: #f3d7c5;
+            margin: 0;
+        }
+
+        .btn-bunna-action {
+            background-color: $bunna-secondary-terracotta;
+            border-color: $bunna-secondary-terracotta;
+            color: #ffffff;
+            font-weight: 600;
+            border-radius: 6px;
+            padding: 0.42rem 0.85rem;
+            font-size: 0.84rem;
+            transition: all 0.2s ease;
+
+            &:hover {
+                background-color: #a85f2e;
+                border-color: #a85f2e;
+                transform: translateY(-1px);
+                box-shadow: 0 3px 8px rgba(193, 117, 64, 0.4);
+            }
+        }
+
+        .btn-bunna-outline {
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.1);
+            font-weight: 500;
+            border-radius: 6px;
+            font-size: 0.84rem;
+            padding: 0.42rem 0.8rem;
+            transition: all 0.2s ease;
+
+            &:hover {
+                background: rgba(255, 255, 255, 0.22);
+                border-color: #ffffff;
+            }
+        }
+    }
+
+    /* --- Filter Toolbar --- */
+    .bunna-filter-bar {
+        background: #ffffff;
+        padding: 0.65rem 1.5rem;
+        border-bottom: 1px solid #e2e8f0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+
+        .bunna-filter-label {
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: $bunna-primary-slate;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+        }
+
+        .form-select-sm {
+            border-color: #cbd5e1;
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: $bunna-primary-slate;
+            min-width: 190px;
+
+            &:focus {
+                border-color: $bunna-secondary-terracotta;
+                box-shadow: 0 0 0 0.15rem rgba(193, 117, 64, 0.2);
+            }
+        }
+    }
+
+    /* --- Section Heading --- */
+    .bunna-section-title {
+        font-size: 1rem;
+        font-weight: 700;
+        color: $bunna-primary-slate;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-bottom: 0.85rem;
+
+        .bunna-section-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 3px;
+            background: $bunna-primary-maroon;
+            display: inline-block;
+        }
+
+        .bunna-section-dot-forest {
+            background: $bunna-secondary-forest;
+        }
+
+        .bunna-section-dot-terracotta {
+            background: $bunna-secondary-terracotta;
+        }
+    }
+
+    /* --- KPI Cards --- */
+    .bunna-kpi-card {
+        background: #ffffff;
+        border-radius: 10px;
+        border: 1px solid #e2e8f0;
+        border-top: 4px solid $bunna-primary-maroon;
+        padding: 1rem 1.1rem;
+        box-shadow: 0 2px 8px rgba(29, 43, 50, 0.05);
+        transition: all 0.2s ease;
+        height: 100%;
+
+        &.clickable {
+            cursor: pointer;
+
+            &:hover {
+                transform: translateY(-3px);
+                box-shadow: 0 8px 18px rgba(29, 43, 50, 0.12);
+            }
+        }
+
+        &.kpi-forest { border-top-color: $bunna-secondary-forest; }
+        &.kpi-terracotta { border-top-color: $bunna-secondary-terracotta; }
+        &.kpi-slate { border-top-color: $bunna-primary-slate; }
+        &.kpi-bronze { border-top-color: $bunna-secondary-bronze; }
+        &.kpi-maroon { border-top-color: $bunna-primary-maroon; }
+        &.kpi-pine { border-top-color: $bunna-secondary-pine; }
+
+        .kpi-label {
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: #64748b;
+            margin-bottom: 0.35rem;
+        }
+
+        .kpi-value {
+            font-size: 1.75rem;
+            font-weight: 800;
+            color: $bunna-primary-slate;
+            line-height: 1.15;
+        }
+
+        .kpi-sub {
+            font-size: 0.78rem;
+            color: #64748b;
+            margin-top: 0.3rem;
+        }
+
+        .kpi-icon-box {
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.1rem;
+            flex-shrink: 0;
+        }
+    }
+
+    /* --- Dashboard Panels --- */
+    .bunna-panel {
+        background: #ffffff;
+        border-radius: 10px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 2px 10px rgba(29, 43, 50, 0.05);
+        overflow: hidden;
+        height: 100%;
+
+        .bunna-panel-header {
+            padding: 0.85rem 1.15rem;
+            border-bottom: 1px solid #e2e8f0;
+            background: #fafcfb;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+
+            h5 {
+                margin: 0;
+                font-size: 0.95rem;
+                font-weight: 700;
+                color: $bunna-primary-slate;
+            }
+        }
+
+        .bunna-panel-body {
+            padding: 1rem 1.15rem;
+        }
+    }
+
+    /* --- Progress Bars & Badges --- */
+    .bunna-progress {
+        height: 8px;
+        border-radius: 999px;
+        background-color: #e9ecef;
+        overflow: hidden;
+
+        .bunna-progress-bar {
+            height: 100%;
+            border-radius: 999px;
+            transition: width 0.4s ease;
+        }
+    }
+
+    .bg-bunna-maroon { background-color: $bunna-primary-maroon !important; color: #fff; }
+    .bg-bunna-forest { background-color: $bunna-secondary-forest !important; color: #fff; }
+    .bg-bunna-terracotta { background-color: $bunna-secondary-terracotta !important; color: #fff; }
+    .bg-bunna-bronze { background-color: $bunna-secondary-bronze !important; color: #fff; }
+    .bg-bunna-slate { background-color: $bunna-primary-slate !important; color: #fff; }
+
+    .text-bunna-maroon { color: $bunna-primary-maroon !important; }
+    .text-bunna-forest { color: $bunna-secondary-forest !important; }
+    .text-bunna-terracotta { color: $bunna-secondary-terracotta !important; }
+    .text-bunna-slate { color: $bunna-primary-slate !important; }
+
+    .bunna-table-row-click {
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+
+        &:hover {
+            background-color: #f4f7f2 !important;
+        }
+    }
+}

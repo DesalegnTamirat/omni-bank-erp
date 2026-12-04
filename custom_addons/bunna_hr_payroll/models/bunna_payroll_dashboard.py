@@ -3,19 +3,21 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 import logging
+from datetime import datetime, date
 
 _logger = logging.getLogger(__name__)
 
 GROUP_NAMES = {
-    '10': 'Operating Units / Branches',
-    '20': 'Cost Sharing',
-    '30': 'Labour Union',
-    '40': 'Pension Contribution (7% + 11%)',
-    '50': 'Provident Fund (5% / 2% + 10%)',
-    '60': 'Income Tax (PAYE)',
-    '70': 'Staff Loan Deductions',
-    '80': 'Sundry / Other Creditors',
-    '90': 'Net Salary / Staff Accounts',
+    '10': 'Operating Units & Base Expenses',
+    '20': 'Net Salary Disbursement',
+    '30': 'Staff Overdraft / Loans',
+    '40': 'Provident Fund (2% + 10%)',
+    '50': 'Cash Indemnity Allowance (CIAB)',
+    '60': 'ASBEZA Deductions',
+    '70': 'Labour Union Contribution',
+    '80': 'Disciplinary Penalty',
+    '90': 'Other Deductions',
+    '100': 'Cost Sharing (Higher Education)',
 }
 
 
@@ -80,6 +82,10 @@ class BunnaPayrollDashboard(models.AbstractModel):
                     'done_batches': 0, 'draft_batches': 0,
                 },
                 'cbs_journal': {'total_entries': 0, 'total_debit': 0, 'total_credit': 0, 'difference': 0, 'is_balanced': False, 'groups': []},
+                'sol_matrix': [],
+                'banking_split': {'conventional_debit': 0, 'conventional_entries': 0, 'ifb_debit': 0, 'ifb_entries': 0, 'total_outlay': 0, 'conventional_pct': 0, 'ifb_pct': 0},
+                'transfers': {'count': 0, 'total_intersol': 0, 'is_balanced': True, 'difference': 0, 'transferred_employees': []},
+                'cash_indemnity_intel': {'total_adj': 0, 'total_cia': 0, 'total_tax': 0, 'total_sal': 0, 'clearing_account': '0127020305', 'clearing_debit': 0, 'clearing_credit': 0, 'clearing_diff': 0, 'is_cleared': True, 'records': []},
                 'cbs_integration': {'active': False, 'od_asbeza_synced': False, 'cash_indemnity_synced': False},
                 'coverage': {
                     'total_workforce': 0, 'with_slip_count': 0, 'with_slip_percentage': 0,
@@ -200,7 +206,7 @@ class BunnaPayrollDashboard(models.AbstractModel):
                 FROM hr_payslip_line pl
                 JOIN hr_payslip p ON p.id = pl.slip_id
                 LEFT JOIN hr_salary_rule_category rc ON rc.id = pl.category_id
-                WHERE p.period_id = %s
+                WHERE p.period_id = %s AND p.state != 'cancel'
                 GROUP BY pl.code, rc.code
             """, (pid,))
 
@@ -209,15 +215,15 @@ class BunnaPayrollDashboard(models.AbstractModel):
                 code_u = (code or '').upper()
                 cat_u = (cat_code or '').upper()
 
-                if cat_u == 'GROSS' or code_u == 'GROSS':
+                if code_u == 'GROSS':
                     gross_salary += val
-                elif cat_u == 'NET' or code_u == 'NET':
+                elif code_u == 'NET':
                     net_salary += val
                 elif cat_u == 'BASIC' or code_u in ('BASIC', 'BASE'):
                     basic_salary += val
                 elif cat_u == 'ALW':
                     total_allowance += val
-                elif cat_u in ('DED', 'ADHDED'):
+                elif cat_u in ('DED', 'ADHDED', 'EMP_CONT'):
                     total_deduction += val
 
                 # Detailed rule breakdowns
@@ -227,19 +233,19 @@ class BunnaPayrollDashboard(models.AbstractModel):
                     pension_emp += val
                 elif code_u in ('PEN_COMP', 'PENSION_COMP', 'PENSION11', 'PENSION_BNK'):
                     pension_comp += val
+                elif code_u in ('PF_COMP', 'PF10', 'PROVIDENT_FUND_COMP') or (code_u in ('PF', 'PROVIDENT_FUND') and cat_u == 'COMP'):
+                    pf_comp += val
                 elif code_u in ('PF_EMP', 'PF5', 'PROVIDENT_FUND', 'PF'):
                     pf_emp += val
-                elif code_u in ('PF_COMP', 'PF10', 'PROVIDENT_FUND_COMP'):
-                    pf_comp += val
                 elif code_u in ('OD', 'ASBEZA'):
                     od_asbeza_amount += val
-                elif code_u in ('CIA', 'CIA-ALL', 'CIAB', 'CASH_INDEMNITY'):
+                elif code_u in ('CIAB', 'CASH_INDEMNITY'):
                     cash_indemnity_amount += val
                 elif code_u in ('CS', 'COST_SHARING'):
                     cost_sharing_amount += val
                 elif code_u in ('LU', 'LABOUR_UNION'):
                     labour_union_amount += val
-                elif 'LOAN' in code_u or 'STAFF_LOAN' in code_u:
+                elif 'LOAN' in code_u or 'STAFF_LOAN' in code_u or code_u in ('OTHER', 'COD', 'PENALTY'):
                     loans_amount += val
 
         if gross_salary == 0.0 and (basic_salary > 0 or total_allowance > 0):
@@ -253,7 +259,7 @@ class BunnaPayrollDashboard(models.AbstractModel):
         self.env.cr.execute("""
             SELECT COUNT(DISTINCT employee_id)
             FROM hr_payslip
-            WHERE period_id = %s AND employee_id IS NOT NULL
+            WHERE period_id = %s AND state != 'cancel' AND employee_id IS NOT NULL
         """, (pid,))
         unique_employees = (self.env.cr.fetchone() or [0])[0]
 
@@ -310,6 +316,225 @@ class BunnaPayrollDashboard(models.AbstractModel):
         cbs_is_balanced = (cbs_diff == 0.0) and (total_debit > 0)
 
         # -------------------------------------------------------------
+        # 4b. SOL / Operating Unit Balancing Matrix (Finacle Compliance)
+        # -------------------------------------------------------------
+        self.env.cr.execute("""
+            SELECT 
+                j.sol_id,
+                COALESCE(MAX(ou.name), 'SOL ' || j.sol_id) as ou_name,
+                bool_or(COALESCE(j.is_ifb, false)) as is_ifb,
+                SUM(CASE WHEN j.flag = 'D' THEN j.amount ELSE 0 END) as debit,
+                SUM(CASE WHEN j.flag = 'C' THEN j.amount ELSE 0 END) as credit,
+                COUNT(*) as entry_count
+            FROM bunna_payroll_journal_entry j
+            LEFT JOIN operating_unit ou ON ou.id = j.operating_unit_id
+            WHERE j.period_id = %s
+            GROUP BY j.sol_id
+            ORDER BY j.sol_id
+        """, (pid,))
+        sol_matrix = []
+        for s_sol, s_ou, s_ifb, s_deb, s_cred, s_cnt in self.env.cr.fetchall():
+            deb = round(float(s_deb or 0.0), 2)
+            cred = round(float(s_cred or 0.0), 2)
+            diff = round(abs(deb - cred), 2)
+            sol_matrix.append({
+                'sol_id': str(s_sol or ''),
+                'ou_name': s_ou or f"SOL {s_sol}",
+                'is_ifb': bool(s_ifb),
+                'banking_type': 'IFB' if s_ifb else 'Conventional',
+                'debit': deb,
+                'credit': cred,
+                'difference': diff,
+                'is_balanced': diff == 0.0,
+                'entry_count': s_cnt,
+            })
+
+        # -------------------------------------------------------------
+        # 4c. Conventional vs IFB (Interest-Free Banking) Distribution
+        # -------------------------------------------------------------
+        self.env.cr.execute("""
+            SELECT 
+                COALESCE(j.is_ifb, false) as is_ifb,
+                SUM(CASE WHEN j.flag = 'D' THEN j.amount ELSE 0 END) as debit_outlay,
+                COUNT(*) as entry_count
+            FROM bunna_payroll_journal_entry j
+            WHERE j.period_id = %s
+            GROUP BY COALESCE(j.is_ifb, false)
+        """, (pid,))
+        banking_split = {
+            'conventional_debit': 0.0,
+            'conventional_entries': 0,
+            'ifb_debit': 0.0,
+            'ifb_entries': 0,
+            'total_outlay': round(total_debit, 2),
+            'conventional_pct': 0.0,
+            'ifb_pct': 0.0,
+        }
+        for is_ifb, d_out, cnt in self.env.cr.fetchall():
+            val = round(float(d_out or 0.0), 2)
+            if is_ifb:
+                banking_split['ifb_debit'] = val
+                banking_split['ifb_entries'] = cnt
+            else:
+                banking_split['conventional_debit'] = val
+                banking_split['conventional_entries'] = cnt
+        if banking_split['total_outlay'] > 0:
+            banking_split['conventional_pct'] = round((banking_split['conventional_debit'] / banking_split['total_outlay']) * 100, 1)
+            banking_split['ifb_pct'] = round((banking_split['ifb_debit'] / banking_split['total_outlay']) * 100, 1)
+
+        # -------------------------------------------------------------
+        # 4d. Branch / OU Transfers & Intersol Balancing Transfer Status
+        # -------------------------------------------------------------
+        self.env.cr.execute("""
+            SELECT 
+                p.id, p.number, e.id, e.name,
+                ou_from.id, ou_from.name, ou_from.sol_id,
+                ou_to.id, ou_to.name, ou_to.sol_id,
+                p.transfer_days_from, p.transfer_days_to,
+                p.proportional_note,
+                COALESCE(gross_line.amount, 0),
+                COALESCE(net_line.amount, 0)
+            FROM hr_payslip p
+            JOIN hr_employee e ON e.id = p.employee_id
+            LEFT JOIN operating_unit ou_from ON ou_from.id = p.transfer_from_ou_id
+            LEFT JOIN operating_unit ou_to ON ou_to.id = p.transfer_to_ou_id
+            LEFT JOIN (
+                SELECT slip_id, SUM(amount) as amount FROM hr_payslip_line WHERE code = 'GROSS' GROUP BY slip_id
+            ) gross_line ON gross_line.slip_id = p.id
+            LEFT JOIN (
+                SELECT slip_id, SUM(amount) as amount FROM hr_payslip_line WHERE code = 'NET' GROUP BY slip_id
+            ) net_line ON net_line.slip_id = p.id
+            WHERE p.period_id = %s AND p.has_ou_transfer = true
+            ORDER BY p.id
+        """, (pid,))
+        transferred_slips_rows = self.env.cr.fetchall()
+
+        self.env.cr.execute("""
+            SELECT sol_id, flag, amount, particular
+            FROM bunna_payroll_journal_entry
+            WHERE period_id = %s AND account LIKE '%%0127020021' AND (particular LIKE 'Intersol Transfer%%' OR account_name LIKE '%%INTERSOL%%')
+        """, (pid,))
+        intersol_entry_rows = self.env.cr.fetchall()
+        intersol_debit = sum(float(r[2] or 0.0) for r in intersol_entry_rows if r[1] == 'D')
+        intersol_credit = sum(float(r[2] or 0.0) for r in intersol_entry_rows if r[1] == 'C')
+        intersol_diff = round(abs(intersol_debit - intersol_credit), 2)
+        total_intersol_vol = round(intersol_debit, 2)
+
+        transferred_emps_list = []
+        for r in transferred_slips_rows:
+            s_id, s_num, e_id, e_name, from_id, from_name, from_sol, to_id, to_name, to_sol, d_from, d_to, p_note, s_gross, s_net = r
+            emp_intersol = 0.0
+            for i_sol, i_flag, i_amt, i_part in intersol_entry_rows:
+                if str(e_name).lower() in str(i_part).lower() and i_flag == 'D':
+                    emp_intersol = round(float(i_amt or 0.0), 2)
+                    break
+            if emp_intersol == 0.0 and len(intersol_entry_rows) > 0:
+                emp_intersol = round(float(intersol_entry_rows[0][2] or 0.0), 2)
+
+            transferred_emps_list.append({
+                'slip_id': s_id,
+                'slip_number': s_num or _('Draft Slip'),
+                'employee_id': e_id,
+                'employee_name': e_name,
+                'origin_sol': from_sol or 'N/A',
+                'origin_ou_name': from_name or _('Origin Branch'),
+                'dest_sol': to_sol or 'N/A',
+                'dest_ou_name': to_name or _('Destination Branch'),
+                'days_from': d_from or 15,
+                'days_to': d_to or 15,
+                'gross_amount': round(float(s_gross or 0.0), 2),
+                'net_amount': round(float(s_net or 0.0), 2),
+                'intersol_amount': emp_intersol,
+                'intersol_account': '0127020021',
+                'note': p_note or '',
+                'status': 'Balanced' if intersol_diff == 0.0 else 'Unbalanced',
+            })
+
+        transfers_payload = {
+            'count': len(transferred_emps_list),
+            'total_intersol': total_intersol_vol,
+            'is_balanced': (intersol_diff == 0.0),
+            'difference': intersol_diff,
+            'transferred_employees': transferred_emps_list,
+        }
+
+        # -------------------------------------------------------------
+        # 4e. Cash Indemnity 4-Part Intelligence & Clearing Account Audit
+        # -------------------------------------------------------------
+        self.env.cr.execute("""
+            SELECT 
+                l.id,
+                e.id as emp_id,
+                e.name as emp_name,
+                COALESCE(l.amount, 0) as adj_amount,
+                COALESCE(l.ciamount, 0) as ci_amount,
+                COALESCE(l.tax_amount, 0) as tax_amount,
+                COALESCE(l.salary_amount, 0) as sal_amount,
+                COALESCE(l.net_amount, 0) as net_amount,
+                COALESCE(l.balance, 0) as balance
+            FROM hr_payroll_adjustment_line l
+            JOIN hr_payroll_adjustment a ON a.id = l.adjustment_id
+            JOIN hr_employee e ON e.id = l.employee_id
+            WHERE a.period_id = %s
+              AND (l.code IN ('CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY') OR a.name ILIKE '%%Cash Indemnity%%')
+            ORDER BY e.name
+        """, (pid,))
+        cia_rows = self.env.cr.fetchall()
+
+        self.env.cr.execute("""
+            SELECT flag, SUM(amount)
+            FROM bunna_payroll_journal_entry
+            WHERE period_id = %s AND account LIKE '%%0127020305'
+            GROUP BY flag
+        """, (pid,))
+        clearing_lines = dict(self.env.cr.fetchall())
+        clearing_debit = round(float(clearing_lines.get('D', 0.0)), 2)
+        clearing_credit = round(float(clearing_lines.get('C', 0.0)), 2)
+        clearing_diff = round(abs(clearing_debit - clearing_credit), 2)
+
+        cia_records = []
+        tot_adj = 0.0
+        tot_cia = 0.0
+        tot_tax = 0.0
+        tot_sal = 0.0
+        for r in cia_rows:
+            l_id, e_id, e_name, a_amt, c_amt, t_amt, s_amt, n_amt, b_amt = r
+            f_adj = round(float(a_amt or 0.0), 2)
+            f_cia = round(float(c_amt or 0.0), 2)
+            f_tax = round(float(t_amt or 0.0), 2)
+            f_sal = round(float(s_amt or 0.0), 2)
+            tot_adj += f_adj
+            tot_cia += f_cia
+            tot_tax += f_tax
+            tot_sal += f_sal
+            cia_records.append({
+                'id': l_id,
+                'employee_id': e_id,
+                'employee_name': e_name,
+                'adj_amount': f_adj,
+                'ci_amount': f_cia,
+                'tax_amount': f_tax,
+                'sal_amount': f_sal,
+                'clearing_status': 'Cleared (0.00 ETB)' if round(f_adj - (f_cia + f_tax + f_sal), 2) == 0.0 else 'Unbalanced',
+            })
+
+        if not cia_records and cash_indemnity_amount > 0:
+            tot_cia = round(cash_indemnity_amount, 2)
+
+        cash_indemnity_intel = {
+            'total_adj': round(tot_adj, 2),
+            'total_cia': round(tot_cia, 2),
+            'total_tax': round(tot_tax, 2),
+            'total_sal': round(tot_sal, 2),
+            'clearing_account': '0127020305',
+            'clearing_debit': clearing_debit,
+            'clearing_credit': clearing_credit,
+            'clearing_diff': clearing_diff,
+            'is_cleared': (clearing_diff == 0.0),
+            'records': cia_records,
+        }
+
+        # -------------------------------------------------------------
         # 5. Pre-Payroll CBS Adjustments Integration Status
         # -------------------------------------------------------------
         od_asbeza_synced = bool(od_asbeza_amount > 0)
@@ -325,35 +550,53 @@ class BunnaPayrollDashboard(models.AbstractModel):
             cbs_config_active = False
 
         # -------------------------------------------------------------
-        # 6. End-to-End Payroll Process Stepper (6 Stages)
+        # 6. End-to-End Payroll Process Stepper (7 Stages)
         # -------------------------------------------------------------
-        st1_done = selected_period.state in ('open', 'closed')
-        st2_done = od_asbeza_synced or cash_indemnity_synced or (total_slips > 0)
-        st3_done = total_batches > 0
-        st4_done = total_slips > 0 and (done_slips == total_slips)
-        st5_done = total_entries_count > 0 and cbs_is_balanced
-        st6_done = selected_period.state == 'closed'
+        self.env.cr.execute("""
+            SELECT
+                COUNT(*) FILTER (WHERE state IN (
+                    'audited', 'AUDITED',
+                    'CBSTRANSFERRED', 'cbs_transferred',
+                    'GROUPED', 'VALIDATED', 'VALIDATION_FAILED',
+                    'PROCESSING', 'IN_PROGRESS', 'POSTED', 'PARTIAL', 'COMPLETED', 'FAILED', 'TIMEOUT'
+                )),
+                COUNT(*) FILTER (WHERE state IN (
+                    'CBSTRANSFERRED', 'cbs_transferred',
+                    'GROUPED', 'VALIDATED', 'VALIDATION_FAILED',
+                    'PROCESSING', 'IN_PROGRESS', 'POSTED', 'PARTIAL', 'COMPLETED', 'FAILED', 'TIMEOUT'
+                ))
+            FROM bunna_payroll_journal_entry
+            WHERE period_id = %s
+        """, (pid,))
+        audited_entries_count, transferred_entries_count = self.env.cr.fetchone() or (0, 0)
 
-        completed_steps = sum([1 for s in (st1_done, st2_done, st3_done, st4_done, st5_done, st6_done) if s])
-        overall_progress = int(round((completed_steps / 6.0) * 100))
+        self.env.cr.execute("""
+            SELECT
+                COUNT(*),
+                COUNT(*) FILTER (WHERE status IN ('POSTED', 'COMPLETED'))
+            FROM payroll_cbs_bulk
+            WHERE period_id = %s
+        """, (pid,))
+        total_bulks_count, posted_bulks_count = self.env.cr.fetchone() or (0, 0)
+
+        st1_done = od_asbeza_synced or cash_indemnity_synced or (total_slips > 0)
+        st2_done = total_slips > 0 and (done_slips == total_slips)
+        st3_done = total_entries_count > 0 and (audited_entries_count == total_entries_count)
+        st4_done = total_entries_count > 0 and cbs_is_balanced
+        st5_done = total_entries_count > 0 and (transferred_entries_count == total_entries_count)
+        st6_done = total_bulks_count > 0 and (posted_bulks_count == total_bulks_count)
+        st7_done = selected_period.state == 'closed'
+
+        completed_steps = sum([1 for s in (st1_done, st2_done, st3_done, st4_done, st5_done, st6_done, st7_done) if s])
+        overall_progress = int(round((completed_steps / 7.0) * 100))
 
         stepper = [
             {
                 'step': 1,
-                'id': 'period_setup',
-                'title': _('Period Setup'),
-                'subtitle': _('Fiscal year %s') % (selected_period.fiscal_year or ''),
+                'id': 'pre_sync',
+                'title': _('Pre-Check & CBS Sync'),
+                'subtitle': _('Accounts, OD & Indemnity'),
                 'status': 'completed' if st1_done else 'active',
-                'icon': 'fa-calendar-check-o',
-                'desc': _('Period status: %s') % selected_period.state.capitalize(),
-                'action_name': 'open_period_form',
-            },
-            {
-                'step': 2,
-                'id': 'cbs_sync',
-                'title': _('CBS Sync'),
-                'subtitle': _('OD, ASBEZA & Indemnity'),
-                'status': 'completed' if st2_done else ('active' if st1_done else 'pending'),
                 'icon': 'fa-cloud-download',
                 'desc': _('OD/ASBEZA: %s | Indemnity: %s') % (
                     _('Synced') if od_asbeza_synced else _('Ready'),
@@ -362,44 +605,64 @@ class BunnaPayrollDashboard(models.AbstractModel):
                 'action_name': 'open_period_form' if selected_period.state == 'closed' else 'open_fetch_indemnity_wizard',
             },
             {
+                'step': 2,
+                'id': 'batches_payslips',
+                'title': _('Batches & Payslips'),
+                'subtitle': _('%s Batches | %s/%s Done') % (total_batches, done_slips, total_slips),
+                'status': 'completed' if st2_done else ('active' if st1_done else 'pending'),
+                'icon': 'fa-calculator',
+                'desc': _('%s Done, %s Draft/Waiting') % (done_slips, draft_slips + waiting_slips),
+                'action_name': 'open_payslips_list' if total_batches > 0 or selected_period.state == 'closed' else 'open_auto_batch_wizard',
+            },
+            {
                 'step': 3,
-                'id': 'batches',
-                'title': _('Batch Generation'),
-                'subtitle': _('%s Batches created') % total_batches,
+                'id': 'summary_audit',
+                'title': _('Summary & Audit'),
+                'subtitle': _('Audited: %s / %s') % (audited_entries_count, total_entries_count),
                 'status': 'completed' if st3_done else ('active' if st2_done else 'pending'),
-                'icon': 'fa-sitemap',
-                'desc': _('%s Done / %s Draft') % (done_batches, draft_batches),
-                'action_name': 'open_batches_list' if selected_period.state == 'closed' else 'open_auto_batch_wizard',
+                'icon': 'fa-check-square-o',
+                'desc': _('All entries audited') if st3_done else _('Run Summary Report to mark Audited'),
+                'action_name': 'open_summary_report_wizard',
             },
             {
                 'step': 4,
-                'id': 'payslips',
-                'title': _('Payslip Computation'),
-                'subtitle': _('%s of %s confirmed') % (done_slips, total_slips),
-                'status': 'completed' if st4_done else ('active' if st3_done else 'pending'),
-                'icon': 'fa-calculator',
-                'desc': _('%s Done, %s Draft/Waiting') % (done_slips, draft_slips + waiting_slips),
-                'action_name': 'open_payslips_list',
+                'id': 'cbs_journal',
+                'title': _('CBS Journal & Validate'),
+                'subtitle': _('%s entries generated') % total_entries_count,
+                'status': 'completed' if st4_done else ('active' if st2_done else 'pending'),
+                'icon': 'fa-balance-scale',
+                'desc': _('Balanced: %s (Diff: %s ETB)') % (_('YES') if cbs_is_balanced else _('NO'), cbs_diff),
+                'action_name': 'open_journal_entries_list' if total_entries_count > 0 or selected_period.state == 'closed' else 'open_journal_wizard',
             },
             {
                 'step': 5,
-                'id': 'cbs_journal',
-                'title': _('CBS Finacle Entries'),
-                'subtitle': _('%s entries generated') % total_entries_count,
+                'id': 'cbs_transfer',
+                'title': _('Transfer to CBS'),
+                'subtitle': _('%s / %s Transferred') % (transferred_entries_count, total_entries_count),
                 'status': 'completed' if st5_done else ('active' if st4_done else 'pending'),
-                'icon': 'fa-balance-scale',
-                'desc': _('Balanced: %s (Diff: %s ETB)') % (_('YES') if cbs_is_balanced else _('NO'), cbs_diff),
-                'action_name': 'open_journal_entries_list' if selected_period.state == 'closed' else 'open_journal_wizard',
+                'icon': 'fa-cloud-upload',
+                'desc': _('Transferred to Finacle') if st5_done else _('Ready to transfer'),
+                'action_name': 'open_journal_entries_list',
             },
             {
                 'step': 6,
-                'id': 'closure',
-                'title': _('Disbursement & Close'),
-                'subtitle': _('Period Finalization'),
+                'id': 'cbs_bulk_posting',
+                'title': _('CBS Bulk & Posting'),
+                'subtitle': _('%s / %s Bulks Posted') % (posted_bulks_count, total_bulks_count),
                 'status': 'completed' if st6_done else ('active' if st5_done else 'pending'),
-                'icon': 'fa-lock',
-                'desc': _('Period Closed & Archived') if st6_done else (_('Ready to close') if st5_done else _('Pending steps')),
-                'action_name': 'open_period_form' if selected_period.state == 'closed' else 'close_period_action',
+                'icon': 'fa-cubes',
+                'desc': _('All bulks posted to Finacle') if st6_done else (_('%s Bulk(s) pending post') % (total_bulks_count - posted_bulks_count) if total_bulks_count > 0 else _('Generate Bulk & Post')),
+                'action_name': 'open_cbs_bulk_list',
+            },
+            {
+                'step': 7,
+                'id': 'period_status',
+                'title': _('Period Status'),
+                'subtitle': _('State: %s') % selected_period.state.upper(),
+                'status': 'completed' if st7_done else ('active' if st6_done else 'pending'),
+                'icon': 'fa-lock' if st7_done else 'fa-unlock',
+                'desc': _('Closed by CBS Posting API') if st7_done else _('Auto-closes when all bulks post'),
+                'action_name': 'open_period_form',
             },
         ]
 
@@ -408,13 +671,20 @@ class BunnaPayrollDashboard(models.AbstractModel):
         # -------------------------------------------------------------
         company_id = selected_period.company_id.id if selected_period.company_id else self.env.company.id
 
-        # 1. Total Active Employees in Company
+        # 1. Total Active & Archived Employees in Company
         self.env.cr.execute("""
             SELECT COUNT(*)
             FROM hr_employee
             WHERE active = true AND (company_id IS NULL OR company_id = %s)
         """, (company_id,))
         total_active_emp_count = (self.env.cr.fetchone() or [0])[0]
+
+        self.env.cr.execute("""
+            SELECT COUNT(*)
+            FROM hr_employee
+            WHERE active = false AND (company_id IS NULL OR company_id = %s)
+        """, (company_id,))
+        total_archived_emp_count = (self.env.cr.fetchone() or [0])[0]
 
         # 2. Employees With Payslip in this Period
         emp_with_slip_count = unique_employees
@@ -446,11 +716,12 @@ class BunnaPayrollDashboard(models.AbstractModel):
         emp_without_slip_count = len(missing_emps)
 
         missing_breakdown = {
-            'no_contract': 0,
             'unbatched_eligible': 0,
+            'on_leave': 0,
+            'no_contract': 0,
+            'draft_contract': 0,
             'future_hire': 0,
             'contract_ended': 0,
-            'draft_contract': 0,
         }
         missing_employees_list = []
         p_from = selected_period.date_from
@@ -458,7 +729,9 @@ class BunnaPayrollDashboard(models.AbstractModel):
 
         missing_emp_ids = [r[0] for r in missing_emps]
         versions_by_emp = {}
+        leaves_by_emp = {}
         if missing_emp_ids:
+            # Fetch HR versions/contracts
             self.env.cr.execute("""
                 SELECT 
                     employee_id,
@@ -485,17 +758,67 @@ class BunnaPayrollDashboard(models.AbstractModel):
                     'state': v_row[6],
                 })
 
+            # Fetch approved Leave Without Pay (LWOP) & Suspense Leave overlapping period
+            if p_from and p_to:
+                try:
+                    p_from_dt = datetime(p_from.year, p_from.month, p_from.day, 0, 0, 0)
+                    p_to_dt = datetime(p_to.year, p_to.month, p_to.day, 23, 59, 59)
+                    self.env.cr.execute("""
+                        SELECT 
+                            l.employee_id,
+                            lt.name,
+                            l.date_from,
+                            l.date_to,
+                            l.state
+                        FROM hr_leave l
+                        JOIN hr_leave_type lt ON lt.id = l.holiday_status_id
+                        WHERE l.employee_id IN %s
+                          AND l.state IN ('validate', 'validate1', 'confirm')
+                          AND l.date_from <= %s AND l.date_to >= %s
+                          AND (
+                              lt.is_lwp = true
+                              OR lt.unpaid = true
+                              OR lt.name::text ILIKE '%%without pay%%'
+                              OR lt.name::text ILIKE '%%suspens%%'
+                          )
+                        ORDER BY l.date_from DESC
+                    """, (tuple(missing_emp_ids), p_to_dt, p_from_dt))
+                    for l_row in self.env.cr.fetchall():
+                        emp_id = l_row[0]
+                        if emp_id not in leaves_by_emp:
+                            leaves_by_emp[emp_id] = []
+                        leaves_by_emp[emp_id].append({
+                            'leave_type': _extract_name(l_row[1], _('Leave Without Pay / Suspense')),
+                            'date_from': l_row[2],
+                            'date_to': l_row[3],
+                            'state': l_row[4],
+                        })
+                except Exception as e:
+                    _logger.warning("Could not fetch LWOP / suspense leaves for missing employees: %s", e)
+
         for emp_id, emp_name, dept_raw, job_raw in missing_emps:
             dept_name = _extract_name(dept_raw, _('Unassigned'))
             job_name = _extract_name(job_raw, _('N/A'))
             versions = versions_by_emp.get(emp_id, [])
+            leaves = leaves_by_emp.get(emp_id, [])
 
             reason_key = 'no_contract'
             reason_label = _('No Contract Defined')
             reason_badge = 'bpd-pill-error'
             details = _('Employee has no contract/version record.')
 
-            if not versions:
+            if leaves:
+                # Employee is on Leave Without Pay or Suspense Leave during this period
+                l_info = leaves[0]
+                l_from_str = l_info['date_from'].strftime('%b %d') if l_info['date_from'] else ''
+                l_to_str = l_info['date_to'].strftime('%b %d') if l_info['date_to'] else ''
+                reason_key = 'on_leave'
+                reason_label = _('Leave Without Pay / Suspense')
+                reason_badge = 'bpd-pill-purple'
+                details = _('On approved %s (%s - %s). Zero salary entitlement.') % (
+                    l_info['leave_type'], l_from_str, l_to_str
+                )
+            elif not versions:
                 reason_key = 'no_contract'
                 reason_label = _('No Contract Defined')
                 reason_badge = 'bpd-pill-error'
@@ -517,12 +840,12 @@ class BunnaPayrollDashboard(models.AbstractModel):
                         reason_label = _('Eligible (Not in Batch)')
                         reason_badge = 'bpd-pill-warning'
                         v_name = active_running[0]['name'] or _("Contract")
-                        details = _('Has active contract (%s), but not included in any payslip batch.') % v_name
+                        details = _('Active contract (%s), but omitted or manually removed from payslip batch.') % v_name
                     else:
                         reason_key = 'draft_contract'
-                        reason_label = _('Contract Inactive / Cancelled')
+                        reason_label = _('Contract Inactive / Draft')
                         reason_badge = 'bpd-pill-error'
-                        details = _('Contract exists but is inactive or cancelled.')
+                        details = _('Contract exists but is inactive, draft, or cancelled.')
                 else:
                     latest_v = versions[0]
                     if latest_v['contract_date_start'] and p_to and latest_v['contract_date_start'] > p_to:
@@ -554,23 +877,30 @@ class BunnaPayrollDashboard(models.AbstractModel):
                 'details': details,
             })
 
-        # 4. Proportional (Prorated) Payslips Detection (Single Bulk SQL Query)
+        # 4. Comprehensive Processed Payslips Classification (Full, Proportional, Partial)
+        all_processed_slips_list = []
         proportional_slips_list = []
-        period_calendar_days = ((p_to - p_from).days + 1) if (p_from and p_to) else 30
+        partial_slips_list = []
+        full_slips_list = []
 
-        prop_rows = []
         try:
             self.env.cr.execute("""
                 SELECT 
                     p.id,
                     p.number,
-                    e.id,
-                    e.name,
+                    e.id AS emp_id,
+                    e.name AS emp_name,
                     d.name AS dept_raw,
+                    p.payment_type,
+                    p.is_proportional,
+                    p.is_partition,
+                    p.has_ou_transfer,
+                    COALESCE(p.proportional_days, 30),
+                    p.proportional_note,
+                    COALESCE(wd.total_days, 0) as wd_days,
+                    COALESCE(net.amount, 0) as net_amount,
                     v.contract_date_start,
-                    v.contract_date_end,
-                    COALESCE(wd.total_days, 0),
-                    COALESCE(net.amount, 0)
+                    v.contract_date_end
                 FROM hr_payslip p
                 JOIN hr_employee e ON e.id = p.employee_id
                 LEFT JOIN hr_department d ON d.id = e.department_id
@@ -588,44 +918,68 @@ class BunnaPayrollDashboard(models.AbstractModel):
                     GROUP BY pl.slip_id
                 ) net ON net.slip_id = p.id
                 WHERE p.period_id = %s
-                  AND (
-                      (v.contract_date_start IS NOT NULL AND %s IS NOT NULL AND v.contract_date_start > %s)
-                      OR (v.contract_date_end IS NOT NULL AND %s IS NOT NULL AND v.contract_date_end < %s)
-                      OR (COALESCE(wd.total_days, 0) > 0 AND COALESCE(wd.total_days, 0) < 20 AND %s >= 20)
-                  )
                 ORDER BY p.id
-            """, (pid, p_from, p_from, p_to, p_to, period_calendar_days))
-            prop_rows = self.env.cr.fetchall()
+            """, (pid,))
+            slip_rows = self.env.cr.fetchall()
         except Exception as e:
-            _logger.warning("Error fetching proportional slips: %s", e)
-            prop_rows = []
+            _logger.warning("Error fetching processed payslips: %s", e)
+            slip_rows = []
 
-        for row in prop_rows:
-            slip_id, slip_num, emp_id, emp_name, dept_raw, c_start, c_end, worked_days, net_amt = row
+        for row in slip_rows:
+            (s_id, s_num, emp_id, emp_name, dept_raw, p_payment_type, is_prop, is_part, 
+             has_ou_trans, prop_days, prop_note, wd_days, net_amt, c_start, c_end) = row
+            
             dept_name = _extract_name(dept_raw, _('Unassigned'))
-            slip_num = slip_num or _('Draft Slip')
-            prop_reasons = []
-            if c_start and p_from and c_start > p_from:
-                prop_reasons.append(_("Joined mid-period: %s") % c_start)
-            if c_end and p_to and c_end < p_to:
-                prop_reasons.append(_("Left mid-period: %s") % c_end)
-            if 0 < worked_days < 20 and period_calendar_days >= 20:
-                prop_reasons.append(_("%s days worked") % int(worked_days))
+            slip_num = s_num or _('Draft Slip')
+            
+            # Classification: Proportional vs Partial vs Full
+            if p_payment_type == 'proportional' or is_prop or has_ou_trans:
+                cat_key = 'proportional'
+                cat_label = _('Proportional')
+                badge_class = 'bpd-pill-amber'
+                reason_desc = prop_note or _('Operating unit transfer or mid-period movement')
+            elif p_payment_type == 'partial' or is_part or (prop_days and prop_days < 30):
+                cat_key = 'partial'
+                cat_label = _('Partial Payment')
+                badge_class = 'bpd-pill-info'
+                reason_desc = prop_note or (_('%s / 30 days worked') % int(prop_days or wd_days or 0))
+            else:
+                cat_key = 'full'
+                cat_label = _('Full Payment')
+                badge_class = 'bpd-pill-success'
+                reason_desc = _('Standard full monthly salary (30/30 days)')
 
-            proportional_slips_list.append({
-                'id': slip_id,
+            slip_dict = {
+                'id': s_id,
                 'number': slip_num,
                 'employee_id': emp_id,
                 'employee_name': emp_name,
                 'department': dept_name,
-                'reason': " & ".join(prop_reasons) if prop_reasons else _('Prorated period'),
+                'category_key': cat_key,
+                'category_label': cat_label,
+                'badge_class': badge_class,
+                'reason': reason_desc,
                 'contract_start': str(c_start) if c_start else '',
                 'contract_end': str(c_end) if c_end else '',
-                'worked_days': worked_days or 'N/A',
+                'worked_days': prop_days or wd_days or 30,
                 'net_amount': round(float(net_amt or 0.0), 2),
-            })
+            }
 
+            all_processed_slips_list.append(slip_dict)
+            if cat_key == 'proportional':
+                proportional_slips_list.append(slip_dict)
+            elif cat_key == 'partial':
+                partial_slips_list.append(slip_dict)
+            else:
+                full_slips_list.append(slip_dict)
+
+        full_payment_count = len(full_slips_list)
         proportional_count = len(proportional_slips_list)
+        partial_payment_count = len(partial_slips_list)
+
+        full_payment_pct = round((full_payment_count / emp_with_slip_count * 100), 1) if emp_with_slip_count > 0 else 0
+        prop_payment_pct = round((proportional_count / emp_with_slip_count * 100), 1) if emp_with_slip_count > 0 else 0
+        part_payment_pct = round((partial_payment_count / emp_with_slip_count * 100), 1) if emp_with_slip_count > 0 else 0
 
         # -------------------------------------------------------------
         # 8. Recent Batches Table (Top 5 - Single Bulk SQL Query)
@@ -715,6 +1069,10 @@ class BunnaPayrollDashboard(models.AbstractModel):
                 'is_balanced': cbs_is_balanced,
                 'groups': journal_groups,
             },
+            'sol_matrix': sol_matrix,
+            'banking_split': banking_split,
+            'transfers': transfers_payload,
+            'cash_indemnity_intel': cash_indemnity_intel,
             'cbs_integration': {
                 'active': cbs_config_active,
                 'od_asbeza_synced': od_asbeza_synced,
@@ -722,14 +1080,23 @@ class BunnaPayrollDashboard(models.AbstractModel):
             },
             'coverage': {
                 'total_workforce': total_active_emp_count,
+                'archived_count': total_archived_emp_count,
                 'with_slip_count': emp_with_slip_count,
                 'with_slip_percentage': round((emp_with_slip_count / total_active_emp_count * 100), 1) if total_active_emp_count > 0 else 0,
                 'without_slip_count': emp_without_slip_count,
                 'without_slip_percentage': round((emp_without_slip_count / total_active_emp_count * 100), 1) if total_active_emp_count > 0 else 0,
+                'full_payment_count': full_payment_count,
+                'full_payment_percentage': full_payment_pct,
                 'proportional_count': proportional_count,
+                'proportional_percentage': prop_payment_pct,
+                'partial_payment_count': partial_payment_count,
+                'partial_payment_percentage': part_payment_pct,
                 'missing_breakdown': missing_breakdown,
                 'missing_employees': missing_employees_list,
+                'processed_slips': all_processed_slips_list,
                 'proportional_slips': proportional_slips_list,
+                'partial_slips': partial_slips_list,
+                'full_slips': full_slips_list,
             },
             'recent_batches': recent_batches,
         }

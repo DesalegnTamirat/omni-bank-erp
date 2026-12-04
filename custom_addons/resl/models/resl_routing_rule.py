@@ -41,9 +41,11 @@ ROLES = [
     ('disbursor_backup', "Disburser's Disburser"),
     ('ho_approver', 'HO Approver'),
     ('hr_approver', "HO Approver's Approver"),
-    ('hr_auditor', 'HR Auditor'),
-    ('hr_accountant', 'HR Disburser'),
-    ('hr_accountant_backup', "HR Disburser's Disburser"),
+    # no longer offered (HO has 4 lines like Branch / District); kept so old
+    # rows still load until _remove_ho_auditor_rules() deletes them.
+    ('hr_auditor', 'HR Auditor (removed)'),
+    ('hr_accountant', 'HO Disburser'),
+    ('hr_accountant_backup', "HO Disburser's Disburser"),
 ]
 
 # roles that disburse (they use the "Number" / "May disburse own loan" options)
@@ -53,7 +55,7 @@ DISBURSE_ROLES = ('disbursor', 'disbursor_backup', 'hr_accountant', 'hr_accounta
 TIER_ROLES = {
     'branch': ('approver', 'manager_approver', 'disbursor', 'disbursor_backup'),
     'district': ('approver', 'director_approver', 'disbursor', 'disbursor_backup'),
-    'head_office': ('ho_approver', 'hr_approver', 'hr_auditor', 'hr_accountant',
+    'head_office': ('ho_approver', 'hr_approver', 'hr_accountant',
                     'hr_accountant_backup'),
 }
 # Where the people may be taken from, per tier.
@@ -445,6 +447,18 @@ class ReslRoutingRule(models.Model):
         types = DISTRICT_TYPES if self.source == 'district' else BRANCH_TYPES
         return OU.search([('work_unit_type', 'in', list(types))])
 
+    def _job_dept_scope(self):
+        """Department the JOB POSITIONS of a district's own line are listed from:
+        the district's department (and its sub-departments), whether the people
+        come from the district office or from its branches."""
+        self.ensure_one()
+        Dept = self.env['hr.department'].sudo()
+        if self.unit_id and self.tier == 'district' and self.source in ('branch', 'district'):
+            unit = self.env['resl.routing.unit'].sudo().with_context(active_test=False).search(
+                [('operating_unit_id', '=', self.unit_id.id)], limit=1)
+            return unit.department_id.sudo()
+        return Dept.browse()
+
     def _picker_domain(self, use_dept=True):
         """hr.employee domain of everybody this line may choose from.
         `use_dept=False` skips the district-department narrowing (used to list
@@ -473,7 +487,7 @@ class ReslRoutingRule(models.Model):
         return out
 
     @api.depends('tier', 'source', 'unit_id', 'setup_id.department_id')
-    def _compute_scope(self):
+    def _compute_scope(self):  # noqa: C901
         Employee = self.env['hr.employee'].sudo()
         Dept = self.env['hr.department'].sudo()
         level_counts = None
@@ -492,8 +506,13 @@ class ReslRoutingRule(models.Model):
                     "the ones in that department.") % rule.unit_id.name
             jobs = self.env['hr.job']
             if ready and ous:
+                job_dom = rule._picker_domain(use_dept=False)
+                jdept = rule._job_dept_scope()
+                if jdept:
+                    # only the job positions held by people of the district's department
+                    job_dom = job_dom + [('department_id', 'child_of', jdept.id)]
                 for job, _count in Employee._read_group(
-                        rule._picker_domain(use_dept=False) + [('job_id', '!=', False)],
+                        job_dom + [('job_id', '!=', False)],
                         groupby=['job_id'], aggregates=['__count']):
                     jobs |= job
                 # District / Head Office: a job position belongs to the level
@@ -509,6 +528,14 @@ class ReslRoutingRule(models.Model):
             # One entry per kind of job position: "Director I" of every district
             # is the same choice (the borrower's own district is found when the
             # request is routed), so it is listed once.
+            # In a district's own line only the job positions that belong to the
+            # district's department (or have no department) are listed; a
+            # position of another department (Hawassa, Head Office ...) is never
+            # shown, even when its name matches.
+            jdept_all = rule._job_dept_scope() if ready else Dept.browse()
+            if jdept_all:
+                allowed = Dept.search([('id', 'child_of', jdept_all.id)])
+                jobs = jobs.filtered(lambda j: not j.department_id or j.department_id in allowed)
             first = {}
             for j in jobs.sorted('id'):
                 first.setdefault(rule._job_family(j.name), j)
@@ -649,6 +676,23 @@ class ReslRoutingRule(models.Model):
         return Employee.browse()
 
     @api.model
+    def holders(self, tier, role, borrower, borrower_ou):
+        """EVERYBODY the lines of this role (the borrower's own branch / district
+        lines and the general ones) can designate, e.g. every Branch Manager - I.
+        Used to tell whether the borrower IS one of the approvers."""
+        Employee = self.env['hr.employee'].sudo()
+        if not self._tables_ready():
+            return Employee.browse()
+        unit = self._unit_for(tier, borrower_ou)
+        rules = self.sudo().search(
+            [('tier', '=', tier), ('role', '=', role),
+             '|', ('unit_id', '=', False), ('unit_id', '=', unit.id or 0)])
+        found = Employee.browse()
+        for rule in rules:
+            found |= rule._pick(borrower, borrower_ou, None, all_matches=True)
+        return found
+
+    @api.model
     def _unit_for(self, tier, ou):
         """The district (district tier) or branch (branch tier) whose own
         setup applies to a borrower working in `ou`."""
@@ -709,6 +753,34 @@ class ReslRoutingRule(models.Model):
                     granted |= to_add
                 if granted != rule.granted_user_ids:
                     rule.write({'granted_user_ids': [(6, 0, granted.ids)]})
+        self._sync_dashboard_group()
+        self.env['resl.loan']._sync_reviewer_group()
+        return True
+
+    @api.model
+    def _sync_dashboard_group(self):
+        """The RESL Dashboard is for the people selected in HO Setup (job
+        positions and / or employees of ANY Head Office line) and the Odoo
+        administrator. Keep the members of resl.group_resl_dashboard equal to
+        those people: added when selected, removed when no longer selected.
+        The administrator needs no membership (the menu and the access rights
+        name base.group_system)."""
+        if not self._tables_ready():
+            return True
+        group = self.env.ref('resl.group_resl_dashboard', raise_if_not_found=False)
+        if not group:
+            return True
+        Users = self.env['res.users'].sudo()
+        Employee = self.env['hr.employee'].sudo()
+        wanted = Users
+        for rule in self.sudo().search([('tier', '=', 'head_office')]):
+            wanted |= rule._pick(Employee.browse(), False, None, all_matches=True).mapped('user_id')
+        members = group.sudo().user_ids
+        writer = Users.with_context(resl_syncing_groups=True)
+        if wanted - members:
+            writer.browse((wanted - members).ids).write({'group_ids': [(4, group.id)]})
+        if members - wanted:
+            writer.browse((members - wanted).ids).write({'group_ids': [(3, group.id)]})
         return True
 
     # ── keep open loans in line with the configuration ─────────────────────
@@ -765,6 +837,19 @@ class ReslRoutingRule(models.Model):
         }
 
     @api.model
+    def _remove_ho_auditor_rules(self):
+        """Head Office has 4 lines now (HO Approver, its Approver, HO Disburser,
+        its Disburser): delete the old HR Auditor lines. Runs on every upgrade;
+        safe to re-run."""
+        if not self._tables_ready():
+            return True
+        old = self.sudo().with_context(active_test=False).search(
+            [('tier', '=', 'head_office'), ('role', '=', 'hr_auditor')])
+        if old:
+            old.unlink()
+        return True
+
+    @api.model
     def _remove_job_picker_view(self):
         """Earlier version made a separate hr.job list view; the columns are now
         handled in models/hr_job_list.py, so that view is removed."""
@@ -804,6 +889,13 @@ class ReslRoutingRule(models.Model):
                               self._job_key(j.name).replace('and', '') == key_no_and)
         if exact:
             return pick(exact)
+        # a generic name ("Director I") stands for the district-specific job
+        # positions of the same kind ("Director I - Bahir Dar District")
+        family = self._job_family(name)
+        if family:
+            fam = jobs.filtered(lambda j: self._job_family(j.name) == family)
+            if fam:
+                return pick(fam.sorted('id'))
         graded = re.search(r'(^|[-\s])(i{1,3}|iv|v|vi{0,3}|\d+)$', (name or '').strip().lower())
         if graded or len(key) < 10:
             return Job.browse()
@@ -824,48 +916,83 @@ class ReslRoutingRule(models.Model):
         return [j.name + ('' if j.active else ' [archived]')
                 for score, j in scored[:limit] if score]
 
+    def _district_default_job(self, name):
+        """The job position called `name` (or its district-specific form, e.g.
+        "Director I - Adama District") that people of THIS district's own line
+        actually hold: in the district office, in the district's department.
+        Empty recordset when nobody of the district has it."""
+        self.ensure_one()
+        Employee = self.env['hr.employee'].sudo()
+        family = self._job_family(name)
+        domain = [('default_operating_unit_id', '=', self.unit_id.id),
+                  ('user_id', '!=', False), ('job_id', '!=', False)]
+        if 'operating_unit_ids' in Employee._fields:
+            domain = [('user_id', '!=', False), ('job_id', '!=', False),
+                      '|', ('default_operating_unit_id', '=', self.unit_id.id),
+                      ('operating_unit_ids', 'in', [self.unit_id.id])]
+        dept = self._job_dept_scope()
+        if dept:
+            domain.append(('department_id', 'child_of', dept.id))
+        jobs = Employee.search(domain).mapped('job_id')
+        match = jobs.filtered(lambda j: self._job_family(j.name) == family)
+        return match.sorted('id')[:1]
+
     def _fill_default_jobs(self, jobs):
         """Put the default job positions on a line that has neither job
-        positions nor employees yet (a line somebody filled is never touched)."""
+        positions nor employees yet (a line somebody filled is never touched).
+        Returns the default names that could not be used.
+
+        Branch lines and the general District lines get every job position, one
+        per line, in order (Branch Manager - I, then II, then III). A district's
+        OWN line gets only the first job of the list that people of that district
+        really hold: Director I, else Director II, else Director III."""
+        missing = []
         for rule in self:
             if (rule.mode != 'job' or rule.job_line_ids.filtered('job_id')
                     or rule.employee_ids):
                 continue
             lines = []
-            for seq, name in enumerate(jobs, start=1):
-                job = self._find_default_job(name)
-                if job:
-                    lines.append((0, 0, {'sequence': seq * 10, 'job_id': job.id}))
+            if rule.unit_id and rule.tier == 'district':
+                for name in jobs:
+                    job = rule._district_default_job(name)
+                    if job:
+                        lines.append((0, 0, {'sequence': 10, 'job_id': job.id}))
+                        break
+                if not lines:
+                    missing += list(jobs)
+            else:
+                for seq, name in enumerate(jobs, start=1):
+                    job = self._find_default_job(name)
+                    if job:
+                        lines.append((0, 0, {'sequence': seq * 10, 'job_id': job.id}))
+                    else:
+                        missing.append(name)
             if lines:
                 rule.with_context(resl_skip_refresh=True).write({'job_line_ids': lines})
+        return missing
 
     # (tier, role, source, [default jobs], max_count, allow_self_disburse)
     # Branch = ONE set for every branch. District lines per district: see
     # resl.routing.unit. Head Office: no job names are known, filled by hand.
     GENERAL_DEFAULTS = [
-        ('branch', 'approver', 'branch', ['Branch Manager - I'], 1, False),
-        ('branch', 'manager_approver', 'district', ['District Director'], 1, False),
-        ('branch', 'disbursor', 'branch', ['Branch Sales and Relationship Officer'], 1, False),
-        ('branch', 'disbursor_backup', 'branch', ['Branch Manager - I'], 1, False),
-        ('district', 'approver', 'district', ['District Director'], 1, False),
-        ('district', 'director_approver', 'branch', ['Branch Support and Compliance Officer'], 1, False),
-        ('district', 'disbursor', 'branch', ['Branch Sales and Relationship Officer'], 1, False),
-        ('district', 'disbursor_backup', 'branch', ['Branch Manager - I'], 1, False),
+        ('branch', 'approver', 'branch', ['Branch Manager - I', 'Branch Manager - II', 'Branch Manager - III'], 1, False),
+        ('branch', 'manager_approver', 'district', ['Manager-Branch Support and Compliance Division', 'Team Leader - Branch Support and Compliance', 'Senior Branch Support and Compliance Officer'], 1, False),
+        ('branch', 'disbursor', 'branch', ['Branch Manager - I', 'Branch Manager - II', 'Branch Manager - III'], 1, False),
+        ('branch', 'disbursor_backup', 'district', ['Manager-Branch Support and Compliance Division', 'Team Leader - Branch Support and Compliance', 'Senior Branch Support and Compliance Officer'], 1, False),
+        ('district', 'approver', 'district', ['Manager-Branch Support and Compliance Division', 'Team Leader - Branch Support and Compliance', 'Senior Branch Support and Compliance Officer'], 1, False),
+        ('district', 'director_approver', 'district', ['Director I', 'Director II', 'Director III'], 1, False),
+        ('district', 'disbursor', 'district', ['Manager-Branch Support and Compliance Division', 'Team Leader - Branch Support and Compliance', 'Senior Branch Support and Compliance Officer'], 1, False),
+        ('district', 'disbursor_backup', 'district', ['Director I', 'Director II', 'Director III'], 1, False),
         ('head_office', 'ho_approver', 'head_office', [], 1, False),
         ('head_office', 'hr_approver', 'head_office', [], 1, False),
-        ('head_office', 'hr_auditor', 'head_office', [], 1, False),
         ('head_office', 'hr_accountant', 'head_office', [], 1, False),
         ('head_office', 'hr_accountant_backup', 'head_office', [], 1, False),
     ]
 
     # (tier, role) -> (source, default jobs) of the second set of defaults
     DEFAULTS_V2 = {
-        ('branch', 'approver'): ('branch', ['Branch Manager - I']),
-        ('branch', 'manager_approver'): ('district', ['District Director']),
-        ('branch', 'disbursor'): ('branch', ['Branch Sales and Relationship Officer']),
-        ('branch', 'disbursor_backup'): ('branch', ['Branch Manager - I']),
-        ('district', 'director_approver'): ('branch', ['Branch Support and Compliance Officer']),
-        ('district', 'disbursor'): ('branch', ['Branch Sales and Relationship Officer']),
+        (t, r): (src, jobs) for t, r, src, jobs, _c, _s in GENERAL_DEFAULTS
+        if t in ('branch', 'district')
     }
 
     def action_set_default(self):
@@ -885,13 +1012,7 @@ class ReslRoutingRule(models.Model):
                 'source': source, 'mode': 'job' if jobs else 'employee',
                 'job_line_ids': [(5, 0, 0)], 'employee_ids': [(5, 0, 0)],
                 'allow_self_disburse': self_disb, 'max_count': count})
-            for seq, name in enumerate(jobs, start=1):
-                job = self._find_default_job(name)
-                if job:
-                    rule.write({'job_line_ids': [(0, 0, {'sequence': seq * 10,
-                                                         'job_id': job.id})]})
-                else:
-                    missing.append(name)
+            missing += rule._fill_default_jobs(jobs)
         self.env['resl.routing.rule']._after_change()
         message = _("Set to default.")
         if missing:
@@ -965,6 +1086,25 @@ class ReslRoutingRule(models.Model):
         return True
 
     @api.model
+    def _migrate_defaults_v4(self):
+        """ONCE: the agreed default Approver / Approver's Approver / Disburser /
+        Disburser's Disburser job positions on the Branch lines and on every
+        District line (general and each district's own). Afterwards nothing is
+        overwritten; "Set to default" puts a line back to these."""
+        ICP = self.env['ir.config_parameter'].sudo()
+        if ICP.get_param('resl.defaults_v5_done') or not self._tables_ready():
+            return True
+        Rule = self.sudo().with_context(active_test=False, resl_skip_refresh=True)
+        for (tier, role), (source, jobs) in self.DEFAULTS_V2.items():
+            for rule in Rule.search([('tier', '=', tier), ('role', '=', role)]):
+                rule.write({'source': source, 'mode': 'job',
+                            'job_line_ids': [(5, 0, 0)], 'employee_ids': [(5, 0, 0)]})
+                rule._fill_default_jobs(jobs)
+        ICP.set_param('resl.defaults_v5_done', '1')
+        self.env['resl.routing.rule']._after_change()
+        return True
+
+    @api.model
     def _create_default_rules(self):
         """Make sure every general line (Branch Setup, HO Setup, and the
         fall-back District lines) exists, and give the empty ones their
@@ -987,6 +1127,7 @@ class ReslRoutingRule(models.Model):
             rule._fill_default_jobs(jobs)
         self._migrate_defaults_v2()
         self._migrate_defaults_v3()
+        self._migrate_defaults_v4()
         self._refresh_rule_names()
         self.env['resl.routing.rule']._after_change()
         return True

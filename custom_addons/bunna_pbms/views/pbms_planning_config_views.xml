@@ -171,6 +171,11 @@
                                        string="Available Digital Channels"
                                        help="Select which digital channels are available for this configuration."/>
                             </group>
+                            <group string="Loan Disbursement &amp; Collection Types" invisible="not enable_loan_disbursement_collection">
+                                <field name="loan_disbursement_collection_ids" widget="many2many_tags"
+                                       string="Available Disbursement &amp; Collection Types"
+                                       help="Select which loan disbursement and collection types are available for this configuration."/>
+                            </group>
                             <group string="Loan &amp; Advances Products" invisible="not enable_loan_outstanding">
                                 <field name="loan_product_ids" widget="many2many_tags"
                                        string="Available Loan Products"

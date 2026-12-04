@@ -67,7 +67,7 @@ export class AppsMenu extends Component {
         browser.localStorage.setItem("redirect_menuId", "");
 
         useBus(this.env.bus, "APPS_MENU:STATE_CHANGED", ({detail: state}) => {
-            this.setOpenState(state);
+            this.setOpenState(state, false);
         });
 
         const isRedirectHome = session.is_redirect_home ?? user.context.is_redirect_to_home ?? true;
@@ -113,11 +113,16 @@ export class AppsMenu extends Component {
         this._setupKeyNavigation();
     }
 
-    setOpenState(open_state) {
+    setOpenState(open_state, notify = true) {
         const state = Boolean(open_state);
+        if (this.state.open === state && document.body.classList.contains("o_apps_menu_opened") === state) {
+            return;
+        }
         this.state.open = state;
         document.body.classList.toggle("o_apps_menu_opened", state);
-        this.env.bus.trigger("APPS_MENU:STATE_CHANGED", state);
+        if (notify) {
+            this.env.bus.trigger("APPS_MENU:STATE_CHANGED", state);
+        }
     }
 
     /**

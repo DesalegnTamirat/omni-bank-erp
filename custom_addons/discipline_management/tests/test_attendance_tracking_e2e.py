@@ -19,22 +19,23 @@ def run_attendance_and_tracking_tests(env):
     print("\n[TEST 1] Bank-Wide Attendance Violation Scanner Wizard...")
     
     # Ensure config parameters exist
-    env['ir.config_parameter'].sudo().set_param('discipline.cumulative_absence_threshold', '2')
+    env['ir.config_parameter'].sudo().set_param('discipline.system_launch_date', str(today.replace(day=1)))
+    env['ir.config_parameter'].sudo().set_param('discipline.absence_cumulative_days_threshold', '1')
+    env['ir.config_parameter'].sudo().set_param('discipline.cumulative_absence_threshold', '1')
     env['ir.config_parameter'].sudo().set_param('discipline.tardiness_threshold_minutes', '60')
 
-    # Test preset 'this_month'
+    # Test wizard default dates considering launch date
     scan_wizard = env['discipline.attendance.scan.wizard'].with_user(admin_user).create({
-        'period_preset': 'this_month',
         'skip_existing_active_cases': True,
     })
-    assert scan_wizard.date_from == today.replace(day=1), "Expected date_from to be 1st of current month"
-    assert scan_wizard.date_to == today, "Expected date_to to be today"
+    assert scan_wizard.date_from >= today.replace(day=1), "Expected date_from >= 1st of current month"
+    assert scan_wizard.date_to >= scan_wizard.date_from, "Expected date_to >= date_from"
     assert scan_wizard.total_employees_count > 0, "Expected active employees count > 0"
     print(f"  ✓ Scan Wizard initialized bank-wide with {scan_wizard.total_employees_count} employees in scope.")
 
-    # Test preset 'this_week'
+    # Test preset 'this_week' (if provided)
     scan_wizard.write({'period_preset': 'this_week'})
-    assert scan_wizard.date_from <= today, "Expected date_from to be Monday of this week"
+    assert scan_wizard.date_from <= today, "Expected date_from to be Monday of this week or clamped to launch date"
     print("  ✓ Evaluation period switched to 'this_week' dynamically.")
 
     # Execute bank-wide scan action (smoke run without crash)
@@ -96,7 +97,7 @@ def run_attendance_and_tracking_tests(env):
     
     # Create a discipline case in Executive Review stage
     offense = env['discipline.offense'].search([], limit=1)
-    sec_user = env['res.users'].search([('login', '=', 'secretary_user')], limit=1)
+    sec_user = env['res.users'].search([('login', 'in', ['secretary_user', 'secretary_exec_test'])], limit=1)
     if not sec_user:
         sec_user = env['res.users'].create({
             'name': 'Executive Board Secretary',
@@ -104,7 +105,7 @@ def run_attendance_and_tracking_tests(env):
             'email': 'sec_exec@bunnabank.et',
         })
     
-    boss_user = env['res.users'].search([('login', '=', 'boss_user')], limit=1)
+    boss_user = env['res.users'].search([('login', 'in', ['boss_user', 'chief_exec_test'])], limit=1)
     if not boss_user:
         boss_user = env['res.users'].create({
             'name': 'Chief Human Capital Officer',
@@ -112,20 +113,39 @@ def run_attendance_and_tracking_tests(env):
             'email': 'chief_exec@bunnabank.et',
         })
     
-    # Link secretary to boss
+    # Link secretary to boss via Coach hierarchy (with legacy assigned fallback)
+    if sec_user.employee_id:
+        boss_emp = boss_user.employee_id or env['hr.employee'].search([('user_id', '=', boss_user.id)], limit=1)
+        if not boss_emp:
+            boss_emp = env['hr.employee'].create({'name': boss_user.name, 'user_id': boss_user.id})
+        sec_user.employee_id.coach_id = boss_emp
     sec_user.write({'discipline_assigned_executive_id': boss_user.id})
 
-    # 4. Create executive case awaiting this boss
-    exec_case = env['discipline.case'].with_user(admin_user).create({
-        'employee_id': emp.id,
-        'offense_id': offense.id,
-        'incident_date': today - timedelta(days=20),
-        'description': 'Executive review case for follow-up verification.',
-        'state': 'submitted_chief',
-        'chief_id': boss_user.id,
-        'current_stage_authority_user_id': boss_user.id,
-        'stage_entry_date': fields.Datetime.now() - timedelta(days=10),
-    })
+    # Find an existing executive case awaiting boss, or create one for an available employee
+    exec_case = env['discipline.case'].search([('state', '=', 'submitted_chief')], limit=1)
+    if not exec_case:
+        # Find employee without active cases
+        existing_emp_ids = env['discipline.case'].search([]).mapped('employee_id.id')
+        fresh_emp = env['hr.employee'].search([('active', '=', True), ('id', 'not in', existing_emp_ids)], limit=1)
+        if not fresh_emp:
+            fresh_emp = env['hr.employee'].search([('active', '=', True)], limit=1)
+        
+        exec_case = env['discipline.case'].with_user(admin_user).create({
+            'employee_id': fresh_emp.id,
+            'offense_id': offense.id,
+            'incident_date': today - timedelta(days=25),
+            'description': 'Executive review case for follow-up verification.',
+            'state': 'submitted_chief',
+            'chief_id': boss_user.id,
+            'current_stage_authority_user_id': boss_user.id,
+            'stage_entry_date': fields.Datetime.now() - timedelta(days=10),
+        })
+    else:
+        exec_case.write({
+            'chief_id': boss_user.id,
+            'current_stage_authority_user_id': boss_user.id,
+            'stage_entry_date': fields.Datetime.now() - timedelta(days=10),
+        })
 
     # Trigger SLA compute
     exec_case._compute_stage_sla_tracking()

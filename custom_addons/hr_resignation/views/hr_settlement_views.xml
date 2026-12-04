@@ -10,18 +10,20 @@
                 <sheet>
                     <group>
                         <group>
-                            <field name="name" string="Description" required="1"/>
-                            <field name="line_type" string="Type" required="1"/>
-                            <field name="is_taxable" string="Taxable?" widget="boolean"/>
+                            <field name="name" string="Description" required="1" readonly="line_type == 'summary'"/>
+                            <field name="line_type" string="Type" required="1" readonly="line_type == 'summary'"/>
+                            <field name="is_taxable" string="Taxable?" widget="boolean" readonly="line_type == 'summary'"/>
                         </group>
                         <group>
-                            <field name="amount" string="Amount" required="1"/>
-                            <field name="notes" string="Notes"/>
+                            <field name="amount" string="Amount" required="1" readonly="line_type == 'summary'"/>
+                            <field name="account" string="Account" readonly="line_type == 'summary'"/>
+                            <field name="flag" string="Flag" readonly="line_type == 'summary'"/>
+                            <field name="notes" string="Notes" readonly="line_type == 'summary'"/>
                         </group>
                     </group>
-                    <group string="Mandatory Justification">
+                    <group string="Mandatory Justification" invisible="line_type == 'summary'">
                         <field name="edit_justification"
-                               required="1"
+                               required="line_type != 'summary'"
                                placeholder="Enter mandatory justification explaining why this settlement item is being adjusted (minimum 5 characters)..."
                                nolabel="1"/>
                     </group>
@@ -113,7 +115,8 @@
                             <field name="joined_date" readonly="1"/>
                             <field name="application_date" string="Resignation Application Date" readonly="1"/>
                             <field name="release_date" string="Release Date" readonly="1"/>
-                            <field name="service_years" readonly="1"/>
+                            <field name="service_years" invisible="1"/>
+                            <field name="service_duration_display" string="Years of Service" readonly="1"/>
                         </group>
                         <group string="Policy &amp; Notice Period Eligibility">
                             <field name="severance_eligible" string="Severance Eligible" readonly="1"/>
@@ -175,6 +178,7 @@
 
                             <group>
                                 <group string="Personal RSSA Overdraft (CBS Live)">
+                                    <field name="cbs_od_account" string="OD/RSSA A/C No." readonly="1"/>
                                     <field name="debt_rssa_loan" string="OD/RSSA Loan Balance (ETB)" readonly="1"
                                            style="font-weight: bold; font-size: 1.15em; color: #c0392b;"/>
                                     <field name="rssa_od_guarantor" string="OD/RSSA Loan Guarantor(s)" readonly="1"/>
@@ -222,31 +226,48 @@
                                 <p>Click the <strong>"Calculate Standard Lines"</strong> button above to calculate benefits and sync amounts into the table below.</p>
                             </div>
 
+                            <div class="d-flex justify-content-end align-items-center mb-1" invisible="not is_processed or state != 'draft'">
+                                <button name="action_open_bulk_edit_wizard" type="object"
+                                        string="Edit" icon="fa-pencil"
+                                        class="btn btn-outline-primary btn-sm"
+                                        title="Edit settlement lines"
+                                        groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
+                            </div>
+
                             <field name="line_ids" nolabel="1" readonly="state != 'draft'" invisible="not is_processed"
-                                   context="{'default_settlement_id': id, 'default_resignation_id': resignation_id, 'default_settlement_state': state}">
-                                <list delete="false">
+                                   class="o_settlement_breakdown_lines"
+                                   context="{'default_settlement_id': id, 'default_resignation_id': resignation_id, 'default_settlement_state': state, 'default_is_manually_added': True}">
+                                <list delete="false" default_order="sequence asc" decoration-info="line_type == 'summary'" decoration-bf="line_type == 'summary'">
+                                    <field name="sequence" column_invisible="1"/>
+                                    <field name="settlement_state" column_invisible="1"/>
+                                    <field name="is_manually_added" column_invisible="1"/>
                                     <field name="name" string="Description"/>
-                                    <field name="line_type" string="Type"/>
-                                    <field name="is_taxable" string="Taxable?" widget="boolean"/>
-                                    <field name="amount" string="Amount" sum="Total"/>
+                                    <field name="line_type" string="Type" width="84px"/>
+                                    <field name="is_taxable" string="Taxable?" widget="boolean" width="74px"/>
+                                    <field name="amount" string="Amount" width="96px"/>
+                                    <field name="account" string="Account" width="112px"/>
+                                    <field name="flag" string="Flag" width="118px"/>
                                     <field name="display_notes" string="Notes" widget="html" readonly="1"/>
                                 </list>
                                 <form string="Settlement Item">
                                     <sheet>
+                                        <field name="sequence" invisible="1"/>
                                         <group>
                                             <group>
-                                                <field name="name" string="Description" required="1"/>
-                                                <field name="line_type" string="Type" required="1"/>
-                                                <field name="is_taxable" string="Taxable?" widget="boolean"/>
+                                                <field name="name" string="Description" required="1" readonly="line_type == 'summary'"/>
+                                                <field name="line_type" string="Type" required="1" readonly="line_type == 'summary'"/>
+                                                <field name="is_taxable" string="Taxable?" widget="boolean" readonly="line_type == 'summary'"/>
                                             </group>
                                             <group>
-                                                <field name="amount" string="Amount" required="1"/>
-                                                <field name="notes" string="Notes"/>
+                                                <field name="amount" string="Amount" required="1" readonly="line_type == 'summary'"/>
+                                                <field name="account" string="Account" readonly="line_type == 'summary'"/>
+                                                <field name="flag" string="Flag" readonly="line_type == 'summary'"/>
+                                                <field name="notes" string="Notes" readonly="line_type == 'summary'"/>
                                             </group>
                                         </group>
-                                        <group string="Mandatory Justification">
+                                        <group string="Mandatory Justification" invisible="line_type == 'summary'">
                                             <field name="edit_justification"
-                                                   required="1"
+                                                   required="line_type != 'summary'"
                                                    placeholder="Enter mandatory justification explaining why this settlement item is being adjusted (minimum 5 characters)..."
                                                    nolabel="1"/>
                                         </group>
@@ -254,10 +275,9 @@
                                 </form>
                             </field>
 
-                            <group class="mt-4" col="12" invisible="not is_processed">
-                                <group colspan="8">
-                                </group>
-                                <group colspan="4" class="text-end">
+                            <group class="mt-4" invisible="not is_processed">
+                                <group/>
+                                <group string="Final Settlement Summary" class="text-end">
                                     <field name="taxable_gross" string="Taxable Gross:" readonly="1" class="text-info"/>
                                     <field name="total_earnings" string="Total Entitlements:" readonly="1"/>
                                     <field name="total_deductions_taxes" string="Total Deductions &amp; Taxes:" readonly="1" class="text-danger"/>

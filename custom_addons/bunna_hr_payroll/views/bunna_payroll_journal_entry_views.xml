@@ -42,8 +42,22 @@
                 <separator/>
                 <filter string="⚠ Invalid Accounts (Needs Correction)" name="filter_invalid" domain="[('validation_status', '=', 'INVALID')]"/>
                 <filter string="✔ Valid Accounts" name="filter_valid" domain="[('validation_status', '=', 'VALID')]"/>
+                <separator/>
+                <filter string="Draft" name="filter_state_draft" domain="[('state', '=', 'draft')]"/>
+                <filter string="Account Validated" name="filter_state_validated" domain="[('state', '=', 'ACCOUNTVALIDATED')]"/>
+                <filter string="Account Validation Failed" name="filter_state_val_failed" domain="[('state', '=', 'ACCOUNTVALIDATIONFAILED')]"/>
+                <filter string="Unbalanced" name="filter_state_unbalanced" domain="[('state', '=', 'UNBALANCED')]"/>
+                <filter string="Audited" name="filter_state_audited" domain="[('state', '=', 'audited')]"/>
+                <filter string="CBS Transferred" name="filter_state_transferred" domain="[('state', '=', 'CBSTRANSFERRED')]"/>
+                <filter string="Grouped" name="filter_state_grouped" domain="[('state', '=', 'GROUPED')]"/>
+                <filter string="Validated (Bulk)" name="filter_state_bulk_validated" domain="[('state', '=', 'VALIDATED')]"/>
+                <filter string="Validation Failed (Bulk)" name="filter_state_bulk_val_failed" domain="[('state', '=', 'VALIDATION_FAILED')]"/>
+                <filter string="Processing" name="filter_state_processing" domain="[('state', 'in', ('PROCESSING', 'IN_PROGRESS'))]"/>
+                <filter string="Posted / Completed" name="filter_state_posted" domain="[('state', 'in', ('POSTED', 'COMPLETED'))]"/>
+                <filter string="Failed / Timeout" name="filter_state_failed" domain="[('state', 'in', ('FAILED', 'TIMEOUT'))]"/>
 
                 <group>
+                    <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
                     <filter string="Group Code" name="group_by_group_code" context="{'group_by': 'group_code'}"/>
                     <filter string="Bulk Code" name="group_by_bulk_code" context="{'group_by': 'bulk_code'}"/>
                     <filter string="Branch / Operating Unit" name="group_by_ou" context="{'group_by': 'operating_unit_id'}"/>
@@ -63,7 +77,7 @@
         <field name="name">bunna.payroll.journal.entry.list</field>
         <field name="model">bunna.payroll.journal.entry</field>
         <field name="arch" type="xml">
-            <list string="CBS Journal &amp; Transfer" class="bunna-process-view bunna-cbs-journal-list" create="false" decoration-danger="is_group_unbalanced or validation_status == 'INVALID'">
+            <list string="CBS Journal &amp; Transfer" class="bunna-process-view bunna-cbs-journal-list" create="false" edit="false" delete="false" decoration-danger="is_group_unbalanced or validation_status == 'INVALID'">
                 <header>
                     <button name="%(bunna_hr_payroll.action_bunna_payroll_journal_wizard)d"
                             string="Generate Journal Entries"
@@ -109,7 +123,16 @@
                 <field name="report_code" optional="show"/>
                 <field name="date" optional="hide"/>
                 <field name="employee_identification" optional="hide"/>
-                <field name="state" widget="badge" optional="hide"/>
+                <field name="state" widget="badge" optional="show"
+                       decoration-muted="state == 'draft'"
+                       decoration-danger="state in ('ACCOUNTVALIDATIONFAILED', 'VALIDATION_FAILED', 'UNBALANCED', 'FAILED', 'TIMEOUT')"
+                       decoration-info="state in ('ACCOUNTVALIDATED', 'VALIDATED', 'GROUPED', 'PROCESSING', 'IN_PROGRESS')"
+                       decoration-warning="state in ('audited', 'PARTIAL')"
+                       decoration-success="state in ('CBSTRANSFERRED', 'POSTED', 'COMPLETED')"/>
+                <field name="audited_date" optional="show"/>
+                <field name="audited_by" optional="show"/>
+                <field name="maker_date" optional="show"/>
+                <field name="maker_by" optional="show"/>
             </list>
         </field>
     </record>
@@ -121,19 +144,9 @@
         <field name="name">bunna.payroll.journal.entry.form</field>
         <field name="model">bunna.payroll.journal.entry</field>
         <field name="arch" type="xml">
-            <form string="CBS Journal Entry">
+            <form string="CBS Journal Entry" create="false" edit="false" delete="false">
                 <header>
-                    <button name="action_validate_all_accounts"
-                            string="Validate All Accounts (CBS)"
-                            type="object"
-                            class="btn-secondary"
-                            icon="fa-check-circle"/>
-                    <button name="action_transfer_data_to_cbs"
-                            string="Transfer Data to CBS"
-                            type="object"
-                            class="btn-success"
-                            icon="fa-cloud-upload"/>
-                    <field name="state" widget="statusbar"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,ACCOUNTVALIDATED,audited,CBSTRANSFERRED,GROUPED,VALIDATED,POSTED"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -185,6 +198,10 @@
                         <field name="auto_fix" readonly="1"/>
                         <field name="validated_at" readonly="1"/>
                         <field name="validated_by" readonly="1"/>
+                        <field name="audited_date" readonly="1"/>
+                        <field name="audited_by" readonly="1"/>
+                        <field name="maker_date" readonly="1"/>
+                        <field name="maker_by" readonly="1"/>
                     </group>
                 </sheet>
             </form>

@@ -9,9 +9,55 @@
                 </div>
             </t>
             <t t-else="">
-                <div class="o_succ_header">
-                    <h1>Succession &amp; Talent Dashboard</h1>
-                    <p>Strategic Workforce Planning Overview</p>
+                <div class="o_succ_header d-flex justify-content-between align-items-center flex-wrap gap-3">
+                    <div class="o_succ_header_title">
+                        <h1>Succession &amp; Talent Dashboard</h1>
+                        <p>Strategic Workforce Planning Overview</p>
+                    </div>
+
+                    <!-- Date Range Filter Toolbar (Dropdown + Custom Range) -->
+                    <div class="o_succ_date_filter_box d-flex align-items-center gap-2 flex-wrap">
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="text-muted small fw-bold mb-0">
+                                <i class="fa fa-calendar text-primary me-1"></i>Date Range:
+                            </label>
+                            <select class="form-select form-select-sm shadow-sm"
+                                    style="width: auto; min-width: 170px; font-weight: 500;"
+                                    t-on-change="onDateRangeSelectChange">
+                                <option value="all" t-att-selected="state.dateRange === 'all'">All Time</option>
+                                <option value="this_week" t-att-selected="state.dateRange === 'this_week'">This Week</option>
+                                <option value="this_month" t-att-selected="state.dateRange === 'this_month'">This Month</option>
+                                <option value="this_year" t-att-selected="state.dateRange === 'this_year'">This Year</option>
+                                <option value="custom" t-att-selected="state.dateRange === 'custom'">Custom Date Range</option>
+                            </select>
+                        </div>
+
+                        <!-- Custom Date Range Inputs -->
+                        <t t-if="state.dateRange === 'custom'">
+                            <div class="d-flex align-items-center gap-1 bg-white p-1 rounded border shadow-sm">
+                                <input type="date" class="form-control form-control-sm"
+                                       t-model="state.customDateFrom"
+                                       title="From Date"/>
+                                <span class="text-muted small px-1">to</span>
+                                <input type="date" class="form-control form-control-sm"
+                                       t-model="state.customDateTo"
+                                       title="To Date"/>
+                                <button type="button" class="btn btn-sm btn-primary px-2"
+                                        t-on-click="applyCustomDate"
+                                        title="Apply Filter">
+                                    <i class="fa fa-filter"></i> Apply
+                                </button>
+                            </div>
+                        </t>
+
+                        <!-- Active Filter Badge -->
+                        <t t-if="state.dashboardData and state.dashboardData.date_filter and state.dashboardData.date_filter.display and state.dateRange !== 'all'">
+                            <span class="badge bg-white text-dark border px-2 py-1 ms-1 d-flex align-items-center gap-1 shadow-sm">
+                                <i class="fa fa-calendar-check-o text-primary"></i>
+                                <t t-esc="state.dashboardData.date_filter.display"/>
+                            </span>
+                        </t>
+                    </div>
                 </div>
                 
                 <!-- KPI Cards Row 1 -->

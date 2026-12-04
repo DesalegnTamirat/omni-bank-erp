@@ -83,6 +83,195 @@
         <field name="code">FA_007</field>
         <field name="sequence">70</field>
     </record>
+
+    <!-- Fixed Asset Subcategories / Item Descriptions -->
+    <!-- Computer and Accessories -->
+    <record id="fa_subcat_desktop" model="pbms.fixed.asset.subcategory">
+        <field name="name">Desktop Computer</field>
+        <field name="code">FAS_001</field>
+        <field name="category_id" ref="fa_category_computer"/>
+        <field name="sequence">10</field>
+    </record>
+    <record id="fa_subcat_laptop" model="pbms.fixed.asset.subcategory">
+        <field name="name">Laptop Computer</field>
+        <field name="code">FAS_002</field>
+        <field name="category_id" ref="fa_category_computer"/>
+        <field name="sequence">20</field>
+    </record>
+    <record id="fa_subcat_printer_heavy" model="pbms.fixed.asset.subcategory">
+        <field name="name">Heavy Duty Printer</field>
+        <field name="code">FAS_003</field>
+        <field name="category_id" ref="fa_category_computer"/>
+        <field name="sequence">30</field>
+    </record>
+    <record id="fa_subcat_printer_medium" model="pbms.fixed.asset.subcategory">
+        <field name="name">Medium Printer</field>
+        <field name="code">FAS_004</field>
+        <field name="category_id" ref="fa_category_computer"/>
+        <field name="sequence">40</field>
+    </record>
+    <record id="fa_subcat_scanner" model="pbms.fixed.asset.subcategory">
+        <field name="name">Scanner</field>
+        <field name="code">FAS_005</field>
+        <field name="category_id" ref="fa_category_computer"/>
+        <field name="sequence">50</field>
+    </record>
+    <record id="fa_subcat_ups" model="pbms.fixed.asset.subcategory">
+        <field name="name">UPS</field>
+        <field name="code">FAS_006</field>
+        <field name="category_id" ref="fa_category_computer"/>
+        <field name="sequence">60</field>
+    </record>
+    <record id="fa_subcat_server" model="pbms.fixed.asset.subcategory">
+        <field name="name">Server</field>
+        <field name="code">FAS_007</field>
+        <field name="category_id" ref="fa_category_computer"/>
+        <field name="sequence">70</field>
+    </record>
+    <record id="fa_subcat_monitor" model="pbms.fixed.asset.subcategory">
+        <field name="name">Monitor</field>
+        <field name="code">FAS_008</field>
+        <field name="category_id" ref="fa_category_computer"/>
+        <field name="sequence">80</field>
+    </record>
+
+    <!-- Buildings -->
+    <record id="fa_subcat_bldg_acq" model="pbms.fixed.asset.subcategory">
+        <field name="name">Building Acquisition</field>
+        <field name="code">FAS_009</field>
+        <field name="category_id" ref="fa_category_building"/>
+        <field name="sequence">10</field>
+    </record>
+    <record id="fa_subcat_bldg_const" model="pbms.fixed.asset.subcategory">
+        <field name="name">Building Construction</field>
+        <field name="code">FAS_010</field>
+        <field name="category_id" ref="fa_category_building"/>
+        <field name="sequence">20</field>
+    </record>
+
+    <!-- Office Furniture and Fittings -->
+    <record id="fa_subcat_mgr_table" model="pbms.fixed.asset.subcategory">
+        <field name="name">Managerial Table and Chair</field>
+        <field name="code">FAS_011</field>
+        <field name="category_id" ref="fa_category_furniture"/>
+        <field name="sequence">10</field>
+    </record>
+    <record id="fa_subcat_sec_table" model="pbms.fixed.asset.subcategory">
+        <field name="name">Secretarial Table and Chair</field>
+        <field name="code">FAS_012</field>
+        <field name="category_id" ref="fa_category_furniture"/>
+        <field name="sequence">20</field>
+    </record>
+    <record id="fa_subcat_cust_chair" model="pbms.fixed.asset.subcategory">
+        <field name="name">Customer Waiting Chair</field>
+        <field name="code">FAS_013</field>
+        <field name="category_id" ref="fa_category_furniture"/>
+        <field name="sequence">30</field>
+    </record>
+    <record id="fa_subcat_cabinet" model="pbms.fixed.asset.subcategory">
+        <field name="name">Filing Cabinet</field>
+        <field name="code">FAS_014</field>
+        <field name="category_id" ref="fa_category_furniture"/>
+        <field name="sequence">40</field>
+    </record>
+    <record id="fa_subcat_safe" model="pbms.fixed.asset.subcategory">
+        <field name="name">Fireproof Safe</field>
+        <field name="code">FAS_015</field>
+        <field name="category_id" ref="fa_category_furniture"/>
+        <field name="sequence">50</field>
+    </record>
+
+    <!-- Office Equipment -->
+    <record id="fa_subcat_note_counter" model="pbms.fixed.asset.subcategory">
+        <field name="name">Note Counting Machine</field>
+        <field name="code">FAS_016</field>
+        <field name="category_id" ref="fa_category_equipment"/>
+        <field name="sequence">10</field>
+    </record>
+    <record id="fa_subcat_curr_detector" model="pbms.fixed.asset.subcategory">
+        <field name="name">Currency Detector</field>
+        <field name="code">FAS_017</field>
+        <field name="category_id" ref="fa_category_equipment"/>
+        <field name="sequence">20</field>
+    </record>
+    <record id="fa_subcat_photocopy" model="pbms.fixed.asset.subcategory">
+        <field name="name">Photocopy Machine</field>
+        <field name="code">FAS_018</field>
+        <field name="category_id" ref="fa_category_equipment"/>
+        <field name="sequence">30</field>
+    </record>
+    <record id="fa_subcat_shredder" model="pbms.fixed.asset.subcategory">
+        <field name="name">Paper Shredder</field>
+        <field name="code">FAS_019</field>
+        <field name="category_id" ref="fa_category_equipment"/>
+        <field name="sequence">40</field>
+    </record>
+    <record id="fa_subcat_ac" model="pbms.fixed.asset.subcategory">
+        <field name="name">Air Conditioner</field>
+        <field name="code">FAS_020</field>
+        <field name="category_id" ref="fa_category_equipment"/>
+        <field name="sequence">50</field>
+    </record>
+    <record id="fa_subcat_generator" model="pbms.fixed.asset.subcategory">
+        <field name="name">Generator</field>
+        <field name="code">FAS_021</field>
+        <field name="category_id" ref="fa_category_equipment"/>
+        <field name="sequence">60</field>
+    </record>
+
+    <!-- Digital and IT Equipment -->
+    <record id="fa_subcat_atm" model="pbms.fixed.asset.subcategory">
+        <field name="name">ATM Machine</field>
+        <field name="code">FAS_022</field>
+        <field name="category_id" ref="fa_category_it"/>
+        <field name="sequence">10</field>
+    </record>
+    <record id="fa_subcat_pos" model="pbms.fixed.asset.subcategory">
+        <field name="name">POS Terminal</field>
+        <field name="code">FAS_023</field>
+        <field name="category_id" ref="fa_category_it"/>
+        <field name="sequence">20</field>
+    </record>
+    <record id="fa_subcat_network" model="pbms.fixed.asset.subcategory">
+        <field name="name">Network Switch &amp; Router</field>
+        <field name="code">FAS_024</field>
+        <field name="category_id" ref="fa_category_it"/>
+        <field name="sequence">30</field>
+    </record>
+    <record id="fa_subcat_cctv" model="pbms.fixed.asset.subcategory">
+        <field name="name">CCTV Camera System</field>
+        <field name="code">FAS_025</field>
+        <field name="category_id" ref="fa_category_it"/>
+        <field name="sequence">40</field>
+    </record>
+
+    <!-- Office Renovation -->
+    <record id="fa_subcat_partitioning" model="pbms.fixed.asset.subcategory">
+        <field name="name">Branch Partitioning &amp; Branding</field>
+        <field name="code">FAS_026</field>
+        <field name="category_id" ref="fa_category_renovation"/>
+        <field name="sequence">10</field>
+    </record>
+    <record id="fa_subcat_electrical" model="pbms.fixed.asset.subcategory">
+        <field name="name">Electrical &amp; Network Installation</field>
+        <field name="code">FAS_027</field>
+        <field name="category_id" ref="fa_category_renovation"/>
+        <field name="sequence">20</field>
+    </record>
+
+    <!-- Initiatives -->
+    <record id="fa_subcat_initiative_equip" model="pbms.fixed.asset.subcategory">
+        <field name="name">Strategic Initiative Equipment</field>
+        <field name="code">FAS_028</field>
+        <field name="category_id" ref="fa_category_initiative"/>
+        <field name="sequence">10</field>
+    </record>
+    <record id="fa_subcat_initiative_assets" model="pbms.fixed.asset.subcategory">
+        <field name="name">Transformation Project Assets</field>
+        <field name="code">FAS_029</field>
+        <field name="category_id" ref="fa_category_initiative"/>
+        <field name="sequence">20</field>
+    </record>
     <!-- Digital banking channels (BRD 8.1 Digital Banking Plan) -->
     <record id="digital_channel_mobile_activation" model="pbms.digital.channel">
         <field name="name">Mobile Banking Activation</field>
@@ -279,47 +468,55 @@
         <field name="company_id" eval="False"/>
     </record>
 
-    <!-- Conventional Loan Products (BB-APF-7 and BB-APF-8) -->
+    <!-- Loan Disbursement & Collection (BB-APF-8) -->
+    <record id="loan_disb_coll_disbursement" model="pbms.loan.disbursement.collection">
+        <field name="name">Disbursement</field>
+        <field name="code">LDC_001</field>
+        <field name="flow_type">disbursement</field>
+        <field name="sequence">10</field>
+    </record>
+    <record id="loan_disb_coll_collection" model="pbms.loan.disbursement.collection">
+        <field name="name">Collection</field>
+        <field name="code">LDC_002</field>
+        <field name="flow_type">collection</field>
+        <field name="sequence">20</field>
+    </record>
+
+    <!-- Conventional Loan Products (BB-APF-7) -->
     <record id="loan_product_term" model="pbms.loan.product">
         <field name="name">Term Loan</field>
         <field name="code">LP_001</field>
         <field name="category_type">term_loan</field>
-        <field name="applies_to">disbursement_collection</field>
         <field name="sequence">10</field>
     </record>
     <record id="loan_product_st" model="pbms.loan.product">
         <field name="name">Short Term Loan</field>
         <field name="code">LP_002</field>
         <field name="category_type">term_loan</field>
-        <field name="applies_to">outstanding</field>
         <field name="sequence">15</field>
     </record>
     <record id="loan_product_mt" model="pbms.loan.product">
         <field name="name">Medium Term Loan</field>
         <field name="code">LP_003</field>
         <field name="category_type">term_loan</field>
-        <field name="applies_to">outstanding</field>
         <field name="sequence">20</field>
     </record>
     <record id="loan_product_lt" model="pbms.loan.product">
         <field name="name">Long Term Loan</field>
         <field name="code">LP_004</field>
         <field name="category_type">term_loan</field>
-        <field name="applies_to">outstanding</field>
         <field name="sequence">25</field>
     </record>
     <record id="loan_product_overdraft" model="pbms.loan.product">
         <field name="name">Overdraft</field>
         <field name="code">LP_005</field>
         <field name="category_type">overdraft</field>
-        <field name="applies_to">both</field>
         <field name="sequence">30</field>
     </record>
     <record id="loan_product_advances" model="pbms.loan.product">
         <field name="name">Advances</field>
         <field name="code">LP_006</field>
         <field name="category_type">advances</field>
-        <field name="applies_to">both</field>
         <field name="sequence">40</field>
     </record>
 <!--    <record id="loan_product_provisions" model="pbms.loan.product">-->

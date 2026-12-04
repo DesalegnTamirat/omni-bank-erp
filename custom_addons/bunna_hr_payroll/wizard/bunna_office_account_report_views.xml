@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Wizard Form View -->
+    <record id="view_bunna_office_account_report_wizard_form" model="ir.ui.view">
+        <field name="name">bunna.office.account.report.wizard.form</field>
+        <field name="model">bunna.office.account.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Office Account &amp; SOL Ledger Report">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>Office Account &amp; SOL Ledger Report</h1>
+                        <p class="text-muted">
+                            Audit every office / GL account per SOL ID and Operating Unit, showing total Debited, Credited, Net Balance, Salary Rules, and CBS Transfer status for a selected payroll period.
+                        </p>
+                    </div>
+                    <group>
+                        <group string="Period &amp; Scope">
+                            <field name="period_id" options="{'no_create': True}"/>
+                            <field name="account_scope" widget="radio"/>
+                            <field name="banking_type" widget="radio" options="{'horizontal': true}"/>
+                        </group>
+                        <group string="Optional Filters">
+                            <field name="operating_unit_id" options="{'no_create': True}"/>
+                            <field name="group_code"/>
+                        </group>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_view_list" string="View List" type="object" class="btn-primary" icon="fa-list"/>
+                    <button name="action_export_excel" string="Export Excel (.xlsx)" type="object" class="btn-success" icon="fa-file-excel-o"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- Report Line List View -->
+    <record id="view_bunna_office_account_report_line_list" model="ir.ui.view">
+        <field name="name">bunna.office.account.report.line.list</field>
+        <field name="model">bunna.office.account.report.line</field>
+        <field name="arch" type="xml">
+            <list string="Office Account &amp; SOL Ledger" create="0" edit="0" delete="0" action="action_open_journal_entries" type="object">
+                <field name="period_name" optional="show"/>
+                <field name="sol_id" widget="badge"/>
+                <field name="operating_unit_name"/>
+                <field name="banking_type" widget="badge" decoration-info="banking_type == 'IFB'" decoration-muted="banking_type != 'IFB'" optional="show"/>
+                <field name="group_code" widget="badge"/>
+                <field name="account" class="fw-bold"/>
+                <field name="account_name"/>
+                <field name="dc_type" widget="badge" decoration-info="dc_type == 'D'" decoration-success="dc_type == 'C'" decoration-warning="dc_type == 'both'"/>
+                <field name="debit_amount" sum="Total Debited" decoration-info="debit_amount &gt; 0"/>
+                <field name="credit_amount" sum="Total Credited" decoration-success="credit_amount &gt; 0"/>
+                <field name="net_amount" sum="Total Net (D - C)" optional="show"/>
+                <field name="entry_count" sum="Total Entries" optional="show"/>
+                <field name="salary_rule_names" optional="show"/>
+                <field name="particulars" optional="hide"/>
+                <field name="bulk_code" optional="show"/>
+                <field name="posting_date" optional="show"/>
+                <field name="validation_status" widget="badge" optional="show"/>
+                <field name="state" widget="badge" optional="show"/>
+                <field name="report_code" optional="hide"/>
+                <field name="currency" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Search & Group By View -->
+    <record id="view_bunna_office_account_report_line_search" model="ir.ui.view">
+        <field name="name">bunna.office.account.report.line.search</field>
+        <field name="model">bunna.office.account.report.line</field>
+        <field name="arch" type="xml">
+            <search string="Search Office Accounts">
+                <field name="sol_id"/>
+                <field name="operating_unit_name"/>
+                <field name="account"/>
+                <field name="account_name"/>
+                <field name="group_code"/>
+                <field name="bulk_code"/>
+                <field name="salary_rule_names"/>
+                <separator/>
+                <filter string="Debited" name="filter_debit" domain="[('debit_amount', '&gt;', 0)]"/>
+                <filter string="Credited" name="filter_credit" domain="[('credit_amount', '&gt;', 0)]"/>
+                <filter string="Conventional" name="filter_conv" domain="[('banking_type', '=', 'Conventional')]"/>
+                <filter string="IFB" name="filter_ifb" domain="[('banking_type', '=', 'IFB')]"/>
+                <separator/>
+                <group>
+                    <filter string="SOL ID" name="group_sol" context="{'group_by': 'sol_id'}"/>
+                    <filter string="Operating Unit / Branch" name="group_ou" context="{'group_by': 'operating_unit_name'}"/>
+                    <filter string="Group Code" name="group_code" context="{'group_by': 'group_code'}"/>
+                    <filter string="Banking Type" name="group_banking" context="{'group_by': 'banking_type'}"/>
+                    <filter string="D / C" name="group_dc" context="{'group_by': 'dc_type'}"/>
+                    <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Window Action -->
+    <record id="action_bunna_office_account_report_wizard" model="ir.actions.act_window">
+        <field name="name">Office Account &amp; SOL Ledger</field>
+        <field name="res_model">bunna.office.account.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <!-- Menu Item under Reporting -->
+    <menuitem id="menu_bunna_office_account_report"
+              name="Office Account &amp; SOL Ledger"
+              parent="bunna_hr_payroll.menu_hr_payroll_report"
+              action="action_bunna_office_account_report_wizard"
+              sequence="20"
+              groups="bunna_hr_payroll.group_hr_payroll_user"/>
+
+</odoo>

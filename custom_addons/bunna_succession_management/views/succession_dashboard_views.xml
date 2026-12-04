@@ -4,7 +4,7 @@
 
         <!-- =====================================================
              SUCCESSION PIPELINE DASHBOARD
-             Bench Strength overview grouped by succession risk
+             Talent Pool Strength overview grouped by succession risk
         ====================================================== -->
         <record id="view_succession_dashboard_pivot" model="ir.ui.view">
             <field name="name">succession.critical.position.pivot</field>
@@ -24,7 +24,7 @@
             <field name="name">succession.critical.position.graph</field>
             <field name="model">succession.critical.position</field>
             <field name="arch" type="xml">
-                <graph string="Bench Strength by Department" type="bar">
+                <graph string="Talent Pool Coverage by Department" type="bar">
                     <field name="department_id"/>
                     <field name="ready_now_count" type="measure"/>
                     <field name="candidate_count" type="measure"/>

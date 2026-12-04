@@ -131,6 +131,17 @@
                 />
                 <separator />
                 <filter
+                    string="Under Audit Review"
+                    name="filter_under_review"
+                    domain="[('is_under_review', '=', True)]"
+                />
+                <filter
+                    string="Reviewed / Audited Tickets"
+                    name="filter_reviewed"
+                    domain="[('reviewed_by_id', '!=', False)]"
+                />
+                <separator />
+                <filter
                     string="Existing Customers"
                     name="filter_existing_customers"
                     domain="[('customer_status', '=', 'existing')]"
@@ -222,6 +233,12 @@
                         context="{'group_by':'user_id'}"
                     />
                     <filter
+                        string="Reviewed By"
+                        name="group_reviewed_by"
+                        domain="[]"
+                        context="{'group_by':'reviewed_by_id'}"
+                    />
+                    <filter
                         string="Case Type"
                         name="group_case_type"
                         domain="[]"
@@ -265,15 +282,21 @@
                     />
                     <filter
                         string="Service Provider"
+                        name="group_operating_unit"
+                        domain="[]"
+                        context="{'group_by':'operating_unit_id'}"
+                    />
+                    <filter
+                        string="Parent Service Provider"
                         name="group_parent_operating_unit"
                         domain="[]"
                         context="{'group_by':'parent_operating_unit_id'}"
                     />
                     <filter
-                        string="Sub Service Provider"
-                        name="group_operating_unit"
+                        string="Sub-Service Provider"
+                        name="group_sub_service_provider_coach"
                         domain="[]"
-                        context="{'group_by':'operating_unit_id'}"
+                        context="{'group_by':'sub_service_provider_coach_id'}"
                     />
                     <filter
                         string="Escalation Level"
@@ -345,8 +368,9 @@
         <field name="name">helpdesk.ticket.view.form</field>
         <field name="model">helpdesk.ticket</field>
         <field name="arch" type="xml">
-            <form string="Helpdesk Ticket" class="o_helpdesk_ticket_form">
+            <form string="Helpdesk Ticket" class="o_helpdesk_ticket_form" js_class="helpdesk_ticket_form">
                 <header>
+                    <field name="cbs_searched" invisible="1" />
                     <field name="can_escalate" invisible="1" />
                     <field name="is_closed_or_resolved" invisible="1" />
                     <field name="is_resolved" invisible="1" />
@@ -355,6 +379,7 @@
                     <field name="is_escalated" invisible="1" />
                     <field name="escalation_level" invisible="1" />
                     <field name="is_under_review" invisible="1" />
+                    <field name="is_audit_approved" invisible="1" />
                     <field name="is_sla_expired" invisible="1" />
                     <button
                         string="Audit &amp; Review Ticket"
@@ -365,6 +390,16 @@
                         invisible="not is_under_review"
                         groups="bunna_helpdesk.group_helpdesk_back_line,bunna_helpdesk.group_helpdesk_contact_center_back_line,bunna_helpdesk.group_helpdesk_team_leader,bunna_helpdesk.group_helpdesk_contact_center_team_leader,bunna_helpdesk.group_helpdesk_manager,bunna_helpdesk.group_helpdesk_contact_center_director,base.group_erp_manager"
                         help="Complete Back-line quality audit and provide evaluation/feedback on registration, root cause, and resolution."
+                    />
+                    <button
+                        string="Confirm &amp; Resolve Ticket"
+                        name="action_frontline_confirm_resolve"
+                        type="object"
+                        class="btn-success"
+                        icon="fa-check-circle"
+                        invisible="not is_audit_approved or is_resolved or closed"
+                        groups="bunna_helpdesk.group_helpdesk_front_line,bunna_helpdesk.group_helpdesk_contact_center_front_line,bunna_helpdesk.group_helpdesk_contact_center,bunna_helpdesk.group_helpdesk_team_leader,bunna_helpdesk.group_helpdesk_contact_center_team_leader,base.group_erp_manager"
+                        help="Confirm and officially resolve this ticket following Back-line audit approval."
                     />
                     <button
                         string="Reopen Ticket"
@@ -393,6 +428,18 @@
                     />
                 </header>
                 <sheet>
+                    <div class="alert alert-success d-flex align-items-center justify-content-between p-2 mb-3" role="alert" invisible="not is_audit_approved or is_resolved or closed">
+                        <div>
+                            <i class="fa fa-check-circle me-2" style="font-size: 1.2rem;" title="Audit Approved" aria-label="Audit Approved"/>
+                            <strong>Back-Line Audit Approved!</strong> Quality audit confirmed and approved by Contact Center Back-line. Front-line Agent please click <strong>Confirm &amp; Resolve Ticket</strong> above to officially resolve this case.
+                        </div>
+                    </div>
+                    <div class="alert alert-warning d-flex align-items-center p-2 mb-3" role="alert" invisible="not is_under_review or is_audit_approved">
+                        <i class="fa fa-clock-o me-2" style="font-size: 1.2rem;" title="Awaiting Audit" aria-label="Awaiting Audit"/>
+                        <div>
+                            <strong>Awaiting Back-Line Audit &amp; Approval:</strong> Front-line resolution (fresolve) has been submitted. This ticket is awaiting Contact Center Back-line review and approval before it can be resolved.
+                        </div>
+                    </div>
                     <field name="is_assigned_to_me" invisible="1"/>
                     <field name="is_reopened" invisible="1"/>
                     <field name="is_pending" invisible="1"/>
@@ -629,20 +676,27 @@
                             <field name="directorate_operating_unit_id" readonly="1" force_save="1" invisible="not id" string="Directorate / Head Office Unit" placeholder="Auto-populated from employee / catalogue..." />
                             <field name="district_operating_unit_id" invisible="1" />
                             <field name="branch_operating_unit_id" invisible="1" />
-                            <!-- ── 1. Service Provider (Parent Unit) & Division (Child Unit) ── -->
-                            <field
-                                name="parent_operating_unit_id"
-                                string="Service Provider"
-                                domain="['|', ('child_unit_ids', '!=', False), ('parent_unit', '=', False)]"
-                                options="{'no_create': True}"
-                                placeholder="Select Service Provider (Parent Unit)..."
-                            />
+                            <!-- ── 1. Service Provider & Sub-Service Provider (same layout as Service) ── -->
                             <field
                                 name="operating_unit_id"
-                                string="Sub Service Provider"
-                                domain="['|', ('parent_unit', '=', parent_operating_unit_id), ('id', '=', parent_operating_unit_id)] if parent_operating_unit_id else []"
-                                options="{'no_create': True}"
-                                placeholder="Select Sub Service Provider..."
+                                string="Service Provider"
+                                options="{'no_create': True, 'no_open': True}"
+                                placeholder="Select Service Provider..."
+                            />
+                            <field
+                                name="parent_operating_unit_id"
+                                string="Parent Service Provider"
+                                readonly="1"
+                                force_save="1"
+                                invisible="not id or not operating_unit_id"
+                            />
+                            <field name="eligible_sub_service_provider_coach_ids" invisible="1" />
+                            <field
+                                name="sub_service_provider_coach_id"
+                                string="Sub-Service Provider"
+                                context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id}"
+                                options="{'no_create': True, 'no_open': True}"
+                                placeholder="Select Coach Sub-Service Provider..."
                             />
 
                             <!-- ── 2. Service Catalogue (Under Operating Units) ──────── -->
@@ -708,15 +762,15 @@
                         <group string="Customer Information">
                             <field name="customer_status" placeholder="Select Customer Status..." />
                             <field name="customer_type" placeholder="Select Customer Type..." />
-                            <label for="account_number" string="Account Number" />
+                            <label for="account_number" string="Account Number" class="oe_edit_only" />
                             <div class="o_row">
                                 <field name="account_number" placeholder="e.g. 10000235467" class="oe_inline" />
                                 <button
                                     name="action_lookup_cbs_account"
                                     type="object"
-                                    class="btn btn-sm btn-outline-secondary ms-1"
-                                    style="border-color: #541718; color: #541718;"
-                                    title="Query Finacle Core Banking System"
+                                    class="btn btn-sm btn-primary ms-1"
+                                    style="background-color: #541718; border-color: #541718; color: #ffffff;"
+                                    title="Query Finacle Core Banking System (Mandatory CBS Lookup)"
                                     icon="fa-search"
                                 />
                             </div>
@@ -779,9 +833,6 @@
                                     <field name="kb_article_id" options="{'no_create': True}" string="Knowledge Base Response / Article" placeholder="Select or search Knowledge Base article..." />
                                 </group>
                             </group>
-                        </page>
-                        <page string="Service SOP &amp; Guidance" name="service_sop" invisible="not service_sop">
-                            <field name="service_sop" widget="html" readonly="1" />
                         </page>
                         <page string="NBE Regulatory Complaint &amp; Ethics" name="nbe_complaint" invisible="not is_nbe_complaint">
                             <group>
@@ -927,8 +978,9 @@
                 <field name="partner_phone_secondary" string="Caller Phone Number" optional="show" />
                 <field name="partner_id" string="Customer Contact" optional="show" widget="many2one_avatar" />
                 <field name="partner_email" string="Customer Email" optional="show" />
-                <field name="parent_operating_unit_id" string="Service Provider" optional="show" />
-                <field name="operating_unit_id" string="Sub-Service Provider" optional="show" />
+                <field name="operating_unit_id" string="Service Provider" optional="show" />
+                <field name="parent_operating_unit_id" string="Parent Service Provider" optional="hide" />
+                <field name="sub_service_provider_coach_id" string="Sub-Service Provider" context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id}" optional="show" />
                 <field name="service_id" string="Service" optional="show" />
                 <field name="service_sub_category_id" string="Sub Service" optional="show" />
                 <field name="channel_type" string="Communication Channel" optional="show" />
@@ -1084,8 +1136,8 @@
         <field name="model">helpdesk.ticket</field>
         <field name="arch" type="xml">
             <pivot string="Pivot Analysis" disable_linking="True">
-                <field name="parent_operating_unit_id" type="row" string="Service Provider" />
-                <field name="operating_unit_id" type="row" string="Sub Service Provider" />
+                <field name="operating_unit_id" type="row" string="Service Provider" />
+                <field name="parent_operating_unit_id" type="row" string="Parent Service Provider" />
                 <field name="stage_id" type="col" />
                 <field name="priority" type="col" />
             </pivot>
@@ -1098,8 +1150,8 @@
         <field name="model">helpdesk.ticket</field>
         <field name="arch" type="xml">
             <graph string="Tickets Analysis" type="bar">
-                <field name="parent_operating_unit_id" type="row" string="Service Provider" />
-                <field name="operating_unit_id" type="row" string="Sub Service Provider" />
+                <field name="operating_unit_id" type="row" string="Service Provider" />
+                <field name="parent_operating_unit_id" type="row" string="Parent Service Provider" />
                 <field name="stage_id" type="col" />
             </graph>
         </field>

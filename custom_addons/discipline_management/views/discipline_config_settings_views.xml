@@ -48,55 +48,135 @@
                         </block>
 
                         <block title="Attendance &amp; Absence Escalation Rules" id="discipline_attendance_rules">
+                            <!-- 1. Master Controls & Evaluation Parameters -->
                             <setting id="enable_attendance_discipline_cases_setting" string="Automated Attendance Disciplinary Cases" help="Enable background scanning and automated disciplinary case generation for unpunched shifts and excessive lateness. Keep disabled on test and demo databases.">
                                 <field name="enable_attendance_discipline_cases"/>
                             </setting>
-                            <setting id="lateness_setting" string="Cumulative Late Time Threshold (Minutes)" help="Total cumulative late duration in minutes across evaluation period triggering minor discipline case.">
+                            <setting id="system_launch_date_setting" string="Disciplinary System Go-Live Date" help="Initial start date for automated disciplinary tracking. Absences prior to this date will never be evaluated by the nightly cron." invisible="not enable_attendance_discipline_cases">
                                 <div class="content-group">
                                     <div class="row mt16">
-                                        <label for="attendance_late_minutes_threshold" class="col-lg-5 o_light_label"/>
-                                        <field name="attendance_late_minutes_threshold" class="col-lg-3"/>
+                                        <label for="discipline_system_launch_date" class="col-lg-5 o_light_label"/>
+                                        <field name="discipline_system_launch_date" class="col-lg-5"/>
                                     </div>
                                 </div>
                             </setting>
-                            <setting id="absence_warning_setting" string="Consecutive Absence: Final Warning" help="Consecutive unexcused absence days triggering Level 2 Final Warning.">
+                            <setting id="rolling_window_setting" string="Attendance Rolling Evaluation Window" help="Rolling period in days for monitoring attendance thresholds and non-consecutive cumulative breaches.">
                                 <div class="content-group">
                                     <div class="row mt16">
-                                        <label for="absence_warning_consecutive_days" class="col-lg-5 o_light_label"/>
-                                        <field name="absence_warning_consecutive_days" class="col-lg-3"/>
+                                        <label for="attendance_rolling_days" class="col-lg-5 o_light_label"/>
+                                        <field name="attendance_rolling_days" class="col-lg-3"/>
                                     </div>
                                 </div>
                             </setting>
-                            <setting id="absence_dismissal_setting" string="Consecutive Absence: Dismissal" help="Consecutive unexcused absence days triggering Critical Misconduct / Dismissal.">
+
+                            <!-- 2. Consecutive Absences: Dismissal (>= 5 Days) -->
+                            <setting id="absence_dismissal_setting" string="Consecutive Absence: Dismissal (≥ 5 Days)" help="Consecutive unexcused absence days triggering Critical Misconduct / Dismissal review, and mapped statutory regulation clauses.">
                                 <div class="content-group">
                                     <div class="row mt16">
                                         <label for="absence_dismissal_consecutive_days" class="col-lg-5 o_light_label"/>
                                         <field name="absence_dismissal_consecutive_days" class="col-lg-3"/>
                                     </div>
+                                    <div class="row mt8">
+                                        <label for="absence_dismissal_cba_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="absence_dismissal_cba_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="absence_dismissal_mgr_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="absence_dismissal_mgr_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
                                 </div>
                             </setting>
-                            <setting id="absence_cumulative_setting" string="Cumulative Absence: Warning" help="Cumulative unexcused absence days within rolling period triggering minor warning.">
+
+                            <!-- 3. Consecutive Absences: Final Warning (3–4 Days) -->
+                            <setting id="absence_warning_setting" string="Consecutive Absence: Final Warning (3–4 Days)" help="Consecutive unexcused absence days triggering Level 2 Final Warning, and mapped statutory regulation clauses.">
+                                <div class="content-group">
+                                    <div class="row mt16">
+                                        <label for="absence_warning_consecutive_days" class="col-lg-5 o_light_label"/>
+                                        <field name="absence_warning_consecutive_days" class="col-lg-3"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="absence_prolonged_cba_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="absence_prolonged_cba_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="absence_prolonged_mgr_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="absence_prolonged_mgr_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
+                                </div>
+                            </setting>
+
+                            <!-- 4. Consecutive Absences: Initial / Minor Warning (1–2 Days) -->
+                            <setting id="absence_cumulative_setting" string="Minor Absence: First / Second Warning (1–2 Days)" help="Initial unexcused absence days triggering First/Second Written Warning (Default: 1 Day), and mapped statutory clauses.">
                                 <div class="content-group">
                                     <div class="row mt16">
                                         <label for="absence_cumulative_days_threshold" class="col-lg-5 o_light_label"/>
                                         <field name="absence_cumulative_days_threshold" class="col-lg-3"/>
                                     </div>
+                                    <div class="row mt8">
+                                        <label for="absence_minor_cba_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="absence_minor_cba_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="absence_minor_mgr_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="absence_minor_mgr_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
                                 </div>
                             </setting>
-                            <setting id="force_checkout_setting" string="Forced Check-Out Discipline Configuration" help="Optionally treat repeated force check-outs as disciplinary misconduct.">
+
+                            <!-- 5. Cumulative Monthly Absences (Non-Consecutive Days) -->
+                            <setting id="absence_monthly_setting" string="Cumulative Monthly Absence (Non-Consecutive Days)" help="Total cumulative unexcused absent days within a single month/rolling window triggering disciplinary action even if not consecutive.">
+                                <div class="content-group">
+                                    <div class="row mt16">
+                                        <label for="absence_monthly_threshold_days" class="col-lg-5 o_light_label"/>
+                                        <field name="absence_monthly_threshold_days" class="col-lg-3"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="absence_monthly_cba_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="absence_monthly_cba_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="absence_monthly_mgr_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="absence_monthly_mgr_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
+                                    <div class="text-muted small mt8 font-italic">
+                                        <i class="fa fa-info-circle me-1"/> Pursuant to CBA Art 33.4.9, Managerial Art 10.5.1(a), and Proclamation 1156/2019 Art 27(1)(b), reaching 5 cumulative unexcused days triggers Dismissal if the employee has a prior written warning; otherwise, it triggers a progressive Final Written Warning.
+                                    </div>
+                                </div>
+                            </setting>
+
+                            <!-- 6. Cumulative Lateness & Tardiness -->
+                            <setting id="lateness_setting" string="Cumulative Late Time (Minutes)" help="Total cumulative late duration in minutes across evaluation period triggering minor discipline case, and mapped statutory clauses.">
+                                <div class="content-group">
+                                    <div class="row mt16">
+                                        <label for="attendance_late_minutes_threshold" class="col-lg-5 o_light_label"/>
+                                        <field name="attendance_late_minutes_threshold" class="col-lg-3"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="attendance_late_cba_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="attendance_late_cba_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="attendance_late_mgr_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="attendance_late_mgr_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
+                                </div>
+                            </setting>
+
+                            <!-- 7. Force Check-Out & Leaving Shift Early -->
+                            <setting id="force_checkout_setting" string="Shift Close &amp; Force Check-Out Violations" help="Optionally treat repeated unclosed shifts, leaving duty before closing, or force check-outs as disciplinary misconduct.">
                                 <field name="enable_force_checkout_discipline"/>
                                 <div class="content-group" invisible="not enable_force_checkout_discipline">
                                     <div class="row mt16">
                                         <label for="attendance_force_checkout_threshold" class="col-lg-5 o_light_label"/>
                                         <field name="attendance_force_checkout_threshold" class="col-lg-3"/>
                                     </div>
-                                </div>
-                            </setting>
-                            <setting id="rolling_window_setting" string="Attendance Rolling Evaluation Window" help="Rolling period in days for threshold evaluations.">
-                                <div class="content-group">
-                                    <div class="row mt16">
-                                        <label for="attendance_rolling_days" class="col-lg-5 o_light_label"/>
-                                        <field name="attendance_rolling_days" class="col-lg-3"/>
+                                    <div class="row mt8">
+                                        <label for="attendance_force_checkout_cba_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="attendance_force_checkout_cba_offense_id" class="col-lg-7" options="{'no_create': True}"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="attendance_force_checkout_mgr_offense_id" class="col-lg-5 o_light_label"/>
+                                        <field name="attendance_force_checkout_mgr_offense_id" class="col-lg-7" options="{'no_create': True}"/>
                                     </div>
                                 </div>
                             </setting>
@@ -162,6 +242,25 @@
                                 </div>
                             </setting>
                         </block>
+                        <block title="Official Email Notifications &amp; Routing" id="discipline_email_settings">
+                            <setting id="enable_discipline_emails_setting" string="Official Email Notifications" help="Enable automated dispatch of official disciplinary letters and warning notices with digitally signed PDF attachments.">
+                                <field name="enable_discipline_emails"/>
+                                <div class="content-group" invisible="not enable_discipline_emails">
+                                    <div class="row mt16">
+                                        <label for="discipline_system_from_email" class="col-lg-5 o_light_label"/>
+                                        <field name="discipline_system_from_email" class="col-lg-7"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="discipline_pomd_cc_email" class="col-lg-5 o_light_label"/>
+                                        <field name="discipline_pomd_cc_email" class="col-lg-7"/>
+                                    </div>
+                                    <div class="row mt8">
+                                        <label for="discipline_legal_cc_email" class="col-lg-5 o_light_label"/>
+                                        <field name="discipline_legal_cc_email" class="col-lg-7"/>
+                                    </div>
+                                </div>
+                            </setting>
+                        </block>
                     </app>
                 </xpath>
             </field>
@@ -176,23 +275,14 @@
             <field name="context">{'module' : 'discipline_management', 'bin_size': False}</field>
         </record>
 
-        <!-- Executive Assistant & Secretary Mapping in User Form -->
+        <!-- Deactivated: Executive Assistant & Secretary Mapping in User Form replaced by Coach hierarchy & Employee Master Signature -->
         <record id="view_users_form_discipline_inherit" model="ir.ui.view">
             <field name="name">res.users.form.discipline.inherit</field>
             <field name="model">res.users</field>
             <field name="inherit_id" ref="base.view_users_form"/>
+            <field name="active" eval="False"/>
             <field name="arch" type="xml">
                 <xpath expr="//notebook" position="inside">
-                    <page string="Discipline Governance" groups="discipline_management.group_discipline_admin,base.group_erp_manager,discipline_management.group_discipline_secretary">
-                        <group>
-                            <group string="Executive Assistant Mapping">
-                                <field name="discipline_assigned_executive_id" string="Assigned Executive Principal"/>
-                            </group>
-                            <group string="Saved Digital Signature">
-                                <field name="discipline_digital_signature" widget="image"/>
-                            </group>
-                        </group>
-                    </page>
                 </xpath>
             </field>
         </record>

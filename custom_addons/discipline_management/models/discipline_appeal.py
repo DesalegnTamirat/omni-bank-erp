@@ -1,14 +1,17 @@
 # -*- coding: utf-8 -*-
+import logging
 from datetime import timedelta
 from markupsafe import Markup
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError, ValidationError
 
+_logger = logging.getLogger(__name__)
+
 
 class DisciplineAppeal(models.Model):
     _name = 'discipline.appeal'
     _description = 'Disciplinary Appeal Record'
-    _inherit = ['mail.thread']
+    _inherit = ['mail.thread', 'discipline.email.mixin']
     _order = 'submission_date desc, id desc'
 
     name = fields.Char(
@@ -17,6 +20,22 @@ class DisciplineAppeal(models.Model):
         copy=False,
         readonly=True,
         default=lambda self: _('New')
+    )
+
+    # Email notification tracking & idempotency
+    email_sent_state = fields.Char(
+        string='Email Sent State',
+        copy=False,
+        help='Technical field tracking the latest state for which official emails were dispatched.'
+    )
+    last_email_sent_date = fields.Datetime(
+        string='Last Email Sent Date',
+        copy=False
+    )
+    email_sent_count = fields.Integer(
+        string='Email Sent Count',
+        default=0,
+        copy=False
     )
     
     # Required inverse field for discipline.case appeal_ids (One2many)
@@ -208,6 +227,86 @@ class DisciplineAppeal(models.Model):
         string='Disciplinary Action Track',
         readonly=True
     )
+    # Related fields to replicate Case Executive Summary exactly on Appeal View
+    case_staff_category = fields.Selection(
+        related='case_id.staff_category',
+        string='Case Staff Category',
+        readonly=True
+    )
+    case_operating_unit_id = fields.Many2one(
+        'operating.unit',
+        string='Case Operating Unit',
+        related='case_id.operating_unit_id',
+        readonly=True
+    )
+    case_job_id = fields.Many2one(
+        'hr.job',
+        string='Case Job Position',
+        related='case_id.job_id',
+        readonly=True
+    )
+    case_coach_id = fields.Many2one(
+        'hr.employee',
+        string='Case Direct Coach',
+        related='case_id.coach_id',
+        readonly=True
+    )
+    case_initiator_type = fields.Selection(
+        related='case_id.initiator_type',
+        string='Case Initiator Source',
+        readonly=True
+    )
+    case_executive_summary_sanction = fields.Char(
+        string='Case Sanction Summary',
+        related='case_id.executive_summary_sanction',
+        readonly=True
+    )
+    case_executive_summary_financial = fields.Char(
+        string='Case Financial Exposure',
+        related='case_id.executive_summary_financial',
+        readonly=True
+    )
+    case_executive_summary_misconduct = fields.Text(
+        string='Case Misconduct Summary',
+        related='case_id.executive_summary_misconduct',
+        readonly=True
+    )
+    case_executive_summary_committee = fields.Char(
+        string='Case Committee Summary',
+        related='case_id.executive_summary_committee',
+        readonly=True
+    )
+    case_executive_flow_step = fields.Integer(
+        string='Case Executive Flow Step',
+        related='case_id.executive_flow_step',
+        readonly=True
+    )
+    case_state = fields.Selection(
+        related='case_id.state',
+        string='Case Current Stage',
+        readonly=True
+    )
+    case_current_stage_authority_name = fields.Char(
+        string='Case Current Reviewer',
+        related='case_id.current_stage_authority_name',
+        readonly=True
+    )
+    case_stage_deadline = fields.Date(
+        string='Case Stage Target',
+        related='case_id.stage_deadline',
+        readonly=True
+    )
+    case_sla_countdown_display = fields.Char(
+        string='Case SLA Urgency',
+        related='case_id.sla_countdown_display',
+        readonly=True
+    )
+    case_signatory_id = fields.Many2one(
+        'res.users',
+        string='Case Authorized Signatory',
+        related='case_id.signatory_id',
+        readonly=True
+    )
     original_punishment_type = fields.Selection([
         ('dismissal', 'Dismissal / Separation'),
         ('demotion', 'Demotion to Lower Grade / Position'),
@@ -312,6 +411,7 @@ class DisciplineAppeal(models.Model):
         ('ceo', 'Chief Executive Officer (CEO)'),
     ], string='Auto-Escalated Target Authority', tracking=True)
     is_auto_escalated = fields.Boolean(string='Auto-Escalated due to SLA', default=False, tracking=True)
+    auto_escalated_date = fields.Date(string='Auto-Escalated Date', tracking=True)
 
     acceptance_state = fields.Selection([
         ('pending', 'Pending Appellant Acceptance'),
@@ -583,7 +683,7 @@ class DisciplineAppeal(models.Model):
 
             # Auto-escalated authority override
             if rec.auto_escalated_authority == 'chief':
-                rec.designated_reviewer_id = cpco_user or (case.chief_id.user_id if case.chief_id else False)
+                rec.designated_reviewer_id = cpco_user or (case.chief_id if case.chief_id else False)
                 continue
             elif rec.auto_escalated_authority == 'ceo':
                 rec.designated_reviewer_id = ceo_user
@@ -688,10 +788,10 @@ class DisciplineAppeal(models.Model):
             else:
                 rec.appeal_window_deadline = False
 
-    @api.depends('submission_date', 'create_date', 'state')
+    @api.depends('submission_date', 'create_date', 'state', 'auto_escalated_date')
     def _compute_sla_review_deadline(self):
         for rec in self:
-            base = rec.submission_date or (rec.create_date.date() if rec.create_date else False)
+            base = rec.auto_escalated_date or rec.submission_date or (rec.create_date.date() if rec.create_date else False)
             if base and rec.state in ('submitted', 'under_review'):
                 day_count = 0
                 curr = base
@@ -727,7 +827,7 @@ class DisciplineAppeal(models.Model):
     @api.model
     def _default_reviewer_signature(self):
         user = self.env.user
-        sig = getattr(user, 'discipline_digital_signature', False) or getattr(user, 'digital_signature', False)
+        sig = user.get_effective_digital_signature()
         if not sig:
             prev_case = self.env['discipline.case'].sudo().search([
                 ('signatory_signature', '!=', False),
@@ -735,11 +835,14 @@ class DisciplineAppeal(models.Model):
             ], order='id desc', limit=1)
             if prev_case and prev_case.signatory_signature:
                 sig = prev_case.signatory_signature
+                try:
+                    user.save_effective_digital_signature(sig)
+                except Exception:
+                    pass
         return sig or False
 
     reviewer_signature = fields.Binary(
         string='Appellate Reviewer Signature',
-        default=_default_reviewer_signature,
         copy=False,
         help='Authorized appellate authority digital signature rendered on the final appeal decision notice.'
     )
@@ -1747,11 +1850,17 @@ class DisciplineAppeal(models.Model):
                 except Exception:
                     pass
 
+            # 4. Dispatch Bunna Bank Corporate Official Appeal Submission Emails
+            try:
+                rec._send_appeal_submission_official_emails()
+            except Exception as e:
+                _logger.error("Failed to trigger appeal submission official emails for %s: %s", rec.name, e)
+
     def write(self, vals):
         # Decision outcome and revised action fields can only be modified by designated stage authority or admin
         outcome_fields = {
             'decision_outcome', 'revised_punishment_type', 'revised_penalty_percentage',
-            'revised_fine_days', 'appeal_decision_notes', 'review_date'
+            'revised_fine_days', 'appeal_decision_notes', 'review_date', 'reviewer_signature'
         }
         if not self.env.su and any(f in vals for f in outcome_fields):
             for rec in self:
@@ -1807,14 +1916,48 @@ class DisciplineAppeal(models.Model):
             if not rec.can_user_review_current_stage:
                 target_label = dict(self._fields['appeal_target_authority'].selection).get(rec.appeal_target_authority, rec.appeal_target_authority)
                 raise UserError(_('Authority Restriction: You do not have the required authority role (%s) to start review for this appeal stage.') % target_label)
-            rec.write({
+            vals = {
                 'reviewer_id': self.env.user.id,
                 'state': 'under_review'
-            })
+            }
+            # Automatically load the authorized reviewer's saved signature if not already set
+            if not rec.reviewer_signature:
+                sig = self.env.user.get_effective_digital_signature()
+                if sig:
+                    vals['reviewer_signature'] = sig
+            rec.write(vals)
             if rec.case_id:
                 rec.case_id.sudo().message_post(
                     body=_('Appeal %s review initiated by %s (%s).') % (rec.name, self.env.user.name, rec.appeal_target_authority or 'Review Authority')
                 )
+
+    def action_load_saved_signature(self):
+        """Loads saved signature from user profile for authorized appeal reviewer."""
+        self.ensure_one()
+        if not self.can_user_review_current_stage:
+            raise UserError(_("Access Restriction: You are not authorized to provide the digital signature for this appeal review."))
+        sig = self.env.user.get_effective_digital_signature()
+        if not sig:
+            # Fall back to user's latest signed case or appeal
+            prev_case = self.env['discipline.case'].sudo().search([
+                ('signatory_signature', '!=', False),
+                '|', ('initiator_id', '=', self.env.user.id), ('create_uid', '=', self.env.user.id)
+            ], order='id desc', limit=1)
+            if prev_case and prev_case.signatory_signature:
+                sig = prev_case.signatory_signature
+        if not sig:
+            raise UserError(_("No saved signature found on your user or employee profile. Please draw your signature on the canvas."))
+        self.write({'reviewer_signature': sig})
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Signature Loaded'),
+                'message': _('Your digital signature has been loaded successfully.'),
+                'type': 'success',
+                'sticky': False,
+            }
+        }
 
     def action_ceo_refer_to_committee(self):
         """CEO refers an appeal on a committee-decided sanction back to the Disciplinary Committee for further review / re-deliberation."""
@@ -2282,7 +2425,7 @@ class DisciplineAppeal(models.Model):
             acceptance_val = 'not_applicable' if (is_exonerated or is_last_authority) else 'pending'
 
             # Ensure appellate reviewer signature is captured and remembered
-            rev_sig = rec.reviewer_signature or getattr(self.env.user, 'discipline_digital_signature', False) or getattr(self.env.user, 'digital_signature', False)
+            rev_sig = rec.reviewer_signature or self.env.user.get_effective_digital_signature()
             if not rev_sig:
                 # Look up recent signature used by this user on previous cases
                 prev_case = self.env['discipline.case'].sudo().search([
@@ -2294,11 +2437,20 @@ class DisciplineAppeal(models.Model):
 
             # Enforcing / rendering an appeal decision without a digital signature is strictly prohibited
             if not is_exonerated and (not rev_sig or len(rev_sig) < 50):
-                raise UserError(_(
-                    "Mandatory Digital Signature Required:\n\n"
-                    "Enforcing an appeal decision without a signature is prevented. As the Appellate Authority (%s), "
-                    "you must draw or load your digital signature under 'Appellate Authority Digital Sign-off' before finalizing."
-                ) % (rec.reviewer_id.name or self.env.user.name))
+                return {
+                    'name': _('Official Appeal Digital Sign-Off & Determination'),
+                    'type': 'ir.actions.act_window',
+                    'res_model': 'discipline.signoff.wizard',
+                    'view_mode': 'form',
+                    'target': 'new',
+                    'context': {
+                        'default_appeal_id': rec.id,
+                        'default_action_type': 'appeal_determine',
+                        'default_signer_notes': rec.appeal_decision_notes or '',
+                    }
+                }
+            if rev_sig and not rec.reviewer_signature:
+                rec.reviewer_signature = rev_sig
 
             write_vals = {
                 'review_date': fields.Date.context_today(self),
@@ -2309,7 +2461,7 @@ class DisciplineAppeal(models.Model):
             if rev_sig:
                 write_vals['reviewer_signature'] = rev_sig
                 try:
-                    self.env.user.sudo().write({'discipline_digital_signature': rev_sig})
+                    self.env.user.save_effective_digital_signature(rev_sig)
                 except Exception:
                     pass
 
@@ -2346,7 +2498,7 @@ class DisciplineAppeal(models.Model):
 
             elif rec.decision_outcome == 'overturned':
                 # Revert employee disciplinary marks & restore mobility via sudo
-                emp_sudo = case.employee_id.sudo().with_context(no_leave_resource_calendar_update=True)
+                emp_sudo = case.employee_id.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False)
                 emp_vals = {
                     'active_disciplinary_action': False,
                     'is_ineligible_for_promotion_transfer': False,
@@ -2357,11 +2509,23 @@ class DisciplineAppeal(models.Model):
                     emp_vals['disciplinary_warning_count'] = emp_sudo.disciplinary_warning_count - 1
                 if not emp_sudo.active:
                     emp_vals['active'] = True
+                    if 'departure_reason_id' in emp_sudo._fields:
+                        emp_vals['departure_reason_id'] = False
+                    if 'departure_date' in emp_sudo._fields:
+                        emp_vals['departure_date'] = False
+                    if 'departure_description' in emp_sudo._fields:
+                        emp_vals['departure_description'] = False
                 emp_sudo.write(emp_vals)
                 
                 # Reactivate user account if employee had been archived
                 if emp_sudo.user_id and not emp_sudo.user_id.active:
                     emp_sudo.user_id.sudo().write({'active': True})
+                
+                # Reactivate employment version/contract (hr_version)
+                if 'hr.version' in self.env:
+                    versions = self.env['hr.version'].sudo().with_context(active_test=False).search([('employee_id', '=', emp_sudo.id)])
+                    if versions:
+                        versions.write({'active': True})
                 
                 rec._revert_demotion_if_needed(case)
                 new_ded_status = rec._apply_payroll_appeal_adjustment(case, 0.0, 0.0, is_exonerated=True)
@@ -2382,7 +2546,7 @@ class DisciplineAppeal(models.Model):
                 
                 if is_full_exoneration:
                     # Revert employee disciplinary marks & restore mobility via sudo
-                    emp_sudo = case.employee_id.sudo().with_context(no_leave_resource_calendar_update=True)
+                    emp_sudo = case.employee_id.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False)
                     emp_vals = {
                         'active_disciplinary_action': False,
                         'is_ineligible_for_promotion_transfer': False,
@@ -2391,7 +2555,23 @@ class DisciplineAppeal(models.Model):
                     }
                     if emp_sudo.disciplinary_warning_count > 0:
                         emp_vals['disciplinary_warning_count'] = emp_sudo.disciplinary_warning_count - 1
+                    if not emp_sudo.active:
+                        emp_vals['active'] = True
+                        if 'departure_reason_id' in emp_sudo._fields:
+                            emp_vals['departure_reason_id'] = False
+                        if 'departure_date' in emp_sudo._fields:
+                            emp_vals['departure_date'] = False
+                        if 'departure_description' in emp_sudo._fields:
+                            emp_vals['departure_description'] = False
                     emp_sudo.write(emp_vals)
+                    if emp_sudo.user_id and not emp_sudo.user_id.active:
+                        emp_sudo.user_id.sudo().write({'active': True})
+                    
+                    # Reactivate employment version/contract (hr_version)
+                    if 'hr.version' in self.env:
+                        versions = self.env['hr.version'].sudo().with_context(active_test=False).search([('employee_id', '=', emp_sudo.id)])
+                        if versions:
+                            versions.write({'active': True})
                     
                     rec._revert_demotion_if_needed(case)
                     new_ded_status = rec._apply_payroll_appeal_adjustment(case, 0.0, 0.0, is_exonerated=True)
@@ -2419,6 +2599,33 @@ class DisciplineAppeal(models.Model):
 
                     if new_punish != 'demotion':
                         rec._revert_demotion_if_needed(case)
+
+                    # Automatically reactivate employee & user access if punishment was reduced from dismissal
+                    emp_sudo = case.employee_id.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False)
+                    was_dismissed = bool(rec.original_punishment_type == 'dismissal' or case.punishment_type == 'dismissal' or not emp_sudo.active)
+                    if was_dismissed and new_punish != 'dismissal':
+                        emp_vals = {'active': True}
+                        if 'departure_reason_id' in emp_sudo._fields:
+                            emp_vals['departure_reason_id'] = False
+                        if 'departure_date' in emp_sudo._fields:
+                            emp_vals['departure_date'] = False
+                        if 'departure_description' in emp_sudo._fields:
+                            emp_vals['departure_description'] = False
+                        emp_sudo.write(emp_vals)
+                        if emp_sudo.user_id and not emp_sudo.user_id.active:
+                            emp_sudo.user_id.sudo().write({'active': True})
+                        if 'hr.version' in self.env:
+                            versions = self.env['hr.version'].sudo().with_context(active_test=False).search([('employee_id', '=', emp_sudo.id)])
+                            if versions:
+                                versions.write({'active': True})
+                        # Reactivate employment version/contract (hr_version)
+                        if 'hr.version' in self.env:
+                            versions = self.env['hr.version'].sudo().with_context(active_test=False).search([('employee_id', '=', emp_sudo.id)])
+                            if versions:
+                                versions.write({'active': True})
+                        case.sudo().message_post(body=_('Employee %s, system user access, and hr_version automatically reactivated following appeal decision (punishment reduced from dismissal to %s).') % (
+                            emp_sudo.name, dict(rec._fields['revised_punishment_type'].selection).get(new_punish, new_punish)
+                        ))
 
                     new_ded_status = rec._apply_payroll_appeal_adjustment(
                         case,
@@ -2718,8 +2925,26 @@ class DisciplineAppeal(models.Model):
             rec.write({'acceptance_state': 'accepted'})
             rec.message_post(body=_('Appeal decision formally ACCEPTED by %s. Case resolution finalized.') % current_user.name)
             if rec.case_id:
-                rec.case_id.sudo().write({'state': 'closed'})
-                rec.case_id.sudo().message_post(body=_('Appeal %s decision accepted by employee. Case resolution finalized and closed.') % rec.name)
+                case_rec = rec.case_id.sudo()
+                case_rec.write({'state': 'closed'})
+                case_rec.message_post(body=_('Appeal %s decision accepted by employee. Case resolution finalized and closed.') % rec.name)
+                if case_rec.punishment_type != 'dismissal' and case_rec.employee_id:
+                    emp_sudo = case_rec.employee_id.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False)
+                    if not emp_sudo.active:
+                        emp_vals = {'active': True}
+                        if 'departure_reason_id' in emp_sudo._fields:
+                            emp_vals['departure_reason_id'] = False
+                        if 'departure_date' in emp_sudo._fields:
+                            emp_vals['departure_date'] = False
+                        if 'departure_description' in emp_sudo._fields:
+                            emp_vals['departure_description'] = False
+                        emp_sudo.write(emp_vals)
+                        if emp_sudo.user_id and not emp_sudo.user_id.active:
+                            emp_sudo.user_id.sudo().write({'active': True})
+                        if 'hr.version' in self.env:
+                            versions = self.env['hr.version'].sudo().with_context(active_test=False).search([('employee_id', '=', emp_sudo.id)])
+                            if versions:
+                                versions.write({'active': True})
             if rec.held_refund_amount > 0.0:
                 rec._execute_held_payroll_refund()
 
@@ -2739,6 +2964,23 @@ class DisciplineAppeal(models.Model):
             app.message_post(body=_('Appeal acceptance window (10 calendar days) has expired without further escalation. Decision is deemed final.'))
             if app.case_id and app.case_id.state in ('enforced', 'appealed'):
                 app.case_id.sudo().write({'state': 'closed'})
+                if app.case_id.punishment_type != 'dismissal' and app.case_id.employee_id:
+                    emp_sudo = app.case_id.employee_id.sudo().with_context(no_leave_resource_calendar_update=True, active_test=False)
+                    if not emp_sudo.active:
+                        emp_vals = {'active': True}
+                        if 'departure_reason_id' in emp_sudo._fields:
+                            emp_vals['departure_reason_id'] = False
+                        if 'departure_date' in emp_sudo._fields:
+                            emp_vals['departure_date'] = False
+                        if 'departure_description' in emp_sudo._fields:
+                            emp_vals['departure_description'] = False
+                        emp_sudo.write(emp_vals)
+                        if emp_sudo.user_id and not emp_sudo.user_id.active:
+                            emp_sudo.user_id.sudo().write({'active': True})
+                        if 'hr.version' in self.env:
+                            versions = self.env['hr.version'].sudo().with_context(active_test=False).search([('employee_id', '=', emp_sudo.id)])
+                            if versions:
+                                versions.write({'active': True})
             if app.held_refund_amount > 0.0:
                 app._execute_held_payroll_refund()
 
@@ -2763,7 +3005,7 @@ class DisciplineAppeal(models.Model):
 
             if app.appeal_target_authority == 'directorate':
                 next_target = 'chief'
-                new_reviewer = cpco_user or (app.case_id.sudo().chief_id.user_id if app.case_id and app.case_id.sudo().chief_id else False)
+                new_reviewer = cpco_user or (app.case_id.sudo().chief_id if app.case_id and app.case_id.sudo().chief_id else False)
             elif app.appeal_target_authority in ('chief', 'secretary'):
                 next_target = 'ceo'
                 new_reviewer = ceo_user
@@ -2772,6 +3014,7 @@ class DisciplineAppeal(models.Model):
                 new_auth_label = dict(app._fields['appeal_target_authority'].selection).get(next_target, next_target)
                 vals = {
                     'auto_escalated_authority': next_target,
+                    'auto_escalated_date': today,
                     'is_auto_escalated': True,
                 }
                 if new_reviewer:

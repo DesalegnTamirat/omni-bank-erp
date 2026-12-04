@@ -98,6 +98,21 @@ class HelpdeskService(models.Model):
         compute="_compute_parent_operating_unit",
         store=True,
     )
+    eligible_sub_service_provider_ids = fields.Many2many(
+        comodel_name="hr.employee.public",
+        string="Eligible Sub-Service Providers",
+        compute="_compute_eligible_sub_service_provider_ids",
+        compute_sudo=True,
+        help="Authorized active Coach employees belonging to the Service Provider Operating Unit.",
+    )
+    sub_service_provider_id = fields.Many2one(
+        comodel_name="hr.employee.public",
+        string="Sub-Service Provider",
+        domain="[('id', 'in', eligible_sub_service_provider_ids)]",
+        context={"show_sub_service_provider_position": True},
+        index=True,
+        help="Authorized Coach employee selected as Sub-Service Provider for this Service.",
+    )
     operating_unit_hierarchy = fields.Char(
         string="Operating Unit Hierarchy (to CEO)",
         compute="_compute_parent_operating_unit",
@@ -148,6 +163,49 @@ class HelpdeskService(models.Model):
         for rec in self:
             rec.sub_category_count = len(rec.sub_category_ids)
 
+    @api.depends("operating_unit_id")
+    def _compute_eligible_sub_service_provider_ids(self):
+        Emp = self.env["hr.employee"].sudo()
+        scope_by_rec = {rec: tuple(sorted(rec.operating_unit_id.ids)) for rec in self}
+        coaches_by_scope = Emp._get_eligible_coach_records_map(scope_by_rec.values())
+        for rec, scope_key in scope_by_rec.items():
+            rec.eligible_sub_service_provider_ids = coaches_by_scope[scope_key]
+
+    @api.onchange("operating_unit_id")
+    def _onchange_operating_unit_id_sub_service_provider(self):
+        self._compute_eligible_sub_service_provider_ids()
+        if self.sub_service_provider_id and self.sub_service_provider_id.id not in self.eligible_sub_service_provider_ids.ids:
+            self.sub_service_provider_id = False
+
+    @api.onchange("sub_service_provider_id")
+    def _onchange_sub_service_provider_id(self):
+        if not self.sub_service_provider_id:
+            return
+        Emp = self.env["hr.employee"].sudo()
+        emp = Emp.browse(self.sub_service_provider_id.id).exists()
+        if not emp:
+            return
+        needs_fill = not self.operating_unit_id
+        if not needs_fill:
+            valid_ids = Emp._get_helpdesk_authorized_coach_ids(operating_unit_ids=self.operating_unit_id.ids)
+            needs_fill = emp.id not in valid_ids
+        if needs_fill:
+            target_ou = emp._get_default_helpdesk_service_provider_ou()
+            if target_ou:
+                self.operating_unit_id = target_ou
+                self._compute_parent_operating_unit()
+                self._compute_eligible_sub_service_provider_ids()
+
+    @api.constrains("sub_service_provider_id", "operating_unit_id")
+    def _check_sub_service_provider_id(self):
+        Emp = self.env["hr.employee"].sudo()
+        for rec in self:
+            if rec.sub_service_provider_id:
+                Emp._validate_helpdesk_sub_service_provider(
+                    rec.sub_service_provider_id,
+                    operating_units=rec.operating_unit_id or None,
+                )
+
     def name_get(self):
         return [(rec.id, rec.name) for rec in self]
 
@@ -186,6 +244,14 @@ class HelpdeskServiceSubCategory(models.Model):
         comodel_name="operating.unit",
         string="Parent Service Provider",
         related="service_id.parent_operating_unit_id",
+        store=True,
+        readonly=True,
+    )
+    sub_service_provider_id = fields.Many2one(
+        comodel_name="hr.employee.public",
+        string="Sub-Service Provider",
+        related="service_id.sub_service_provider_id",
+        context={"show_sub_service_provider_position": True},
         store=True,
         readonly=True,
     )

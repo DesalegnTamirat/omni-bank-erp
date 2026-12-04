@@ -10,6 +10,17 @@ class OperatingUnit(models.Model):
         ondelete={'area_office': 'cascade'}
     )
 
+    allowed_directorate_ids = fields.Many2many(
+        'operating.unit',
+        'operating_unit_district_directorate_rel',
+        'district_id',
+        'directorate_id',
+        string='Cascading Directorates',
+        domain="[('work_unit_type', 'in', ['head_office', 'other', 'regional_office'])]",
+        help="Directorates/Departments from which this District can cascade Strategic Objectives. "
+             "If left empty, the District can cascade from all active Directorates.",
+    )
+
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
@@ -36,22 +47,27 @@ class OperatingUnit(models.Model):
                 if old_mgr:
                     emp_ids.add(old_mgr.id)
 
-        if emp_ids:
+        if emp_ids or self.ids:
             objectives = Objective.search([
-                '|',
+                '|', '|',
                 ('employee_id', 'in', list(emp_ids)),
                 ('coach_id', 'in', list(emp_ids)),
+                ('coach_operating_unit_id', 'in', self.ids),
             ])
             for obj in objectives:
                 obj._compute_operating_units()
+                obj._compute_coach_operating_unit_id()
+                obj._compute_coach_id()
                 self.env.cr.execute("""
                     UPDATE performance_objective
                     SET employee_operating_unit_id = %s,
-                        coach_operating_unit_id = %s
+                        coach_operating_unit_id = %s,
+                        coach_id = %s
                     WHERE id = %s
                 """, (
                     obj.employee_operating_unit_id.id or None,
                     obj.coach_operating_unit_id.id or None,
+                    obj.coach_id.id or None,
                     obj.id
                 ))
             self.env.invalidate_all()

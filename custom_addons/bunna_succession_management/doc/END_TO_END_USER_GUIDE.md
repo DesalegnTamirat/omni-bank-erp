@@ -25,7 +25,7 @@
    - [Phase 10: SPMC Executive Candidate Approval](#phase-10-spmc-executive-candidate-approval)
    - [Phase 11: 4-Tier Successor Deployment & Automated HR Placement](#phase-11-4-tier-successor-deployment--automated-hr-placement)
 6. [Real-World Bank Lifecycle Walkthrough: Candidate Zinash Desta](#6-real-world-bank-lifecycle-walkthrough-candidate-zinash-desta)
-7. [Executive Dashboard, 9-Box Grid & Bench Analytics](#7-executive-dashboard-9-box-grid--bench-analytics)
+7. [Executive Dashboard, 9-Box Grid & Talent Pool Analytics](#7-executive-dashboard-9-box-grid--talent-pool-analytics)
 8. [Master System Gatekeepers & Troubleshooting Matrix](#8-master-system-gatekeepers--troubleshooting-matrix)
 
 ---
@@ -36,8 +36,8 @@ The Bunna Bank Succession Management System guarantees leadership continuity, or
 
 ### Key Architectural Pillars:
 1. **Strict Gatekeeper Integrity:** Progression through each stage is protected by automated Python constraints and database validations. Skipping prerequisites (such as career discussions or competency syncs) is strictly impossible.
-2. **Confidentiality by Design:** Succession benches, readiness levels, 9-box grids, and candidate assessment scorecards are strictly confidential. Standard employees have **zero access** to these models.
-3. **Multi-Rater Objective Assessment:** Combines Direct Manager behavioral evaluations, Candidate Self-Assessments, SPMC Committee deliberations, verified Written Examinations, Structured Interviews, and historical PMS performance ratings.
+2. **Confidentiality by Design:** Succession talent pools, readiness levels, 9-box grids, and candidate assessment scorecards are strictly confidential. Standard employees have **zero access** to these models.
+3. **Multi-Rater Objective Assessment:** Combines Direct Manager behavioral evaluations, Candidate Self-Assessments, SPMC Committee evaluations, verified Written Examinations, Structured Interviews, and historical PMS performance ratings.
 4. **Dynamic Calendar-Exact Readiness:** Readiness is not a static text label. The system continuously calculates exact calendar horizons (e.g. **June 2028**), evaluates **Job Grade Gaps** against role feeder grades, and synchronizes target readiness in real time with approved Individual Development Plans (IDPs).
 5. **4-Tier Deployment Governance:** No single individual can deploy a successor. Transition requires sequential sign-off: Releasing Manager $\rightarrow$ Principal Officer $\rightarrow$ PPD Director $\rightarrow$ SPMC Final Approval, culminating in automated HR master profile updates.
 
@@ -47,13 +47,13 @@ The Bunna Bank Succession Management System guarantees leadership continuity, or
 
 | Role / Persona | Odoo Security Group | System Persona Description & Concrete Responsibilities | Access Scope & Confidentiality |
 | :--- | :--- | :--- | :--- |
-| **Succession Creator / PPDD Specialist** | `group_succession_ppdd` | • **Creator:** Identifies Critical Positions, creates Talent Pools, runs algorithmic auto-discovery, nominates candidates, drafts IDPs.<br/>• **Coordinator:** Configures Assessment Plans, synchronizes position criteria, coordinates rater inputs, enters verified exam/interview marks, applies readiness suggestions.<br/>• **Monitor:** Tracks bench health, IDP milestone progression, and initiates successor deployment. | Full read/write across critical positions, candidates, evaluations, and IDPs across all bank departments. |
+| **Succession Creator / PPDD Specialist** | `group_succession_ppdd` | • **Creator:** Identifies Critical Positions, creates Talent Pools, runs algorithmic auto-discovery, nominates candidates, drafts IDPs.<br/>• **Coordinator:** Configures Assessment Plans, synchronizes position criteria, coordinates rater inputs, enters verified exam/interview marks, applies readiness suggestions.<br/>• **Monitor:** Tracks talent pool health, IDP milestone progression, and initiates successor deployment. | Full read/write across critical positions, candidates, evaluations, and IDPs across all bank departments. |
 | **Direct Line Manager / Evaluator** | `group_succession_line_manager` | • **Dialogue Partner:** Holds, documents, and signs off formal Career & Aspiration Discussions.<br/>• **Behavioral Evaluator:** Rates direct reports on required competency behavioral indicators with supporting evidence.<br/>• **IDP Mentor / Evaluator:** Mentors candidates on development activities, logs progress %, requests plan extensions, and submits completion reviews.<br/>• **Tier-1 Approver:** Executes **Releasing Manager Approval** upon successor deployment. | Strictly restricted by record rules to their own direct reports (`employee_id.parent_id.user_id = uid`). Cannot view peer candidates or positions. |
 | **Principal Officer (POMD / HR Ops)** | `group_succession_ppdd` (PO) | • **Workforce Strategist:** Reviews organizational headcount, salary structure parity, and job grade alignment.<br/>• **Tier-2 Approver:** Executes **Principal Officer Deployment Approval**.<br/>• **Onboarding Lead:** Manages transition logistics and new appointment documentation. | Broad organizational read access; deployment approval permissions. |
-| **PPD Director** | `group_succession_ppdd` (Director) | • **Department Endorser:** Reviews and endorses newly drafted Critical Positions before executive submission.<br/>• **Readiness Calibrator:** Reviews multi-factor readiness suggestions and approved IDP allocations.<br/>• **Tier-3 Approver:** Executes **PPD Director Deployment Approval** confirming executive bench stability. | Full administrative read/write access across all bank succession pipelines. |
-| **SPMC Chairperson & Committee (C-Suite / Board)** | `group_succession_spmc` | • **Executive Gatekeeper:** Officially approves Critical Positions (`state = 'approved'`).<br/>• **Evaluator:** Evaluates strategic competencies during executive deliberations (when SPMC toggle is ON).<br/>• **Candidate Approver:** Officially approves assessed successors into the Ready Bench.<br/>• **Tier-4 Final Approver:** Executes **Final SPMC Placement Execution**, triggering automatic HR profile elevation. | Full executive oversight, approval authority, and calibration authority across all pipelines. |
+| **PPD Director** | `group_succession_ppdd` (Director) | • **Department Endorser:** Reviews and endorses newly drafted Critical Positions before executive submission.<br/>• **Readiness Calibrator:** Reviews multi-factor readiness suggestions and approved IDP allocations.<br/>• **Tier-3 Approver:** Executes **PPD Director Deployment Approval** confirming executive talent pool stability. | Full administrative read/write access across all bank succession pipelines. |
+| **SPMC Chairperson & Committee (C-Suite / Board)** | `group_succession_spmc` | • **Executive Gatekeeper:** Officially approves Critical Positions (`state = 'approved'`).<br/>• **Evaluator:** Evaluates strategic competencies during executive reviews (when SPMC toggle is ON).<br/>• **Candidate Approver:** Officially approves assessed successors into the Ready Talent Pool.<br/>• **Tier-4 Final Approver:** Executes **Final SPMC Placement Execution**, triggering automatic HR profile elevation. | Full executive oversight, approval authority, and calibration authority across all pipelines. |
 | **Succession Administrator** | `group_succession_admin` | • **System Architect:** Configures Global Governance Policies (Pass Marks, IDP mandatory toggles, Career Discussion mandatory rules).<br/>• **Readiness Configurator:** Creates and edits Dynamic Readiness Levels (`min_months`, `max_months`, `min_match_percent`, `max_grade_gap`).<br/>• **Superuser:** Maintains assessment component weights and audit trail governance logs. | Full unconstrained read/write/delete/config across all models and menus. |
-| **Candidate / Employee** | `base.group_user` (Employee) | • **Participant:** Participates in Career Discussions and self-assessment ratings when enabled.<br/>• **Learner:** Executes assigned IDP learning activities (trainings, rotations, certifications). | **Zero visibility** into succession candidate profiles, readiness rankings, 9-box grids, or position succession benches. |
+| **Candidate / Employee** | `base.group_user` (Employee) | • **Participant:** Participates in Career Discussions and self-assessment ratings when enabled.<br/>• **Learner:** Executes assigned IDP learning activities (trainings, rotations, certifications). | **Zero visibility** into succession candidate profiles, readiness rankings, 9-box grids, or position succession talent pools. |
 
 ---
 
@@ -120,7 +120,7 @@ flowchart TD
 
     subgraph PHASE6["6. Executive Approval & 4-Tier Deployment"]
         IDP_ACT --> SPMC_APP{"SPMC Reviews & Clicks 'SPMC Approve'<br/>[Pass Mark + Discussion + IDP Validated]"}
-        SPMC_APP --> CAND_APPROVED["State: Approved (Successor Bench Ready)"]
+        SPMC_APP --> CAND_APPROVED["State: Approved (Successor Pool Ready)"]
         CAND_APPROVED -->|Full Readiness Attained| DEP_INIT["Initiate Deployment (Ready Now Only)"]
         DEP_INIT --> TIER1["Tier 1: Line Manager Approval"]
         TIER1 --> TIER2["Tier 2: Principal Officer Approval"]
@@ -215,7 +215,7 @@ flowchart TD
 #### Step 3.2: Nominating into the Talent Pool
 1. Mark the checkboxes for the top-scoring candidates.
 2. Click **Nominate Selected Candidates**.
-3. Selected staff are immediately added to the position's **Talent Pool & Successors** bench.
+3. Selected staff are immediately added to the position's **Talent Pool & Successors** pool.
 
 ---
 
@@ -245,7 +245,7 @@ flowchart TD
 2. **Evaluator Toggles (Multi-Rater Framework):**
    - **Direct Manager Evaluation:** (Always ON by default).
    - **Candidate Self-Assessment:** Toggle ON/OFF according to policy.
-   - **SPMC Committee Deliberation:** Toggle ON/OFF for executive roles.
+   - **SPMC Committee Review:** Toggle ON/OFF for executive roles.
 3. **Balancing Component Weights:**
    - Adjust weights across active components: *Competency Evaluation (e.g. 40%)*, *PMS Appraisal (e.g. 20%)*, *Written Exam (e.g. 20%)*, and *Structured Interview (e.g. 20%)*.
    - **Total weight must equal exactly 100.0%**.
@@ -350,7 +350,7 @@ Upon advancing to `Assessed`, the system calculates:
 #### Step 9.1: Creating and Prioritizing the IDP
 1. Click **Create Development Plan**.
 2. **Plan Details:**
-   - Plan Name auto-generates (e.g. `BB-IDP-00018`).
+   - Plan Name auto-generates (e.g. `BB-DP-00018`).
    - **Target Readiness Level:** Select desired target readiness upon plan completion (e.g. *Ready Now*).
    - Set **Plan Start Date** and **Plan End Date** (e.g., June 30, 2028).
    - Assign **Mentor / Evaluating Manager**.
@@ -384,7 +384,7 @@ Upon advancing to `Assessed`, the system calculates:
 1. SPMC Committee reviews candidate summary: Final Score, 9-Box position, Career Discussion, Target Readiness Date (e.g. June 2028), and Active IDP.
 2. Committee Member clicks **SPMC Approve**.
 3. Candidate status updates to **Approved** (`state = 'approved'`).
-4. The candidate is officially inducted into the bank's approved Ready Successor Bench.
+4. The candidate is officially inducted into the bank's approved Ready Successor Talent Pool.
 
 > [!WARNING]
 > **Strict Gatekeeper:** If candidate is not *Ready Now*, an **Active IDP is mandatory**. SPMC approval is blocked until an IDP is created and active!
@@ -430,7 +430,7 @@ sequenceDiagram
 3. **Tier 2 — Principal Officer Approval (`action_deployment_po_approve`):**
    - Principal Officer validates job grade alignment, budget, and headcount. State moves to `deployment_ppdd`.
 4. **Tier 3 — PPD Director Approval (`action_deployment_ppdd_approve`):**
-   - PPD Director approves bank-wide executive bench adjustment. State moves to `deployment_spmc`.
+   - PPD Director approves bank-wide executive talent pool adjustment. State moves to `deployment_spmc`.
 5. **Tier 4 — Final SPMC Placement Execution (`action_execute_placement`):**
    - SPMC Committee executes final appointment.
    - **Automated System Execution:**
@@ -452,23 +452,23 @@ To observe all features working together in production, consider the lifecycle o
 | **4** | Career Discussion | Manager & Zinash | Conduct Career Discussion. Agree on enterprise identity governance aspirations. Manager clicks **Confirm & Sign Off**. | `Confirmed` |
 | **5** | Scoring Execution | Manager & PPDD | Manager rates 4 competencies (Score: 77.78%). PPDD records Exam (90.0%) and Interview (60.0%). PMS (85.0%) auto-pulled. Total: **77.39%**. | Scored |
 | **6** | Finalize Assessment | PPDD Specialist | PPDD clicks **Mark as Assessed**. 4 gatekeeper checks pass. Suggestion: *Ready in 1–2 Years*. Target Horizon: **October 2028**. | `Assessed` |
-| **7** | IDP Formulation | PPDD & Manager | Create IDP `BB-IDP-00018` targeting Cybersecurity Leadership. Scheduled End Date: **2026-12-31**. Target Horizon updates to **December 2026**. | `Active` |
+| **7** | IDP Formulation | PPDD & Manager | Create IDP `BB-DP-00018` targeting Cybersecurity Leadership. Scheduled End Date: **2026-12-31**. Target Horizon updates to **December 2026**. | `Active` |
 | **8** | SPMC Approval | SPMC Committee | Reviews 77.39% score, Star Performer 9-box status, and active IDP. SPMC clicks **SPMC Approve**. | `Approved` |
 | **9** | IDP Completion | Manager & Zinash | Zinash completes all activities (Progress: 100%). Manager submits completion review. Readiness automatically upgrades to **Ready Now (Immediate)**! | `Ready Now` |
 | **10**| 4-Tier Deployment | 4 Approvers | Position opens. PPDD initiates Deployment $\rightarrow$ Manager approves $\rightarrow$ PO approves $\rightarrow$ PPD Director approves $\rightarrow$ SPMC executes placement. | **Placed** |
 
 ---
 
-## 7. Executive Dashboard, 9-Box Grid & Bench Analytics
+## 7. Executive Dashboard, 9-Box Grid & Talent Pool Analytics
 
 * **Navigation Path:** `Succession Management > Executive Dashboard`
 
-### 1. Dynamic Pipeline Bench Distribution:
+### 1. Dynamic Pipeline Talent Pool Distribution:
 - Automatically groups approved candidates by active readiness levels.
 - Displays dynamic counts and percentages: *Ready Now*, *Ready Soon (1–2 Years)*, and *Ready Later (3–5 Years)* with dynamic color coding.
 
 ### 2. High-Risk Critical Positions KPI:
-- Alerts leadership to critical positions with zero ready successors or insufficient bench depth.
+- Alerts leadership to critical positions with zero ready successors or insufficient talent pool depth.
 
 ### 3. Interactive 9-Box Talent Matrix:
 - Sourced from actual PMS performance appraisal and competency potential scores.

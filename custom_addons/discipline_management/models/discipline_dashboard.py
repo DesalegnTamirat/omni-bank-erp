@@ -18,7 +18,7 @@ class DisciplineCaseDashboard(models.Model):
         - Segregated access per role (Admin/CEO, Chief Retail, HO Chiefs, District Directors, Line Coaches, Employees).
         """
         user = self.env.user
-        EmpModel = self.env['hr.employee'].sudo()
+        EmpModel = self.env['hr.employee'].sudo().with_context(active_test=False)
         OUModel = self.env['operating.unit'].sudo()
         DeptModel = self.env['hr.department'].sudo()
 
@@ -36,11 +36,11 @@ class DisciplineCaseDashboard(models.Model):
         user_role = EmpModel.get_user_hierarchy_role(user)
         is_global_governance = is_ceo or is_cpco or is_admin or is_auditor or is_pomd
 
-        emp = user.employee_id.sudo() if user.employee_id else False
+        emp = user.employee_id.sudo().with_context(active_test=False) if user.employee_id else False
         all_subs = []
         direct_subs = []
         if emp:
-            direct_subs = emp.child_ids.ids
+            direct_subs = emp.with_context(active_test=False).child_ids.ids
             all_subs = EmpModel.search([('id', 'child_of', emp.id)]).ids
 
         is_secretary_only = bool(user.has_group('discipline_management.group_discipline_secretary') and not is_global_governance)
@@ -186,10 +186,13 @@ class DisciplineCaseDashboard(models.Model):
 
         else:
             # Branch Manager / Line Coach
+            unit_name = emp.operating_unit_id.name if (emp and emp.operating_unit_id) else (emp.department_id.name if (emp and emp.department_id) else _('My Team'))
+            is_branch = bool(emp and emp.operating_unit_id and emp.operating_unit_id.work_unit_type == 'branch')
+            level_label = _('Branch Team (%s)') % unit_name if is_branch else _('Team Caseload (%s)') % unit_name
             allowed_levels = [
-                {'id': 'corporate', 'name': _('Branch Team')},
+                {'id': 'corporate', 'name': level_label},
                 {'id': 'direct_reports', 'name': _('Direct Reports Only')},
-                {'id': 'needs_intervention', 'name': _('⚡ Needs My Coach Action')},
+                {'id': 'needs_intervention', 'name': _('⚡ Needs Coach Action')},
             ]
 
         return {
@@ -202,6 +205,7 @@ class DisciplineCaseDashboard(models.Model):
             'district_branches': user_district_branches,
             'user_district_key': user_district_key,
             'user_district_name': user_district_name,
+            'operating_unit_name': emp.operating_unit_id.name if (emp and emp.operating_unit_id) else '',
             'user_role': user_role,
             'is_district_dir': is_district_dir,
             'is_chief_retail': is_chief_retail,
@@ -220,7 +224,7 @@ class DisciplineCaseDashboard(models.Model):
         - District Director Scoping (District HQ vs Branches vs Single Branch)
         """
         today = fields.Date.context_today(self)
-        self = self.sudo()
+        self = self.sudo().with_context(active_test=False)
 
         # 1. Date Range Filtering
         if period and period != 'custom':
@@ -260,7 +264,7 @@ class DisciplineCaseDashboard(models.Model):
 
         # 1.1 User Governance Roles & Scoping (Dynamic Organizational Hierarchy)
         user = self.env.user
-        EmpModel = self.env['hr.employee'].sudo()
+        EmpModel = self.env['hr.employee'].sudo().with_context(active_test=False)
         OUModel = self.env['operating.unit'].sudo()
         DeptModel = self.env['hr.department'].sudo()
 
@@ -288,7 +292,7 @@ class DisciplineCaseDashboard(models.Model):
 
         is_global_governance = is_ceo or is_cpco or is_admin or is_auditor or is_pomd
 
-        emp = user.employee_id.sudo() if user.employee_id else False
+        emp = user.employee_id.sudo().with_context(active_test=False) if user.employee_id else False
         hierarchy_team_count = 0
         direct_reports_count = 0
         user_title = emp.job_id.name if emp and emp.job_id else ''
@@ -297,7 +301,7 @@ class DisciplineCaseDashboard(models.Model):
         direct_subs = []
         all_subs = []
         if emp:
-            direct_subs = emp.child_ids.ids
+            direct_subs = emp.with_context(active_test=False).child_ids.ids
             direct_reports_count = len(direct_subs)
             all_subs = EmpModel.search([('id', 'child_of', emp.id)]).ids
             hierarchy_team_count = len(all_subs)
@@ -518,12 +522,22 @@ class DisciplineCaseDashboard(models.Model):
                 '&', ('case_action_track', '=', 'direct_enforce'), ('state', 'in', ('draft', 'initiated')),
             ]
             if not is_global_governance and emp:
-                base_case_domain.append(('employee_id', 'in', all_subs or [emp.id]))
+                base_case_domain.extend([
+                    '|', '|',
+                    ('employee_id', 'in', all_subs or [emp.id]),
+                    ('reported_by_id', '=', emp.id),
+                    ('create_uid', '=', user.id)
+                ])
             base_case_domain.extend(intervention_subdomain)
         elif hierarchy_scope == 'direct_reports':
             if emp:
                 target_ids = direct_subs + [emp.id]
-                base_case_domain.append(('employee_id', 'in', target_ids))
+                base_case_domain.extend([
+                    '|', '|',
+                    ('employee_id', 'in', target_ids),
+                    ('reported_by_id', '=', emp.id),
+                    ('create_uid', '=', user.id)
+                ])
         elif is_district_dir:
             # Already scoped by target_ou_ids/target_dept_ids above
             pass
@@ -531,8 +545,10 @@ class DisciplineCaseDashboard(models.Model):
             # Default for Chief/Director/Manager
             if not is_global_governance and emp:
                 base_case_domain.extend([
-                    '|', '|',
+                    '|', '|', '|', '|',
                     ('employee_id', 'in', all_subs),
+                    ('reported_by_id', '=', emp.id),
+                    ('create_uid', '=', user.id),
                     ('chief_id', '=', user.id),
                     ('director_id', '=', user.id)
                 ])
@@ -809,15 +825,34 @@ class DisciplineCaseDashboard(models.Model):
 
         # 11. Misconduct Offense Breakdown (Categorical Pareto using Odoo 19 _read_group)
         misconduct_breakdown = []
+        inf_palette = ['#541718', '#7a2325', '#c17540', '#2980b9', '#27ae60', '#7f8c8d']
         try:
-            for offense, cnt in self._read_group(base_case_domain, groupby=['offense_id'], aggregates=['__count'], limit=8, order='__count desc'):
+            raw_breakdown = []
+            for offense, cnt in self._read_group(base_case_domain, groupby=['offense_id'], aggregates=['__count'], order='__count desc'):
                 c_name = offense.name if offense else _('General Compliance / Policy')
                 pct = round((cnt / float(total_cases) * 100.0), 1) if total_cases > 0 else 0.0
-                misconduct_breakdown.append({
+                raw_breakdown.append({
                     'name': c_name,
                     'count': cnt,
                     'percentage': pct,
                 })
+            if len(raw_breakdown) > 5:
+                top_5 = raw_breakdown[:5]
+                other_count = sum(item['count'] for item in raw_breakdown[5:])
+                other_pct = round((other_count / float(total_cases) * 100.0), 1) if total_cases > 0 else 0.0
+                top_5.append({
+                    'name': _('Other Infractions & Policies'),
+                    'count': other_count,
+                    'percentage': other_pct,
+                    'is_other': True,
+                })
+                for idx, item in enumerate(top_5):
+                    item['color'] = inf_palette[idx % len(inf_palette)] if not item.get('is_other') else '#6c757d'
+                misconduct_breakdown = top_5
+            else:
+                for idx, item in enumerate(raw_breakdown):
+                    item['color'] = inf_palette[idx % len(inf_palette)]
+                misconduct_breakdown = raw_breakdown
         except Exception:
             pass
 
@@ -899,6 +934,64 @@ class DisciplineCaseDashboard(models.Model):
                 payroll_data['total_penalties_count'] = payroll_data['pending_count'] + payroll_data['transmitted_count'] + payroll_data['deducted_count']
             except Exception:
                 pass
+
+        # 13.5 Attendance Disciplinary KPIs (Accurate Hierarchy & Date Scoping)
+        att_model = self.env.get('discipline.attendance.case')
+        attendance_kpis = {
+            'total_cases': 0,
+            'coach_review_cases': 0,
+            'director_review_cases': 0,
+            'enforced_cases': 0,
+            'exonerated_cases': 0,
+        }
+        if att_model is not None:
+            att_domain = []
+            if date_from:
+                att_domain.append(('incident_date', '>=', date_from))
+            if date_to:
+                att_domain.append(('incident_date', '<=', date_to))
+
+            apply_scoping(att_domain, ou_field='operating_unit_id', dept_field='department_id', emp_field='employee_id')
+
+            if search_term and str(search_term).strip():
+                s_val = str(search_term).strip()
+                att_domain.extend([
+                    '|',
+                    ('name', 'ilike', s_val),
+                    ('employee_id.name', 'ilike', s_val),
+                ])
+
+            if is_employee_only:
+                if emp:
+                    att_domain.append(('employee_id', '=', emp.id))
+                else:
+                    att_domain.append(('employee_id', '=', -1))
+            elif is_global_governance and hierarchy_scope != 'needs_intervention':
+                pass
+            elif hierarchy_scope == 'needs_intervention':
+                att_domain.append(('state', '=', 'coach_review'))
+                if not is_global_governance and emp:
+                    att_domain.append(('employee_id', 'in', all_subs or [emp.id]))
+            elif hierarchy_scope == 'direct_reports':
+                if emp:
+                    att_domain.append(('employee_id', 'in', direct_subs + [emp.id]))
+            elif is_district_dir:
+                pass
+            else:
+                if not is_global_governance and emp:
+                    att_domain.append(('employee_id', 'in', all_subs or [emp.id]))
+
+            att_state_counts = {}
+            for st, cnt in att_model._read_group(att_domain, groupby=['state'], aggregates=['__count']):
+                att_state_counts[st] = cnt
+
+            attendance_kpis = {
+                'total_cases': sum(att_state_counts.values()),
+                'coach_review_cases': att_state_counts.get('coach_review', 0),
+                'director_review_cases': att_state_counts.get('director_review', 0) + att_state_counts.get('pomd_review', 0),
+                'enforced_cases': att_state_counts.get('enforced', 0),
+                'exonerated_cases': att_state_counts.get('exonerated', 0) + att_state_counts.get('leave_adjusted', 0),
+            }
 
         # 14. Real Organizational Units & Subordinate Districts Options (Categorized Groups)
         unit_groups = []
@@ -1117,6 +1210,15 @@ class DisciplineCaseDashboard(models.Model):
             ('state', 'not in', ['draft', 'closed'])
         ]
         apply_scoping(watch_domain, ou_field='operating_unit_id', dept_field='department_id', emp_field='employee_id')
+        if not is_global_governance and emp and not is_district_dir:
+            watch_domain.extend([
+                '|', '|', '|', '|',
+                ('employee_id', 'in', all_subs),
+                ('reported_by_id', '=', emp.id),
+                ('create_uid', '=', user.id),
+                ('chief_id', '=', user.id),
+                ('director_id', '=', user.id)
+            ])
         all_active_cases = self.search(watch_domain, order='is_sla_exceeded desc, id desc', limit=40)
 
         # Batch preload active suspensions for watchlist to eliminate N+1 queries
@@ -1262,14 +1364,17 @@ class DisciplineCaseDashboard(models.Model):
             'promotion_eligibility_text': _('Fully Eligible for Promotion & Internal Transfer'),
         }
 
-        if is_employee_only and emp:
+        if emp:
             emp_cases = self.search([('employee_id', '=', emp.id)], order='incident_date desc, id desc')
             for c in emp_cases:
                 offense_name = c.offense_id.name if c.offense_id else (c.legal_article_display or _('General Compliance / Policy'))
                 employee_cases_list.append({
                     'id': c.id,
+                    'model': 'discipline.case',
                     'name': c.name,
                     'incident_date': str(c.incident_date) if c.incident_date else '',
+                    'category': _('Conduct Case'),
+                    'category_badge': 'badge bg-primary-subtle text-primary border border-primary-subtle',
                     'offense_name': offense_name,
                     'sanction': c.executive_summary_sanction or _('Pending Determination'),
                     'state': c.state,
@@ -1278,6 +1383,29 @@ class DisciplineCaseDashboard(models.Model):
                     'is_in_progress': c.state in active_states,
                     'stage_deadline': str(c.stage_deadline) if c.stage_deadline else '',
                 })
+
+            if att_model is not None:
+                att_emp_cases = att_model.search([('employee_id', '=', emp.id)], order='incident_date desc, id desc')
+                att_st_dict = dict(att_model._fields['state'].selection) if 'state' in att_model._fields else {}
+                for ac in att_emp_cases:
+                    v_name = dict(ac._fields['violation_type'].selection).get(ac.violation_type, ac.violation_type) if 'violation_type' in ac._fields else _('Attendance Breach')
+                    employee_cases_list.append({
+                        'id': ac.id,
+                        'model': 'discipline.attendance.case',
+                        'name': ac.name,
+                        'incident_date': str(ac.incident_date) if ac.incident_date else '',
+                        'category': _('Attendance Breach'),
+                        'category_badge': 'badge bg-info-subtle text-info border border-info-subtle',
+                        'offense_name': v_name,
+                        'sanction': ac.get_punishment_display_text_amharic() if hasattr(ac, 'get_punishment_display_text_amharic') else (ac.prescribed_measure_display or _('Prescribed Measure')),
+                        'state': ac.state,
+                        'state_label': att_st_dict.get(ac.state, ac.state),
+                        'is_enforced': ac.state == 'enforced',
+                        'is_in_progress': ac.state in ('coach_review', 'director_review', 'pomd_review'),
+                        'stage_deadline': '',
+                    })
+
+            employee_cases_list.sort(key=lambda x: (x.get('incident_date') or '', x.get('id') or 0), reverse=True)
 
             enforced_cases_emp = emp_cases.filtered(lambda x: x.state == 'enforced')
             if enforced_cases_emp:
@@ -1420,13 +1548,14 @@ class DisciplineCaseDashboard(models.Model):
             'show_unit_filter': show_unit_filter,
             'selected_unit_id': effective_filter or '',
             'is_employee_only': is_employee_only,
+            'attendance_kpis': attendance_kpis,
             'employee_compliance': {
                 'warning_count': emp.disciplinary_warning_count if emp else 0,
                 'last_action_date': fields.Date.to_string(emp.last_disciplinary_date) if emp and emp.last_disciplinary_date else False,
                 'is_suspended': emp.is_suspended if emp else False,
                 'suspension_type': emp.suspension_type if emp else False,
                 'is_ineligible': emp.is_ineligible_for_promotion_transfer if emp else False,
-            } if is_employee_only else {},
+            } if emp else {},
             'employee_cases': employee_cases_list,
             'employee_standing': employee_standing,
             'is_governance_user': is_global_governance,
@@ -1442,6 +1571,7 @@ class DisciplineCaseDashboard(models.Model):
             'selectedHierarchyScope': hierarchy_scope,
             'hierarchy_team_count': hierarchy_team_count,
             'direct_reports_count': direct_reports_count,
+            'operating_unit_name': emp.operating_unit_id.name if (emp and emp.operating_unit_id) else '',
             'user_role': user_role,
             'user_title': user_title,
             'user_department': user_department,

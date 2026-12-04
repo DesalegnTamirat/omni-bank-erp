@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_discipline_signoff_wizard_form" model="ir.ui.view">
+        <field name="name">discipline.signoff.wizard.form</field>
+        <field name="model">discipline.signoff.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Official Disciplinary Digital Sign-Off &amp; Enforcement">
+                <field name="action_type" invisible="1"/>
+                <field name="case_id" invisible="1"/>
+                <field name="attendance_case_id" invisible="1"/>
+                <field name="appeal_id" invisible="1"/>
+                <field name="committee_meeting_id" invisible="1"/>
+
+                <div class="alert alert-info py-2 px-3 mb-3 d-flex align-items-center" role="alert">
+                    <i class="fa fa-shield fa-2x text-primary me-3" title="Shield Icon"/>
+                    <div>
+                        <strong>Official Decision Execution:</strong>
+                        <span class="d-block text-muted small">
+                            You are applying a legally binding digital signature to enforce this disciplinary decision pursuant to Bunna Bank Staff Regulations.
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Case Decision Summary Card -->
+                <div class="card mb-3 border-0 bg-light">
+                    <div class="card-body p-3">
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <div class="text-muted small fw-bold">Subject Employee</div>
+                                <span class="fw-bold fs-6 text-dark"><field name="employee_name" readonly="1"/></span>
+                                <span class="text-muted ms-1">(<field name="employee_id_num" readonly="1"/>)</span>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="text-muted small fw-bold">Position &amp; Operating Unit</div>
+                                <span><field name="job_title" readonly="1"/> - <field name="department_name" readonly="1"/></span>
+                            </div>
+                            <div class="col-md-6 mt-2">
+                                <div class="text-muted small fw-bold">Governing Legal Provision</div>
+                                <span class="text-danger fw-semibold"><field name="legal_citation" readonly="1"/></span>
+                            </div>
+                            <div class="col-md-6 mt-2">
+                                <div class="text-muted small fw-bold">Prescribed Disciplinary Measure</div>
+                                <span class="badge bg-danger fs-6 px-2 py-1"><field name="prescribed_sanction" readonly="1"/></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Digital Sign-off Section -->
+                <group string="Authorized Digital Signature">
+                    <field name="signature" widget="signature" string="Draw Signature"
+                           help="Draw your signature on the pad, or click 'Load My Saved Signature' to populate your verified profile signature."/>
+                    <div>
+                        <button name="action_load_saved_signature" string="Load My Saved Signature" type="object"
+                                class="btn btn-outline-primary btn-sm mt-1" icon="fa-download"/>
+                    </div>
+                </group>
+
+                <footer>
+                    <button name="action_confirm_signoff" string="Sign &amp; Enforce Decision" type="object" class="btn-primary" icon="fa-check-circle"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_discipline_signoff_wizard" model="ir.actions.act_window">
+        <field name="name">Digital Sign-off &amp; Enforcement</field>
+        <field name="res_model">discipline.signoff.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

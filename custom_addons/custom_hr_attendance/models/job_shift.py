@@ -145,10 +145,10 @@ class JobShift(models.Model):
             vals['scope_type'] = 'branches'
         return super().write(vals)
 
-    def unlink(self):
-        """ Soft delete: Archive records instead of removing from DB with active usage guards """
+    def _check_archive_or_unlink_guards(self):
+        """Ensure only Attendance Admins can archive/delete shifts, and only when unused/idle."""
         if not self.env.user.has_group('hr_attendance.group_hr_attendance_manager') and not self.env.is_superuser():
-            raise UserError(_("Only Attendance Administrators can delete job shift schedules."))
+            raise UserError(_("Only Attendance Administrators can delete or archive job shift schedules."))
         today = fields.Date.context_today(self)
         for rec in self:
             if not self.env.context.get('bypass_checkin_guard'):
@@ -164,7 +164,6 @@ class JobShift(models.Model):
                         'count': len(open_atts),
                         'emps': emp_sample,
                     })
-                # Check active exception dependencies
                 has_active_lbe = self.env['location.based.exception'].sudo().search_count([
                     ('shift_id', '=', rec.id),
                     ('state', '=', 'active'),
@@ -185,7 +184,15 @@ class JobShift(models.Model):
                         "This shift is actively assigned to %d location exception(s) and %d employee exception(s).\n"
                         "Please reassign or end those shift exceptions before deleting this shift."
                     ) % (rec.name, has_active_lbe, has_active_jpe))
-            rec.write({'active': False})
+
+    def action_archive(self):
+        self._check_archive_or_unlink_guards()
+        return super().action_archive()
+
+    def unlink(self):
+        """ Soft delete: Archive records instead of removing from DB with active usage guards """
+        self._check_archive_or_unlink_guards()
+        self.write({'active': False})
         return True
 
     start_time = fields.Float(

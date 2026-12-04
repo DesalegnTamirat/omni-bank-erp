@@ -47,6 +47,7 @@ Core capabilities:
         "mail",
         "web",
         "hr_employee_custom",
+        "bunna_hr_payroll",
     ],
     "data": [
         "security/pbms_security.xml",

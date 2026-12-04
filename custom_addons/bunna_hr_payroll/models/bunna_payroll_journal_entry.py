@@ -98,8 +98,21 @@ class BunnaPayrollJournalEntry(models.Model):
     date = fields.Date(string='Posting Date')
     state = fields.Selection([
         ('draft', 'Draft'),
-        ('posted', 'Posted'),
-        ('exported', 'Exported'),
+        ('ACCOUNTVALIDATED', 'Account Validated'),
+        ('ACCOUNTVALIDATIONFAILED', 'Account Validation Failed'),
+        ('UNBALANCED', 'Unbalanced'),
+        ('audited', 'Audited'),
+        ('CBSTRANSFERRED', 'CBS Transferred'),
+        ('GROUPED', 'Grouped'),
+        ('VALIDATED', 'Validated'),
+        ('VALIDATION_FAILED', 'Validation Failed'),
+        ('PROCESSING', 'Processing'),
+        ('IN_PROGRESS', 'Posting (In Progress)'),
+        ('POSTED', 'Posted'),
+        ('PARTIAL', 'Partially Posted'),
+        ('COMPLETED', 'Completed'),
+        ('FAILED', 'Failed'),
+        ('TIMEOUT', 'Timed Out'),
     ], string='Status', default='draft')
     company_id = fields.Many2one(
         'res.company',
@@ -137,6 +150,10 @@ class BunnaPayrollJournalEntry(models.Model):
     auto_fix = fields.Char(string='Auto Fix', size=200)
     validated_at = fields.Datetime(string='Validated At')
     validated_by = fields.Char(string='Validated By', size=100)
+    audited_date = fields.Datetime(string='Audited Date', readonly=True)
+    audited_by = fields.Many2one('res.users', string='Audited By', readonly=True, ondelete='set null')
+    maker_date = fields.Datetime(string='Maker Date', readonly=True)
+    maker_by = fields.Many2one('res.users', string='Maker By', readonly=True, ondelete='set null')
 
     @api.model
     def _get_cbs_session(self):
@@ -250,15 +267,6 @@ class BunnaPayrollJournalEntry(models.Model):
         except Exception as e:
             raise UserError(_("Failed to call CBS Account Validation API at %s:\n%s") % (api_url, str(e)))
 
-        if api_res.status_code not in (200, 201):
-            err_msg = api_res.text
-            try:
-                err_json = api_res.json()
-                err_msg = err_json.get('message') or err_json.get('error') or err_msg
-            except Exception:
-                pass
-            raise UserError(_("CBS Account Validation failed (HTTP %s):\n%s") % (api_res.status_code, err_msg))
-
         res_data = {}
         try:
             if api_res.text:
@@ -266,40 +274,76 @@ class BunnaPayrollJournalEntry(models.Model):
         except Exception:
             pass
 
-        # Build detailed API summary matching the exact CBS log / response format:
+        if api_res.status_code not in (200, 201, 202):
+            err_msg = api_res.text
+            if isinstance(res_data, dict):
+                err_msg = res_data.get('message') or res_data.get('error') or res_data.get('description') or err_msg
+            lower_msg = str(err_msg or '').lower()
+            is_non_fatal_notice = api_res.status_code in (400, 409) and any(
+                kw in lower_msg for kw in ('already', 'no entries', 'nothing to', 'no rows', 'running', 'in progress')
+            )
+            if is_non_fatal_notice:
+                return {
+                    'type': 'ir.actions.client',
+                    'tag': 'display_notification',
+                    'params': {
+                        'title': _('CBS Account Validation Notice'),
+                        'message': str(err_msg).strip() or _('Account validation returned a notice from CBS.'),
+                        'type': 'warning',
+                        'sticky': True,
+                    }
+                }
+            raise UserError(_("CBS Account Validation failed (HTTP %s):\n%s") % (api_res.status_code, err_msg))
+
+        # Build clear, user-readable summary from CBS response
         accts = res_data.get('accounts') if isinstance(res_data, dict) and isinstance(res_data.get('accounts'), dict) else {}
-        amounts = res_data.get('amounts') if isinstance(res_data, dict) and isinstance(res_data.get('amounts'), dict) else {}
 
         if accts:
+            total_rows = int(accts.get('totalRows') or 0)
+            accounts_checked = int(accts.get('accountsChecked') or 0)
+            valid_rows = int(accts.get('validRows') or 0)
+            invalid_rows = int(accts.get('invalidRows') or 0)
+            rows_updated = int(accts.get('rowsUpdated') or 0)
+            total_ms = int(res_data.get('totalMs') or 0)
+            period_rec = self.env['hr.payroll.period'].browse(int(res_data.get('periodId') or period_id))
+            period_label = period_rec.name if period_rec.exists() else f"Period #{res_data.get('periodId', period_id)}"
+            duration_label = f" ({total_ms / 1000.0:.2f}s)" if total_ms else ""
+
+            lines = [
+                _("Account validation completed for %s%s.") % (period_label, duration_label),
+                _("Total Journal Rows: %s") % f"{total_rows:,}",
+                _("Accounts Checked: %s") % f"{accounts_checked:,}",
+                _("Valid Entries: %s") % f"{valid_rows:,}",
+                _("Invalid Entries: %s") % f"{invalid_rows:,}",
+                _("Rows Updated: %s") % f"{rows_updated:,}",
+            ]
+
+            for field_key, label in (
+                ('reportCodeCleared', _('Report Code Cleared')),
+                ('reportCodeSetTo070', _('Report Code Set to 070')),
+                ('intersolRowsFixed', _('Intersol Rows Fixed')),
+                ('intersolAccountsUpdatedInFinacle', _('Intersol Updated in Finacle')),
+            ):
+                val = int(accts.get(field_key) or 0)
+                if val > 0:
+                    lines.append(f"{label}: {val:,}")
+
             by_remark = accts.get('byRemark') or {}
-            remark_str = "{" + ", ".join(f"{k}={v}" for k, v in by_remark.items()) + "}" if isinstance(by_remark, dict) else "{}"
-            total_ms = res_data.get('totalMs') or 0
-            
-            batch_summary = (
-                f"Batch validation done: {{"
-                f"periodId={res_data.get('periodId', period_id)}, "
-                f"totalRows={accts.get('totalRows', 0)}, "
-                f"accountsChecked={accts.get('accountsChecked', 0)}, "
-                f"validRows={accts.get('validRows', 0)}, "
-                f"invalidRows={accts.get('invalidRows', 0)}, "
-                f"rowsUpdated={accts.get('rowsUpdated', 0)}, "
-                f"reportCodeCleared={accts.get('reportCodeCleared', 0)}, "
-                f"reportCodeSetTo070={accts.get('reportCodeSetTo070', 0)}, "
-                f"intersolRowsFixed={accts.get('intersolRowsFixed', 0)}, "
-                f"intersolAccountsUpdatedInFinacle={accts.get('intersolAccountsUpdatedInFinacle', 0)}, "
-                f"byRemark={remark_str}"
-                f"}}, total {total_ms} ms"
-            )
-            toast_message = batch_summary
-            has_invalids = bool(accts.get('invalidRows', 0) > 0)
+            if isinstance(by_remark, dict) and by_remark:
+                non_zero_issues = [f"{k}: {int(v):,}" for k, v in by_remark.items() if int(v or 0) > 0]
+                if non_zero_issues:
+                    lines.append(_("Issue Breakdown: %s") % ", ".join(non_zero_issues))
+                else:
+                    lines.append(_("Account Issues: None detected"))
+
+            toast_message = "\n".join(lines)
+            has_invalids = bool(invalid_rows > 0)
         else:
-            toast_message = (
-                res_data.get('message') or 
-                res_data.get('msg') or 
-                res_data.get('description') or 
-                api_res.text or 
-                _("All account validation completed successfully.")
+            raw_msg = (
+                (res_data.get('message') or res_data.get('msg') or res_data.get('description'))
+                if isinstance(res_data, dict) else (str(res_data).strip() if res_data else '')
             )
+            toast_message = raw_msg or api_res.text or _("All account validation completed successfully.")
             has_invalids = False
 
         # In case the API returns the updated rows in JSON data:
@@ -332,6 +376,17 @@ class BunnaPayrollJournalEntry(models.Model):
 
         # If invalid entries are indicated by either the API response or database records:
         if invalid_count > 0 or has_invalids:
+            if period_id:
+                entries_to_fail = self.search([
+                    ('period_id', '=', int(period_id)),
+                    ('state', 'in', ('draft', 'ACCOUNTVALIDATED', 'ACCOUNTVALIDATIONFAILED')),
+                ])
+                if entries_to_fail:
+                    entries_to_fail.write({
+                        'state': 'ACCOUNTVALIDATIONFAILED',
+                        'validated_at': fields.Datetime.now(),
+                        'validated_by': self.env.user.name,
+                    })
             return {
                 'type': 'ir.actions.client',
                 'tag': 'display_notification',
@@ -355,6 +410,17 @@ class BunnaPayrollJournalEntry(models.Model):
                 }
             }
         else:
+            if period_id:
+                entries_to_validate = self.search([
+                    ('period_id', '=', int(period_id)),
+                    ('state', 'in', ('draft', 'ACCOUNTVALIDATIONFAILED')),
+                ])
+                if entries_to_validate:
+                    entries_to_validate.write({
+                        'state': 'ACCOUNTVALIDATED',
+                        'validated_at': fields.Datetime.now(),
+                        'validated_by': self.env.user.name,
+                    })
             return {
                 'type': 'ir.actions.client',
                 'tag': 'display_notification',
@@ -394,19 +460,19 @@ class BunnaPayrollJournalEntry(models.Model):
                 period_id = periods[0].id
 
         if not period_id:
-            latest_entry = self.search([('period_id.state', '=', 'open')], order='period_id desc', limit=1)
+            latest_entry = self.sudo().search([('period_id.state', '=', 'open')], order='period_id desc', limit=1)
             if latest_entry and latest_entry.period_id:
                 period_id = latest_entry.period_id.id
 
         if not period_id:
-            latest_any = self.search([], order='period_id desc', limit=1)
-            if latest_any and latest_any.period_id:
-                period_id = latest_any.period_id.id
-
-        if not period_id:
-            open_period = self.env['hr.payroll.period'].search([('state', '=', 'open')], order='id desc', limit=1)
+            open_period = self.env['hr.payroll.period'].sudo().search([('state', '=', 'open')], order='id desc', limit=1)
             if open_period:
                 period_id = open_period.id
+
+        if not period_id:
+            latest_any = self.sudo().search([], order='period_id desc', limit=1)
+            if latest_any and latest_any.period_id:
+                period_id = latest_any.period_id.id
 
         if not period_id:
             raise UserError(_(
@@ -439,21 +505,69 @@ class BunnaPayrollJournalEntry(models.Model):
         except Exception:
             pass
 
-        api_msg = ""
+        lines = []
         if isinstance(res_data, dict):
-            api_msg = res_data.get('message') or res_data.get('msg') or res_data.get('error') or res_data.get('description') or ""
+            base_msg = res_data.get('message') or res_data.get('msg') or res_data.get('description') or res_data.get('error') or ""
+            if base_msg:
+                lines.append(str(base_msg).strip())
             if 'transferredRows' in res_data:
-                api_msg += f" (Transferred Rows: {res_data['transferredRows']})"
+                lines.append(_("Transferred Rows: %s") % f"{int(res_data['transferredRows'] or 0):,}")
             elif 'totalRows' in res_data:
-                api_msg += f" (Total Rows: {res_data['totalRows']})"
+                lines.append(_("Total Rows: %s") % f"{int(res_data['totalRows'] or 0):,}")
+            if res_data.get('status'):
+                lines.append(_("CBS Status: %s") % str(res_data['status']).upper())
         elif isinstance(res_data, str) and res_data.strip():
-            api_msg = res_data.strip()
+            lines.append(res_data.strip())
         elif api_res.text:
-            api_msg = api_res.text[:300]
+            lines.append(api_res.text[:300])
 
-        is_success = api_res.status_code in (200, 201) and (
-            not isinstance(res_data, dict) or res_data.get('status') != 'error'
+        api_msg = "\n".join(lines)
+        status_val = str(res_data.get('status', '')).lower() if isinstance(res_data, dict) else ''
+        is_success = api_res.status_code in (200, 201, 202) and status_val not in ('error', 'failed')
+        is_already_notice = (
+            not is_success
+            and (
+                api_res.status_code == 409
+                or any(kw in api_msg.lower() for kw in ('already', 'transferred', 'nothing to', 'no rows'))
+            )
         )
+
+        if is_success:
+            now_dt = fields.Datetime.now()
+            uid = self.env.user.id
+            self.env.cr.execute("""
+                UPDATE bunna_payroll_journal_entry
+                SET state = CASE
+                        WHEN state IN ('GROUPED', 'VALIDATED', 'VALIDATION_FAILED', 'PROCESSING', 'IN_PROGRESS', 'POSTED', 'PARTIAL', 'COMPLETED', 'FAILED', 'TIMEOUT')
+                        THEN state
+                        ELSE 'CBSTRANSFERRED'
+                    END,
+                    maker_date = %s,
+                    maker_by = %s,
+                    write_uid = %s,
+                    write_date = %s
+                WHERE period_id = %s
+            """, (now_dt, uid, uid, now_dt, int(period_id)))
+            self.env.invalidate_all()
+        elif is_already_notice:
+            now_dt = fields.Datetime.now()
+            uid = self.env.user.id
+            self.env.cr.execute("""
+                UPDATE bunna_payroll_journal_entry
+                SET maker_date = COALESCE(maker_date, %s),
+                    maker_by = COALESCE(maker_by, %s),
+                    write_uid = %s,
+                    write_date = %s
+                WHERE period_id = %s
+                  AND state = 'CBSTRANSFERRED'
+                  AND (maker_by IS NULL OR maker_date IS NULL)
+            """, (now_dt, uid, uid, now_dt, int(period_id)))
+            self.env.invalidate_all()
+        elif api_res.status_code not in (200, 201, 202, 409):
+            raise UserError(_("CBS Data Transfer failed (HTTP %s):\n%s") % (
+                api_res.status_code,
+                api_msg or _("Unexpected response from CBS.")
+            ))
 
         return {
             'type': 'ir.actions.client',
@@ -463,6 +577,7 @@ class BunnaPayrollJournalEntry(models.Model):
                 'message': api_msg or (_("Payroll data transferred to CBS successfully.") if is_success else _("CBS transfer returned HTTP %s") % api_res.status_code),
                 'type': 'success' if is_success else 'warning',
                 'sticky': True,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }
 
@@ -499,6 +614,19 @@ class BunnaPayrollJournalEntry(models.Model):
             is_unbal, diff = balance_map.get(key, (False, 0.0))
             rec.is_group_unbalanced = is_unbal
             rec.group_balance_diff = diff
+
+    @api.model
+    def init(self):
+        super().init()
+        self.env.cr.execute("""
+            UPDATE bunna_payroll_journal_entry
+            SET state = 'ACCOUNTVALIDATED'
+            WHERE state = 'account_validated';
+
+            UPDATE bunna_payroll_journal_entry
+            SET state = 'CBSTRANSFERRED'
+            WHERE state = 'cbs_transferred';
+        """)
 
 
 

@@ -233,6 +233,29 @@ patch(StatusBarField.prototype, {
                 } else if (stageRaw) {
                     stageName = String(stageRaw).toLowerCase();
                 }
+
+                const isAuditApproved = Boolean(record.data?.is_audit_approved);
+                const isUnderReview = Boolean(record.data?.is_under_review) || stageName.includes("review");
+
+                // If currently awaiting back-line review and not approved yet:
+                if (isUnderReview && !isAuditApproved) {
+                    if (this.env?.services?.notification) {
+                        this.env.services.notification.add(
+                            "This ticket is awaiting Contact Center Backline audit and approval before it can be resolved.",
+                            { type: "warning", title: "Awaiting Back-Line Approval" }
+                        );
+                    }
+                    return;
+                }
+
+                // If back-line audit is already approved, confirm resolution directly:
+                if (isAuditApproved) {
+                    await this.orm.call("helpdesk.ticket", "action_frontline_confirm_resolve", [[ticketId]]);
+                    await record.load();
+                    record.model?.notify();
+                    return;
+                }
+
                 const hasInitialResponse = Boolean(
                     record.data?.agent_action_taken && String(record.data.agent_action_taken).trim()
                 );

@@ -8,6 +8,18 @@
               groups="bunna_hr_payroll.group_hr_payroll_user"
               web_icon="bunna_hr_payroll,static/description/icon.png"/>
 
+    <menuitem id="menu_hr_payslip_menu"
+              name="Payslips"
+              parent="menu_hr_payroll_root"
+              sequence="10"
+              groups="bunna_hr_payroll.group_hr_payroll_user"/>
+
+    <menuitem id="menu_bunna_payroll_posting_process_root"
+              name="Posting Process"
+              parent="menu_hr_payroll_root"
+              sequence="20"
+              groups="bunna_hr_payroll.group_hr_payroll_user"/>
+
     <menuitem id="menu_hr_payroll_report"
               name="Reporting" parent="menu_hr_payroll_root"
               sequence="90"
@@ -72,6 +84,8 @@
                     <field name="cash_indemnity"/>
                     <field name="acting_allowance"/>
                     <field name="representation_allowance"/>
+                    <field name="wrapping_allowance"/>
+                    <field name="no_accident_allowance"/>
                     <field name="other_allowance"/>
                 </group>
                 <group string="Tax Exemptions &amp; Parameters" name="tax_exemptions">

@@ -7,23 +7,36 @@ class SuccessionAutoMatchWizard(models.TransientModel):
     _name = 'succession.auto.match.wizard'
     _description = 'Succession Auto-Match Candidates Wizard'
 
+    @api.model
+    def _get_critical_position_domain(self):
+        policy = self.env['succession.governance.policy'].get_policy()
+        if policy.succ_require_spmc_approval:
+            return [('state', '=', 'approved')]
+        return [('state', 'in', ['draft', 'ppdd_review', 'spmc_approval', 'approved'])]
+
     critical_position_id = fields.Many2one(
         'succession.critical.position',
         string='Critical Position',
-        domain=[('state', '=', 'approved')],
+        domain=_get_critical_position_domain,
         required=True,
         index=True
     )
     job_id = fields.Many2one('hr.job', related='critical_position_id.job_id', string='Job Position', readonly=True, index=True)
+    @api.model
+    def _get_employee_search_domain(self):
+        return self.env['succession.candidate']._get_eligible_active_employee_domain()
+
     search_employee_id = fields.Many2one(
         'hr.employee',
         string='Search Employee to Invite',
+        domain=lambda self: self._get_employee_search_domain(),
         index=True,
         help='Search any bank employee to verify recruitment promotion criteria and send succession invitation.'
     )
     manual_employee_id = fields.Many2one(
         'hr.employee',
         string='Select Employee to Send Succession Invitation',
+        domain=lambda self: self._get_employee_search_domain(),
         index=True
     )
     eligibility_feedback_html = fields.Html(
@@ -172,6 +185,9 @@ class SuccessionAutoMatchWizard(models.TransientModel):
                 line['succession_track'] = _('Requires Invitation') if is_req else _('Direct Track')
             valid_lines = [l for l in match_lines_data if l.get('employee_id')]
             self.match_line_ids = [(5, 0, 0)] + [(0, 0, line) for line in valid_lines]
+            if not self.critical_position_id.sudo()._has_active_eligible_grades():
+                title, msg = self.critical_position_id.sudo()._get_missing_eligible_grades_warning()
+                return {'warning': {'title': title, 'message': msg}}
             if not valid_lines:
                 return {
                     'warning': {
@@ -197,14 +213,23 @@ class SuccessionAutoMatchWizard(models.TransientModel):
             line['succession_track'] = _('Requires Invitation') if is_req else _('Direct Track')
         valid_lines = [l for l in match_lines_data if l.get('employee_id')]
         self.write({'match_line_ids': [(0, 0, line) for line in valid_lines]})
+        if not self.critical_position_id.sudo()._has_active_eligible_grades():
+            notif_title, notif_msg = self.critical_position_id.sudo()._get_missing_eligible_grades_warning()
+            notif_type = 'warning'
+            sticky = True
+        else:
+            notif_title = _('Auto-Match Scan Complete')
+            notif_msg = _('Scan completed: %d eligible candidate(s) found.') % len(valid_lines)
+            notif_type = 'success'
+            sticky = False
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': _('Auto-Match Scan Complete'),
-                'message': _('Scan completed: %d eligible candidate(s) found.') % len(valid_lines),
-                'type': 'success',
-                'sticky': False,
+                'title': notif_title,
+                'message': notif_msg,
+                'type': notif_type,
+                'sticky': sticky,
                 'next': {
                     'type': 'ir.actions.act_window',
                     'res_model': self._name,
@@ -312,20 +337,39 @@ class SuccessionAutoMatchWizard(models.TransientModel):
             }
         }
 
+    def _partition_pipeline_selection(self, lines):
+        """Split selected lines into eligible vs already-in-pipeline; raise if only pipeline lines remain."""
+        already_in_pipeline = lines.filtered(
+            lambda l: l.already_nominated or l.invitation_status in ('nominated', 'already_in_pipeline')
+        )
+        eligible = lines - already_in_pipeline
+        if already_in_pipeline and not eligible:
+            if len(already_in_pipeline) == 1:
+                raise ValidationError(_('Candidate "%s" is already nominated and in the Succession Pipeline for this position.') % already_in_pipeline[0].sudo().employee_id.name)
+            raise ValidationError(_('All %d selected candidate(s) are already nominated and in the Succession Pipeline for this position.') % len(already_in_pipeline))
+        return eligible, already_in_pipeline
+
     def action_send_invitations(self):
         self.ensure_one()
         phantom = self.match_line_ids.filtered(lambda l: not l.employee_id)
         if phantom:
             phantom.unlink()
 
+        explicit_selected = self.match_line_ids.filtered(lambda l: l.is_selected and bool(l.employee_id))
+        if explicit_selected:
+            self._partition_pipeline_selection(explicit_selected)
+
         # If user checked specific lines, invite those lines; otherwise invite ALL eligible uninvited candidates directly!
         selected_lines = self.match_line_ids.filtered(
             lambda l: l.is_selected and bool(l.employee_id) and not l.already_nominated and l.invitation_status in ('none', 'declined', 'expired')
         )
-        if not selected_lines:
+        if not selected_lines and not explicit_selected:
             selected_lines = self.match_line_ids.filtered(
                 lambda l: bool(l.employee_id) and not l.already_nominated and l.invitation_status in ('none', 'declined', 'expired')
             )
+        elif not selected_lines and explicit_selected:
+            # User checked specific rows that aren't uninvited (e.g. already invited / accepted)
+            raise ValidationError(_('Selected candidate(s) have already been invited or accepted. Use "Nominate Selected Candidates" to nominate accepted candidates.'))
         if not selected_lines:
             raise ValidationError(_('No uninvited candidates found to send invitations to. All eligible candidates have either already been invited or nominated.'))
 
@@ -334,6 +378,12 @@ class SuccessionAutoMatchWizard(models.TransientModel):
         min_grade_name = min_grade.grade_code or min_grade.display_name if min_grade else 'Configured Grade'
 
         # Separate candidates into invitation track (>= configured grade) vs direct nomination track (< configured grade)
+        CandModel = self.env['succession.candidate'].sudo()
+        resigned_selected = selected_lines.filtered(lambda l: CandModel._is_employee_resigned(l.employee_id))
+        if resigned_selected:
+            names = ', '.join(resigned_selected.mapped('employee_id.name'))
+            raise ValidationError(_('Cannot process resigned or inactive employee(s): %s.') % names)
+
         invite_lines = selected_lines.filtered(lambda l: l.is_director_level)
         direct_lines = selected_lines.filtered(lambda l: not l.is_director_level)
 
@@ -458,7 +508,8 @@ class SuccessionAutoMatchWizard(models.TransientModel):
         if not selected_lines:
             raise ValidationError(_('Please check at least one candidate below the configured grade to directly nominate.'))
 
-        higher_lines = selected_lines.filtered(lambda l: l.is_director_level and not l.already_nominated)
+        eligible_selected, _already_in_pipeline = self._partition_pipeline_selection(selected_lines)
+        higher_lines = eligible_selected.filtered(lambda l: l.is_director_level)
         if higher_lines:
             raise ValidationError(_('Candidate(s) must accept their succession invitation before nomination.'))
 
@@ -485,33 +536,51 @@ class SuccessionAutoMatchWizard(models.TransientModel):
         if not selected_lines:
             raise ValidationError(_('Please select at least one candidate to nominate.'))
 
-        # Check candidate acceptance: candidates requiring invitation must accept before nomination
-        unaccepted_lines = selected_lines.filtered(
-            lambda l: l.is_director_level and l.invitation_status != 'accepted' and not l.already_nominated and l.career_proximity != 'Manual Nomination'
-        )
-        if unaccepted_lines:
-            raise ValidationError(_('Candidate(s) must accept their succession invitation before nomination.'))
-
         critical_pos = self.critical_position_id
         if not critical_pos:
             raise ValidationError(_('Please select a Critical Position.'))
 
+        policy = self.env['succession.governance.policy'].get_policy()
+        if policy.succ_require_spmc_approval and critical_pos.state != 'approved':
+            raise ValidationError(_(
+                'Critical Position "%s" is not approved yet (Status: %s). '
+                'According to Bank Succession Policy, only approved critical positions can have succession candidates nominated.'
+            ) % (critical_pos.display_name, critical_pos.state))
+
+        # Validate already nominated candidates
+        to_nominate, already_in_pipeline = self._partition_pipeline_selection(selected_lines)
+
+        CandModel = self.env['succession.candidate'].sudo()
+        resigned_to_nom = to_nominate.filtered(lambda l: CandModel._is_employee_resigned(l.employee_id))
+        if resigned_to_nom:
+            names = ', '.join(resigned_to_nom.mapped('employee_id.name'))
+            raise ValidationError(_('Cannot nominate resigned or inactive employee(s): %s.') % names)
+
+        # Check candidate acceptance: candidates requiring invitation must accept before nomination
+        unaccepted_lines = to_nominate.filtered(
+            lambda l: l.is_director_level and l.invitation_status != 'accepted' and l.career_proximity != 'Manual Nomination'
+        )
+        if unaccepted_lines:
+            raise ValidationError(_('Candidate(s) must accept their succession invitation before nomination.'))
+
         existing_cands = self.env['succession.candidate'].with_context(active_test=False).search([
             ('critical_position_id', '=', critical_pos.id),
-            ('employee_id', 'in', selected_lines.mapped('employee_id').ids)
+            ('employee_id', 'in', to_nominate.mapped('employee_id').ids)
         ])
         existing_emp_by_id = {c.employee_id.id: c for c in existing_cands}
 
         created_candidates = self.env['succession.candidate']
         skipped_names = []
 
-        for line in selected_lines:
+        for line in to_nominate:
             emp = line.employee_id
             if not emp:
                 continue
 
             if emp.id in existing_emp_by_id:
                 cand = existing_emp_by_id[emp.id]
+                if cand.active:
+                    continue
                 cand.write({'active': True, 'state': 'nominated'})
                 created_candidates |= cand
                 continue
@@ -585,14 +654,22 @@ class SuccessionAutoMatchWizard(models.TransientModel):
             'is_selected': False,
         })
 
+        count = len(created_candidates)
         cand_names = ", ".join(created_candidates.mapped('employee_id.name'))
-        msg = _('Successfully nominated %d candidate(s) (%s) to the Succession Pipeline! Assessment scorecards have been initialized.') % (
-            len(created_candidates), cand_names
+        chatter_msg = _('<b>Candidates Nominated to Pipeline:</b> Successfully nominated %d candidate(s): %s.') % (
+            count, cand_names
         )
         if skipped_names:
-            msg += _(' (%d candidate(s) were already in pipeline: %s)') % (len(skipped_names), ', '.join(skipped_names))
+            chatter_msg += _('<br/><i>Note: %d candidate(s) were already active in pipeline and skipped: %s.</i>') % (len(skipped_names), ', '.join(skipped_names))
 
-        critical_pos.message_post(body=msg)
+        critical_pos.message_post(body=chatter_msg)
+
+        if count == 1:
+            title = _('Candidate Successfully Nominated')
+            msg = _('Successfully nominated 1 candidate to the Succession Pipeline! Assessment scorecards have been initialized.')
+        else:
+            title = _('Candidates Successfully Nominated')
+            msg = _('Successfully nominated %d candidates to the Succession Pipeline! Assessment scorecards have been initialized.') % count
 
         remaining = self.match_line_ids.filtered(lambda l: bool(l.employee_id))
         next_act = {'type': 'ir.actions.act_window_close'} if not remaining else {
@@ -947,6 +1024,8 @@ class SuccessionAutoMatchLine(models.TransientModel):
         self.ensure_one()
         if not self.employee_id:
             raise ValidationError(_('Please select an employee.'))
+        if self.env['succession.candidate'].sudo()._is_employee_resigned(self.employee_id):
+            raise ValidationError(_('Cannot send invitation to %s because the employee has resigned or is inactive.') % self.employee_id.name)
         if self.already_nominated:
             raise ValidationError(_('This candidate is already nominated in the succession pipeline.'))
         if not self.is_director_level:
@@ -1013,6 +1092,8 @@ class SuccessionAutoMatchLine(models.TransientModel):
         critical_pos = self.wizard_id.critical_position_id
         if not self.employee_id:
             raise ValidationError(_('Please select an employee before nominating.'))
+        if self.env['succession.candidate'].sudo()._is_employee_resigned(self.employee_id):
+            raise ValidationError(_('Cannot nominate %s because the employee has resigned or is inactive.') % self.employee_id.name)
 
         # Check acceptance before nomination
         if self.is_director_level and self.invitation_status != 'accepted' and self.career_proximity != 'Manual Nomination':
@@ -1109,7 +1190,7 @@ class SuccessionAutoMatchLine(models.TransientModel):
             'tag': 'display_notification',
             'params': {
                 'title': _('Candidate Successfully Nominated'),
-                'message': _('Candidate %s was successfully nominated to the Succession Pipeline! Assessment scorecards and evaluation plan has been initialized.') % emp_name,
+                'message': _('Successfully nominated 1 candidate to the Succession Pipeline! Assessment scorecards and evaluation plan has been initialized.'),
                 'type': 'success',
                 'sticky': False,
                 'next': next_act,

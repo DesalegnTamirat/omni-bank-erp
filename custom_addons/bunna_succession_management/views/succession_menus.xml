@@ -95,13 +95,13 @@
                   name="Successor Development"
                   parent="menu_succession_root"
                   sequence="30"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin,bunna_succession_management.group_succession_line_manager"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin,-bunna_succession_management.group_succession_line_manager"/>
 
         <record id="action_succession_candidate_eval_manager" model="ir.actions.act_window">
             <field name="name">Candidate Assessments</field>
             <field name="res_model">succession.candidate</field>
             <field name="view_mode">list,form</field>
-            <field name="domain">['|', ('assessment_status', '=', 'finalized'), ('state', 'in', ('nominated', 'assessed', 'approved', 'placed'))]</field>
+            <field name="domain">[('state', 'in', ('nominated', 'assessed', 'approved'))]</field>
             <field name="context">{'search_default_pending': 1}</field>
             <field name="help" type="html">
                 <p class="o_view_nocontent_smiling_face">
@@ -118,7 +118,7 @@
                   parent="menu_succession_development_root"
                   sequence="10"
                   action="bunna_succession_management.action_succession_dev_plan"
-                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin,bunna_succession_management.group_succession_line_manager"/>
+                  groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin,-bunna_succession_management.group_succession_line_manager"/>
 
         <!-- 4. REPORTING -->
         <menuitem id="menu_succession_reporting_root"

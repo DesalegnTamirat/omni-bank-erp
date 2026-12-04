@@ -52,6 +52,8 @@ class HrVersion(models.Model):
     cash_indemnity = fields.Float(string='Cash Indemnity Allowance', digits=(16, 2))
     acting_allowance = fields.Float(string='Acting Allowance', digits=(16, 2))
     representation_allowance = fields.Float(string='Representation Allowance', digits=(16, 2))
+    wrapping_allowance = fields.Float(string='Wrapping Allowance', digits=(16, 2))
+    no_accident_allowance = fields.Float(string='No Accident Allowance', digits=(16, 2))
 
     # Deductions
     cost_sharing = fields.Float(string='Cost Sharing', digits=(16, 2))

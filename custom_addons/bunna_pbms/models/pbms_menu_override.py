@@ -38,17 +38,44 @@ class IrUiMenuPbmsOverride(models.Model):
     @api.model
     def _load_menus_blacklist(self):
         """
-        Extend Odoo's blacklist with Review & Consolidation menu IDs that
-        the current user lacks the configured PBMS privilege for.
+        Extend Odoo's blacklist:
+        1. If user lacks PBMS access rights and is not an operating unit manager,
+           blacklist the entire Plan & Budget app root menu.
+        2. Filter Review & Consolidation sub-menus based on configured privileges.
         """
-        blacklist = super()._load_menus_blacklist()
+        try:
+            blacklist = super()._load_menus_blacklist()
+        except Exception:
+            blacklist = []
 
         try:
+            user = self.env.user
+            if not user._is_admin():
+                is_ou_mgr = user._pbms_is_operating_unit_manager()
+                has_pbms_access = (
+                    is_ou_mgr
+                    or user.has_group("bunna_pbms.group_pbms_branch_user")
+                    or user.has_group("bunna_pbms.group_pbms_manager")
+                    or user.has_group("bunna_pbms.group_pbms_approver")
+                    or user.has_group("bunna_pbms.group_pbms_district_reviewer")
+                    or user.has_group("bunna_pbms.group_pbms_ho_reviewer")
+                    or user.has_group("bunna_pbms.group_pbms_ceo")
+                    or user.has_group("bunna_pbms.group_pbms_respective_chief")
+                    or user.has_group("bunna_pbms.group_pbms_people_solutions")
+                    or user.has_group("bunna_pbms.group_pbms_cpco")
+                    or user.has_group("bunna_pbms.group_pbms_people_operations")
+                    or user.has_group("bunna_pbms.group_pbms_budget_hiring_committee")
+                    or (hasattr(user, "_pbms_has_any_privilege") and user._pbms_has_any_privilege())
+                )
+                if not has_pbms_access:
+                    root_menu = self.env.ref("bunna_pbms.menu_pbms_root", raise_if_not_found=False)
+                    if root_menu:
+                        return list(set(blacklist) | {root_menu.id})
+
             MenuConfig = self.env.get("pbms.review.menu.config")
             if MenuConfig is None:
                 return blacklist
 
-            user = self.env.user
             visible_keys = user._pbms_visible_review_menus()
 
             # Any review menu not in visible_keys must be hidden / blacklisted
@@ -60,7 +87,7 @@ class IrUiMenuPbmsOverride(models.Model):
                 return list(set(blacklist) | extra_blacklist)
 
         except Exception as e:
-            _logger.warning("PBMS review menu privilege filter error: %s", e, exc_info=True)
+            _logger.warning("PBMS menu privilege filter error: %s", e, exc_info=True)
 
         return blacklist
 

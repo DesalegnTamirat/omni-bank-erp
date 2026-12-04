@@ -2,7 +2,8 @@
 import io
 import os
 import base64
-from datetime import datetime
+from datetime import datetime, date, timedelta
+import calendar
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
@@ -18,12 +19,46 @@ class SuccessionReportWizard(models.TransientModel):
     _description = 'Succession Management Excel Report Generator'
 
     report_type = fields.Selection([
-        ('consolidated', 'All-in-One Succession Report (4 Tabs: Positions, Assessments, Readiness, Selected Pool)'),
+        ('consolidated', 'All-in-One Succession Report (5 Tabs: Positions, Assessments, Readiness, Pool, Dev Plans)'),
         ('job_position', '1. By Job Position Report'),
         ('assessment', '2. Candidate Assessment Report (Scores, PMS & Results)'),
         ('readiness', '3. Candidate Readiness Report (Readiness Levels & Grade Gap)'),
         ('selected_pool', '4. Selected Report (SPMC Approved Talent Pool)'),
+        ('dev_plan', '5. Successor Development Plans Report (All Statuses)'),
     ], string='Report Type', default='consolidated', required=True)
+
+    plan_state_filter = fields.Selection([
+        ('all', 'All Statuses'),
+        ('draft', 'Draft'),
+        ('submitted', 'Submitted for Review'),
+        ('active', 'In Progress'),
+        ('extended', 'Extended'),
+        ('extension_pending', 'Extension Pending'),
+        ('completed', 'Completed'),
+        ('completed_ahead', 'Completed Ahead of Schedule'),
+        ('cancelled', 'Cancelled'),
+    ], string='Development Plan', default='all',
+       help='Filter development plans by specific status or include all statuses.')
+
+    date_range = fields.Selection([
+        ('all', 'All Dates'),
+        ('this_week', 'This Week'),
+        ('this_month', 'This Month'),
+        ('this_year', 'This Year'),
+        ('custom', 'Custom Date Range'),
+    ], string='Date Filter', default='all',
+       help='Filter records by standard calendar periods or a custom date range.')
+
+    date_from = fields.Date(string='Date From')
+    date_to = fields.Date(string='Date To')
+
+    date_filter_by = fields.Selection([
+        ('start_date', 'Plan Start Date'),
+        ('end_date', 'Plan End Date'),
+        ('actual_completion_date', 'Actual Completion Date'),
+        ('create_date', 'Creation Date'),
+    ], string='Filter By Date Field', default='start_date',
+       help='Field used for date range filtering in development plans.')
 
     department_id = fields.Many2one(
         'hr.department', string='Department',
@@ -47,6 +82,26 @@ class SuccessionReportWizard(models.TransientModel):
 
     file_data = fields.Binary(string='Generated File', readonly=True)
     file_name = fields.Char(string='File Name', readonly=True)
+
+    @api.onchange('date_range')
+    def _onchange_date_range(self):
+        """Auto-populate Date From and Date To when standard date range is selected."""
+        today = fields.Date.today()
+        if self.date_range == 'this_week':
+            start_date = today - timedelta(days=today.weekday())
+            end_date = start_date + timedelta(days=6)
+            self.date_from = start_date
+            self.date_to = end_date
+        elif self.date_range == 'this_month':
+            self.date_from = today.replace(day=1)
+            _, last_day = calendar.monthrange(today.year, today.month)
+            self.date_to = today.replace(day=last_day)
+        elif self.date_range == 'this_year':
+            self.date_from = date(today.year, 1, 1)
+            self.date_to = date(today.year, 12, 31)
+        elif self.date_range == 'all':
+            self.date_from = False
+            self.date_to = False
 
     @api.onchange('department_id')
     def _onchange_department_id(self):
@@ -87,49 +142,84 @@ class SuccessionReportWizard(models.TransientModel):
         worksheet.set_header('&C&12&"Arial,Bold"BUNNA BANK S.C.&R&D')
         worksheet.set_footer('&LConfidential - PPDD Succession Management&RPage &P of &N')
 
-    def _write_common_header(self, workbook, worksheet, report_title, max_col_letter='L'):
-        """Writes corporate Bunna Bank header banner and export metadata."""
-        logo_path = self._get_logo_path()
-        if logo_path:
-            worksheet.insert_image('A1', logo_path, {
-                'x_scale': 0.26,
-                'y_scale': 0.26,
-                'x_offset': 6,
-                'y_offset': 4,
-            })
+    def _write_common_header(self, workbook, worksheet, report_title, col_widths=None):
+        """Writes corporate Bunna Bank header banner and export metadata with logo placed on top."""
+        if not col_widths:
+            col_widths = [5, 24, 20, 20, 24, 20, 14, 18, 12, 14, 14, 16, 20, 18]
+        last_col_idx = len(col_widths) - 1
 
+        # Calculate horizontal center position across report columns for logo
+        col_widths_px = [int(w * 7.5 + 5) for w in col_widths]
+        total_px = sum(col_widths_px)
+        center_px = total_px / 2.0
+        img_w, img_h = 75, 74
+        logo_left_px = max(0, center_px - (img_w / 2.0))
+
+        cum_px = 0
+        anchor_col = 0
+        x_offset = 0
+        for idx, c_px in enumerate(col_widths_px):
+            if cum_px + c_px > logo_left_px:
+                anchor_col = idx
+                x_offset = int(logo_left_px - cum_px)
+                break
+            cum_px += c_px
+
+        # Reserve top rows for the logo
+        worksheet.set_row(0, 12)
+        worksheet.set_row(1, 48)
+        worksheet.set_row(2, 12)
+
+        logo_path = self._get_logo_path()
+        if logo_path and os.path.exists(logo_path):
+            try:
+                worksheet.insert_image(0, anchor_col, logo_path, {
+                    'x_offset': x_offset,
+                    'y_offset': 4,
+                    'x_scale': img_w / 151.0,
+                    'y_scale': img_h / 148.0,
+                    'positioning': 1,
+                })
+            except Exception:
+                pass
+
+        # Corporate Header Formats (Centered)
         title_fmt = workbook.add_format({
-            'bold': True, 'font_name': 'Arial', 'font_size': 14,
-            'font_color': '#541718', 'valign': 'vcenter'
+            'bold': True, 'font_name': 'Arial', 'font_size': 13,
+            'font_color': '#541718', 'align': 'center', 'valign': 'vcenter'
         })
         subtitle_fmt = workbook.add_format({
-            'bold': True, 'font_name': 'Arial', 'font_size': 10,
-            'font_color': '#1F4E79', 'valign': 'vcenter'
+            'bold': True, 'font_name': 'Arial', 'font_size': 11,
+            'font_color': '#1F4E79', 'align': 'center', 'valign': 'vcenter'
         })
         meta_fmt = workbook.add_format({
             'italic': True, 'font_name': 'Arial', 'font_size': 9,
-            'font_color': '#555555', 'valign': 'vcenter'
+            'font_color': '#555555', 'align': 'center', 'valign': 'vcenter'
         })
 
-        worksheet.set_row(0, 22)
-        worksheet.set_row(1, 18)
-        worksheet.set_row(2, 16)
-        worksheet.set_row(3, 8)
+        # Row 3: Bank Title
+        worksheet.set_row(3, 22)
+        worksheet.merge_range(3, 0, 3, last_col_idx, 'BUNNA BANK S.C. — PEOPLE & PERFORMANCE DEVELOPMENT DIRECTORATE (PPDD)', title_fmt)
 
-        # Write text starting at column C
-        worksheet.write('C1', 'BUNNA BANK S.C. — PEOPLE & PERFORMANCE DEVELOPMENT DIRECTORATE (PPDD)', title_fmt)
-        worksheet.write('C2', report_title, subtitle_fmt)
+        # Row 4: Report Subtitle
+        worksheet.set_row(4, 18)
+        worksheet.merge_range(4, 0, 4, last_col_idx, report_title, subtitle_fmt)
 
+        # Row 5: Metadata line
         dept_str = self.department_id.name if self.department_id else 'All Departments'
         pos_str = self.critical_position_id.job_id.name if self.critical_position_id else 'All Critical Positions'
         user_name = self.env.user.name or 'PPDD'
         now_str = fields.Datetime.now().strftime('%d-%b-%Y %H:%M')
         meta_line = f"Scope: {dept_str} | Position Filter: {pos_str} | Exported By: {user_name} on {now_str}"
-        worksheet.write('C3', meta_line, meta_fmt)
+        worksheet.set_row(5, 16)
+        worksheet.merge_range(5, 0, 5, last_col_idx, meta_line, meta_fmt)
 
-        # Header row will be at row 4 (0-indexed)
-        worksheet.repeat_rows(4)
-        return 4
+        # Row 6: Spacing
+        worksheet.set_row(6, 10)
+
+        # Header row will be at row 7 (0-indexed)
+        worksheet.repeat_rows(7)
+        return 7
 
     def action_export_xlsx(self):
         """Primary action: build and return the requested Excel file."""
@@ -229,6 +319,9 @@ class SuccessionReportWizard(models.TransientModel):
         if self.report_type in ('consolidated', 'selected_pool'):
             self._render_selected_pool_sheet(workbook, fmt)
 
+        if self.report_type in ('consolidated', 'dev_plan'):
+            self._render_dev_plan_sheet(workbook, fmt)
+
         workbook.close()
         output.seek(0)
         file_bytes = output.getvalue()
@@ -243,6 +336,8 @@ class SuccessionReportWizard(models.TransientModel):
             filename = f"Succession_Readiness_Report_{now_date}.xlsx"
         elif self.report_type == 'selected_pool':
             filename = f"Succession_Selected_Talent_Pool_Report_{now_date}.xlsx"
+        elif self.report_type == 'dev_plan':
+            filename = f"Succession_Development_Plans_Report_{now_date}.xlsx"
         else:
             filename = f"Succession_Management_Consolidated_Report_{now_date}.xlsx"
 
@@ -267,7 +362,6 @@ class SuccessionReportWizard(models.TransientModel):
     def _render_job_position_sheet(self, workbook, fmt):
         worksheet = workbook.add_worksheet('Job Positions')
         self._setup_worksheet_print(worksheet, 'Job Positions Report')
-        header_row = self._write_common_header(workbook, worksheet, 'Critical Positions Succession Report')
 
         headers = [
             ('No.', 5),
@@ -281,10 +375,11 @@ class SuccessionReportWizard(models.TransientModel):
             ('Ready Now', 12),
             ('Ready 1-2 Yrs', 14),
             ('Ready 3-5 Yrs', 14),
-            ('Total Bench', 12),
-            ('Bench Health', 20),
+            ('Total Talent Pool', 16),
+            ('Talent Pool Health', 22),
             ('Position Status', 18),
         ]
+        header_row = self._write_common_header(workbook, worksheet, 'Critical Positions Succession Report', col_widths=[h[1] for h in headers])
 
         # Set column widths & write header
         worksheet.set_row(header_row, 26)
@@ -327,7 +422,7 @@ class SuccessionReportWizard(models.TransientModel):
             worksheet.write(row_idx, 10, pos.ready_3_5_yrs_count or 0, fmt['num'])
             worksheet.write(row_idx, 11, pos.total_bench_count or 0, fmt['num'])
 
-            # Bench health format
+            # Talent pool health format
             health_code = pos.bench_health or ''
             health_text = bench_health_dict.get(health_code, health_code)
             if health_code == 'strong':
@@ -364,7 +459,6 @@ class SuccessionReportWizard(models.TransientModel):
     def _render_assessment_sheet(self, workbook, fmt):
         worksheet = workbook.add_worksheet('Assessments')
         self._setup_worksheet_print(worksheet, 'Candidate Assessment Report')
-        header_row = self._write_common_header(workbook, worksheet, 'Candidate Evaluation Scores & Assessment Results')
 
         headers = [
             ('No.', 5),
@@ -380,6 +474,7 @@ class SuccessionReportWizard(models.TransientModel):
             ('Readiness Level', 22),
             ('State', 16),
         ]
+        header_row = self._write_common_header(workbook, worksheet, 'Candidate Evaluation Scores & Assessment Results', col_widths=[h[1] for h in headers])
 
         worksheet.set_row(header_row, 26)
         for col_idx, (col_name, col_width) in enumerate(headers):
@@ -456,7 +551,6 @@ class SuccessionReportWizard(models.TransientModel):
     def _render_readiness_sheet(self, workbook, fmt):
         worksheet = workbook.add_worksheet('Readiness')
         self._setup_worksheet_print(worksheet, 'Candidate Readiness Report')
-        header_row = self._write_common_header(workbook, worksheet, 'Talent Bench Readiness & Development Timeline')
 
         headers = [
             ('No.', 5),
@@ -473,6 +567,7 @@ class SuccessionReportWizard(models.TransientModel):
             ('IDP Progress', 14),
             ('Pipeline State', 16),
         ]
+        header_row = self._write_common_header(workbook, worksheet, 'Talent Pool Readiness & Development Timeline', col_widths=[h[1] for h in headers])
 
         worksheet.set_row(header_row, 26)
         for col_idx, (col_name, col_width) in enumerate(headers):
@@ -482,6 +577,8 @@ class SuccessionReportWizard(models.TransientModel):
         domain = [
             ('critical_position_id.active', '=', True),
             ('critical_position_id.state', 'in', ['approved', 'placed']),
+            ('assessment_result', '=', 'pass'),
+            ('state', '=', 'approved'),
             ('readiness_level_id', '!=', False),
         ]
         if self.department_id:
@@ -533,7 +630,7 @@ class SuccessionReportWizard(models.TransientModel):
         # Summary Row
         if len(candidates) > 0:
             worksheet.set_row(row_idx, 22)
-            worksheet.merge_range(row_idx, 0, row_idx, 6, f'Total Bench Successors: {len(candidates)}', fmt['summary_lbl'])
+            worksheet.merge_range(row_idx, 0, row_idx, 6, f'Total Pool Successors: {len(candidates)}', fmt['summary_lbl'])
             start_num = header_row + 2
             end_num = row_idx
             worksheet.write_formula(row_idx, 7, f'=AVERAGE(H{start_num}:H{end_num})', fmt['summary_float'])
@@ -549,7 +646,6 @@ class SuccessionReportWizard(models.TransientModel):
     def _render_selected_pool_sheet(self, workbook, fmt):
         worksheet = workbook.add_worksheet('Selected Pool')
         self._setup_worksheet_print(worksheet, 'Selected Talent Pool Report')
-        header_row = self._write_common_header(workbook, worksheet, 'Selected Successors (SPMC Approved Talent Pool)')
 
         headers = [
             ('No.', 5),
@@ -565,6 +661,7 @@ class SuccessionReportWizard(models.TransientModel):
             ('Approved By', 20),
             ('Deployment Status', 20),
         ]
+        header_row = self._write_common_header(workbook, worksheet, 'Selected Successors (SPMC Approved Talent Pool)', col_widths=[h[1] for h in headers])
 
         worksheet.set_row(header_row, 26)
         for col_idx, (col_name, col_width) in enumerate(headers):
@@ -574,7 +671,8 @@ class SuccessionReportWizard(models.TransientModel):
         domain = [
             ('critical_position_id.active', '=', True),
             ('critical_position_id.state', 'in', ['approved', 'placed']),
-            ('state', 'in', ['approved', 'deployment_lm', 'deployment_po', 'deployment_ppdd', 'deployment_spmc', 'placed']),
+            ('assessment_result', '=', 'pass'),
+            ('state', '=', 'approved'),
         ]
         if self.department_id:
             domain.append(('department_id', '=', self.department_id.id))
@@ -637,3 +735,102 @@ class SuccessionReportWizard(models.TransientModel):
             worksheet.write(row_idx, 9, '', fmt['summary_lbl'])
             worksheet.write(row_idx, 10, '', fmt['summary_lbl'])
             worksheet.write(row_idx, 11, '', fmt['summary_lbl'])
+
+    def _render_dev_plan_sheet(self, workbook, fmt):
+        worksheet = workbook.add_worksheet('Development Plans')
+        self._setup_worksheet_print(worksheet, 'Successor Development Plans Report')
+
+        headers = [
+            ('No.', 5),
+            ('Plan Reference', 16),
+            ('Employee Name', 24),
+            ('Target Critical Position', 28),
+            ('Department', 22),
+            ('Assigned Mentor / Evaluator', 24),
+            ('Start Date', 14),
+            ('End Date', 14),
+            ('Completion Date', 16),
+            ('Urgency Level', 16),
+            ('Target Readiness', 20),
+            ('Overall Progress', 16),
+            ('Total Activities', 15),
+            ('Days Ahead', 12),
+            ('Plan Status', 22),
+        ]
+        header_row = self._write_common_header(workbook, worksheet, 'Successor Development Plans Report (All Statuses)', col_widths=[h[1] for h in headers])
+
+        worksheet.set_row(header_row, 26)
+        for col_idx, (col_name, col_width) in enumerate(headers):
+            worksheet.set_column(col_idx, col_idx, col_width)
+            worksheet.write(header_row, col_idx, col_name, fmt['th'])
+
+        domain = []
+        if self.department_id:
+            domain.append(('department_id', '=', self.department_id.id))
+        if self.critical_position_id:
+            domain.append(('critical_position_id', '=', self.critical_position_id.id))
+        if self.readiness_level_id:
+            domain.append(('target_readiness_level_id', '=', self.readiness_level_id.id))
+        if self.plan_state_filter and self.plan_state_filter != 'all':
+            domain.append(('state', '=', self.plan_state_filter))
+
+        # Apply Date Range Filtering
+        dt_field = self.date_filter_by or 'start_date'
+        if self.date_from:
+            if dt_field == 'create_date':
+                domain.append((dt_field, '>=', datetime.combine(self.date_from, datetime.min.time())))
+            else:
+                domain.append((dt_field, '>=', self.date_from))
+        if self.date_to:
+            if dt_field == 'create_date':
+                domain.append((dt_field, '<=', datetime.combine(self.date_to, datetime.max.time())))
+            else:
+                domain.append((dt_field, '<=', self.date_to))
+
+        plans = self.env['succession.development.plan'].sudo().search(domain, order='create_date desc, id desc')
+
+        row_idx = header_row + 1
+        state_dict = dict(plans._fields['state'].selection) if 'state' in plans._fields else {}
+
+        for i, p in enumerate(plans, start=1):
+            worksheet.set_row(row_idx, 20)
+            worksheet.write(row_idx, 0, i, fmt['center'])
+            worksheet.write(row_idx, 1, p.name or '', fmt['left_bold'])
+            worksheet.write(row_idx, 2, p.employee_id.name or '', fmt['left'])
+            worksheet.write(row_idx, 3, p.critical_position_id.display_name or '', fmt['left'])
+            worksheet.write(row_idx, 4, p.department_id.name or '', fmt['left'])
+            worksheet.write(row_idx, 5, p.evaluating_manager_id.name or '', fmt['left'])
+            worksheet.write(row_idx, 6, p.start_date.strftime('%Y-%m-%d') if p.start_date else '', fmt['date'])
+            worksheet.write(row_idx, 7, p.end_date.strftime('%Y-%m-%d') if p.end_date else '', fmt['date'])
+            worksheet.write(row_idx, 8, p.actual_completion_date.strftime('%Y-%m-%d') if p.actual_completion_date else '', fmt['date'])
+            worksheet.write(row_idx, 9, p.urgency_level_id.name or '', fmt['center'])
+            worksheet.write(row_idx, 10, p.target_readiness_level_id.name or '', fmt['center'])
+
+            prog_pct = (p.overall_progress or 0) / 100.0
+            worksheet.write(row_idx, 11, prog_pct, fmt['pct'])
+            worksheet.write(row_idx, 12, p.activity_count or 0, fmt['num'])
+            worksheet.write(row_idx, 13, p.days_ahead or 0, fmt['num'])
+
+            status_str = state_dict.get(p.state, p.state or '')
+            if p.state in ('completed', 'completed_ahead'):
+                st_fmt = fmt['badge_green']
+            elif p.state == 'active':
+                st_fmt = fmt['badge_blue']
+            elif p.state in ('extended', 'extension_pending'):
+                st_fmt = fmt['badge_amber']
+            elif p.state == 'cancelled':
+                st_fmt = fmt['badge_red']
+            else:
+                st_fmt = fmt['center']
+            worksheet.write(row_idx, 14, status_str, st_fmt)
+            row_idx += 1
+
+        if len(plans) > 0:
+            worksheet.set_row(row_idx, 22)
+            worksheet.merge_range(row_idx, 0, row_idx, 10, f'Total Development Plans: {len(plans)}', fmt['summary_lbl'])
+            start_num = header_row + 2
+            end_num = row_idx
+            worksheet.write_formula(row_idx, 11, f'=AVERAGE(L{start_num}:L{end_num})', fmt['summary_pct'])
+            worksheet.write_formula(row_idx, 12, f'=SUM(M{start_num}:M{end_num})', fmt['summary_num'])
+            worksheet.write_formula(row_idx, 13, f'=AVERAGE(N{start_num}:N{end_num})', fmt['summary_float'])
+            worksheet.write(row_idx, 14, '', fmt['summary_lbl'])

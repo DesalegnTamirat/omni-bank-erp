@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo import api, fields, models, _
+from odoo import api, fields, models, _, Command
 from odoo.exceptions import ValidationError, UserError
 
 
@@ -40,8 +40,18 @@ class HrCareerAspiration(models.Model):
         'hr.department', string='Target Department', related='target_job_id.department_id',
         store=True, readonly=True)
     target_job_family = fields.Char(
-        string='Job Family / Track', compute='_compute_target_job_family',
+        string='Target Directorate', compute='_compute_target_job_family',
         store=True, readonly=True)
+    required_competency_ids = fields.One2many(
+        'hr.career.aspiration.competency', 'aspiration_id',
+        string='Required Competencies', readonly=True)
+    is_path_matched = fields.Boolean(
+        string='Path Matched',
+        compute='_compute_is_path_matched',
+        store=True,
+        index=True,
+        help="Indicates whether this aspiration aligns with an approved career path connecting the employee's current role to the target role."
+    )
 
     career_interest_type = fields.Selection([
         ('promotion', 'Promotion (Leadership / Higher Grade)'),
@@ -110,6 +120,27 @@ class HrCareerAspiration(models.Model):
     # Computed fields to control form access
     is_owner = fields.Boolean(compute='_compute_is_owner', string='Is Owner')
     is_manager_user = fields.Boolean(compute='_compute_is_manager_user', string='Is Manager User')
+    is_ppdd_user = fields.Boolean(compute='_compute_is_ppdd_user', string='Is PPDD User')
+
+    @api.depends('employee_id')
+    @api.depends_context('uid')
+    def _compute_is_ppdd_user(self):
+        is_ppdd = bool(
+            self.env.is_superuser() or
+            self.env.user._is_admin() or
+            self.env.user.id in (1, 2) or
+            self.env.user.has_group('hr_employee_custom.group_career_path_officer') or
+            self.env.user.has_group('hr_employee_custom.group_career_path_admin') or
+            self.env.user.has_group('base.group_system')
+        )
+        for rec in self:
+            current_emp = self.env.user.employee_id
+            is_self = bool(
+                (rec.employee_id and rec.sudo().employee_id.user_id == self.env.user) or
+                (rec.employee_id and current_emp and rec.employee_id.id == current_emp.id)
+            )
+            # An employee viewing their own aspiration can NEVER mark it achieved
+            rec.is_ppdd_user = bool(is_ppdd and not is_self)
 
     @api.depends('employee_id')
     @api.depends_context('uid')
@@ -153,14 +184,18 @@ class HrCareerAspiration(models.Model):
             rec.is_manager_user = bool(is_mgr or is_coach or is_dept_mgr or is_hr or is_admin or is_line_mgr_group)
 
     def _compute_idp_count(self):
+        IDP = self.env['hr.career.idp'].sudo()
         for rec in self:
-            rec.idp_count = self.env['hr.career.idp'].search_count([('aspiration_id', '=', rec.id)])
+            if rec.id and isinstance(rec.id, int):
+                rec.idp_count = IDP.search_count([('aspiration_id', '=', rec.id)])
+            else:
+                rec.idp_count = 0
 
     def action_view_idp(self):
         self.ensure_one()
         action = self.env['ir.actions.act_window']._for_xml_id('hr_employee_custom.action_hr_career_idp')
         action['domain'] = [('aspiration_id', '=', self.id)]
-        action['context'] = {'default_aspiration_id': self.id, 'default_employee_id': self.employee_id.id}
+        action['context'] = {'default_aspiration_id': self.id, 'default_employee_id': self.sudo().employee_id.id}
         return action
 
     # =========================================================================
@@ -177,7 +212,7 @@ class HrCareerAspiration(models.Model):
 
     # --- 2. Tenure Check ---
     current_tenure_years = fields.Float(
-        string='Current Experience (Years)', compute='_compute_tenure', store=True)
+        string='Current Experience (Years)', compute='_compute_tenure', store=True, aggregator='avg')
     required_tenure_years = fields.Float(
         string='Required Experience (Years)', compute='_compute_transition_requirements', store=True)
     tenure_gap = fields.Float(
@@ -189,10 +224,10 @@ class HrCareerAspiration(models.Model):
 
     # --- 3. PMS Score Check ---
     latest_pms_score = fields.Float(
-        string='Latest PMS Score', compute='_compute_pms_score', store=True,
+        string='Latest PMS Score', compute='_compute_pms_score', store=True, aggregator='avg',
         help='Fetched from the PMS module (hr_version).')
     required_pms_score = fields.Float(
-        string='Required PMS Score', compute='_compute_transition_requirements', store=True)
+        string='Required PMS', compute='_compute_transition_requirements', store=True)
     pms_eligible = fields.Selection([
         ('yes', 'Yes'),
         ('no', 'No'),
@@ -235,7 +270,7 @@ class HrCareerAspiration(models.Model):
     @api.depends('employee_id')
     def _compute_current_grade_id(self):
         for rec in self:
-            emp = rec.employee_id
+            emp = rec.sudo().employee_id
             grade = False
             if emp:
                 if hasattr(emp, 'job_grade') and emp.job_grade:
@@ -246,29 +281,73 @@ class HrCareerAspiration(models.Model):
                     else:
                         g_name = getattr(emp.grade_id, 'name', '') or getattr(emp.grade_id, 'display_name', '')
                         if g_name:
-                            grade = self.env['employee.grade'].search([('grade_name', '=', g_name)], limit=1)
+                            grade = self.env['employee.grade'].sudo().search([('grade_name', '=', g_name)], limit=1)
             rec.current_grade_id = grade
 
-    @api.depends('target_job_id')
+    @api.depends('target_job_id', 'target_department_id')
     def _compute_target_job_family(self):
         for rec in self:
-            if rec.target_job_id:
-                job = rec.target_job_id
-                if hasattr(job, 'job_family_id') and job.job_family_id:
-                    rec.target_job_family = job.job_family_id.name
-                elif job.department_id:
-                    rec.target_job_family = f"{job.department_id.name} Track"
-                else:
-                    rec.target_job_family = 'Banking Operations'
+            rec_sudo = rec.sudo()
+            rec.target_job_family = (rec_sudo.target_department_id and rec_sudo.target_department_id.name) or (rec_sudo.target_job_id and rec_sudo.target_job_id.department_id and rec_sudo.target_job_id.department_id.name) or ''
+
+    @api.depends('current_job_id', 'target_job_id', 'employee_id')
+    def _compute_is_path_matched(self):
+        Node = self.env['hr.career.path.node'].sudo()
+        Path = self.env['hr.career.path'].sudo()
+        for rec in self:
+            rec_sudo = rec.sudo()
+            c_job = rec_sudo.current_job_id or (rec_sudo.employee_id and (rec_sudo.employee_id.job_id or getattr(rec_sudo.employee_id, 'job_position', False)))
+            t_job = rec_sudo.target_job_id
+            if not c_job or not t_job:
+                rec.is_path_matched = False
+                continue
+
+            # Check 1: Direct transition in any active career path node
+            matched_node = Node.search([
+                ('career_path_id.active', '=', True),
+                ('target_job_id', '=', t_job.id),
+                '|',
+                ('parent_id.target_job_id', '=', c_job.id),
+                ('career_path_id.anchor_job_id', '=', c_job.id),
+            ], limit=1)
+            if matched_node:
+                rec.is_path_matched = True
+                continue
+
+            # Check 2: Both jobs belong to the same active career path
+            paths_with_c = Path.search([
+                ('active', '=', True),
+                '|',
+                ('anchor_job_id', '=', c_job.id),
+                ('node_ids.target_job_id', '=', c_job.id),
+            ])
+            if paths_with_c:
+                matched_in_path = paths_with_c.filtered(
+                    lambda p: p.anchor_job_id.id == t_job.id or any(n.target_job_id.id == t_job.id for n in p.node_ids)
+                )
+                rec.is_path_matched = bool(matched_in_path)
             else:
-                rec.target_job_family = False
+                rec.is_path_matched = False
 
     @api.depends('target_job_id')
     def _compute_transition_requirements(self):
         for rec in self:
-            if rec.target_job_id:
-                job = rec.target_job_id
-                rec.required_tenure_years = job.minimum_number_years_in_company if hasattr(job, 'minimum_number_years_in_company') else 0.0
+            job = rec.sudo().target_job_id
+            if job:
+                total_exp = 0.0
+                if hasattr(job, 'experiance_id') and job.experiance_id:
+                    import re
+                    for exp in job.experiance_id:
+                        req_num = getattr(exp, 'requirement', 0.0)
+                        if req_num > 0:
+                            total_exp += req_num
+                        else:
+                            exp_text = exp.experience.experience if hasattr(exp, 'experience') and hasattr(exp.experience, 'experience') and exp.experience.experience else ''
+                            if exp_text:
+                                match = re.search(r'\d+(\.\d+)?', str(exp_text))
+                                if match:
+                                    total_exp += float(match.group())
+                rec.required_tenure_years = total_exp
                 rec.required_pms_score = job.minimum_pms_score if hasattr(job, 'minimum_pms_score') else 0.0
                 
                 if hasattr(job, 'qualification_id') and job.qualification_id:
@@ -295,14 +374,15 @@ class HrCareerAspiration(models.Model):
     def _compute_tenure(self):
         from dateutil.relativedelta import relativedelta
         from odoo.fields import Date
+        Version = self.env['hr.version'].sudo() if 'hr.version' in self.env else False
         for rec in self:
-            emp = rec.employee_id
+            emp = rec.sudo().employee_id
             start_date = False
             
             if emp:
-                if 'hr.version' in self.env:
+                if Version is not False:
                     # Fetch the very first contract/version to get the true start date
-                    contract = self.env['hr.version'].search([
+                    contract = Version.search([
                         ('employee_id', '=', emp.id),
                         ('state', 'in', ['open', 'draft', 'close'])
                     ], order='create_date asc', limit=1)
@@ -327,25 +407,27 @@ class HrCareerAspiration(models.Model):
         """
         Fetch the latest PMS score from hr.version (contract).
         """
+        Version = self.env['hr.version'].sudo() if 'hr.version' in self.env else False
         for rec in self:
             pms_score = 0.0
-            if rec.employee_id:
-                if 'hr.version' in self.env:
-                    contract = self.env['hr.version'].search([
-                        ('employee_id', '=', rec.employee_id.id),
+            emp = rec.sudo().employee_id
+            if emp:
+                if Version is not False:
+                    contract = Version.search([
+                        ('employee_id', '=', emp.id),
                         ('state', 'in', ['open', 'draft', 'close'])
                     ], order='create_date desc', limit=1)
                     if contract and hasattr(contract, 'pms_score'):
                         pms_score = contract.pms_score or 0.0
-                if not pms_score and hasattr(rec.employee_id, 'pms_score'):
-                    pms_score = rec.employee_id.pms_score or 0.0
+                if not pms_score and hasattr(emp, 'pms_score'):
+                    pms_score = emp.pms_score or 0.0
             rec.latest_pms_score = pms_score
 
 
     @api.depends('employee_id', 'employee_id.qualification_id')
     def _compute_employee_profile(self):
         for rec in self:
-            emp = rec.employee_id
+            emp = rec.sudo().employee_id
             # Pull the highest qualification from the employee's education records
             if emp and emp.qualification_id:
                 qualifications = emp.qualification_id.filtered('qualification')
@@ -421,6 +503,9 @@ class HrCareerAspiration(models.Model):
             if not issues:
                 rec.overall_eligible = 'eligible'
                 rec.eligibility_summary = _('Employee meets all eligibility requirements for this role.')
+            elif len(issues) == 1 and rec.tenure_eligible == 'no' and (rec.tenure_gap or 0.0) <= 1.0:
+                rec.overall_eligible = 'conditionally_eligible'
+                rec.eligibility_summary = _('Conditionally eligible: %s') % '; '.join(issues)
             else:
                 rec.overall_eligible = 'not_eligible'
                 rec.eligibility_summary = _('Gaps to close: %s') % '; '.join(issues)
@@ -446,6 +531,82 @@ class HrCareerAspiration(models.Model):
             offset=offset, limit=limit, order=order, count_limit=count_limit)
 
     # =========================================================================
+    # TARGET ROLE COMPETENCIES
+    # =========================================================================
+
+    @api.model
+    def _get_target_role_competency_vals(self, target_job):
+        """Fetch required competencies for target_job from competency.role.mapping safely."""
+        if not target_job or 'competency.role.mapping' not in self.env:
+            return []
+
+        Mapping = self.env['competency.role.mapping'].sudo()
+        # 1. Position-specific mapping (approved preferred, then active non-archived)
+        mapping = Mapping.search([
+            ('job_position_id', '=', target_job.id),
+            ('state', '=', 'approved'),
+        ], order='effective_date desc, version desc, id desc', limit=1)
+        if not mapping:
+            mapping = Mapping.search([
+                ('job_position_id', '=', target_job.id),
+                ('state', '!=', 'archived'),
+            ], order='effective_date desc, version desc, id desc', limit=1)
+
+        # 2. Fallback to Job Grade mapping if no position-specific mapping exists
+        if not mapping and hasattr(Mapping, '_resolve_job_grade'):
+            grade_obj = Mapping._resolve_job_grade(target_job.sudo())
+            if grade_obj and grade_obj.exists():
+                mapping = Mapping.search([
+                    ('grade_id', '=', grade_obj.id),
+                    ('state', '=', 'approved'),
+                ], order='effective_date desc, version desc, id desc', limit=1)
+                if not mapping:
+                    mapping = Mapping.search([
+                        ('grade_id', '=', grade_obj.id),
+                        ('state', '!=', 'archived'),
+                    ], order='effective_date desc, version desc, id desc', limit=1)
+
+        if not mapping or not mapping.line_ids:
+            return []
+
+        vals_list = []
+        for idx, line in enumerate(mapping.line_ids.sorted('id'), start=1):
+            comp = line.competency_id
+            if not comp:
+                continue
+            vals_list.append({
+                'sequence': idx * 10,
+                'competency_name': comp.display_name or comp.name or '',
+                'pillar': line.pillar or comp.pillar or False,
+                'required_proficiency': line.required_proficiency or False,
+                'weight': line.weight if line.weight is not None else 1.0,
+            })
+        return vals_list
+
+    def _sync_required_competencies(self):
+        """Persist target role required competencies snapshot for the aspiration."""
+        for rec in self:
+            comp_vals = rec._get_target_role_competency_vals(rec.target_job_id)
+            commands = [Command.clear()] + [Command.create(v) for v in comp_vals]
+            rec.sudo().with_context(skip_comp_sync=True).write({
+                'required_competency_ids': commands,
+            })
+
+    @api.model
+    def _sync_all_required_competencies(self):
+        """Backfill target role required competencies for existing Career Aspirations."""
+        aspirations = self.sudo().search([('target_job_id', '!=', False)])
+        if aspirations:
+            aspirations._sync_required_competencies()
+        return True
+
+    @api.onchange('target_job_id')
+    def _onchange_target_job_id_competencies(self):
+        for rec in self:
+            comp_vals = rec._get_target_role_competency_vals(rec.target_job_id)
+            rec.required_competency_ids = [Command.clear()] + [Command.create(v) for v in comp_vals]
+
+    # =========================================================================
     # WORKFLOW ACTIONS
     # =========================================================================
 
@@ -459,9 +620,19 @@ class HrCareerAspiration(models.Model):
             if not rec.name or rec.name == '/':
                 year = fields.Date.today().year
                 rec.name = f"BB-CASP-{year}-{rec.id:04d}"
+            rec.message_post(body=_("Career Aspiration '%s' created in Draft.") % rec.name)
+        records.filtered('target_job_id')._sync_required_competencies()
         return records
 
     def write(self, vals):
+        if 'employee_id' in vals and not self.env.su:
+            for rec in self:
+                if rec.employee_id and rec.employee_id.id != vals.get('employee_id'):
+                    raise ValidationError(_("The Employee on a Career Aspiration cannot be changed."))
+        if 'notes' in vals and not self.env.su and not self.env.context.get('force_write'):
+            for rec in self:
+                if rec.state != 'draft':
+                    raise ValidationError(_("Career Motivation & Goals cannot be modified after the aspiration has been submitted."))
         discussion_fields = {'career_discussion_date', 'career_discussion_summary'}
         if discussion_fields & set(vals.keys()) and not self.env.su:
             is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
@@ -469,12 +640,16 @@ class HrCareerAspiration(models.Model):
                 for rec in self:
                     if not rec.is_manager_user:
                         raise ValidationError(_("Only reviewing managers and HR administrators can record or update Career Discussion details."))
-        return super().write(vals)
+        res = super().write(vals)
+        if 'target_job_id' in vals and not self.env.context.get('skip_comp_sync'):
+            self._sync_required_competencies()
+        return res
 
     def action_submit(self):
         """Employee submits career aspiration for manager review."""
         for rec in self:
-            if not rec.target_job_id:
+            rec_sudo = rec.sudo()
+            if not rec_sudo.target_job_id:
                 raise UserError(_('Please select a target role before submitting.'))
             if not rec.notes or not rec.notes.strip():
                 raise UserError(_('Career Motivation & Goals is mandatory. Please provide your career motivation and goals before submitting.'))
@@ -483,57 +658,86 @@ class HrCareerAspiration(models.Model):
                 'submission_date': fields.Date.today(),
             })
             rec.message_post(body=_('Career Aspiration %s submitted for manager review.') % rec.name)
-            # Notify the manager
-            manager = rec.employee_id.parent_id
+            # Notify the manager via sudo(): employees cannot read their manager's hr.employee record due to record rules
+            emp = rec_sudo.employee_id
+            manager = emp.parent_id if emp else False
             if manager and manager.user_id:
-                rec.activity_schedule(
+                rec_sudo.activity_schedule(
                     'mail.mail_activity_data_todo',
-                    summary=_('Career Aspiration Review: %s') % rec.employee_id.name,
+                    summary=_('Career Aspiration Review: %s') % (emp.name or ''),
                     note=_('%s has submitted a career aspiration for the role of %s. '
                            'Please review and provide feedback.') % (
-                        rec.employee_id.name, rec.target_job_id.name or ''),
+                        emp.name or '', rec_sudo.target_job_id.name or ''),
                     user_id=manager.user_id.id,
                 )
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Submitted Successfully'),
+                    'message': _('Career Aspiration "%s" has been submitted for manager review.') % self.name,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
 
     def action_manager_review(self):
         self.with_context(force_write=True).write({'state': 'manager_review'})
+        for rec in self:
+            rec.message_post(body=_('Career Aspiration %s moved to Manager Review.') % rec.name)
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Review Started'),
+                    'message': _('Career Aspiration "%s" is now under Manager Review.') % self.name,
+                    'type': 'info',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
 
     def action_approve(self):
         """Manager/HR approves the career aspiration and auto-generates IDP."""
         is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
         current_emp = self.env.user.employee_id
         for rec in self:
+            rec_sudo = rec.sudo()
+            emp = rec_sudo.employee_id
             # Maker-Checker Rule: Employee cannot approve their own aspiration
             is_self = bool(
-                (rec.employee_id and rec.sudo().employee_id.user_id == self.env.user) or
-                (rec.employee_id and current_emp and rec.employee_id.id == current_emp.id)
+                (emp and emp.user_id == self.env.user) or
+                (emp and current_emp and emp.id == current_emp.id)
             )
             if is_self and not is_admin:
                 raise ValidationError(_("Maker-Checker Violation: You cannot approve your own Career Aspiration. It must be reviewed and approved by your Direct Supervisor / Line Manager or HR."))
             rec.with_context(force_write=True).write({'state': 'approved'})
-            rec.message_post(body=_('Career Aspiration %s approved. ICDP development can now begin.') % rec.name)
-            
-            # Safe auto-generation of empty draft IDP
-            # Create a blank IDP for the employee to fill out
-            idp = self.env['hr.career.idp'].create({
-                'employee_id': rec.employee_id.id,
-                'aspiration_id': rec.id,
-                'target_job_id': rec.target_job_id.id,
-                'state': 'draft'
-            })
-            
-            rec.message_post(body=_('Draft Individual Career Development Plan (IDP) %s automatically generated.') % idp.name)
+            rec.message_post(body=_('Career Aspiration %s approved.') % rec.name)
 
-            # Notify the employee
-            if rec.employee_id.user_id:
-                rec.activity_schedule(
+            # Notify the employee via sudo() so PPDD officers/managers aren't blocked by hr.employee record rules
+            if emp and emp.user_id:
+                rec_sudo.activity_schedule(
                     'mail.mail_activity_data_todo',
                     summary=_('Career Aspiration Approved!'),
-                    note=_('Your career aspiration for the role of %s has been approved. '
-                           'Please work with your manager to finalize your Individual Career Development Plan (ICDP).') % (
-                        rec.target_job_id.name or ''),
-                    user_id=rec.employee_id.user_id.id,
+                    note=_('Your career aspiration for the role of %s has been approved.') % (
+                        rec_sudo.target_job_id.name or ''),
+                    user_id=emp.user_id.id,
                 )
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Approved Successfully'),
+                    'message': _('Career Aspiration "%s" has been approved successfully.') % self.name,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
 
     def action_cancel_aspiration(self):
         """Manager cancels the career aspiration with justification (via wizard)."""
@@ -554,85 +758,71 @@ class HrCareerAspiration(models.Model):
         for rec in self:
             rec.with_context(force_write=True).write({'state': 'submitted'})
             rec.message_post(body=_('Career Aspiration %s resumed from On Hold back to Submitted for Review.') % rec.name)
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Resumed Successfully'),
+                    'message': _('Career Aspiration "%s" has been resumed back to Submitted for Review.') % self.name,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
 
     def action_withdraw(self):
         self.with_context(force_write=True).write({'state': 'withdrawn'})
+        for rec in self:
+            rec.message_post(body=_('Career Aspiration %s withdrawn.') % rec.name)
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Withdrawn'),
+                    'message': _('Career Aspiration "%s" has been withdrawn.') % self.name,
+                    'type': 'warning',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
 
     def action_mark_achieved(self):
         """Mark career aspiration as achieved when employee reaches the target role."""
+        is_ppdd = bool(
+            self.env.is_superuser() or
+            self.env.user._is_admin() or
+            self.env.user.id in (1, 2) or
+            self.env.user.has_group('hr_employee_custom.group_career_path_officer') or
+            self.env.user.has_group('hr_employee_custom.group_career_path_admin') or
+            self.env.user.has_group('base.group_system')
+        )
+        if not is_ppdd:
+            raise UserError(_("Only PPDD Officers and PPDD Managers can mark a career aspiration as achieved."))
         for rec in self:
+            rec_sudo = rec.sudo()
+            current_emp = self.env.user.employee_id
+            if (rec_sudo.employee_id and rec_sudo.employee_id.user_id == self.env.user) or (rec_sudo.employee_id and current_emp and rec_sudo.employee_id.id == current_emp.id):
+                raise UserError(_("Employees cannot mark their own career aspiration as achieved."))
             rec.with_context(force_write=True).write({'state': 'achieved'})
             rec.message_post(body=_('Career Aspiration %s marked as achieved!') % rec.name)
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Marked as Achieved!'),
+                    'message': _('Career Aspiration "%s" has been marked as Achieved.') % self.name,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
 
     def action_compute_gap_analysis(self):
-        """
-        Recompute the full competency gap analysis.
-        Fetches the employee's latest approved competency assessment scores
-        and compares them against the target node's required proficiency levels.
-        """
-        self.ensure_one()
-        if not self.target_job_id:
-            raise UserError(_('Please select a target role first.'))
-        if not self.target_job_id.competency_target_ids:
-            raise UserError(_('The selected target role has no competency requirements defined. '
-                              'Please ask HR to configure the career path node competencies.'))
-
-        # Clear existing gap lines
-        self.competency_gap_ids.unlink()
-
-        employee = self.employee_id
-        gap_lines = []
-
-        # Get the employee's latest APPROVED/LOCKED competency assessment
-        assessment = self.env['competency.assessment'].search([
-            ('employee_id', '=', employee.id),
-            ('state', 'in', ['approved', 'locked']),
-        ], order='id desc', limit=1)
-
-        for req in self.target_job_id.competency_target_ids:
-            current_level_int = 0
-            current_level_str = '0'
-            # Try to find this competency in the employee's latest assessment
-            if assessment:
-                asm_line = assessment.line_ids.filtered(
-                    lambda l: l.competency_id.id == req.competency_id.id
-                )
-                if asm_line:
-                    current_level_str = asm_line[0].current_level or '1'
-                    current_level_int = int(current_level_str)
-
-            required_level_int = int(req.required_proficiency or '1')
-            gap_val = required_level_int - current_level_int
-
-            if gap_val < 0:
-                achievement_status = 'exceeds'
-            elif gap_val == 0:
-                achievement_status = 'meets'
-            else:
-                achievement_status = 'below'
-
-            gap_lines.append({
-                'aspiration_id': self.id,
-                'competency_id': req.competency_id.id,
-                'required_proficiency': req.required_proficiency,
-                'current_proficiency': current_level_str if current_level_int > 0 else '0',
-                'gap': gap_val,
-                'achievement_status': achievement_status,
-            })
-
-        self.env['hr.career.aspiration.competency.gap'].create(gap_lines)
-        self.message_post(body=_('Gap analysis recomputed. %d competency requirements evaluated.') % len(gap_lines))
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Gap Analysis Updated'),
-                'message': _('%d competency requirements evaluated. Overall eligibility: %s') % (
-                    len(gap_lines), dict(self._fields['overall_eligible'].selection).get(self.overall_eligible, '')),
-                'type': 'success' if self.overall_eligible == 'eligible' else 'warning',
-                'sticky': False,
-            },
-        }
+        """Competency gap analysis placeholder."""
+        return True
 
     def unlink(self):
         is_admin = self.env.is_admin() or self.env.user.has_group('base.group_system') or self.env.user.has_group('hr.group_hr_manager')
@@ -651,6 +841,11 @@ class HrCareerAspiration(models.Model):
                 ) % (rec_sudo.name, state_label))
         return super(HrCareerAspiration, self.sudo()).unlink()
 
+    @api.model
+    def action_export_excel(self, domain=None):
+        """Export filtered aspirations to a styled Bunna Bank Excel report."""
+        from .hr_career_excel_export import export_aspiration_excel_file
+        return export_aspiration_excel_file(self.env, domain=domain)
 
 # class HrCareerAspirationCompetencyGap(models.Model):
 #     """
@@ -702,4 +897,33 @@ class HrCareerAspiration(models.Model):
 #         }
 #         for rec in self:
 #             rec.achievement_badge = map_.get(rec.achievement_status, '?')
+
+
+class HrCareerAspirationCompetency(models.Model):
+    """Read-only required competencies for the Target Role on a Career Aspiration."""
+    _name = 'hr.career.aspiration.competency'
+    _description = 'Career Aspiration Target Role Competency'
+    _order = 'sequence, id'
+    _rec_name = 'competency_name'
+
+    aspiration_id = fields.Many2one(
+        'hr.career.aspiration', string='Career Aspiration',
+        required=True, ondelete='cascade', index=True)
+    sequence = fields.Integer(string='Sequence', default=10)
+    competency_name = fields.Char(string='Competency', required=True, readonly=True)
+    pillar = fields.Selection([
+        ('core', 'Core Competencies'),
+        ('leadership', 'Leadership Competencies'),
+        ('technical', 'Technical Competencies'),
+    ], string='Pillar', readonly=True)
+    required_proficiency = fields.Selection([
+        ('1', 'Level 1 - Basic'),
+        ('2', 'Level 2 - Intermediate'),
+        ('3', 'Level 3 - Advanced'),
+        ('4', 'Level 4 - Expert'),
+    ], string='Required Proficiency', readonly=True)
+    weight = fields.Float(string='Weight', digits=(16, 2), default=1.0, readonly=True)
+
+
+
 

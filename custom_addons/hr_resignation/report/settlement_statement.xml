@@ -1,6 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <odoo>
 
+    <!-- Compact A4 Paperformat for Settlement Statement -->
+    <record id="paperformat_settlement_statement" model="report.paperformat">
+        <field name="name">Settlement Statement Paperformat</field>
+        <field name="default" eval="False"/>
+        <field name="format">A4</field>
+        <field name="orientation">Portrait</field>
+        <field name="margin_top">8</field>
+        <field name="margin_bottom">10</field>
+        <field name="margin_left">10</field>
+        <field name="margin_right">10</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+    </record>
+
     <!-- Report Action -->
     <record id="action_report_settlement_statement" model="ir.actions.report">
         <field name="name">Settlement Statement</field>
@@ -10,6 +25,7 @@
         <field name="report_file">hr_resignation.report_settlement_statement</field>
         <field name="binding_model_id" ref="model_hr_resignation_settlement"/>
         <field name="binding_type">report</field>
+        <field name="paperformat_id" ref="paperformat_settlement_statement"/>
         <field name="group_ids" eval="[(4, ref('hr_resignation.group_pomd_officer')), (4, ref('hr_resignation.group_resignation_hr_manager')), (4, ref('hr_resignation.group_resignation_admin')), (4, ref('base.group_system'))]"/>
     </record>
 
@@ -18,59 +34,78 @@
         <t t-call="web.html_container">
             <t t-foreach="docs" t-as="doc">
                 <t t-call="web.basic_layout">
-                    <div class="page" style="padding: 20px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #333333; font-size: 13px;">
+                    <style type="text/css">
+                        .page table.o_ignore_layout_styling::before {
+                            content: none !important;
+                            border: none !important;
+                        }
+                        .page table.o_ignore_layout_styling,
+                        .page table.o_ignore_layout_styling thead,
+                        .page table.o_ignore_layout_styling tbody,
+                        .page table.o_ignore_layout_styling tr,
+                        .page table.o_ignore_layout_styling th,
+                        .page table.o_ignore_layout_styling td {
+                            border: 0 none !important;
+                            border-style: none !important;
+                            border-width: 0 !important;
+                            border-collapse: separate !important;
+                            border-spacing: 0 !important;
+                            outline: none !important;
+                            box-shadow: none !important;
+                        }
+                    </style>
+                    <div class="page" style="padding: 4px 12px 8px 12px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #333333; font-size: 13px;">
+                        <t t-set="emp" t-value="doc.employee_id.sudo()"/>
                         
-                        <!-- Header Section -->
-                        <table style="width: 100%; border-bottom: 2px solid #800020; padding-bottom: 10px; margin-bottom: 20px;">
-                            <tr>
-                                <td style="width: 30%; vertical-align: middle;">
-                                    <t t-if="doc.employee_id.company_id.logo">
-                                        <img t-att-src="image_data_uri(doc.employee_id.company_id.logo)" style="max-height: 70px;" alt="Logo"/>
-                                    </t>
-                                    <t t-else="">
-                                        <img src="/hr_resignation/static/src/img/bunna_logo.png" style="max-height: 70px;" alt="Logo"/>
-                                    </t>
-                                </td>
-                                <td style="width: 70%; text-align: right; vertical-align: middle;">
-                                    <h2 style="margin: 0; color: #800020; font-size: 20px; font-weight: bold; text-transform: uppercase;">
-                                        BUNNA BANK S.C.
-                                    </h2>
-                                    <p style="margin: 3px 0 0 0; color: #555555; font-size: 12px; font-weight: bold;">
-                                        Human Resources Management Directorate
-                                    </p>
-                                    <p style="margin: 2px 0 0 0; color: #777777; font-size: 11px;">
-                                        Employee Final Settlement Statement
-                                    </p>
-                                </td>
-                            </tr>
-                        </table>
+                        <!-- Header Section (Borderless div layout to avoid Odoo table box borders) -->
+                        <div style="width: 100%; overflow: hidden; border-bottom: 2px solid #800020; padding-bottom: 10px; margin-bottom: 14px;">
+                            <div style="float: left; width: 30%; text-align: left;">
+                                <t t-if="emp.company_id.logo">
+                                    <img t-att-src="image_data_uri(emp.company_id.logo)" style="max-height: 68px;" alt="Logo"/>
+                                </t>
+                                <t t-else="">
+                                    <img src="/hr_resignation/static/src/img/bunna_logo.png" style="max-height: 68px;" alt="Logo"/>
+                                </t>
+                            </div>
+                            <div style="float: right; width: 70%; text-align: right; padding-top: 4px;">
+                                <h2 style="margin: 0; color: #800020; font-size: 20px; font-weight: bold; text-transform: uppercase;">
+                                    BUNNA BANK S.C.
+                                </h2>
+                                <p style="margin: 3px 0 0 0; color: #555555; font-size: 12px; font-weight: bold;">
+                                    Human Resources Management Directorate
+                                </p>
+                                <p style="margin: 2px 0 0 0; color: #777777; font-size: 11px;">
+                                    Employee Final Settlement Statement
+                                </p>
+                            </div>
+                        </div>
 
                         <!-- Statement Title -->
-                        <div style="text-align: center; margin-bottom: 20px;">
+                        <div style="text-align: center; margin-bottom: 14px;">
                             <h3 style="margin: 0; font-size: 16px; font-weight: bold; text-transform: uppercase; color: #800020; letter-spacing: 1px;">
                                 FINAL SEPARATION SETTLEMENT STATEMENT
                             </h3>
                         </div>
 
                         <!-- Employee Details -->
-                        <table style="width: 100%; margin-bottom: 25px; border-collapse: collapse; font-size: 12px;">
+                        <table style="width: 100%; margin-bottom: 20px; border-collapse: collapse; font-size: 12px;">
                             <tr>
                                 <td style="width: 20%; padding: 5px 0; font-weight: bold; color: #666666;">Employee Name:</td>
-                                <td style="width: 30%; padding: 5px 0; border-bottom: 1px solid #e0e0e0; font-weight: bold;"><t t-out="doc.employee_id.name"/></td>
+                                <td style="width: 30%; padding: 5px 0; border-bottom: 1px solid #e0e0e0; font-weight: bold;"><t t-out="emp.name"/></td>
                                 <td style="width: 5%;">&amp;nbsp;</td>
                                 <td style="width: 20%; padding: 5px 0; font-weight: bold; color: #666666;">Employee ID:</td>
-                                <td style="width: 25%; padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.employee_id.identification_id or doc.employee_id.barcode or 'N/A'"/></td>
+                                <td style="width: 25%; padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="emp.identification_id or emp.barcode or 'N/A'"/></td>
                             </tr>
                             <tr>
                                 <td style="padding: 5px 0; font-weight: bold; color: #666666;">Job Position:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.employee_id.job_id.name or 'N/A'"/></td>
+                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="emp.job_id.name or 'N/A'"/></td>
                                 <td>&amp;nbsp;</td>
                                 <td style="padding: 5px 0; font-weight: bold; color: #666666;">Department:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.employee_id.department_id.name or 'N/A'"/></td>
+                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="emp.department_id.name or 'N/A'"/></td>
                             </tr>
                             <tr>
                                 <td style="padding: 5px 0; font-weight: bold; color: #666666;">Date Joined:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.employee_id.start_date"/></td>
+                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="emp.start_date"/></td>
                                 <td>&amp;nbsp;</td>
                                 <td style="padding: 5px 0; font-weight: bold; color: #666666;">Resignation Requested:</td>
                                 <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.resignation_id.application_date"/></td>
@@ -85,11 +120,11 @@
                                 </td>
                             </tr>
                             <tr>
-                                <td style="padding: 5px 0; font-weight: bold; color: #666666;">Service Years (Total):</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="'%.2f' % (doc.service_years or 0.0)"/> Years</td>
+                                <td style="padding: 5px 0; font-weight: bold; color: #666666;">Years of Service:</td>
+                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.service_duration_display or ('%.2f Years' % (doc.service_years or 0.0))"/></td>
                                 <td>&amp;nbsp;</td>
                                 <td style="padding: 5px 0; font-weight: bold; color: #666666;">PF Service Period:</td>
-                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="'%.2f' % (doc.service_years or 0.0)"/> Years</td>
+                                <td style="padding: 5px 0; border-bottom: 1px solid #e0e0e0;"><t t-out="doc.service_duration_display or ('%.2f Years' % (doc.service_years or 0.0))"/></td>
                             </tr>
                         </table>
 
@@ -126,9 +161,12 @@
                                 </tr>
                                 <tr style="border-bottom: 1px solid #eeeeee;">
                                     <td style="padding: 8px; font-weight: bold;">Accrued Unutilized Leave Pay</td>
-                                    <td style="padding: 8px;"><t t-out="doc.unutilized_leave_days or 0.0"/> Days</td>
+                                    <td style="padding: 8px;">
+                                        <t t-set="leave_days" t-value="((doc.resignation_id.total_accrued_leave or 0.0) + (doc.resignation_id.total_scheduled_leave or 0.0)) if doc.resignation_id else 0.0"/>
+                                        <t t-out="'%.2f' % leave_days"/> Days
+                                    </td>
                                     <td style="padding: 8px; text-align: right;">
-                                        <t t-out="'{:,.2f}'.format(doc.leave_payout or 0.0)"/>
+                                        <t t-out="'{:,.2f}'.format(doc.accrued_leave_pay or 0.0)"/>
                                     </td>
                                 </tr>
                                 <tr style="border-bottom: 1px solid #eeeeee;">
@@ -200,7 +238,7 @@
                         </table>
 
                         <!-- Net Payable Summary -->
-                        <div style="background-color: #800020; color: #ffffff; padding: 12px; font-size: 14px; font-weight: bold; border-radius: 4px; overflow: hidden; margin-bottom: 40px;">
+                        <div style="background-color: #800020; color: #ffffff; padding: 10px 12px; font-size: 14px; font-weight: bold; border-radius: 4px; overflow: hidden; margin-bottom: 18px;">
                             <div style="float: left; width: 60%; text-align: left;">
                                 NET PAYABLE AMOUNT TO EMPLOYEE:
                             </div>
@@ -209,35 +247,65 @@
                             </div>
                         </div>
 
-                        <!-- Signatures Area -->
-                        <table style="width: 100%; margin-top: 40px; font-size: 11px; page-break-inside: avoid; border-collapse: collapse;">
-                            <tr>
-                                <td style="width: 30%; vertical-align: top; text-align: left; padding-right: 15px;">
-                                    <p style="margin: 0; font-weight: bold; text-transform: uppercase; color: #666666;">Prepared By (HR Officer):</p>
-                                    <div style="height: 45px; border-bottom: 1px dashed #999999;"></div>
-                                    <p style="margin: 4px 0 0 0;">Signature &amp; Date</p>
-                                    <p style="margin: 2px 0 0 0; color: #888888;">Separation &amp; Clearance Unit</p>
-                                </td>
-                                <td style="width: 35%; vertical-align: top; text-align: left; padding-right: 15px; padding-left: 15px;">
-                                    <p style="margin: 0; font-weight: bold; text-transform: uppercase; color: #666666;">Approved By (POMD Director):</p>
-                                    <div style="height: 45px; border-bottom: 1px dashed #999999;"></div>
-                                    <p style="margin: 4px 0 0 0;">Signature, Date &amp; Stamp</p>
-                                    <p style="margin: 2px 0 0 0; color: #888888;">POMD Management</p>
-                                </td>
-                                <td style="width: 35%; vertical-align: top; text-align: right; padding-left: 15px;">
-                                    <p style="margin: 0; font-weight: bold; text-transform: uppercase; color: #666666; text-align: left;">Employee Acknowledgment:</p>
-                                    <div style="height: 45px; border-bottom: 1px dashed #999999; text-align: left; padding-top: 35px;">
-                                        I hereby accept the above settlement statement as correct.
-                                    </div>
-                                    <p style="margin: 4px 0 0 0; text-align: left;">Signature &amp; Date</p>
-                                    <p style="margin: 2px 0 0 0; color: #888888; text-align: left;">Name: <t t-out="doc.employee_id.name"/></p>
-                                </td>
-                            </tr>
-                        </table>
+                        <!-- Settlement Audit & Approval Logs -->
+                        <div style="margin-top: 16px; page-break-inside: avoid;">
+                            <h4 style="margin: 0 0 6px 0; font-size: 12px; color: #800020; border-bottom: 1px solid #800020; padding-bottom: 3px; text-transform: uppercase;">
+                                3. Audit &amp; Processing Logs
+                            </h4>
+                            <table style="width: 100%; border-collapse: collapse; font-size: 10.5px;">
+                                <thead>
+                                    <tr style="background-color: #f9f9f9; border-bottom: 1px solid #dddddd;">
+                                        <th style="text-align: left; padding: 5px 8px; width: 34%;">Stage / Action</th>
+                                        <th style="text-align: left; padding: 5px 8px; width: 38%;">Performed By</th>
+                                        <th style="text-align: right; padding: 5px 8px; width: 28%;">Date &amp; Time</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-set="conf_user" t-value="doc.confirmed_by_id or doc.audited_by_id"/>
+                                    <t t-set="conf_dt" t-value="doc.confirmed_date or doc.audited_date"/>
+                                    <tr style="border-bottom: 1px solid #eeeeee;">
+                                        <td style="padding: 5px 8px; font-weight: bold; color: #555555;">Processed (Calculated &amp; Submitted)</td>
+                                        <td style="padding: 5px 8px;"><t t-out="doc.processed_by_id.sudo().name if doc.processed_by_id else 'Pending'"/></td>
+                                        <td style="padding: 5px 8px; text-align: right;"><t t-out="context_timestamp(doc.processed_date).strftime('%Y-%m-%d %H:%M') if doc.processed_date else 'Pending'"/></td>
+                                    </tr>
+                                    <tr style="border-bottom: 1px solid #eeeeee;">
+                                        <td style="padding: 5px 8px; font-weight: bold; color: #555555;">Audited &amp; Confirmed</td>
+                                        <td style="padding: 5px 8px;"><t t-out="conf_user.sudo().name if conf_user else 'Pending'"/></td>
+                                        <td style="padding: 5px 8px; text-align: right;"><t t-out="context_timestamp(conf_dt).strftime('%Y-%m-%d %H:%M') if conf_dt else 'Pending'"/></td>
+                                    </tr>
+                                    <tr style="border-bottom: 1px solid #eeeeee;">
+                                        <td style="padding: 5px 8px; font-weight: bold; color: #555555;">Payment Executed</td>
+                                        <td style="padding: 5px 8px;"><t t-out="doc.paid_by_id.sudo().name if doc.paid_by_id else 'Pending'"/></td>
+                                        <td style="padding: 5px 8px; text-align: right;"><t t-out="context_timestamp(doc.paid_date).strftime('%Y-%m-%d %H:%M') if doc.paid_date else 'Pending'"/></td>
+                                    </tr>
+                                </tbody>
+                            </table>
 
-                        <!-- Footer -->
-                        <div style="margin-top: 50px; border-top: 1px solid #e0e0e0; padding-top: 8px; text-align: center; font-size: 9px; color: #999999;">
-                            This settlement is computed based on Odoo ERP separation modules and verified records. | Bank Copy
+                            <t t-if="doc.audit_log_ids">
+                                <h5 style="margin: 10px 0 4px 0; font-size: 11px; color: #800020; font-weight: bold;">Manual Adjustment Logs</h5>
+                                <table style="width: 100%; border-collapse: collapse; font-size: 10px;">
+                                    <thead>
+                                        <tr style="background-color: #f9f9f9; border-bottom: 1px solid #dddddd;">
+                                            <th style="text-align: left; padding: 4px 6px;">Item</th>
+                                            <th style="text-align: right; padding: 4px 6px;">Previous</th>
+                                            <th style="text-align: right; padding: 4px 6px;">New</th>
+                                            <th style="text-align: left; padding: 4px 6px;">Modified By</th>
+                                            <th style="text-align: left; padding: 4px 6px;">Justification</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="doc.audit_log_ids" t-as="log">
+                                            <tr style="border-bottom: 1px solid #eeeeee;">
+                                                <td style="padding: 4px 6px; font-weight: bold;"><t t-out="log.item_name"/></td>
+                                                <td style="padding: 4px 6px; text-align: right;"><t t-out="'{:,.2f}'.format(log.old_amount or 0.0)"/></td>
+                                                <td style="padding: 4px 6px; text-align: right;"><t t-out="'{:,.2f}'.format(log.new_amount or 0.0)"/></td>
+                                                <td style="padding: 4px 6px;"><t t-out="log.user_id.sudo().name"/> (<t t-out="context_timestamp(log.timestamp).strftime('%Y-%m-%d %H:%M')"/>)</td>
+                                                <td style="padding: 4px 6px;"><t t-out="log.justification"/></td>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </t>
                         </div>
 
                     </div>

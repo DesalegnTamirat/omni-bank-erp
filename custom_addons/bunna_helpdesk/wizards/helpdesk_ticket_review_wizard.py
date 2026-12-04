@@ -120,6 +120,7 @@ class HelpdeskTicketReviewWizard(models.TransientModel):
             "review_root_cause_feedback": self.root_cause_feedback,
             "review_resolution_feedback": self.resolution_feedback,
             "review_comments": self.general_comments or "",
+            "is_under_review": False,
         }
 
         if self.decision == "approved":
@@ -132,21 +133,40 @@ class HelpdeskTicketReviewWizard(models.TransientModel):
                 )
             if resolved_stage:
                 vals["stage_id"] = resolved_stage.id
+            vals["is_resolved"] = True
+            vals["is_under_review"] = False
+            vals["is_audit_approved"] = True
+            vals["closed_date"] = fields.Datetime.now()
 
-            ticket.sudo().with_context(bypass_stage_guard=True).write(vals)
+            # Front-line resolver retains resolution ownership and assignee
+            fl_agent = ticket.review_submitted_by_id or ticket.create_uid
+            if fl_agent:
+                vals["resolved_by_id"] = fl_agent.id
+                vals["user_id"] = fl_agent.id
+
+            ticket.sudo().with_context(bypass_stage_guard=True, skip_ou_user_constraint=True).write(vals)
+
+            # Complete review activities
+            try:
+                ticket.sudo().activity_feedback(["mail.mail_activity_data_todo"], feedback=_("Audit completed and approved by %s") % user.name)
+            except Exception:
+                pass
 
             comments_block = f"<br/>• <strong>General Review Notes:</strong> {self.general_comments}" if self.general_comments else ""
+            fl_name = fl_agent.name if fl_agent else "Front-line Agent"
             body = _(
-                "<div><strong>✅ Back-Line Audit Completed &amp; Resolution Approved</strong><br/>"
-                "• <strong>Audited By:</strong> %s (Back-Line)<br/>"
+                "<div><strong>✅ Back-Line Audit Completed &amp; Resolution Confirmed</strong><br/>"
+                "• <strong>Audited &amp; Confirmed By:</strong> %s (Back-Line)<br/>"
+                "• <strong>Resolved By:</strong> %s (Front-line)<br/>"
                 "• <strong>Audit Date &amp; Time:</strong> %s<br/>"
                 "• <strong>Case Registration Feedback:</strong> %s<br/>"
                 "• <strong>Root Cause Feedback:</strong> %s<br/>"
                 "• <strong>Resolution Feedback:</strong> %s"
                 "%s<br/>"
-                "• <strong>Status:</strong> Case successfully verified and transitioned to <strong>Resolved</strong>.</div>"
+                "• <strong>Status:</strong> Case successfully verified and fully <strong>Resolved</strong>.</div>"
             ) % (
                 user.name,
+                fl_name,
                 now_str,
                 self.registration_feedback,
                 self.root_cause_feedback,
@@ -175,8 +195,8 @@ class HelpdeskTicketReviewWizard(models.TransientModel):
                 "type": "ir.actions.client",
                 "tag": "display_notification",
                 "params": {
-                    "title": _("Audit Approved"),
-                    "message": _("Ticket %s has been reviewed and approved as Resolved.") % (ticket.number or ticket.name),
+                    "title": _("Audit Approved &amp; Resolved"),
+                    "message": _("Ticket %s has been confirmed and fully resolved (Resolved by %s).") % (ticket.number or ticket.name, fl_name),
                     "type": "success",
                     "sticky": False,
                     "next": {"type": "ir.actions.act_window_close"},
@@ -195,7 +215,31 @@ class HelpdeskTicketReviewWizard(models.TransientModel):
             if in_prog_stage:
                 vals["stage_id"] = in_prog_stage.id
 
+            # Reassign ticket back to the Front-Line agent who submitted the resolution
+            if ticket.review_submitted_by_id:
+                vals["user_id"] = ticket.review_submitted_by_id.id
+
             ticket.sudo().with_context(bypass_stage_guard=True).write(vals)
+
+            # Complete review activities
+            try:
+                ticket.sudo().activity_feedback(["mail.mail_activity_data_todo"], feedback=_("Audit returned to Front-line by %s") % user.name)
+            except Exception:
+                pass
+
+            # Notify frontline agent with an activity to correct
+            if ticket.review_submitted_by_id:
+                try:
+                    ticket.sudo().activity_schedule(
+                        "mail.mail_activity_data_todo",
+                        summary=_("Correction Required: Audit Feedback from Back-Line"),
+                        note=_(
+                            "Back-line auditor %s returned this ticket for correction. Feedback: %s"
+                        ) % (user.name, self.resolution_feedback or self.general_comments or ""),
+                        user_id=ticket.review_submitted_by_id.id,
+                    )
+                except Exception:
+                    pass
 
             comments_block = f"<br/>• <strong>General Review Notes:</strong> {self.general_comments}" if self.general_comments else ""
             body = _(

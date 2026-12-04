@@ -14,14 +14,13 @@ export class SuccessionDashboard extends Component {
             loading: true,
             riskFilter: 'all',
             searchQuery: '',
+            dateRange: 'all',
+            customDateFrom: '',
+            customDateTo: '',
         });
 
         onWillStart(async () => {
-            this.state.dashboardData = await this.orm.call(
-                "succession.critical.position",
-                "get_dashboard_data",
-                []
-            );
+            this.state.dashboardData = await this.fetchDashboardData();
             this.state.loading = false;
         });
 
@@ -31,6 +30,40 @@ export class SuccessionDashboard extends Component {
         });
     }
 
+
+    async fetchDashboardData() {
+        return await this.orm.call(
+            "succession.critical.position",
+            "get_dashboard_data",
+            [],
+            {
+                date_range: this.state.dateRange,
+                date_from: this.state.customDateFrom || null,
+                date_to: this.state.customDateTo || null,
+            }
+        );
+    }
+
+    async setDateRange(range) {
+        this.state.dateRange = range;
+        if (range !== 'custom') {
+            this.state.loading = true;
+            this.state.dashboardData = await this.fetchDashboardData();
+            this.state.loading = false;
+            setTimeout(() => this.renderCharts(), 50);
+        }
+    }
+
+    onDateRangeSelectChange(ev) {
+        this.setDateRange(ev.target.value);
+    }
+
+    async applyCustomDate() {
+        this.state.loading = true;
+        this.state.dashboardData = await this.fetchDashboardData();
+        this.state.loading = false;
+        setTimeout(() => this.renderCharts(), 50);
+    }
 
     get filteredCriticalList() {
         if (!this.state.dashboardData || !this.state.dashboardData.critical_list) return [];
@@ -109,7 +142,7 @@ export class SuccessionDashboard extends Component {
                                     res_model: "succession.candidate",
                                     view_mode: "list,form",
                                     views: [[false, "list"], [false, "form"]],
-                                    domain: [['state', 'in', ['assessed', 'approved']], ['readiness_level_id', '=', level.id]],
+                                    domain: [['state', '=', 'approved'], ['assessment_result', '=', 'pass'], ['readiness_level_id', '=', level.id]],
                                     target: "current",
                                 });
                             }
@@ -144,6 +177,20 @@ export class SuccessionDashboard extends Component {
         });
     }
     
+    getDateFilterDomain(dateField = 'create_date') {
+        const domain = [];
+        if (this.state.dashboardData && this.state.dashboardData.date_filter) {
+            const f = this.state.dashboardData.date_filter;
+            if (f.from) {
+                domain.push([dateField, '>=', f.from + ' 00:00:00']);
+            }
+            if (f.to) {
+                domain.push([dateField, '<=', f.to + ' 23:59:59']);
+            }
+        }
+        return domain;
+    }
+
     openCandidates() {
         this.action.doAction({
             name: "Total Candidates",
@@ -151,7 +198,7 @@ export class SuccessionDashboard extends Component {
             res_model: "succession.candidate",
             view_mode: "list,form",
             views: [[false, "list"], [false, "form"]],
-            domain: [['state', 'in', ['assessed', 'approved']]],
+            domain: [['state', '=', 'approved'], ['assessment_result', '=', 'pass'], ...this.getDateFilterDomain()],
             target: "current",
         });
     }
@@ -163,7 +210,7 @@ export class SuccessionDashboard extends Component {
             res_model: "succession.candidate",
             view_mode: "list,form",
             views: [[false, "list"], [false, "form"]],
-            domain: [['state', 'in', ['assessed', 'approved']], ['readiness_level_id.is_ready_for_deployment', '=', true]],
+            domain: [['state', '=', 'approved'], ['assessment_result', '=', 'pass'], ['readiness_level_id.is_ready_for_deployment', '=', true], ...this.getDateFilterDomain()],
             target: "current",
         });
     }
@@ -175,7 +222,7 @@ export class SuccessionDashboard extends Component {
             res_model: "succession.development.plan",
             view_mode: "list,form",
             views: [[false, "list"], [false, "form"]],
-            domain: [['state', '=', 'active']],
+            domain: [['state', 'in', ['active', 'extended', 'extension_pending']], ...this.getDateFilterDomain()],
             target: "current",
         });
     }
@@ -187,7 +234,7 @@ export class SuccessionDashboard extends Component {
             res_model: "succession.candidate",
             view_mode: "list,form",
             views: [[false, "list"], [false, "form"]],
-            domain: [["state", "in", ["placed", "resigned", "demoted"]]],
+            domain: [["state", "in", ["placed", "promoted_other", "resigned", "demoted"]], ...this.getDateFilterDomain('write_date')],
             context: {
                 active_test: false,
                 search_default_group_position: 1,
@@ -203,7 +250,7 @@ export class SuccessionDashboard extends Component {
             res_model: "succession.development.plan",
             view_mode: "list,form",
             views: [[false, "list"], [false, "form"]],
-            domain: [["state", "in", ["completed", "completed_ahead"]]],
+            domain: [["state", "in", ["completed", "completed_ahead"]], ...this.getDateFilterDomain('create_date')],
             target: "current",
         });
     }
@@ -215,7 +262,7 @@ export class SuccessionDashboard extends Component {
             res_model: "succession.candidate",
             view_mode: "list,form",
             views: [[false, "list"], [false, "form"]],
-            domain: [["state", "=", "placed"]],
+            domain: [["state", "=", "placed"], ...this.getDateFilterDomain('write_date')],
             context: {
                 active_test: false,
                 search_default_group_position: 1,

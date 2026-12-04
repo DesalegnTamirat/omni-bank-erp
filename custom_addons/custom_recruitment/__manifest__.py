@@ -45,7 +45,7 @@ Employee/Job/Applicant extensions that are not recruitment-specific
 hr_new_department_info_job). Moving them here would create a circular module
 dependency, so they were intentionally left in place.
     """,
-    'version': '19.0.1.0.1',
+    'version': '19.0.1.0.0',
     'category': 'Human Resources',
     'author': 'Natnael',
     'license': 'LGPL-3',
@@ -168,6 +168,7 @@ dependency, so they were intentionally left in place.
         'wizards/transfer_release_wizard_views.xml',
         'wizards/committee_minute_sign_wizard_views.xml',
         'wizards/hr_employee_signature_wizard_views.xml',
+        'wizards/employee_transfer_reject_wizard_views.xml',
 
         # -- Menus (must load AFTER wizards so action refs resolve) --
         'views/menu_recruitment.xml',
@@ -177,6 +178,7 @@ dependency, so they were intentionally left in place.
     'application': False,
     'assets': {
         'web.assets_backend': [
+            'custom_recruitment/static/src/scss/recruitment_custom.scss',
             'custom_recruitment/static/src/recruitment_dashboard/recruitment_dashboard.css',
             'custom_recruitment/static/src/recruitment_dashboard/recruitment_dashboard.xml',
             'custom_recruitment/static/src/recruitment_dashboard/recruitment_dashboard.js',

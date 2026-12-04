@@ -6,13 +6,37 @@
         <field name="arch" type="xml">
             <form string="Helpdesk Escalation Journey" class="o_helpdesk_wizard">
                 <sheet>
+                    <style>
+                        /* Escalation Wizard Radio Buttons: Black when selected, remove all red */
+                        .o_helpdesk_wizard .o_field_radio input[type="radio"],
+                        .o_helpdesk_wizard .form-check-input[type="radio"],
+                        .o_helpdesk_wizard input[type="radio"] {
+                            accent-color: #000000 !important;
+                            border: 1.5px solid #212529 !important;
+                            border-left: 1.5px solid #212529 !important;
+                            background-color: #ffffff !important;
+                        }
+                        .o_helpdesk_wizard .o_field_radio input[type="radio"]:checked,
+                        .o_helpdesk_wizard .form-check-input[type="radio"]:checked,
+                        .o_helpdesk_wizard input[type="radio"]:checked {
+                            background-color: #000000 !important;
+                            border-color: #000000 !important;
+                            border-left-color: #000000 !important;
+                            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='2' fill='%23ffffff'/%3e%3c/svg%3e") !important;
+                        }
+                        .o_helpdesk_wizard .o_field_radio input[type="radio"]:focus,
+                        .o_helpdesk_wizard .form-check-input[type="radio"]:focus {
+                            border-color: #000000 !important;
+                            box-shadow: 0 0 0 0.2rem rgba(0, 0, 0, 0.25) !important;
+                        }
+                    </style>
                     <div class="alert alert-info py-2 mb-3" role="alert" style="font-size: 0.86rem; line-height: 1.45;">
                         <div class="fw-bold mb-1"><i class="fa fa-sitemap me-1" title="Escalation Journey" /> Helpdesk Escalation Journey Map</div>
                         <div class="small">
-                            <strong>• Primary Unit Journey:</strong> Contact Center (Front Line / Backline / Team Leader) &amp;rarr; Front line (Tier 1) &amp;rarr; Back line (Tier 2) &amp;rarr; Team Leader (Tier 3) &amp;rarr; Directorate &amp;rarr; Deputy Chief &amp;rarr; Chief &amp;rarr; CEO
+                            <strong>• Primary Unit Journey:</strong> Contact Center (Front Line / Backline / Team Leader) &amp;rarr; Front line (Level 1) &amp;rarr; Back line (Level 2) &amp;rarr; Team Leader (Level 3) &amp;rarr; Directorate (Level 4) &amp;rarr; Deputy Chief &amp;rarr; Chief &amp;rarr; CEO
                             <br invisible="hide_other_journey" />
                             <span invisible="hide_other_journey">
-                                <strong>• Other Operating Unit Track:</strong> Other Operating Unit &amp;rarr; Tier 1 &amp;rarr; Tier 2 &amp;rarr; Tier 3 &amp;rarr; Directorate &amp;rarr; Deputy Chief/Chief &amp;rarr; CEO
+                                <strong>• Other Operating Unit Track:</strong> Other Operating Unit &amp;rarr; Front line (Level 1) &amp;rarr; Back line (Level 2) &amp;rarr; Team Leader (Level 3) &amp;rarr; Directorate (Level 4) &amp;rarr; Deputy Chief/Chief &amp;rarr; CEO
                             </span>
                         </div>
                     </div>
@@ -129,7 +153,7 @@
                                 placeholder="Select team member from operating unit..."
                                 options="{'no_create': True, 'no_create_edit': True}"
                                 widget="many2one_avatar_user"
-                                required="escalation_journey == 'other_work_journey'"
+                                required="1"
                             />
                             <field name="target_user_position" string="Current Position" readonly="1" invisible="not target_user_id" />
                             <field name="target_user_phone" string="Phone Number" readonly="1" invisible="not target_user_id" />

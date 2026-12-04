@@ -164,16 +164,41 @@ class HrPayrollAutoBatchWizard(models.TransientModel):
             except Exception:
                 pass
 
-        # 3. Disciplinary suspension
+        # 3. Disciplinary suspension & Suspense Leave
         suspended_ids = set()
-        if self.exclude_unpaid_suspension and hasattr(self.env['hr.employee'], 'is_suspended'):
-            try:
-                suspended_ids = set(self.env['hr.employee'].sudo().search([
-                    ('is_suspended', '=', True),
-                    ('suspension_type', '=', 'without_pay')
-                ]).ids)
-            except Exception:
-                pass
+        suspension_reasons = {}
+        if self.exclude_unpaid_suspension:
+            if hasattr(self.env['hr.employee'], 'is_suspended'):
+                try:
+                    for emp in self.env['hr.employee'].sudo().search([
+                        ('is_suspended', '=', True),
+                        ('suspension_type', '=', 'without_pay')
+                    ]):
+                        suspended_ids.add(emp.id)
+                        suspension_reasons[emp.id] = _("Under active Disciplinary Suspension Without Pay")
+                except Exception:
+                    pass
+
+            # Also check hr.leave for Suspense Leave overlapping period
+            if 'hr.leave' in self.env and self.date_from and self.date_to:
+                try:
+                    p_from_dt = fields.Datetime.to_datetime(self.date_from)
+                    p_to_dt = fields.Datetime.to_datetime(self.date_to)
+                    suspense_leaves = self.env['hr.leave'].sudo().search([
+                        ('state', 'in', ('validate', 'validate1', 'confirm')),
+                        ('holiday_status_id.name', 'ilike', 'suspens'),
+                        ('date_from', '<=', p_to_dt),
+                        ('date_to', '>=', p_from_dt),
+                    ])
+                    for sl in suspense_leaves:
+                        if sl.employee_id:
+                            suspended_ids.add(sl.employee_id.id)
+                            suspension_reasons[sl.employee_id.id] = _("On approved Suspense Leave (%s to %s)") % (
+                                sl.date_from.strftime('%Y-%m-%d') if sl.date_from else '',
+                                sl.date_to.strftime('%Y-%m-%d') if sl.date_to else ''
+                            )
+                except Exception:
+                    pass
 
         # 4. Leave without pay (leave.request)
         lwop_map = {}
@@ -190,16 +215,31 @@ class HrPayrollAutoBatchWizard(models.TransientModel):
             except Exception:
                 pass
 
-        # 5. Standard hr.leave unpaid
+        # 5. Standard hr.leave Leave Without Pay (LWOP)
         hr_leave_ids = set()
-        if self.exclude_unpaid_leave and 'hr.leave' in self.env:
+        hr_leave_reasons = {}
+        if self.exclude_unpaid_leave and 'hr.leave' in self.env and self.date_from and self.date_to:
             try:
-                hr_leave_ids = set(self.env['hr.leave'].sudo().search([
-                    ('state', '=', 'validate'),
+                p_from_dt = fields.Datetime.to_datetime(self.date_from)
+                p_to_dt = fields.Datetime.to_datetime(self.date_to)
+                # Catch is_lwp = True, unpaid = True, or name containing without pay or unpaid
+                lwop_leaves = self.env['hr.leave'].sudo().search([
+                    ('state', 'in', ('validate', 'validate1', 'confirm')),
+                    '|', '|', '|',
+                    ('holiday_status_id.is_lwp', '=', True),
                     ('holiday_status_id.unpaid', '=', True),
-                    ('date_from', '<=', fields.Datetime.to_datetime(self.date_from)),
-                    ('date_to', '>=', fields.Datetime.to_datetime(self.date_to)),
-                ]).mapped('employee_id.id'))
+                    ('holiday_status_id.name', 'ilike', 'without pay'),
+                    ('holiday_status_id.name', 'ilike', 'unpaid'),
+                    ('date_from', '<=', p_to_dt),
+                    ('date_to', '>=', p_from_dt),
+                ])
+                for l in lwop_leaves:
+                    if l.employee_id:
+                        hr_leave_ids.add(l.employee_id.id)
+                        hr_leave_reasons[l.employee_id.id] = _("On approved Leave Without Pay (LWOP) from %s to %s") % (
+                            l.date_from.strftime('%Y-%m-%d') if l.date_from else '',
+                            l.date_to.strftime('%Y-%m-%d') if l.date_to else ''
+                        )
             except Exception:
                 pass
 
@@ -220,8 +260,10 @@ class HrPayrollAutoBatchWizard(models.TransientModel):
             'manual_ids': manual_ids,
             'flagged_map': flagged_map,
             'suspended_ids': suspended_ids,
+            'suspension_reasons': suspension_reasons,
             'lwop_map': lwop_map,
             'hr_leave_ids': hr_leave_ids,
+            'hr_leave_reasons': hr_leave_reasons,
             'version_by_emp': version_by_emp,
         }
 
@@ -237,13 +279,15 @@ class HrPayrollAutoBatchWizard(models.TransientModel):
             return False, bulk_data['flagged_map'][employee.id]
 
         if employee.id in bulk_data['suspended_ids']:
-            return False, _("Under active Disciplinary Suspension Without Pay")
+            reason = bulk_data.get('suspension_reasons', {}).get(employee.id, _("Under active Disciplinary Suspension Without Pay / Suspense Leave"))
+            return False, reason
 
         if employee.id in bulk_data['lwop_map']:
             return False, bulk_data['lwop_map'][employee.id]
 
         if employee.id in bulk_data['hr_leave_ids']:
-            return False, _("On approved Unpaid Leave (LWOP) for the entire period")
+            reason = bulk_data.get('hr_leave_reasons', {}).get(employee.id, _("On approved Leave Without Pay (LWOP) for the period"))
+            return False, reason
 
         version = bulk_data['version_by_emp'].get(employee.id)
         if self.exclude_no_contract:
@@ -404,6 +448,7 @@ class HrPayrollAutoBatchWizard(models.TransientModel):
         batch_size = self.batch_size
         batches = [eligible_employees[i:i + batch_size] for i in range(0, len(eligible_employees), batch_size)]
 
+        eff_payment_date = self.period_id.payment_date or self.payment_date
         created_runs = self.env['hr.payslip.run'].sudo()
 
         for idx, chunk in enumerate(batches, start=1):
@@ -413,7 +458,7 @@ class HrPayrollAutoBatchWizard(models.TransientModel):
                 'period_id': self.period_id.id,
                 'date_start': self.date_from,
                 'date_end': self.date_to,
-                'payment_date': self.payment_date,
+                'payment_date': eff_payment_date,
             })
             created_runs += run
 
@@ -443,7 +488,7 @@ class HrPayrollAutoBatchWizard(models.TransientModel):
                     'version_id': version.id if version else False,
                     'payslip_run_id': run.id,
                     'period_id': self.period_id.id,
-                    'payment_date': self.payment_date,
+                    'payment_date': eff_payment_date,
                     'worked_days_line_ids': [(0, 0, x) for x in worked_days_data],
                     'date_from': self.date_from,
                     'date_to': self.date_to,

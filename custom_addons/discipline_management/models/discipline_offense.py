@@ -16,6 +16,30 @@ class DisciplineOffenseCategory(models.Model):
 
     _code_uniq = models.Constraint('unique(code)', 'The Category Code must be unique!')
 
+    def _auto_init(self):
+        super()._auto_init()
+        # Self-healing XML ID registration for standard Bunna Bank categories
+        # Ensures bunna_regulation_seed_data.xml never fails with unique constraint error on upgrade
+        cr = self.env.cr
+        category_xml_map = {
+            'CND': 'cat_conduct',
+            'ATT': 'cat_attendance',
+            'FRD': 'cat_fraud',
+            'PRP': 'cat_property',
+            'OPS': 'cat_operational',
+            'REG': 'cat_statutory',
+            'SUP': 'cat_supervisory',
+        }
+        for code, xml_id in category_xml_map.items():
+            cr.execute("SELECT id FROM discipline_offense_category WHERE code = %s LIMIT 1", (code,))
+            row = cr.fetchone()
+            if row:
+                cr.execute("""
+                    INSERT INTO ir_model_data (name, module, model, res_id, noupdate)
+                    VALUES (%s, 'discipline_management', 'discipline.offense.category', %s, true)
+                    ON CONFLICT (module, name) DO UPDATE SET res_id = EXCLUDED.res_id
+                """, (xml_id, row[0]))
+
 
 class DisciplineOffense(models.Model):
     _name = 'discipline.offense'
@@ -288,16 +312,17 @@ class DisciplineOffense(models.Model):
             self.env.cr.execute("ALTER TABLE IF EXISTS discipline_article ALTER COLUMN policy_version_id DROP NOT NULL;")
         except Exception:
             pass
-        return res
-
-    def _register_hook(self):
-        super()._register_hook()
         try:
-            if self.env['discipline.article'].sudo().search_count([]) < 10:
-                with self.env.cr.savepoint():
-                    self._auto_link_articles_and_categories()
+            self.env.cr.execute("""
+                UPDATE discipline_offense
+                SET name = full_clause_text
+                WHERE full_clause_text IS NOT NULL 
+                  AND full_clause_text != ''
+                  AND (name = title OR (length(name) <= 45 AND length(full_clause_text) > 45));
+            """)
         except Exception:
             pass
+        return res
 
     def action_sync_bunna_regulation_catalog(self):
         """Turnkey action: auto-creates articles, categories, and links all offenses in seconds."""

@@ -213,7 +213,8 @@ def dispatch_letter_cc_notifications(record, cc_lines, letter_title, letter_subj
                 f"Dear {mgr_name} (Manager of {cc_line_clean}),\n\n"
                 f"You are copied on the official {letter_title_clean}.\n\n"
                 f"{details_clean}\n\n"
-                f"Please review the attached official letter."
+                f"Please review the attached official letter release the employee by navigate employee"
+                f"module===>>>Employee service===>>>>Relase Form."
             )
 
             # 2a. Post 1-on-1 Discuss Direct Message (DM) to manager

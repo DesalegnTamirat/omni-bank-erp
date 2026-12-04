@@ -29,12 +29,25 @@
                             </group>
                         </group>
 
+                        <div class="alert alert-danger d-flex align-items-center mt-2 mb-3" role="alert"
+                             invisible="assessment_result != 'fail'">
+                            <i class="fa fa-exclamation-triangle fa-2x me-3 text-danger" title="Below Pass Mark"/>
+                            <div>
+                                <strong>Below Pass Mark — Not Eligible for Readiness Level or Talent Pool</strong>
+                                <p class="mb-0 small">
+                                    This candidate scored below the required assessment pass mark. Finalizing this assessment will record the result without assigning a Readiness Level or adding the candidate to the Talent Pool.
+                                </p>
+                            </div>
+                        </div>
+
                         <div class="border-top pt-3 mt-2">
                             <group string="PPDD Official Decision">
                                 <field name="readiness_level_id"
                                        string="Official Readiness Level"
                                        widget="radio"
                                        class="fw-bold fs-6"
+                                       invisible="assessment_result == 'fail'"
+                                       required="assessment_result != 'fail'"
                                        options="{'horizontal': true}"/>
                                 <field name="calibration_notes"
                                        string="Justification / Note"

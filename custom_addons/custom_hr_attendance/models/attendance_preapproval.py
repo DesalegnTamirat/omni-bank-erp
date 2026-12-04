@@ -70,8 +70,33 @@ class AttendancePreApproval(models.Model):
     has_lunch_break = fields.Boolean(string="Has Lunch Break", compute="_compute_schedule_info", store=True)
     lunch_start = fields.Float(string="Lunch Start", compute="_compute_schedule_info", store=True)
     lunch_end = fields.Float(string="Lunch End", compute="_compute_schedule_info", store=True)
+    session_window = fields.Char(string="Shift Session Window", compute="_compute_session_window")
 
     approval_reason = fields.Text(required=True)
+    attachment = fields.Binary(
+        string='Supporting Document',
+        attachment=False,
+        copy=False,
+        prefetch=False,
+        help='Medical certificate, official letter, or exception proof stored as Base64 in database'
+    )
+    attachment_name = fields.Char(string='Attachment Name', index=True)
+    attachment_base64 = fields.Text(
+        string='Attachment Base64',
+        compute='_compute_attachment_base64',
+        help='Base64 (64-bit encoded) string of the uploaded supporting document'
+    )
+
+    @api.depends('attachment')
+    def _compute_attachment_base64(self):
+        for record in self:
+            if not record.attachment:
+                record.attachment_base64 = False
+            elif isinstance(record.attachment, bytes):
+                record.attachment_base64 = record.attachment.decode('ascii', errors='ignore')
+            else:
+                record.attachment_base64 = str(record.attachment)
+
     date = fields.Date(required=True, index=True, default=fields.Date.context_today)
     start_time = fields.Float(string="Start Time", required=True, default=8.0)
     end_time = fields.Float(string="End Time", required=True, default=17.0)
@@ -83,8 +108,19 @@ class AttendancePreApproval(models.Model):
         ('rejected', 'Rejected')
     ], default='draft', tracking=True, index=True)
 
+    def _check_unlink_or_archive(self):
+        is_admin = self.env.user.has_group('hr_attendance.group_hr_attendance_manager') or self.env.is_superuser()
+        for rec in self:
+            if rec.state == 'approved' and not is_admin:
+                raise ValidationError(_("Approved predefined attendance requests cannot be deleted or archived."))
+
+    def action_archive(self):
+        self._check_unlink_or_archive()
+        return super().action_archive()
+
     def unlink(self):
         """ Soft delete: Archive records instead of removing from DB """
+        self._check_unlink_or_archive()
         for rec in self:
             rec.write({'active': False})
         return True
@@ -138,6 +174,61 @@ class AttendancePreApproval(models.Model):
                 rec.lunch_start = 12.0
                 rec.lunch_end = 13.0
 
+    @staticmethod
+    def _get_session_bounds(s_start, s_end, has_lunch, l_start, l_end, target_session):
+        """Return (session_start, session_end) floats for the requested session."""
+        if not has_lunch or target_session == 'single_shift':
+            return s_start, s_end
+        if target_session == 'morning':
+            return s_start, l_start
+        return l_end, s_end
+
+    @staticmethod
+    def _format_float_hhmm(float_time):
+        h = int(float_time)
+        m = int(round((float_time - h) * 60))
+        if m >= 60:
+            h += 1
+            m -= 60
+        return f"{max(0, min(23, h)):02d}:{m:02d}"
+
+    @api.depends('scheduled_shift_start', 'scheduled_shift_end', 'has_lunch_break', 'lunch_start', 'lunch_end', 'target_session')
+    def _compute_session_window(self):
+        for rec in self:
+            sess_start, sess_end = rec._get_session_bounds(
+                rec.scheduled_shift_start, rec.scheduled_shift_end,
+                rec.has_lunch_break, rec.lunch_start, rec.lunch_end, rec.target_session
+            )
+            rec.session_window = f"{rec._format_float_hhmm(sess_start)} - {rec._format_float_hhmm(sess_end)}"
+
+    @api.model
+    def default_get(self, fields_list):
+        res = super().default_get(fields_list)
+        emp_id = res.get('employee_id') or self._default_employee_id()
+        target_date = fields.Date.to_date(res.get('date') or fields.Date.context_today(self))
+        if emp_id:
+            emp = self.env['hr.employee'].browse(emp_id)
+            if emp.exists():
+                try:
+                    sched = emp._resolve_employee_full_schedule(target_date=target_date)
+                    has_lunch = bool(sched.get('has_lunch', False))
+                    target_session = res.get('target_session') or ('morning' if has_lunch else 'single_shift')
+                    if not has_lunch:
+                        target_session = 'single_shift'
+                        res['target_session'] = 'single_shift'
+                    sess_start, sess_end = self._get_session_bounds(
+                        sched.get('shift_start', 8.0), sched.get('shift_end', 17.0),
+                        has_lunch, sched.get('lunch_start', 12.0), sched.get('lunch_end', 13.0),
+                        target_session
+                    )
+                    if 'start_time' in fields_list:
+                        res['start_time'] = sess_start
+                    if 'end_time' in fields_list:
+                        res['end_time'] = sess_end
+                except Exception:
+                    pass
+        return res
+
     @api.onchange('employee_id', 'date', 'exception_type', 'target_session')
     def _onchange_schedule_and_times(self):
         if not self.employee_id or not self.date:
@@ -157,38 +248,49 @@ class AttendancePreApproval(models.Model):
         elif self.target_session == 'single_shift':
             self.target_session = 'morning'
 
-        s_start = sched.get('shift_start', 8.0)
-        s_end = sched.get('shift_end', 17.0)
-        l_start = sched.get('lunch_start', 12.0)
-        l_end = sched.get('lunch_end', 13.0)
+        sess_start, sess_end = self._get_session_bounds(
+            self.scheduled_shift_start, self.scheduled_shift_end,
+            has_lunch, self.lunch_start, self.lunch_end, self.target_session
+        )
 
         if self.exception_type == 'predefined_late':
-            if self.target_session == 'morning':
-                self.start_time = s_start
-                if not self.end_time or self.end_time <= s_start or self.end_time > l_start:
-                    self.end_time = min(s_start + 1.0, l_start)
-            elif self.target_session == 'afternoon':
-                self.start_time = l_end
-                if not self.end_time or self.end_time <= l_end or self.end_time > s_end:
-                    self.end_time = min(l_end + 1.0, s_end)
-            else:  # single_shift
-                self.start_time = s_start
-                if not self.end_time or self.end_time <= s_start or self.end_time > s_end:
-                    self.end_time = min(s_start + 1.0, s_end)
-
+            self.start_time = sess_start
+            self.end_time = min(sess_start + 1.0, sess_end)
         elif self.exception_type == 'predefined_early_exit':
-            if self.target_session == 'morning':
-                self.end_time = l_start
-                if not self.start_time or self.start_time >= l_start or self.start_time < s_start:
-                    self.start_time = max(l_start - 1.0, s_start)
-            elif self.target_session == 'afternoon':
-                self.end_time = s_end
-                if not self.start_time or self.start_time >= s_end or self.start_time < l_end:
-                    self.start_time = max(s_end - 1.0, l_end)
-            else:  # single_shift
-                self.end_time = s_end
-                if not self.start_time or self.start_time >= s_end or self.start_time < s_start:
-                    self.start_time = max(s_end - 1.0, s_start)
+            self.end_time = sess_end
+            self.start_time = max(sess_end - 1.0, sess_start)
+        else:
+            self.start_time = sess_start
+            self.end_time = sess_end
+
+    @api.onchange('start_time', 'end_time')
+    def _onchange_validate_times(self):
+        if not self.employee_id or not self.date:
+            return
+        sess_start, sess_end = self._get_session_bounds(
+            self.scheduled_shift_start, self.scheduled_shift_end,
+            self.has_lunch_break, self.lunch_start, self.lunch_end, self.target_session
+        )
+        session_labels = dict(self._fields['target_session'].selection)
+        session_label = session_labels.get(self.target_session, 'Selected Session')
+        win_str = f"{self._format_float_hhmm(sess_start)} - {self._format_float_hhmm(sess_end)}"
+
+        if self.start_time >= self.end_time:
+            return {
+                'warning': {
+                    'title': _('Invalid Time Range'),
+                    'message': _('Start time must be strictly earlier than End time (Session window: %s).') % win_str,
+                }
+            }
+        if self.start_time < sess_start - 0.05 or self.end_time > sess_end + 0.05:
+            return {
+                'warning': {
+                    'title': _('Outside Shift Hours'),
+                    'message': _('For %s on %s, Start and End times must be within the shift window (%s).') % (
+                        session_label, self.date, win_str
+                    ),
+                }
+            }
 
     @api.depends('employee_id')
     def _compute_is_manager_or_admin(self):
@@ -332,20 +434,27 @@ class AttendancePreApproval(models.Model):
                             raise ValidationError(_("Cannot request pre-approved lateness for afternoon session: You have already checked in for the afternoon session today."))
 
                 elif rec.exception_type == 'predefined_early_exit':
-                    # Predefined early exit: employee MUST have an active check-in for that session!
-                    open_att = self.env['hr.attendance'].sudo().search([
-                        ('employee_id', '=', rec.employee_id.id),
-                        ('check_out', '=', False),
-                    ], limit=1)
+                    sess_start, _sess_end = self._get_session_bounds(
+                        s_start, s_end, has_lunch, l_start, l_end, rec.target_session
+                    )
+                    # If the target session has already started, require an active open check-in for THAT session.
+                    # If the target session has NOT started yet (e.g. requesting afternoon early exit in the morning/lunch),
+                    # allow it as an advance same-day request (validated below against departure start_time).
+                    if current_time_float >= sess_start:
+                        open_att = self.env['hr.attendance'].sudo().search([
+                            ('employee_id', '=', rec.employee_id.id),
+                            ('check_out', '=', False),
+                        ], limit=1)
 
-                    if not open_att:
-                        raise ValidationError(_("Cannot request pre-approved early exit: You do not have an active open check-in session."))
+                        if not open_att:
+                            raise ValidationError(_("Cannot request pre-approved early exit: You do not have an active open check-in session for the current session."))
 
-                    if rec.target_session == 'morning':
                         local_in = pytz.utc.localize(open_att.check_in).astimezone(user_tz)
                         in_hour = local_in.hour + (local_in.minute / 60.0) + (local_in.second / 3600.0)
-                        if in_hour >= (l_start - 0.05):
+                        if rec.target_session == 'morning' and in_hour >= (l_start - 0.05):
                             raise ValidationError(_("Cannot request pre-approved morning early exit: Your active check-in is not a morning session."))
+                        if rec.target_session == 'afternoon' and in_hour < (l_start - 0.05):
+                            raise ValidationError(_("Cannot request pre-approved afternoon early exit: Your active check-in is from the morning session. Please check in for the afternoon session first."))
 
                 # 2. Advance notice window: strictly enforced during creation/submission
                 if rec.state in ('draft', 'requested'):
@@ -397,30 +506,8 @@ class AttendancePreApproval(models.Model):
         return False
 
     def _send_system_notification(self, target_user, html_body, sender_user=None):
-        """ Posts a notification directly to the target user. If sender_user is provided,
-            it sends the message from that user so Discuss shows their actual name and avatar. """
-        if not target_user or not target_user.partner_id:
-            return
-        try:
-            from markupsafe import Markup
-            if sender_user and sender_user.partner_id:
-                author_user = sender_user
-                channel = self.env['discuss.channel'].sudo().with_user(author_user)._get_or_create_chat(
-                    partners_to=[target_user.partner_id.id, author_user.partner_id.id]
-                )
-            else:
-                author_user = self.env.ref('base.user_root', raise_if_not_found=False) or self.env.ref('base.user_admin')
-                channel = self.env['discuss.channel'].sudo().with_user(author_user)._get_or_create_chat(
-                    partners_to=[target_user.partner_id.id]
-                )
-            if channel:
-                channel.sudo().with_user(author_user).message_post(
-                    body=Markup(html_body),
-                    message_type='comment',
-                    subtype_xmlid='mail.mt_comment'
-                )
-        except Exception as e:
-            _logger.warning(f"Could not send system notification message: {e}")
+        """Delegate to shared lightweight Discuss DM helper on hr.attendance."""
+        self.env['hr.attendance']._send_discuss_dm(target_user, html_body, sender_user=sender_user)
 
     # ---------------------------
     # Workflow
@@ -450,6 +537,7 @@ class AttendancePreApproval(models.Model):
 <b>Date:</b> {rec.date}<br/>
 <b>Time Window:</b> {rec.time_range}<br/>
 <b>Reason:</b> {rec.approval_reason or 'N/A'}</p>
+<p><a href="/odoo/attendance.preapproval/{rec.id}">Open Request</a></p>
 <p>Kindly review and process.</p>
 """
                 rec._send_system_notification(mgr_user, dm_body, sender_user=sender_user)
@@ -511,6 +599,7 @@ class AttendancePreApproval(models.Model):
 <b>Date:</b> {rec.date}<br/>
 <b>Time Window:</b> {rec.time_range}<br/>
 <b>Approved By:</b> {approver_name}</p>
+<p><a href="/odoo/attendance.preapproval/{rec.id}">View Request</a></p>
 <p>Thank you.</p>
 """
                 rec._send_system_notification(emp_target_user, dm_body, sender_user=self.env.user)
@@ -562,6 +651,7 @@ class AttendancePreApproval(models.Model):
 <b>Date:</b> {rec.date}<br/>
 <b>Time Window:</b> {rec.time_range}<br/>
 <b>Rejected By:</b> {rejecter_name}</p>
+<p><a href="/odoo/attendance.preapproval/{rec.id}">View Request</a></p>
 <p>Please contact your manager for further details.</p>
 """
                 rec._send_system_notification(emp_target_user, dm_body, sender_user=self.env.user)

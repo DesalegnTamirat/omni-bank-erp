@@ -7,8 +7,51 @@ export const escalationPopupService = {
     start(env, { notification, action, bus_service }) {
         let isChecking = false;
         const shownPopupIds = new Set();
-        const shownTicketIds = new Set();
         const activeNotificationCloses = new Map(); // ticket_id -> closeFn
+
+        async function showDesktopNotification(item) {
+            if (typeof Notification === "undefined" || Notification.permission !== "granted") {
+                return;
+            }
+            const title = `${item.escalated_by_name || _t("Bunna Helpdesk")} — ${item.ticket_number || ""}`;
+            const body = [
+                `${_t("Escalated to you")}: ${item.escalation_level_name || ""}`,
+                item.ticket_name ? `${_t("Ticket")}: ${item.ticket_name}` : "",
+                item.customer_name ? `${_t("Customer")}: ${item.customer_name}` : "",
+            ].filter(Boolean).join("\n");
+            const tag = `bunna-escalation-${item.ticket_id}`;
+            const icon = "/web/static/img/favicon.ico";
+
+            try {
+                const reg = await navigator.serviceWorker?.getRegistration?.();
+                if (reg && reg.showNotification) {
+                    await reg.showNotification(title, {
+                        body,
+                        icon,
+                        tag,
+                        renotify: true,
+                        data: { model: "helpdesk.ticket", res_id: item.ticket_id },
+                    });
+                    return;
+                }
+            } catch (_) {}
+
+            try {
+                const osNotif = new Notification(title, { body, icon, tag });
+                osNotif.onclick = () => {
+                    window.focus();
+                    osNotif.close();
+                    dismissTicket(item.ticket_id, item.id);
+                    action.doAction({
+                        type: "ir.actions.act_window",
+                        res_model: "helpdesk.ticket",
+                        res_id: item.ticket_id,
+                        views: [[false, "form"]],
+                        target: "current",
+                    });
+                };
+            } catch (_) {}
+        }
 
         async function dismissTicket(ticketId, popupId) {
             // 1. Immediately close notification toast from screen
@@ -37,11 +80,10 @@ export const escalationPopupService = {
                 const popups = await rpc("/bunna_helpdesk/get_pending_escalations", {});
                 if (popups && popups.length > 0) {
                     for (const item of popups) {
-                        // Prevent duplicate notifications for same ticket or popup
-                        if (shownTicketIds.has(item.ticket_id) || shownPopupIds.has(item.id)) {
+                        // Prevent duplicate notifications for same popup or active toast
+                        if (shownPopupIds.has(item.id) || activeNotificationCloses.has(item.ticket_id)) {
                             continue;
                         }
-                        shownTicketIds.add(item.ticket_id);
                         shownPopupIds.add(item.id);
 
                         const messageContent = [
@@ -82,14 +124,17 @@ export const escalationPopupService = {
                                 },
                             ],
                             onClose: () => {
-                                activeNotificationCloses.delete(item.ticket_id);
-                                dismissTicket(item.ticket_id, item.id);
+                                if (activeNotificationCloses.has(item.ticket_id)) {
+                                    activeNotificationCloses.delete(item.ticket_id);
+                                    dismissTicket(item.ticket_id, item.id);
+                                }
                             },
                         });
 
                         if (closeNotification) {
                             activeNotificationCloses.set(item.ticket_id, closeNotification);
                         }
+                        showDesktopNotification(item);
                     }
                 }
             } catch (err) {
@@ -99,19 +144,30 @@ export const escalationPopupService = {
             }
         }
 
-        // Real-time bus notification trigger without creating duplicate toasts
+        // Real-time bus notification trigger (guarded so WebSocket issues behind proxies never stall polling)
         if (bus_service) {
-            bus_service.subscribe("bunna_helpdesk.ticket_escalated", () => {
-                checkPendingEscalations();
+            try {
+                bus_service.subscribe("bunna_helpdesk.ticket_escalated", () => {
+                    checkPendingEscalations();
+                });
+                bus_service.start();
+            } catch (_) {}
+        }
+
+        // Refresh immediately when the browser tab regains focus
+        if (typeof document !== "undefined") {
+            document.addEventListener("visibilitychange", () => {
+                if (document.visibilityState === "visible") {
+                    checkPendingEscalations();
+                }
             });
-            bus_service.start();
         }
 
         // 1. Initial check when user opens desktop / PC web client
         setTimeout(checkPendingEscalations, 1500);
 
-        // 2. Periodic background check every 30 seconds for live incoming escalations
-        setInterval(checkPendingEscalations, 30000);
+        // 2. Periodic background check every 15 seconds for live incoming escalations
+        setInterval(checkPendingEscalations, 15000);
     },
 };
 

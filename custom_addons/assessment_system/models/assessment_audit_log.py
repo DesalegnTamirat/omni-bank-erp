@@ -25,6 +25,10 @@ class AssessmentAuditLog(models.Model):
         ("publication_issued", "Assessment Results Published (FR-EXM-068)"),
         ("publication_withdrawal", "Result Publication Withdrawn (FR-EXM-070)"),
         ("question_approved", "Question Bank Approval (FR-EXM-006)"),
+        ("exam_interrupted", "Exam Interruption Detected / Recorded"),
+        ("exam_resumed", "Exam Resumption Authorized by HR"),
+        ("new_attempt_granted", "New Exam Attempt Granted by HR"),
+        ("disqualification_pardoned", "Technical Disqualification Pardoned by HR"),
     ], string="Audit Event Type", required=True, readonly=True, index=True)
 
     model_name = fields.Char(string="Target Model", readonly=True)

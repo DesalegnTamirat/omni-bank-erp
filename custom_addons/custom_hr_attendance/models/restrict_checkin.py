@@ -1130,6 +1130,20 @@ class HrEmployeePrivate(models.Model):
         res['is_custom_exception'] = res.get('is_custom_exception', False)
         return res
 
+    def _get_active_delegation(self, target_date=None):
+        """Return active submitted hr.employee.delegation where this employee is the delegator."""
+        if 'hr.employee.delegation' not in self.env:
+            return False
+        if not target_date:
+            target_date = fields.Date.context_today(self)
+        target_date = fields.Date.to_date(target_date)
+        return self.env['hr.employee.delegation'].sudo().search([
+            ('employee_id', '=', self.id),
+            ('state', '=', 'submitted'),
+            ('start_date', '<=', target_date),
+            ('end_date', '>=', target_date),
+        ], limit=1)
+
     # ============================================================
     # SHIFT SELECTION HELPER
     # ============================================================
@@ -1152,6 +1166,14 @@ class HrEmployeePrivate(models.Model):
         elif sched.get('is_day_off'):
             if not is_manager:
                 raise UserError(_("Attendance cannot be recorded.\n\nYou have a scheduled Day Off today."))
+
+        active_del = self._get_active_delegation(target_date=target_date)
+        if active_del and not is_manager:
+            delegate_name = active_del.delegate_id.name or _('another employee')
+            raise UserError(_(
+                "Check-in is not allowed.\n\n"
+                "You have an active delegation assigned to %s from %s to %s."
+            ) % (delegate_name, active_del.start_date, active_del.end_date))
 
         if sched['has_lunch']:
             morning_s = sched['shift_start']
@@ -1577,7 +1599,7 @@ class HrEmployeePrivate(models.Model):
                     )
 
                     checkin_dt = utc_naive_dt if status in ('Late', 'Very Late', 'Pre-Defined Lateness') else self._float_to_utc_datetime(afternoon_start, local_dt)
-                    in_mode_val = 'predefined' if pre_late > 0 else self.env.context.get('attendance_mode', 'kiosk')
+                    in_mode_val = 'predefined' if pre_late > 0 else self.env.context.get('attendance_mode', 'normal')
 
                     vals = {
                         'employee_id': self.id,
@@ -1719,7 +1741,7 @@ class HrEmployeePrivate(models.Model):
             )
             checkin_dt = utc_naive_dt if status in ('Late', 'Very Late', 'Pre-Defined Lateness') else shift_start_utc
 
-            in_mode_val = 'predefined' if pre_late > 0 else self.env.context.get('attendance_mode', 'kiosk')
+            in_mode_val = 'predefined' if pre_late > 0 else self.env.context.get('attendance_mode', 'normal')
             vals = {
                 'employee_id': self.id,
                 'check_in': checkin_dt,

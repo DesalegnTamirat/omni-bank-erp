@@ -90,7 +90,9 @@ export class CareerPathVisualizer extends Component {
                 if (data.searched_target_job) {
                     this.state.selectedTargetJobId = data.searched_target_job.id;
                     this.state.searchQuery = data.searched_target_job.name;
-                    this.autoExpandTargetPath(data.card_branch_tree);
+                    if (!data.target_job_not_defined) {
+                        this.autoExpandTargetPath(data.card_branch_tree);
+                    }
                 }
             }
         } catch (e) {
@@ -148,7 +150,7 @@ export class CareerPathVisualizer extends Component {
 
     /** Quick Target chip click — forces the tab to match the movement type */
     async selectQuickTarget(qt) {
-        const tabMap = { vertical: 'vertical', lateral: 'lateral', dual: 'dual' };
+        const tabMap = { vertical: 'vertical', lateral: 'lateral' };
         const tab = tabMap[qt.movement_type] || 'vertical';
 
         this.state.activeTab = tab;
@@ -176,8 +178,16 @@ export class CareerPathVisualizer extends Component {
 
         if (match) {
             await this.selectSearchTarget(match);
-        } else if (this.state.selectedTargetJobId) {
-            await this.loadGraphData(this.state.selectedTargetJobId);
+        } else {
+            // Searched role is not in available targets for this position
+            if (this.state.graphData) {
+                this.state.graphData.target_job_not_defined = true;
+                this.state.graphData.searched_target_job = {
+                    id: 0,
+                    name: this.state.searchQuery,
+                    reachable: false,
+                };
+            }
         }
     }
 
@@ -189,6 +199,10 @@ export class CareerPathVisualizer extends Component {
         this.state._treeEntered = false;
         this.state.isPromoBranchesExpanded = false;
         this.state.isLateralBranchesExpanded = false;
+        if (this.state.graphData) {
+            this.state.graphData.target_job_not_defined = false;
+            this.state.graphData.searched_target_job = null;
+        }
         await this.loadGraphData(null);
     }
 
@@ -382,7 +396,18 @@ export class CareerPathVisualizer extends Component {
     // ─── Getters ─────────────────────────────────────────────────────────────
 
     get isTargetSearched() {
-        return Boolean(this.state.graphData && this.state.graphData.searched_target_job);
+        return Boolean(
+            this.state.graphData &&
+            this.state.graphData.searched_target_job &&
+            !this.state.graphData.target_job_not_defined
+        );
+    }
+
+    get isTargetNotDefined() {
+        return Boolean(
+            this.state.graphData &&
+            this.state.graphData.target_job_not_defined
+        );
     }
 
     get hierarchyTree() {
@@ -737,7 +762,6 @@ export class CareerPathVisualizer extends Component {
         return {
             vertical: qt.filter(t => t.movement_type === 'vertical').length || 0,
             lateral:  qt.filter(t => t.movement_type === 'lateral').length  || 0,
-            dual:     qt.filter(t => t.movement_type === 'dual').length     || 0,
         };
     }
 
@@ -768,7 +792,7 @@ export class CareerPathVisualizer extends Component {
     }
 
     /**
-     * True when the current tab has no data at all (lateral/dual not defined).
+     * True when the current tab has no data at all (lateral not defined).
      * Only meaningful when hasNoCareerPath is false (a path exists, just not for this tab).
      */
     get currentTabIsEmpty() {
@@ -777,7 +801,6 @@ export class CareerPathVisualizer extends Component {
         const tab = this.state.activeTab;
         const qt = this.quickTargets;
         if (tab === 'lateral') return qt.filter(t => t.movement_type === 'lateral').length === 0;
-        if (tab === 'dual')    return qt.filter(t => t.movement_type === 'dual').length === 0;
         if (tab === 'vertical') return qt.filter(t => t.movement_type === 'vertical').length === 0;
         return false;
     }
@@ -785,7 +808,6 @@ export class CareerPathVisualizer extends Component {
     get tabEmptyLabel() {
         const labels = {
             lateral: 'Lateral Transfer Path',
-            dual: 'Dual-Career (Expert) Path',
             vertical: 'Promotion Path',
         };
         return labels[this.state.activeTab] || 'Career Path';
@@ -824,6 +846,16 @@ export class CareerPathVisualizer extends Component {
             views: [[false, "form"]],
             target: "current",
         });
+    }
+
+    async onCreateCareerPath() {
+        const jobId = this.state.selectedStartJobId || (this.state.graphData && this.state.graphData.current_job_id);
+        if (jobId) {
+            const action = await this.orm.call("hr.job", "action_create_career_path_for_job", [[jobId]]);
+            if (action) {
+                return this.actionService.doAction(action);
+            }
+        }
     }
 }
 

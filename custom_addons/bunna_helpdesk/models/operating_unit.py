@@ -28,14 +28,31 @@ class OperatingUnit(models.Model):
     @api.depends("name")
     def _compute_helpdesk_team_id(self):
         Team = self.env["helpdesk.ticket.team"].sudo()
+        if not self.ids:
+            for ou in self:
+                ou.helpdesk_team_id = False
+            return
+        team_by_ou = {}
+        for team in Team.search([("operating_unit_id", "in", self.ids)], order="id asc"):
+            if team.operating_unit_id.id not in team_by_ou:
+                team_by_ou[team.operating_unit_id.id] = team.id
         for ou in self:
-            team = Team.search([("operating_unit_id", "=", ou.id)], limit=1)
-            ou.helpdesk_team_id = team.id if team else False
+            ou.helpdesk_team_id = team_by_ou.get(ou.id, False)
 
     def _compute_helpdesk_team_count(self):
         Team = self.env["helpdesk.ticket.team"].sudo()
+        if not self.ids:
+            for ou in self:
+                ou.helpdesk_team_count = 0
+            return
+        grouped = Team._read_group(
+            [("operating_unit_id", "in", self.ids)],
+            groupby=["operating_unit_id"],
+            aggregates=["__count"],
+        )
+        counts_by_ou = {ou_rec.id: cnt for ou_rec, cnt in grouped if ou_rec}
         for ou in self:
-            ou.helpdesk_team_count = Team.search_count([("operating_unit_id", "=", ou.id)])
+            ou.helpdesk_team_count = counts_by_ou.get(ou.id, 0)
 
     def init(self):
         super().init()
@@ -53,6 +70,7 @@ class OperatingUnit(models.Model):
             records._sync_helpdesk_teams()
         except Exception as e:
             _logger.warning("Bunna Helpdesk: operating.unit create team sync skipped: %s", e)
+        self.env.registry.clear_cache()
         return records
 
     def write(self, vals):
@@ -62,6 +80,8 @@ class OperatingUnit(models.Model):
                 self._sync_helpdesk_teams()
             except Exception as e:
                 _logger.warning("Bunna Helpdesk: operating.unit write team sync skipped: %s", e)
+        if any(f in vals for f in ("manager_id", "parent_unit", "active", "user_ids")):
+            self.env.registry.clear_cache()
         return res
 
     def _sync_helpdesk_teams(self):

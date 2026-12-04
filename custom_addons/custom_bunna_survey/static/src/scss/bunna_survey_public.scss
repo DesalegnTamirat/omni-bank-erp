@@ -1,0 +1,157 @@
+/* ==========================================================================
+   Bunna Bank S.C. — Public Survey Pages Branding
+   Applies to /survey/start/*, /survey/print/*, /survey/results/*, etc.
+   ========================================================================== */
+
+$bunna-maroon: #541718;
+$bunna-slate: #1D2B32;
+$bunna-forest: #425727;
+$bunna-bronze: #726732;
+$bunna-terracotta: #C17540;
+$bunna-pine: #1E2917;
+
+.bunna-survey-topbar {
+    background: linear-gradient(135deg, $bunna-maroon 0%, #3a0d0e 60%, $bunna-slate 100%);
+    color: #ffffff;
+    padding: 0.75rem 1.5rem;
+    border-bottom: 3px solid $bunna-terracotta;
+    box-shadow: 0 3px 12px rgba(29, 43, 50, 0.18);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    position: relative;
+    z-index: 10;
+
+    .bunna-survey-topbar-logo {
+        height: 40px;
+        width: auto;
+        background: #ffffff;
+        padding: 3px 7px;
+        border-radius: 6px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+        object-fit: contain;
+    }
+
+    .bunna-survey-topbar-brand {
+        font-size: 1rem;
+        font-weight: 700;
+        color: #ffffff;
+        letter-spacing: 0.25px;
+    }
+
+    .bunna-survey-topbar-tag {
+        font-size: 0.78rem;
+        color: #f3d7c5;
+    }
+}
+
+.o_survey_background {
+    background-color: #f7f9f6;
+
+    h1, h2, h3,
+    .o_survey_title,
+    .o_survey_question_title {
+        color: $bunna-slate;
+    }
+
+    .btn-primary,
+    .o_survey_submit,
+    .o_survey_navigation_submit {
+        background-color: $bunna-maroon !important;
+        border-color: $bunna-maroon !important;
+        color: #ffffff !important;
+        font-weight: 600;
+        border-radius: 6px;
+        transition: all 0.2s ease;
+
+        &:hover,
+        &:focus {
+            background-color: #6e2021 !important;
+            border-color: $bunna-terracotta !important;
+            box-shadow: 0 4px 12px rgba(84, 23, 24, 0.25);
+        }
+    }
+
+    .o_survey_print_button,
+    a.o_survey_print_button,
+    .btn-secondary {
+        background-color: $bunna-terracotta !important;
+        border-color: $bunna-terracotta !important;
+        color: #ffffff !important;
+        font-weight: 600;
+
+        &:hover,
+        &:focus {
+            background-color: #a85f2e !important;
+            border-color: #a85f2e !important;
+            color: #ffffff !important;
+        }
+    }
+
+    .o_survey_choice_btn {
+        border-color: #cbd5e1;
+        background-color: #ffffff;
+        color: $bunna-slate;
+        transition: all 0.15s ease;
+
+        &:hover {
+            border-color: $bunna-terracotta;
+            background-color: #fdfaf7;
+        }
+
+        &.o_survey_selected {
+            background-color: #fdf6f5 !important;
+            border-color: $bunna-maroon !important;
+            color: $bunna-maroon !important;
+            box-shadow: 0 0 0 1px $bunna-maroon;
+        }
+    }
+
+    .progress-bar,
+    .o_survey_progress_bar {
+        background-color: $bunna-forest !important;
+    }
+
+    .o_survey_brand_message {
+        background-color: #ffffff !important;
+        border-color: #e2e8f0 !important;
+        color: $bunna-slate !important;
+        font-weight: 600;
+        font-size: 0.85rem;
+    }
+
+    /* Live Session (/survey/session/manage/*) */
+    .o_survey_session_manage {
+        h1, h2, h3, .o_survey_title {
+            color: #ffffff !important;
+        }
+
+        .o_survey_session_open_header {
+            background: rgba(29, 43, 50, 0.78) !important;
+            border: 1px solid rgba(193, 117, 64, 0.45);
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+        }
+
+        .o_survey_session_open_counter {
+            background: rgba(84, 23, 24, 0.85) !important;
+            border: 1px solid rgba(193, 117, 64, 0.6);
+        }
+
+        .o_survey_session_open_link {
+            background-color: $bunna-slate !important;
+            border: 1px solid rgba(193, 117, 64, 0.5);
+        }
+
+        .o_survey_session_copy_url {
+            color: #f3d7c5 !important;
+        }
+    }
+}
+
+@media print {
+    .bunna-survey-topbar {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}

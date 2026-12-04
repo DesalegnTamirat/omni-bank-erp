@@ -40,6 +40,10 @@ class InternalSelectionDeclineWizard(models.TransientModel):
         string='Reason for Declining / ውድቅ የማድረጊያ ምክንያት',
         help='State the specific reason why the offer is being declined.'
     )
+    is_lateral_transfer = fields.Boolean(
+        string='Is Lateral Transfer',
+        compute='_compute_offer_details',
+    )
 
     @api.depends('transfer_request_id', 'transfer_letter_id', 'candidate_id')
     def _compute_offer_details(self):
@@ -75,6 +79,7 @@ class InternalSelectionDeclineWizard(models.TransientModel):
                     except Exception:
                         grade_name = ""
                 rec.current_job_grade_name = grade_name
+                rec.is_lateral_transfer = True
             elif rec.transfer_letter_id:
                 let = rec.transfer_letter_id.sudo()
                 rec.employee_name = let.employee_name
@@ -82,19 +87,52 @@ class InternalSelectionDeclineWizard(models.TransientModel):
                 rec.target_operating_unit_name = let.new_work_unit_name
                 rec.target_job_position_name = let.new_position_name
                 rec.current_job_grade_name = let.job_grade_name or ""
+                rec.is_lateral_transfer = True
             elif rec.candidate_id:
                 cand = rec.candidate_id.sudo()
-                rec.employee_name = cand.employee_id.name if cand.employee_id else ""
-                rec.current_operating_unit_name = ""
-                rec.target_operating_unit_name = ""
-                rec.target_job_position_name = ""
-                rec.current_job_grade_name = ""
+                emp = cand.emp_name
+                parent = cand.new_int_sel_cand
+                vac = False
+                vac_id = (parent.vacancy_id if parent else False) or getattr(cand, 'vacancy_id', False)
+                if isinstance(vac_id, int) and vac_id > 0:
+                    vac = self.env['job.vacancy'].sudo().browse(vac_id)
+                elif parent and parent.vacancy_reference:
+                    vac = self.env['job.vacancy'].sudo().search([('reference', '=', parent.vacancy_reference)], limit=1)
+
+                rec.employee_name = emp.name if emp else ""
+                rec.current_operating_unit_name = (
+                    (cand.get_current_work_unit_name() if hasattr(cand, 'get_current_work_unit_name') else "")
+                    or cand.current_work_unit
+                    or (emp.default_operating_unit_id.name if emp and emp.default_operating_unit_id else "")
+                )
+                rec.target_operating_unit_name = (
+                    (cand.get_target_work_unit_name() if hasattr(cand, 'get_target_work_unit_name') else "")
+                    or (cand.assigned_work_unit_id.name if getattr(cand, 'assigned_work_unit_id', False) else "")
+                    or (parent.job_location if parent else "")
+                    or (vac.operating_unit_id.name if vac and vac.exists() and vac.operating_unit_id else "")
+                )
+                rec.target_job_position_name = (
+                    (parent.job_position.name if parent and parent.job_position else "")
+                    or (vac.job_position.name if vac and vac.exists() and vac.job_position else "")
+                )
+                rec.current_job_grade_name = (
+                    cand.emp_grade
+                    or (emp.job_grade.grade_name if emp and getattr(emp, 'job_grade', False) else "")
+                )
+                vac_ref = (parent.vacancy_reference if parent else "") or (vac.reference if vac and vac.exists() else "") or ""
+                rec.is_lateral_transfer = bool(
+                    getattr(cand, 'is_lateral_transfer', False)
+                    or (parent and getattr(parent, 'is_lateral_transfer', False))
+                    or (vac and vac.exists() and (getattr(vac, 'internal_movement_type', False) in ('lateral', 'transfer') or getattr(vac, 'transfer_eval_mode', False) == 'transfer_matrix_only'))
+                    or ('LAT' in vac_ref.upper())
+                )
             else:
                 rec.employee_name = ""
                 rec.current_operating_unit_name = ""
                 rec.target_operating_unit_name = ""
                 rec.target_job_position_name = ""
                 rec.current_job_grade_name = ""
+                rec.is_lateral_transfer = True
 
     def action_confirm_response(self):
         """Processes candidate response (Accept or Decline)."""
@@ -104,8 +142,20 @@ class InternalSelectionDeclineWizard(models.TransientModel):
                 return self.transfer_request_id.sudo().with_context(skip_transfer_write_check=True).action_accept_transfer()
             elif self.transfer_letter_id:
                 return self.transfer_letter_id.sudo().action_accept_transfer()
-            elif self.candidate_id and hasattr(self.candidate_id, 'action_accept_selection'):
-                return self.candidate_id.sudo().action_accept_selection()
+            elif self.candidate_id:
+                self.candidate_id._check_current_user_is_candidate()
+                self.candidate_id.sudo().with_context(skip_candidate_check=True).action_accept_promotion()
+                return {
+                    'type': 'ir.actions.client',
+                    'tag': 'display_notification',
+                    'params': {
+                        'title': _('Offer Accepted'),
+                        'message': _('Your acceptance has been recorded successfully.'),
+                        'type': 'success',
+                        'sticky': False,
+                        'next': {'type': 'ir.actions.act_window_close'},
+                    }
+                }
             return {'type': 'ir.actions.act_window_close'}
         else:
             if not self.rejection_reason or not self.rejection_reason.strip():

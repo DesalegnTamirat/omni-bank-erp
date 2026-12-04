@@ -1,21 +1,22 @@
 ﻿<?xml version="1.0" encoding="UTF-8"?>
 <odoo>
 
-    <!-- Report Action for Resignation Acceptance Letter (Branches dynamically based on notice_period_accepted) -->
+    <!-- Report Action for Resignation Acceptance Letter (Only when Notice Period != No) -->
     <record id="action_report_resignation_acceptance" model="ir.actions.report">
         <field name="name">Resignation Acceptance Letter</field>
         <field name="model">hr.resignation</field>
         <field name="report_type">qweb-pdf</field>
         <field name="report_name">hr_resignation.report_resignation_acceptance</field>
         <field name="report_file">hr_resignation.report_resignation_acceptance</field>
-        <field name="print_report_name">('Notification of Termination - ' if object.notice_period_accepted == 'no' else 'Resignation Acceptance - ') + object.employee_id.name</field>
+        <field name="print_report_name">'Resignation Acceptance - ' + object.employee_id.name</field>
         <field name="binding_model_id" ref="model_hr_resignation"/>
         <field name="binding_type">report</field>
+        <field name="domain">[('initiated_by', '!=', 'company'), ('notice_period_accepted', '!=', 'no'), ('state', 'not in', ['draft', 'submitted', 'returned', 'revoked'])]</field>
         <field name="paperformat_id" ref="paperformat_certificate_of_release"/>
         <field name="group_ids" eval="[(4, ref('hr_resignation.group_pomd_officer')), (4, ref('hr_resignation.group_resignation_hr_manager')), (4, ref('hr_resignation.group_resignation_admin')), (4, ref('base.group_system'))]"/>
     </record>
 
-    <!-- Dedicated Report Action for Notification of Termination Memo -->
+    <!-- Dedicated Report Action for Notification of Termination Memo (Only when Notice Period == No) -->
     <record id="action_report_notification_of_termination" model="ir.actions.report">
         <field name="name">Notification of Termination</field>
         <field name="model">hr.resignation</field>
@@ -25,6 +26,7 @@
         <field name="print_report_name">'Notification of Termination - ' + object.employee_id.name</field>
         <field name="binding_model_id" ref="model_hr_resignation"/>
         <field name="binding_type">report</field>
+        <field name="domain">[('initiated_by', '!=', 'company'), ('notice_period_accepted', '=', 'no'), ('state', 'not in', ['draft', 'submitted', 'returned', 'revoked'])]</field>
         <field name="paperformat_id" ref="paperformat_certificate_of_release"/>
         <field name="group_ids" eval="[(4, ref('hr_resignation.group_pomd_officer')), (4, ref('hr_resignation.group_resignation_hr_manager')), (4, ref('hr_resignation.group_resignation_admin')), (4, ref('base.group_system'))]"/>
     </record>
@@ -75,16 +77,24 @@
                     padding: 0 !important;
                     width: 100% !important;
                 }
+                .page table, .page table thead, .page table tbody, .page table tfoot, .page table tr, .page table th, .page table td,
                 .header-table, .header-table tr, .header-table td,
                 .footer-layout-table, .footer-layout-table tr, .footer-layout-table td,
                 .footer-contact-table, .footer-contact-table tr, .footer-contact-table td {
-                    border: none !important;
+                    border: 0 none !important;
+                    border-style: none !important;
+                    border-width: 0 !important;
                     border-top: none !important;
                     border-bottom: none !important;
                     border-left: none !important;
                     border-right: none !important;
+                    border-collapse: separate !important;
+                    border-spacing: 0 !important;
                     outline: none !important;
                     box-shadow: none !important;
+                }
+                .page table::before {
+                    content: none !important;
                 }
                 .footer-fixed {
                     position: fixed;
@@ -160,13 +170,8 @@
 
                     <!-- Paragraph 4: RSSA Notice -->
                     <p style="margin-bottom: 10px; text-align: justify; font-size: 11pt; line-height: 1.4; color: #000000;">
-                        Kindly note that any outstanding interest-free Revolving Staff Salary Advance (RSSA) must be settled upon resignation. If not settled, it will be changed to a higher interest rate effective from the final resignation date, in accordance with the Bankâ€™s policy.
+                        Kindly note that any outstanding interest-free Revolving Staff Salary Advance (RSSA) must be settled upon resignation. If not settled, it will be changed to a higher interest rate effective from the final resignation date, in accordance with the Bank's policy.
                     </p>
-
-                    <!-- Important Notice: Not a Certificate of Release -->
-                    <div style="margin-top: 8px; margin-bottom: 12px; padding: 6px 10px; border: 1px solid #c0392b; background-color: #fdf2f2; font-size: 8.5pt; line-height: 1.35; color: #962d22; text-align: justify;">
-                        <strong>IMPORTANT NOTICE:</strong> This letter serves as administrative notice of resignation acceptance only and is <strong>NOT</strong> a Certificate of Release or Clearance Certificate. Formal release, work experience certificate, and terminal settlement shall only be granted upon 100% completion of digital clearance, asset handover, and total loan settlement.
-                    </div>
 
                     <!-- Paragraph 5: Appreciation -->
                     <p style="margin-bottom: 12px; text-align: justify; font-size: 11pt; line-height: 1.4; color: #000000;">
@@ -290,6 +295,23 @@
                     padding: 0 !important;
                     width: 100% !important;
                 }
+                .page table, .page table thead, .page table tbody, .page table tfoot, .page table tr, .page table th, .page table td,
+                .footer-fixed-memo table, .footer-fixed-memo table tr, .footer-fixed-memo table td {
+                    border: 0 none !important;
+                    border-style: none !important;
+                    border-width: 0 !important;
+                    border-top: none !important;
+                    border-bottom: none !important;
+                    border-left: none !important;
+                    border-right: none !important;
+                    border-collapse: separate !important;
+                    border-spacing: 0 !important;
+                    outline: none !important;
+                    box-shadow: none !important;
+                }
+                .page table::before {
+                    content: none !important;
+                }
                 .footer-fixed-memo {
                     position: fixed;
                     bottom: 24pt;
@@ -313,7 +335,7 @@
                 <div style="padding-top: 26pt; padding-left: 25.4mm; padding-right: 25.4mm;">
 
                     <!-- Memo Header: Logo on left, POMD-Internal Memo on right -->
-                    <table border="0" cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: none; margin: 0; padding: 0;">
+                    <table class="o_ignore_layout_styling" border="0" cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: separate !important; border-spacing: 0 !important; border: 0 none !important; margin: 0; padding: 0;">
                         <tr style="border: none;">
                             <td style="width: 50%; vertical-align: bottom; text-align: left; padding: 0; border: none;">
                                 <t t-if="data.get('company_logo')">
@@ -333,7 +355,7 @@
                     <div style="border-top: 1px solid #000000; border-bottom: 2.5px solid #000000; height: 3px; margin-top: 8px; margin-bottom: 16px; width: 100%;"></div>
 
                     <!-- Metadata Table: To, Cc, From, Ref, Date, Subject -->
-                    <table border="0" cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 11.5pt; font-family: 'Barlow', Arial, sans-serif; color: #000000; line-height: 1.45; border: none;">
+                    <table class="o_ignore_layout_styling" border="0" cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: separate !important; border-spacing: 0 !important; margin-bottom: 16px; font-size: 11.5pt; font-family: 'Barlow', Arial, sans-serif; color: #000000; line-height: 1.45; border: 0 none !important;">
                         <tr style="border: none;">
                             <td style="width: 80px; font-weight: bold; vertical-align: top; padding: 2px 0; border: none;">To:</td>
                             <td style="vertical-align: top; padding: 2px 0; border: none;"><t t-out="data.get('to_recipient', 'People Performance and Development Directorate')"/></td>
@@ -371,13 +393,13 @@
                     <!-- Body Paragraphs -->
                     <div style="font-size: 11pt; line-height: 1.48; text-align: justify; color: #000000; font-family: 'Barlow', Arial, sans-serif;">
                         <p style="margin-bottom: 12px;">
-                            <t t-out="data.get('prefix', 'Ato')"/> <t t-out="doc.employee_id.name"/> ID.No.<t t-out="data.get('employee_id_no')"/> who had been serving the bank from <t t-out="data.get('joined_date_str')"/> at <t t-out="data.get('work_place')"/> has resigned from the bank from effective <t t-out="data.get('effective_date_str')"/> due to <t t-out="data.get('separation_reason', 'resignation')"/>.
+                            <t t-out="data.get('prefix', 'Ato')"/> <t t-out="doc.employee_id.sudo().name"/> ID.No.<t t-out="data.get('employee_id_no')"/> who had been serving the bank from <t t-out="data.get('joined_date_str')"/> at <t t-out="data.get('work_place')"/> has resigned from the bank from effective <t t-out="data.get('effective_date_str')"/> due to <t t-out="data.get('separation_reason', 'resignation')"/>.
                         </p>
                         <p style="margin-bottom: 12px;">
                             Accordingly, Credit Relationship Management Directorate is also advised to follow up the adjustment of the interest rate and settlement of unsettled loans and advances (if any). IT Security Directorate is advised to deactivate the user access (if any) accordingly.
                         </p>
                         <p style="margin-bottom: 14px;">
-                            Kindly note that any outstanding interest-free Revolving Staff Salary Advance (RSSA) must be settled upon resignation. If not settled, it will be changed to a higher interest rate effective from the final resignation date, in accordance with the Bankâ€™s policy.
+                            Kindly note that any outstanding interest-free Revolving Staff Salary Advance (RSSA) must be settled upon resignation. If not settled, it will be changed to a higher interest rate effective from the final resignation date, in accordance with the Bank's policy.
                         </p>
 
                         <div style="margin-top: 18px; margin-bottom: 14px;">
@@ -411,16 +433,16 @@
 
                 </div>
 
-                <!-- Footer (Pinned to bottom): BANK OF THE VISIONARIES! / á‹¨á‰£áˆˆáˆ«á‹•á‹®á‰½ á‰£áŠ•áŠ­! -->
+                <!-- Footer (Pinned to bottom): BANK OF THE VISIONARIES! / የባለራዕዮች ባንክ! -->
                 <div class="footer-fixed-memo">
                     <div style="border-top: 2px solid #000000; margin-bottom: 6px; width: 100%;"></div>
-                    <table border="0" cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: none !important;">
+                    <table class="o_ignore_layout_styling" border="0" cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: separate !important; border-spacing: 0 !important; border: 0 none !important;">
                         <tr style="border: none !important;">
                             <td style="text-align: left; vertical-align: middle; padding: 0; border: none !important;">
                                 <span style="font-family: Arial, sans-serif; font-weight: bold; font-size: 13pt; color: #833c0b; letter-spacing: 0.3px;">BANK OF THE VISIONARIES!</span>
                             </td>
                             <td style="text-align: right; vertical-align: middle; padding: 0; border: none !important;">
-                                <span class="amharic-footer-text">á‹¨á‰£áˆˆáˆ«á‹•á‹®á‰½ á‰£áŠ•áŠ­!</span>
+                                <span class="amharic-footer-text">የባለራዕዮች ባንክ!</span>
                             </td>
                         </tr>
                     </table>

@@ -83,6 +83,15 @@
                                         <span>SCHEDULED DAY OFF</span>
                                     </button>
                                 </t>
+                                <t t-elif="state.shiftInfo &amp;&amp; state.shiftInfo.is_delegated &amp;&amp; !state.checkedIn">
+                                    <button disabled="disabled"
+                                            class="btn o_smart_action_btn w-50 d-flex align-items-center justify-content-center gap-2 opacity-75"
+                                            style="background: #fef2f2 !important; color: #991b1b !important; border: 1px solid #fecaca !important; cursor: not-allowed;"
+                                            t-att-title="state.shiftInfo.delegation_info || 'Active delegation assigned. Check-in is disabled.'">
+                                        <i class="fa fa-exchange fa-lg text-danger"/>
+                                        <span>DELEGATED (CHECK-IN LOCKED)</span>
+                                    </button>
+                                </t>
                                 <t t-else="">
                                     <button t-on-click="onClickToggle"
                                             t-att-disabled="state.inProgress"

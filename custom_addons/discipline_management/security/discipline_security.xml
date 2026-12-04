@@ -75,9 +75,9 @@
             <field name="comment">Chief Executive Officer: Ultimate bank executive authority, sanction enforcement, and final 4th level appeal review.</field>
         </record>
 
-        <!-- Tier 6: HR Administrator (Full System Configuration & Control) -->
+        <!-- Tier 6: Administrator (Full System Configuration & Control) -->
         <record id="group_discipline_admin" model="res.groups">
-            <field name="name">HR Administrator</field>
+            <field name="name">Administrator</field>
             <field name="sequence">60</field>
             <field name="privilege_id" ref="discipline_management.res_groups_privilege_discipline"/>
             <field name="implied_ids" eval="[(4, ref('discipline_management.group_discipline_ceo'))]"/>
@@ -518,50 +518,5 @@
         <!-- ========================================================================= -->
         <!-- EXECUTIVE SECRETARY & FOLLOW-UP RECORD RULES (Read-Only Case Tracking)     -->
         <!-- ========================================================================= -->
-        <record id="rule_discipline_case_secretary_followup" model="ir.rule">
-            <field name="name">Discipline Secretary Assigned Boss Cases Follow-up</field>
-            <field name="model_id" ref="discipline_management.model_discipline_case"/>
-            <field name="domain_force">['|', '|', '|', '|',
-                ('employee_id.user_id', '=', user.id),
-                ('current_stage_authority_user_id', '=', user.discipline_effective_boss_id.id or 0),
-                ('director_id', '=', user.discipline_effective_boss_id.id or 0),
-                ('chief_id', '=', user.discipline_effective_boss_id.id or 0),
-                ('approver_id', '=', user.discipline_effective_boss_id.id or 0)]</field>
-            <field name="groups" eval="[(4, ref('discipline_management.group_discipline_secretary'))]"/>
-            <field name="perm_read" eval="True"/>
-            <field name="perm_write" eval="False"/>
-            <field name="perm_create" eval="False"/>
-            <field name="perm_unlink" eval="False"/>
-        </record>
-
-        <record id="rule_discipline_attendance_case_secretary_followup" model="ir.rule">
-            <field name="name">Discipline Secretary Assigned Boss Attendance Cases Follow-up</field>
-            <field name="model_id" ref="discipline_management.model_discipline_attendance_case"/>
-            <field name="domain_force">['|', '|',
-                ('employee_id.user_id', '=', user.id),
-                ('director_id', '=', user.discipline_effective_boss_id.id or 0),
-                ('coach_id.user_id', '=', user.discipline_effective_boss_id.id or 0)]</field>
-            <field name="groups" eval="[(4, ref('discipline_management.group_discipline_secretary'))]"/>
-            <field name="perm_read" eval="True"/>
-            <field name="perm_write" eval="False"/>
-            <field name="perm_create" eval="False"/>
-            <field name="perm_unlink" eval="False"/>
-        </record>
-
-        <record id="rule_discipline_suspension_secretary_followup" model="ir.rule">
-            <field name="name">Discipline Secretary Assigned Boss Suspensions Follow-up</field>
-            <field name="model_id" ref="discipline_management.model_discipline_suspension"/>
-            <field name="domain_force">['|',
-                ('employee_id.user_id', '=', user.id),
-                ('case_id.current_stage_authority_user_id', '=', user.discipline_effective_boss_id.id or 0)]</field>
-            <field name="groups" eval="[(4, ref('discipline_management.group_discipline_secretary'))]"/>
-            <field name="perm_read" eval="True"/>
-            <field name="perm_write" eval="False"/>
-            <field name="perm_create" eval="False"/>
-            <field name="perm_unlink" eval="False"/>
-        </record>
-
-
-
     </data>
 </odoo>

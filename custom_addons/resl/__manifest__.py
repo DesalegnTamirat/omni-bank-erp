@@ -28,6 +28,7 @@
         'data/resl_pdf_config_data.xml',
         'views/hr_employee_inherit_views.xml',
         'views/resl_menu.xml',
+        'views/resl_dashboard_views.xml',
         'views/resl_routing_rule_views.xml',
         'views/resl_config_settings_views.xml',
         'data/resl_routing_default_data.xml',
@@ -37,6 +38,9 @@
     'assets': {
         'web.assets_backend': [
             'resl/static/src/scss/resl_backend.scss',
+            'resl/static/src/scss/resl_dashboard.scss',
+            'resl/static/src/js/resl_dashboard.js',
+            'resl/static/src/xml/resl_dashboard.xml',
             'resl/static/src/js/find_guarantor_button.js',
             'resl/static/src/js/discard_button.js',
             'resl/static/src/js/resl_save_redirect.js',

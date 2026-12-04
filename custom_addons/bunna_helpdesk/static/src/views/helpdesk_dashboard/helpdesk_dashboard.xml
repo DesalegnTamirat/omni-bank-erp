@@ -577,6 +577,20 @@
                                     <div class="item-badge badge-review" style="background-color: #ffeeba; color: #856404; font-weight: bold;" t-esc="state.data.case_status_kpi.review || 0" />
                                 </div>
 
+                                <!-- Reviewed Tickets Item -->
+                                <div class="overview-list-item item-reviewed" t-on-click="() => this.openTickets('reviewed')" title="Click to view tickets audited and confirmed by Back-line">
+                                    <div class="item-left">
+                                        <div class="item-icon-box box-reviewed" style="background-color: #d4edda; color: #155724;">
+                                            <i class="fa fa-check-square-o" />
+                                        </div>
+                                        <div class="item-text">
+                                            <div class="item-title">Reviewed</div>
+                                            <div class="item-subtitle">Back-line audited &amp; verified</div>
+                                        </div>
+                                    </div>
+                                    <div class="item-badge badge-reviewed" style="background-color: #c3e6cb; color: #155724; font-weight: bold;" t-esc="state.data.case_status_kpi.reviewed || 0" />
+                                </div>
+
                                 <!-- Resolved Tickets Item -->
                                 <div class="overview-list-item item-resolved" t-on-click="() => this.openTickets('resolved')" title="Click to view resolved tickets">
                                     <div class="item-left">
@@ -862,11 +876,14 @@
                                                         <div>
                                                             <div class="fw-semibold" style="font-size: 0.82rem;" t-esc="agent.name" />
                                                             <div class="text-muted" style="font-size: 0.72rem;">
-                                                                <span t-esc="agent.solved" /> solved • <span t-esc="agent.in_progress" /> open
+                                                                <span t-esc="agent.solved" /> solved • <span t-esc="agent.in_progress" /> open • <span t-esc="agent.escalated or 0" /> escalated<t t-if="agent.reviewed and agent.reviewed &gt; 0"> • <span class="fw-bold text-success" t-esc="agent.reviewed" /> reviewed</t><t t-if="agent.review and agent.review &gt; 0"> • <span class="text-warning" t-esc="agent.review" /> in review</t>
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <span class="badge text-bg-dark" style="font-size: 0.8rem;" t-esc="agent.registered" />
+                                                    <div class="d-flex align-items-center gap-1">
+                                                        <span t-if="agent.reviewed and agent.reviewed &gt; 0" class="badge text-bg-success" style="font-size: 0.76rem;" t-attf-title="#{agent.reviewed} cases reviewed / audited" t-esc="agent.reviewed + ' rev'" />
+                                                        <span class="badge text-bg-dark" style="font-size: 0.8rem;" t-attf-title="#{agent.registered} cases handled" t-esc="agent.registered" />
+                                                    </div>
                                                 </div>
                                             </t>
                                         </t>

@@ -16,6 +16,7 @@ class PrintEmployeeReport(models.TransientModel):
     def action_print_report(self):
         """Generate the appropriate PDF report."""
         self.ensure_one()
-        return self.env.ref(
+        report = self.env.ref(
             'hr_employee_custom.action_report_employee_experience_letter'
-        ).report_action(self.employee_id)
+        ).with_context(_exp_letter_entry_point='Print Employee Experience Wizard')
+        return report.report_action(self.employee_id)

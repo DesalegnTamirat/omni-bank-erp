@@ -44,14 +44,16 @@ class HrPayrollAdjustment(models.Model):
     salary_rule_id = fields.Many2one(
         'hr.salary.rule',
         string='Salary Element',
-        help='Select the salary rule that represents this adjustment in the payroll computation',
+        domain="[('category_id.code', 'in', ('DED', 'ADHDED')), ('code', 'not in', ('OD', 'ASBEZA', 'CIAB', 'CIA', 'CS', 'LU', 'PENALTY', 'IT', 'TAX')), ('code', 'not ilike', 'tax')]",
+        help='Select the salary deduction rule that represents this adjustment in the payroll computation (manual deductions only)',
         ondelete='set null'
     )
     payroll_period_id = fields.Many2one(
         'hr.payroll.period',
         string='Payroll Period',
         help='Payroll Period associated with this adjustment batch',
-        ondelete='set null',
+        ondelete='restrict',
+        required=True,
         index=True
     )
     period_id = fields.Many2one(
@@ -62,6 +64,26 @@ class HrPayrollAdjustment(models.Model):
         store=True,
         index=True
     )
+
+    @api.model
+    def default_get(self, fields_list):
+        res = super().default_get(fields_list)
+        if 'payroll_period_id' in fields_list and not res.get('payroll_period_id'):
+            # Default to context period or current open period
+            ctx_period_id = self.env.context.get('default_payroll_period_id') or self.env.context.get('default_period_id')
+            if ctx_period_id:
+                res['payroll_period_id'] = ctx_period_id
+            else:
+                open_period = self.env['hr.payroll.period'].search([('state', '=', 'open')], limit=1)
+                if open_period:
+                    res['payroll_period_id'] = open_period.id
+        return res
+
+    @api.constrains('payroll_period_id')
+    def _check_payroll_period_id(self):
+        for rec in self:
+            if not rec.payroll_period_id:
+                raise ValidationError(_("A Payroll Period is mandatory for all adjustment batches."))
 
     @api.depends('payroll_period_id')
     def _compute_period_id(self):
@@ -176,14 +198,18 @@ class HrPayrollAdjustment(models.Model):
         for vals in vals_list:
             vals['creation_date'] = fields.Datetime.now()
             vals['last_change_date'] = fields.Datetime.now()
+            if vals.get('payroll_period_id') and not vals.get('period_id'):
+                vals['period_id'] = vals['payroll_period_id']
+            elif vals.get('period_id') and not vals.get('payroll_period_id'):
+                vals['payroll_period_id'] = vals['period_id']
             rule_code = False
             if vals.get('salary_rule_id'):
                 rule = self.env['hr.salary.rule'].browse(vals['salary_rule_id'])
                 rule_code = rule.code
-            if not from_api and is_protected_adjustment(name=vals.get('name'), code=vals.get('code'), rule_code=rule_code):
+            if not from_api and (is_protected_adjustment(name=vals.get('name'), code=vals.get('code'), rule_code=rule_code) or (rule_code and str(rule_code).strip().upper() in ('CS', 'LU', 'PENALTY'))):
                 raise ValidationError(_(
-                    "OD, ASBEZA, and Cash Indemnity adjustments cannot be created manually.\n"
-                    "These records are strictly received via API synchronization."
+                    "This adjustment element cannot be created manually.\n"
+                    "OD, ASBEZA, Cash Indemnity, Cost Sharing, Labour Union, and Disciplinary Penalty are managed via API synchronization or automated deductions."
                 ))
             if from_api or is_protected_adjustment(name=vals.get('name'), code=vals.get('code'), rule_code=rule_code):
                 vals['is_api_synced'] = True
@@ -418,7 +444,16 @@ class HrPayrollAdjustment(models.Model):
 
                         IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'hr_payroll_adjustment' AND column_name = 'period_id') THEN
                             ALTER TABLE hr_payroll_adjustment ADD COLUMN period_id integer;
+                        ELSE
+                            ALTER TABLE hr_payroll_adjustment ALTER COLUMN period_id DROP NOT NULL;
                         END IF;
+
+                        -- Allow multiple adjustment batches (e.g. OTHER deductions) with the same code in one period
+                        ALTER TABLE hr_payroll_adjustment DROP CONSTRAINT IF EXISTS uq_hr_payroll_adjustment_code_period;
+                        DROP INDEX IF EXISTS uq_hr_payroll_adjustment_code_period;
+
+                        ALTER TABLE hr_payroll_adjustment ALTER COLUMN active SET DEFAULT true;
+                        UPDATE hr_payroll_adjustment SET active = true WHERE active IS NULL;
 
                         UPDATE hr_payroll_adjustment 
                         SET payroll_period_id = period_id 
@@ -437,7 +472,7 @@ class HrPayrollAdjustment(models.Model):
                         
                         UPDATE hr_payroll_adjustment 
                         SET is_api_synced = False, api_sync_label = 'Manual' 
-                        WHERE is_api_synced IS NULL OR is_api_synced = False;
+                        WHERE is_api_synced IS NULL;
                     END IF;
                 END $$;
 
@@ -451,19 +486,89 @@ class HrPayrollAdjustment(models.Model):
                         ALTER TABLE hr_payroll_adjustment_line ADD COLUMN IF NOT EXISTS ciamount numeric(16, 2) DEFAULT 0.0;
                         ALTER TABLE hr_payroll_adjustment_line ADD COLUMN IF NOT EXISTS payroll_period_id integer;
                         ALTER TABLE hr_payroll_adjustment_line ADD COLUMN IF NOT EXISTS period_id integer;
+                        ALTER TABLE hr_payroll_adjustment_line ALTER COLUMN active SET DEFAULT true;
+                        UPDATE hr_payroll_adjustment_line SET active = true WHERE active IS NULL;
 
                         UPDATE hr_payroll_adjustment_line l
-                        SET payroll_period_id = a.payroll_period_id,
-                            period_id = a.payroll_period_id
+                        SET payroll_period_id = COALESCE(l.payroll_period_id, a.payroll_period_id, a.period_id),
+                            period_id = COALESCE(l.period_id, a.period_id, a.payroll_period_id),
+                            code = COALESCE(NULLIF(BTRIM(l.code), ''), NULLIF(BTRIM(a.code), ''))
                         FROM hr_payroll_adjustment a
                         WHERE l.adjustment_id = a.id
-                          AND (l.payroll_period_id IS NULL OR l.period_id IS NULL)
-                          AND a.payroll_period_id IS NOT NULL;
+                          AND (
+                              l.payroll_period_id IS NULL
+                              OR l.period_id IS NULL
+                              OR l.code IS NULL
+                              OR BTRIM(l.code) = ''
+                          );
                     END IF;
                 END $$;
             """)
         except Exception as e:
             _logger.warning("Could not initialize pgcrypto / migration in hr.payroll.adjustment: %s", e)
+
+    @api.model
+    def _sync_external_db_adjustments(self, period_ids=None):
+        """Normalize adjustment headers & lines inserted directly in PostgreSQL by external CBS APIs."""
+        cr = self.env.cr
+        updated = False
+        cr.execute("""
+            UPDATE hr_payroll_adjustment
+            SET active = COALESCE(active, TRUE),
+                payroll_period_id = COALESCE(payroll_period_id, period_id),
+                period_id = COALESCE(period_id, payroll_period_id)
+            WHERE active IS NULL
+               OR (payroll_period_id IS NULL AND period_id IS NOT NULL)
+               OR (period_id IS NULL AND payroll_period_id IS NOT NULL)
+        """)
+        if cr.rowcount:
+            updated = True
+
+        cr.execute("""
+            UPDATE hr_payroll_adjustment a
+            SET code = COALESCE(NULLIF(BTRIM(a.code), ''), NULLIF(BTRIM(r.code), ''))
+            FROM hr_salary_rule r
+            WHERE a.salary_rule_id = r.id
+              AND (a.code IS NULL OR BTRIM(a.code) = '')
+              AND r.code IS NOT NULL
+        """)
+        if cr.rowcount:
+            updated = True
+
+        cr.execute("""
+            UPDATE hr_payroll_adjustment a
+            SET is_api_synced = TRUE,
+                api_sync_label = 'Synced'
+            WHERE (is_api_synced IS NULL OR is_api_synced = FALSE)
+              AND (
+                  UPPER(BTRIM(COALESCE(code, ''))) IN ('OD', 'ASBEZA', 'CIAB', 'CIA', 'CIA-ALL', 'CASH_INDEMNITY')
+                  OR name ~* '(^|[^A-Z0-9])(OD|ASBEZA)([^A-Z0-9]|$)'
+                  OR name ILIKE '%Cash Indemnity%'
+              )
+        """)
+        if cr.rowcount:
+            updated = True
+
+        cr.execute("""
+            UPDATE hr_payroll_adjustment_line l
+            SET active = COALESCE(l.active, TRUE),
+                payroll_period_id = COALESCE(l.payroll_period_id, a.payroll_period_id, a.period_id),
+                period_id = COALESCE(l.period_id, a.period_id, a.payroll_period_id),
+                code = COALESCE(NULLIF(BTRIM(l.code), ''), NULLIF(BTRIM(a.code), ''))
+            FROM hr_payroll_adjustment a
+            WHERE l.adjustment_id = a.id
+              AND (
+                  l.active IS NULL
+                  OR (l.payroll_period_id IS NULL AND COALESCE(a.payroll_period_id, a.period_id) IS NOT NULL)
+                  OR (l.period_id IS NULL AND COALESCE(a.period_id, a.payroll_period_id) IS NOT NULL)
+                  OR ((l.code IS NULL OR BTRIM(l.code) = '') AND NULLIF(BTRIM(a.code), '') IS NOT NULL)
+              )
+        """)
+        if cr.rowcount:
+            updated = True
+
+        if updated:
+            self.env.invalidate_all()
 
     def action_fetch_cbs_od_asbeza(self, *args, **kwargs):
         """
@@ -550,25 +655,51 @@ class HrPayrollAdjustment(models.Model):
         except Exception as e:
             raise UserError(_("Failed to call CBS Load Deduction API at %s:\n%s") % (load_url, str(e)))
 
-        if load_res.status_code != 200:
+        res_data = {}
+        try:
+            res_data = load_res.json() if load_res.text else {}
+        except Exception:
+            pass
+
+        if load_res.status_code not in (200, 201, 202):
             err_msg = load_res.text
-            try:
-                err_json = load_res.json()
-                err_msg = err_json.get('message') or err_json.get('error') or err_msg
-            except Exception:
-                pass
+            if isinstance(res_data, dict):
+                err_msg = res_data.get('message') or res_data.get('error') or res_data.get('description') or err_msg
+            lower_msg = str(err_msg or '').lower()
+            if load_res.status_code in (400, 409) and any(kw in lower_msg for kw in ('already', 'running', 'in progress', 'nothing to', 'no rows')):
+                return {
+                    'type': 'ir.actions.client',
+                    'tag': 'display_notification',
+                    'params': {
+                        'title': _('CBS OD & ASBEZA Sync Notice'),
+                        'message': str(err_msg).strip() or _('OD & ASBEZA sync returned a notice from CBS.'),
+                        'sticky': True,
+                        'type': 'warning',
+                        'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                    }
+                }
             raise UserError(_("CBS Load Deduction failed (HTTP %s):\n%s") % (load_res.status_code, err_msg))
 
-        res_data = load_res.json() if load_res.text else {}
-        rows = res_data.get('rowsInserted', 0)
-        status = res_data.get('status', 'success')
+        self.sudo()._sync_external_db_adjustments([period.id])
+
+        rows = res_data.get('rowsInserted', 0) if isinstance(res_data, dict) else 0
+        status = res_data.get('status', 'COMPLETED') if isinstance(res_data, dict) else 'COMPLETED'
+        extra_msg = (res_data.get('message') or res_data.get('description') or '') if isinstance(res_data, dict) else ''
+
+        msg_lines = [
+            _('OD & ASBEZA deductions synchronized for %s.') % period.name,
+            _('Rows Inserted: %s') % f"{int(rows or 0):,}",
+            _('Status: %s') % str(status).upper(),
+        ]
+        if extra_msg:
+            msg_lines.insert(1, str(extra_msg).strip())
 
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
                 'title': _('CBS OD & ASBEZA Synchronized'),
-                'message': _('CBS API completed successfully for period "%s": %s rows inserted into remote deduction table (Status: %s).') % (period.name, rows, status),
+                'message': "\n".join(msg_lines),
                 'sticky': False,
                 'type': 'success',
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+
+        <record id="view_hr_employee_delegation_reject_wizard_form" model="ir.ui.view">
+            <field name="name">hr.employee.delegation.reject.wizard.form</field>
+            <field name="model">hr.employee.delegation.reject.wizard</field>
+            <field name="arch" type="xml">
+                <form string="Reject Delegation Request">
+                    <p class="text-muted">
+                        Rejecting this delegation request will keep the delegation inactive and notify the requesting employee.
+                    </p>
+                    <group>
+                        <group string="Delegation Details">
+                            <field name="delegation_id" invisible="1"/>
+                            <field name="delegator_id"/>
+                            <field name="delegate_id"/>
+                        </group>
+                        <group string="Delegation Period">
+                            <field name="start_date"/>
+                            <field name="end_date"/>
+                        </group>
+                    </group>
+                    <group string="Rejection Reason">
+                        <field name="reason" placeholder="Provide the reason for rejecting this delegation request..." nolabel="1"/>
+                    </group>
+                    <footer>
+                        <button name="action_confirm_reject"
+                                string="Confirm Rejection"
+                                type="object"
+                                class="btn-danger"/>
+                        <button string="Discard"
+                                class="btn-secondary"
+                                special="cancel"/>
+                    </footer>
+                </form>
+            </field>
+        </record>
+
+        <record id="action_hr_employee_delegation_reject_wizard" model="ir.actions.act_window">
+            <field name="name">Reject Delegation Request</field>
+            <field name="res_model">hr.employee.delegation.reject.wizard</field>
+            <field name="view_mode">form</field>
+            <field name="target">new</field>
+        </record>
+
+    </data>
+</odoo>

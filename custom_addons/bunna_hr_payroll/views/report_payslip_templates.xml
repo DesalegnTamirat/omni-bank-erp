@@ -66,6 +66,45 @@
                                     <span t-field="o.date_to"/>
                                 </td>
                             </tr>
+                            <tr>
+                                <td>
+                                    <strong>Payment Type</strong>
+                                </td>
+                                <td>
+                                    <t t-if="o.payment_type == 'full'">
+                                        <span class="badge bg-success" style="color: #1e7e34; font-weight: bold;">Full Payment (30/30 Days)</span>
+                                    </t>
+                                    <t t-elif="o.payment_type == 'proportional'">
+                                        <span class="badge bg-primary" style="color: #0056b3; font-weight: bold;">Proportional Payment</span>
+                                    </t>
+                                    <t t-elif="o.payment_type == 'partial'">
+                                        <span class="badge bg-warning" style="color: #856404; font-weight: bold;">Partial Payment (<t t-esc="o.proportional_days"/> / 30 Days)</span>
+                                    </t>
+                                    <t t-else="">
+                                        <span t-field="o.payment_type"/>
+                                    </t>
+                                </td>
+                                <td>
+                                    <strong>Days Worked (Basis 30)</strong>
+                                </td>
+                                <td>
+                                    <span t-field="o.proportional_days"/> / 30 Days
+                                </td>
+                            </tr>
+                            <tr t-if="o.proportional_note">
+                                <td>
+                                    <strong>Calculation Detail</strong>
+                                </td>
+                                <td colspan="3">
+                                    <span t-field="o.proportional_note"/>
+                                    <t t-if="o.has_ou_transfer">
+                                        <br/>
+                                        <small class="text-muted">
+                                            Operating Unit Transfer: <t t-esc="o.transfer_from_ou_id.name"/> (<t t-esc="o.transfer_days_from"/> days) &#8594; <t t-esc="o.transfer_to_ou_id.name"/> (<t t-esc="o.transfer_days_to"/> days)
+                                        </small>
+                                    </t>
+                                </td>
+                            </tr>
                         </table>
 
                         <table class="table table-sm">

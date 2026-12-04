@@ -61,11 +61,17 @@ class HrCareerIdpExtensionWizard(models.TransientModel):
                 "An extension request can only be submitted when the Development Plan is Active / In Progress."
             ))
 
-        idp.write({
+        idp.sudo().with_context(force_write=True).write({
             'state': 'extension_requested',
             'proposed_completion_date': self.proposed_completion_date,
             'extension_reason': self.reason,
             'extension_request_date': fields.Date.today(),
+            'extension_manager_feedback': False,
+            'extension_manager_approved_by_id': False,
+            'extension_manager_approval_date': False,
+            'extension_ppdd_comments': False,
+            'extension_ppdd_approved_by_id': False,
+            'extension_ppdd_approval_date': False,
         })
 
         days_added = (self.proposed_completion_date - (idp.target_completion_date or fields.Date.today())).days
@@ -75,22 +81,27 @@ class HrCareerIdpExtensionWizard(models.TransientModel):
                 "• <b>Current Target Date:</b> %s<br/>"
                 "• <b>Proposed New Date:</b> %s (+%d days)<br/>"
                 "• <b>Justification:</b> %s<br/>"
-                "<i>Awaiting reviewing manager's evaluation and approval.</i>"
+                "<i>Awaiting Immediate Manager review and endorsement before forwarding to PPDD for final approval.</i>"
             ) % (idp.target_completion_date, self.proposed_completion_date, days_added, self.reason)
         )
 
-        mgr = idp.manager_id or (idp.employee_id and idp.employee_id.parent_id)
+        idp_sudo = idp.sudo()
+        emp = idp_sudo.employee_id
+        mgr = idp_sudo.manager_id or (emp and emp.parent_id)
         if mgr and mgr.user_id:
-            idp.activity_schedule(
-                'mail.mail_activity_data_todo',
-                summary=_('IDP Date Extension Requested: %s') % idp.name,
-                note=_(
-                    '%s has requested to extend their IDP completion date to %s (+%d days).\n'
-                    'Justification: %s\n'
-                    'Please review and approve or reject the request.'
-                ) % (idp.employee_id.name, self.proposed_completion_date, days_added, self.reason),
-                user_id=mgr.user_id.id,
-            )
+            try:
+                idp_sudo.activity_schedule(
+                    'mail.mail_activity_data_todo',
+                    summary=_('IDP Date Extension Requested: %s') % idp.name,
+                    note=_(
+                        '%s has requested to extend their IDP completion date to %s (+%d days).\n'
+                        'Justification: %s\n'
+                        'Please review and endorse or decline the request.'
+                    ) % (emp.name if emp else '', self.proposed_completion_date, days_added, self.reason),
+                    user_id=mgr.user_id.id,
+                )
+            except Exception:
+                pass
 
         return {
             'type': 'ir.actions.client',
@@ -107,8 +118,8 @@ class HrCareerIdpExtensionWizard(models.TransientModel):
 
 class HrCareerIdpExtensionRejectWizard(models.TransientModel):
     """
-    Manager IDP Completion Date Extension Rejection Wizard.
-    Allows a manager to provide formal feedback when declining an extension request.
+    IDP Completion Date Extension Rejection Wizard.
+    Allows a manager or PPDD reviewer to provide formal feedback when declining an extension request.
     """
     _name = "hr.career.idp.extension.reject.wizard"
     _description = "Reject IDP Date Extension"
@@ -117,7 +128,7 @@ class HrCareerIdpExtensionRejectWizard(models.TransientModel):
         'hr.career.idp', string='Development Plan', required=True, readonly=True
     )
     rejection_reason = fields.Text(
-        string='Reason for Rejection / Manager Feedback',
+        string='Reason for Rejection / Feedback',
         required=True,
         help='Provide guidance on why the extension cannot be granted and next steps.'
     )
@@ -133,42 +144,74 @@ class HrCareerIdpExtensionRejectWizard(models.TransientModel):
         )
         if is_self and not is_admin:
             raise ValidationError(_(
-                "Maker-Checker Violation: You cannot review or reject your own extension request. "
-                "Only your Direct Supervisor / Line Manager or HR can review it."
+                "Maker-Checker Violation: You cannot review or decline your own extension request. "
+                "Only your Direct Supervisor / Line Manager or PPDD can review it."
             ))
 
-        idp.write({
+        is_ppdd = (idp.state == 'extension_ppdd_review')
+        role_label = _("PPDD") if is_ppdd else _("Line Manager")
+
+        idp.sudo().with_context(force_write=True).write({
             'state': 'active',
             'proposed_completion_date': False,
             'extension_reason': False,
+            'extension_manager_feedback': False,
+            'extension_manager_approved_by_id': False,
+            'extension_manager_approval_date': False,
+            'extension_ppdd_comments': False,
         })
 
         idp.message_post(
             body=_(
-                "<b>IDP Completion Date Extension Declined by %s:</b><br/>"
+                "<b>IDP Completion Date Extension Declined by %s (%s):</b><br/>"
                 "• <b>Reason:</b> %s<br/>"
                 "The Development Plan continues Active with its original completion date (%s)."
-            ) % (self.env.user.name, self.rejection_reason, idp.target_completion_date)
+            ) % (self.env.user.name, role_label, self.rejection_reason, idp.target_completion_date)
         )
 
-        if idp.employee_id and idp.employee_id.user_id:
-            idp.activity_schedule(
-                'mail.mail_activity_data_todo',
-                summary=_('IDP Extension Request Declined: %s') % idp.name,
-                note=_(
-                    'Your manager has reviewed and declined your completion date extension request.\n'
-                    'Manager Feedback: %s\n'
-                    'Your target completion date remains %s.'
-                ) % (self.rejection_reason, idp.target_completion_date),
-                user_id=idp.employee_id.user_id.id,
-            )
+        try:
+            idp.activity_feedback(['mail.mail_activity_data_todo'])
+        except Exception:
+            pass
+
+        idp_sudo = idp.sudo()
+        emp = idp_sudo.employee_id
+        if emp and emp.user_id:
+            try:
+                idp_sudo.activity_schedule(
+                    'mail.mail_activity_data_todo',
+                    summary=_('IDP Extension Request Declined: %s') % idp.name,
+                    note=_(
+                        '%s has reviewed and declined your completion date extension request.\n'
+                        'Feedback: %s\n'
+                        'Your target completion date remains %s.'
+                    ) % (role_label, self.rejection_reason, idp.target_completion_date),
+                    user_id=emp.user_id.id,
+                )
+            except Exception:
+                pass
+
+        mgr = idp_sudo.manager_id
+        if is_ppdd and mgr and mgr.user_id:
+            try:
+                idp_sudo.activity_schedule(
+                    'mail.mail_activity_data_todo',
+                    summary=_('IDP Extension Declined by PPDD: %s') % idp.name,
+                    note=_(
+                        'PPDD has declined the date extension request for %s.\n'
+                        'Feedback: %s'
+                    ) % (emp.name if emp else '', self.rejection_reason),
+                    user_id=mgr.user_id.id,
+                )
+            except Exception:
+                pass
 
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
                 'title': _('Extension Declined'),
-                'message': _('Extension request declined. The plan continues Active with the current target date.'),
+                'message': _('Extension request declined by %s. The plan continues Active with the current target date.') % role_label,
                 'type': 'info',
                 'sticky': False,
                 'next': {'type': 'ir.actions.act_window_close'},

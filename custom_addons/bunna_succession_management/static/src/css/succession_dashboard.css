@@ -22,19 +22,46 @@
     margin-bottom: 2rem;
     border-bottom: 3px solid var(--succ-slate);
     padding-bottom: 1rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
 }
 
-.o_succ_header h1 {
+.o_succ_header_title h1 {
     font-size: 2.2rem;
     font-weight: 700;
     color: var(--succ-slate);
     margin: 0;
 }
 
-.o_succ_header p {
+.o_succ_header_title p {
     font-size: 1.1rem;
     color: var(--succ-olive);
     margin: 0;
+}
+
+.o_succ_date_btn_group .btn {
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.35rem 0.75rem;
+    border-color: #dee2e6;
+    color: var(--succ-slate);
+    background: #ffffff;
+    transition: all 0.2s;
+}
+
+.o_succ_date_btn_group .btn:hover {
+    background-color: #f1f3f5;
+    border-color: #ced4da;
+}
+
+.o_succ_date_btn_group .btn.active,
+.o_succ_date_btn_group .btn.btn-primary {
+    background-color: var(--succ-slate) !important;
+    border-color: var(--succ-slate) !important;
+    color: #ffffff !important;
 }
 
 /* KPI Cards */

@@ -19,30 +19,96 @@
 }
 
 /* Header style matching Succession & Talent Dashboard */
-.o_succ_header {
+.o_resignation_dashboard .o_succ_header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
     margin-bottom: 2rem;
     border-bottom: 3px solid var(--succ-slate);
     padding-bottom: 1rem;
 }
 
-.o_succ_header h1 {
+.o_resignation_dashboard .o_succ_header_title h1 {
     font-size: 2.2rem;
     font-weight: 700;
     color: var(--succ-slate);
+    margin: 0 0 0.25rem 0;
+}
+
+.o_resignation_dashboard .o_succ_header_title p {
+    font-size: 1.05rem;
+    color: var(--succ-olive);
     margin: 0;
 }
 
-.o_succ_header p {
-    font-size: 1.1rem;
+.o_resignation_dashboard .o_res_period_toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+}
+
+.o_resignation_dashboard .o_res_period_group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.o_resignation_dashboard .o_res_period_label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
     color: var(--succ-olive);
     margin: 0;
+    text-transform: uppercase;
+}
+
+.o_resignation_dashboard .o_res_period_select {
+    min-width: 170px;
+    font-weight: 600;
+    color: var(--succ-slate);
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background-color: #ffffff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.o_resignation_dashboard .o_res_custom_dates {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: #ffffff;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    align-self: flex-end;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.o_resignation_dashboard .o_res_date_sep {
+    font-size: 0.8rem;
+    color: var(--succ-olive);
+    font-weight: 600;
+}
+
+.o_resignation_dashboard .o_res_period_badge {
+    align-self: flex-end;
+    background: #ffffff;
+    color: var(--succ-slate);
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 0.35rem 0.65rem;
+    font-size: 0.82rem;
+    font-weight: 600;
 }
 
 /* KPI Cards */
 .o_succ_kpi_card {
     background: #ffffff;
     border-radius: 12px;
-    padding: 1.35rem 1.5rem;
+    padding: 1.15rem 1rem;
     display: flex;
     align-items: center;
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
@@ -70,10 +136,10 @@
 .o_card_warning .o_kpi_icon { color: var(--succ-orange); }
 
 .o_kpi_icon {
-    font-size: 1.85rem;
-    margin-right: 1.25rem;
+    font-size: 1.65rem;
+    margin-right: 0.9rem;
     opacity: 0.85;
-    min-width: 32px;
+    min-width: 28px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -81,14 +147,14 @@
 
 .o_kpi_info h3 {
     margin: 0;
-    font-size: 2rem;
+    font-size: 1.8rem;
     font-weight: 800;
     color: var(--succ-slate);
     line-height: 1.1;
 }
 
 .o_kpi_info span {
-    font-size: 0.92rem;
+    font-size: 0.84rem;
     font-weight: 600;
     color: var(--succ-olive);
     text-transform: uppercase;
@@ -153,4 +219,140 @@
     display: inline-block;
     font-size: 0.82rem;
     border: 1px solid #e0e0e0;
+}
+
+/* Settlement Breakdown table: keep columns spacious, cleanly aligned, and non-truncated */
+.o_settlement_breakdown_lines table.o_list_table {
+    thead > tr > th,
+    tbody > tr > td {
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+        box-sizing: border-box;
+    }
+
+    thead > tr > th:first-child,
+    tbody > tr > td:first-child,
+    tbody > tr > td.o_field_x2many_list_row_add {
+        padding-left: var(--ListRenderer-table-padding-x) !important;
+    }
+
+    thead > tr > th:last-child,
+    tbody > tr > td:last-child {
+        padding-right: var(--ListRenderer-table-padding-x) !important;
+    }
+
+    thead > tr > th[data-name="name"] {
+        text-align: left !important;
+        padding-left: var(--ListRenderer-table-padding-x) !important;
+
+        .d-flex {
+            justify-content: flex-start !important;
+        }
+
+        span {
+            text-align: left !important;
+        }
+    }
+
+    tbody > tr > td[name="name"] {
+        text-align: left !important;
+        max-width: none !important;
+        padding-left: var(--ListRenderer-table-padding-x) !important;
+
+        > div,
+        .o_field_widget {
+            display: block !important;
+            width: 100% !important;
+            text-align: left !important;
+            margin: 0 !important;
+        }
+    }
+
+    thead > tr > th[data-name="line_type"],
+    tbody > tr > td[name="line_type"],
+    thead > tr > th[data-name="is_taxable"],
+    tbody > tr > td[name="is_taxable"],
+    thead > tr > th[data-name="account"],
+    tbody > tr > td[name="account"],
+    thead > tr > th[data-name="flag"],
+    tbody > tr > td[name="flag"],
+    thead > tr > th[data-name="display_notes"],
+    tbody > tr > td[name="display_notes"] {
+        text-align: left !important;
+    }
+
+    thead > tr > th.o_column_sortable {
+        pointer-events: none;
+        cursor: default !important;
+
+        .fa-sort,
+        .fa-sort-asc,
+        .fa-sort-desc,
+        .o_list_sortable_icon,
+        .o_list_header_label_spacer {
+            display: none !important;
+        }
+
+        span.o_resize {
+            pointer-events: auto !important;
+            cursor: col-resize !important;
+            width: 8px;
+        }
+    }
+
+    thead > tr > th[data-name="name"],
+    tbody > tr > td[name="name"] {
+        min-width: 165px;
+        padding-right: 1rem !important;
+    }
+
+    thead > tr > th[data-name="is_taxable"],
+    tbody > tr > td[name="is_taxable"] {
+        padding-right: 1.15rem !important;
+
+        span {
+            white-space: nowrap;
+        }
+    }
+
+    thead > tr > th[data-name="amount"],
+    tbody > tr > td[name="amount"] {
+        padding-right: 1.25rem !important;
+    }
+
+    thead > tr > th[data-name="account"],
+    tbody > tr > td[name="account"],
+    thead > tr > th[data-name="flag"],
+    tbody > tr > td[name="flag"] {
+        padding-right: 1.1rem !important;
+    }
+
+    thead > tr > th[data-name="display_notes"],
+    tbody > tr > td[name="display_notes"] {
+        min-width: 180px;
+    }
+
+    &:not(.o_list_computing_widths) > tbody > tr > td {
+        &[name="account"],
+        &[name="flag"] {
+            white-space: nowrap !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+        }
+
+        &[name="name"],
+        &[name="display_notes"] {
+            white-space: normal !important;
+            overflow: hidden !important;
+            text-overflow: clip !important;
+            word-break: break-word;
+
+            > div,
+            .o_field_widget {
+                white-space: normal !important;
+                overflow: hidden !important;
+                text-overflow: clip !important;
+            }
+        }
+    }
 }

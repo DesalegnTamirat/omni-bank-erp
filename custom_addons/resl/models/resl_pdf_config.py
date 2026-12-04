@@ -58,7 +58,7 @@ class ReslPdfConfig(models.Model):
     # ── Uploadable Full PDF Template (Replaces Agreement Template) ──────────
     agreement_pdf = fields.Binary(
         string="Upload Agreement PDF Template",
-        attachment=True,
+        attachment=False,
         help="Upload a single PDF file to replace the agreement template with your official contract document."
     )
     agreement_pdf_filename = fields.Char(string="PDF Filename")
@@ -87,12 +87,12 @@ class ReslPdfConfig(models.Model):
                 rec.page_count = 6
 
     # ── Uploadable Page Images (Every Page Can Be Changed) ───────────────────
-    page_1_image = fields.Binary(string="Page 1 Image (Cover & Details)", attachment=True)
-    page_2_image = fields.Binary(string="Page 2 Image (Articles 1-7)", attachment=True)
-    page_3_image = fields.Binary(string="Page 3 Image (Articles 8-12 & Borrower Signatures)", attachment=True)
-    page_4_image = fields.Binary(string="Page 4 Image (Guarantor - Guarantee Agreement)", attachment=True)
-    page_5_image = fields.Binary(string="Page 5 Image (Guarantor - Articles 9-13 & Guarantor Signatures)", attachment=True)
-    page_6_image = fields.Binary(string="Page 6 Image (Back / Final Page)", attachment=True)
+    page_1_image = fields.Binary(string="Page 1 Image (Cover & Details)", attachment=False)
+    page_2_image = fields.Binary(string="Page 2 Image (Articles 1-7)", attachment=False)
+    page_3_image = fields.Binary(string="Page 3 Image (Articles 8-12 & Borrower Signatures)", attachment=False)
+    page_4_image = fields.Binary(string="Page 4 Image (Guarantor - Guarantee Agreement)", attachment=False)
+    page_5_image = fields.Binary(string="Page 5 Image (Guarantor - Articles 9-13 & Guarantor Signatures)", attachment=False)
+    page_6_image = fields.Binary(string="Page 6 Image (Back / Final Page)", attachment=False)
 
     # ── Borrower: Detailed Words & Clauses ───────────────────────────
     a_date_slot = fields.Char(string="Date Format", default="{a_date}")

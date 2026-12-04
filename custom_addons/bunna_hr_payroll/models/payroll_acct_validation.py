@@ -121,20 +121,17 @@ class PayrollAcctValidation(models.Model):
         except Exception as e:
             raise UserError(_("Failed to call CBS Account Validation API at %s:\n%s") % (api_url, str(e)))
 
-        if api_res.status_code not in (200, 201):
-            err_msg = api_res.text
-            try:
-                err_json = api_res.json()
-                err_msg = err_json.get('message') or err_json.get('error') or err_msg
-            except Exception:
-                pass
-            raise UserError(_("CBS Account Validation failed (HTTP %s):\n%s") % (api_res.status_code, err_msg))
-
         res_data = {}
         try:
             res_data = api_res.json() if api_res.text else {}
         except Exception:
             pass
+
+        if api_res.status_code not in (200, 201, 202):
+            err_msg = api_res.text
+            if isinstance(res_data, dict):
+                err_msg = res_data.get('message') or res_data.get('error') or res_data.get('description') or err_msg
+            raise UserError(_("CBS Account Validation failed (HTTP %s):\n%s") % (api_res.status_code, err_msg))
 
         # Handle both cases: JSON array/data returned OR backend direct table insertion
         records = []

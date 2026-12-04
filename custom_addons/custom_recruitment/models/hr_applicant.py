@@ -109,6 +109,35 @@ class HrApplicantCustom(models.Model):
         string='Preferred Location',
         help='Applicant preferred work location.',
     )
+    workunit_preference_ids = fields.One2many(
+        'candidate.workunit.preference', 'applicant_id', string='Work Unit Preferences'
+    )
+    first_choice_work_unit_id = fields.Many2one(
+        'operating.unit', string='1st Preference Work Unit', compute='_compute_workunit_preferences', store=True
+    )
+    second_choice_work_unit_id = fields.Many2one(
+        'operating.unit', string='2nd Preference Work Unit', compute='_compute_workunit_preferences', store=True
+    )
+    third_choice_work_unit_id = fields.Many2one(
+        'operating.unit', string='3rd Preference Work Unit', compute='_compute_workunit_preferences', store=True
+    )
+    preference_summary = fields.Char(
+        string='Work Unit Preferences Summary', compute='_compute_workunit_preferences', store=True
+    )
+
+    @api.depends('workunit_preference_ids', 'workunit_preference_ids.operating_unit_id', 'workunit_preference_ids.preference_rank')
+    def _compute_workunit_preferences(self):
+        for rec in self:
+            prefs = rec.workunit_preference_ids.sorted('preference_rank')
+            rec.first_choice_work_unit_id = prefs[0].operating_unit_id if len(prefs) >= 1 else False
+            rec.second_choice_work_unit_id = prefs[1].operating_unit_id if len(prefs) >= 2 else False
+            rec.third_choice_work_unit_id = prefs[2].operating_unit_id if len(prefs) >= 3 else False
+            if prefs:
+                summary_parts = [f"{p.preference_label}: {p.operating_unit_id.name}" for p in prefs if p.operating_unit_id]
+                rec.preference_summary = ", ".join(summary_parts)
+                rec.preferred_location = rec.preference_summary
+            elif not rec.preference_summary:
+                rec.preference_summary = rec.preferred_location or False
     candidate_score_id = fields.Many2one(
         'recruitment.candidate.score', string='Candidate Name',
         domain="[('vacancy_id', '=', app_reference)]",
@@ -2175,3 +2204,31 @@ class HrApplicantCustom(models.Model):
                 if app.employee_id:
                     app._populate_employee_from_applicant_and_profile(app.employee_id)
         return res
+
+
+class CandidateWorkunitPreference(models.Model):
+    _name = 'candidate.workunit.preference'
+    _description = 'Candidate Work Unit Preference'
+    _order = 'preference_rank asc, id asc'
+
+    applicant_id = fields.Many2one('hr.applicant', string='Application', ondelete='cascade', index=True)
+    candidate_profile_id = fields.Many2one('candidate.profile', string='Candidate Profile', index=True)
+    vacancy_id = fields.Many2one('job.vacancy', string='Job Vacancy', index=True)
+    operating_unit_id = fields.Many2one('operating.unit', string='Preferred Work Unit', required=True)
+    preference_rank = fields.Integer(string='Preference Rank', default=1, required=True, help="1 for 1st Choice, 2 for 2nd Choice, etc.")
+    preference_label = fields.Char(string='Preference Level', compute='_compute_preference_label', store=True)
+
+    @api.depends('preference_rank')
+    def _compute_preference_label(self):
+        ORDINAL = {
+            1: '1st Preference', 2: '2nd Preference', 3: '3rd Preference',
+            4: '4th Preference', 5: '5th Preference', 6: '6th Preference',
+            7: '7th Preference', 8: '8th Preference', 9: '9th Preference', 10: '10th Preference'
+        }
+        for rec in self:
+            rec.preference_label = ORDINAL.get(rec.preference_rank, f"{rec.preference_rank}th Preference")
+
+    _sql_constraints = [
+        ('uniq_applicant_workunit', 'unique(applicant_id, operating_unit_id)', 'A candidate cannot select the same work unit more than once for an application.'),
+        ('uniq_applicant_rank', 'unique(applicant_id, preference_rank)', 'Preference rank must be unique per application.'),
+    ]

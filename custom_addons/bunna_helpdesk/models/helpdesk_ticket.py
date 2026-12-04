@@ -191,7 +191,38 @@ class HelpdeskTicket(models.Model):
     def init(self):
         super().init()
         # High-performance composite indexes for helpdesk_ticket and related tables
+        # Indexes backing the columns used by the ticket record rules (see helpdesk_security.xml)
         queries = [
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_channel_id_idx ON helpdesk_ticket (channel_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_category_id_idx ON helpdesk_ticket (category_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_customer_status_idx ON helpdesk_ticket (customer_status);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_customer_type_idx ON helpdesk_ticket (customer_type);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_account_branch_id_idx ON helpdesk_ticket (account_branch_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_cbs_lookup_status_idx ON helpdesk_ticket (cbs_lookup_status);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_branch_operating_unit_id_idx ON helpdesk_ticket (branch_operating_unit_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_district_operating_unit_id_idx ON helpdesk_ticket (district_operating_unit_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_grandparent_operating_unit_id_idx ON helpdesk_ticket (grandparent_operating_unit_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_original_operating_unit_id_idx ON helpdesk_ticket (original_operating_unit_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_internal_unit_id_idx ON helpdesk_ticket (internal_unit_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_ola_id_idx ON helpdesk_ticket (ola_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_ola_status_idx ON helpdesk_ticket (ola_status);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_sla_status_idx ON helpdesk_ticket (sla_status);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_kb_article_id_idx ON helpdesk_ticket (kb_article_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_channel_type_idx ON helpdesk_ticket (channel_type);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_case_type_idx ON helpdesk_ticket (case_type);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_customer_rating_idx ON helpdesk_ticket (customer_rating);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_escalation_journey_idx ON helpdesk_ticket (escalation_journey);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_pending_date_idx ON helpdesk_ticket (pending_date);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_is_under_review_idx ON helpdesk_ticket (is_under_review) WHERE is_under_review IS TRUE;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_is_nbe_complaint_idx ON helpdesk_ticket (is_nbe_complaint) WHERE is_nbe_complaint IS TRUE;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_resolved_by_idx ON helpdesk_ticket (resolved_by_id) WHERE resolved_by_id IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_review_submitted_by_idx ON helpdesk_ticket (review_submitted_by_id) WHERE review_submitted_by_id IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_reviewed_by_idx ON helpdesk_ticket (reviewed_by_id) WHERE reviewed_by_id IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_esc_hist_by_user_idx ON helpdesk_ticket_escalation_history (escalated_by_user_id) WHERE escalated_by_user_id IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_esc_hist_prev_user_idx ON helpdesk_ticket_escalation_history (previous_user_id) WHERE previous_user_id IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_esc_hist_new_user_idx ON helpdesk_ticket_escalation_history (new_user_id) WHERE new_user_id IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_esc_hist_cur_ou_idx ON helpdesk_ticket_escalation_history (current_operating_unit_id) WHERE current_operating_unit_id IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_service_ssp_idx ON helpdesk_service (sub_service_provider_id) WHERE sub_service_provider_id IS NOT NULL;",
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_directorate_ou_idx ON helpdesk_ticket (directorate_operating_unit_id);",
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_executive_ou_idx ON helpdesk_ticket (executive_operating_unit_id);",
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_ou_user_idx ON helpdesk_ticket (operating_unit_id, user_id);",
@@ -202,13 +233,64 @@ class HelpdeskTicket(models.Model):
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_esc_stage_idx ON helpdesk_ticket (is_escalated, stage_id);",
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_user_stage_idx ON helpdesk_ticket (user_id, stage_id);",
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_create_uid_stage_idx ON helpdesk_ticket (create_uid, stage_id);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_active_create_id_desc_idx ON helpdesk_ticket (create_date DESC, id DESC) WHERE active IS TRUE;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_active_stage_team_idx ON helpdesk_ticket (stage_id, team_id, user_id) WHERE active IS TRUE;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_active_company_idx ON helpdesk_ticket (company_id, stage_id) WHERE active IS TRUE;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_write_date_idx ON helpdesk_ticket (write_date DESC);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_closed_date_idx ON helpdesk_ticket (closed_date) WHERE closed_date IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_service_active_idx ON helpdesk_ticket (service_id) WHERE active IS TRUE;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ticket_coach_active_idx ON helpdesk_ticket (sub_service_provider_coach_id) WHERE sub_service_provider_coach_id IS NOT NULL;",
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_stage_closed_idx ON helpdesk_ticket_stage (closed);",
             "CREATE INDEX IF NOT EXISTS helpdesk_ticket_stage_seq_idx ON helpdesk_ticket_stage (sequence);",
-            "CREATE INDEX IF NOT EXISTS res_users_default_ou_idx ON res_users (default_operating_unit_id) WHERE default_operating_unit_id IS NOT NULL;",
             "CREATE INDEX IF NOT EXISTS operating_unit_parent_active_idx ON operating_unit (parent_unit, active);",
             "CREATE INDEX IF NOT EXISTS helpdesk_esc_hist_ticket_dt_idx ON helpdesk_ticket_escalation_history (ticket_id, escalation_datetime DESC);",
             "CREATE INDEX IF NOT EXISTS helpdesk_esc_popup_user_ack_idx ON helpdesk_ticket_escalation_popup (user_id, is_acknowledged);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_esc_popup_pending_idx ON helpdesk_ticket_escalation_popup (user_id, escalation_date DESC, id DESC) WHERE is_acknowledged IS NOT TRUE;",
+            "CREATE INDEX IF NOT EXISTS helpdesk_service_ou_active_idx ON helpdesk_service (operating_unit_id, active);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_ola_svc_ou_active_idx ON helpdesk_ola (service_id, operating_unit_id, active);",
+            "CREATE INDEX IF NOT EXISTS helpdesk_team_ou_idx ON helpdesk_ticket_team (operating_unit_id) WHERE operating_unit_id IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS hr_employee_user_active_idx ON hr_employee (user_id) WHERE active IS TRUE AND user_id IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS hr_employee_coach_active_idx ON hr_employee (coach_id) WHERE active IS TRUE AND coach_id IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS hr_employee_parent_active_idx ON hr_employee (parent_id) WHERE active IS TRUE AND parent_id IS NOT NULL;",
         ]
+        try:
+            self.env.cr.execute(
+                "SELECT table_name, column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name IN ('res_users', 'hr_employee')"
+            )
+            existing_cols = set(self.env.cr.fetchall())
+            if ("res_users", "default_operating_unit_id") in existing_cols:
+                queries.append(
+                    "CREATE INDEX IF NOT EXISTS res_users_default_ou_idx "
+                    "ON res_users (default_operating_unit_id) WHERE default_operating_unit_id IS NOT NULL;"
+                )
+            if ("hr_employee", "default_operating_unit_id") in existing_cols:
+                queries.append(
+                    "CREATE INDEX IF NOT EXISTS hr_employee_def_ou_active_idx "
+                    "ON hr_employee (default_operating_unit_id) WHERE active IS TRUE AND default_operating_unit_id IS NOT NULL;"
+                )
+        except Exception:
+            pass
+        try:
+            with self.env.cr.savepoint():
+                self.env.cr.execute("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'")
+                if self.env.cr.fetchone():
+                    for col in (
+                        "number",
+                        "name",
+                        "account_number",
+                        "cif_number",
+                        "fayda_number",
+                        "customer_name",
+                        "partner_phone",
+                        "partner_phone_secondary",
+                    ):
+                        queries.append(
+                            f"CREATE INDEX IF NOT EXISTS helpdesk_ticket_{col}_trgm_idx "
+                            f"ON helpdesk_ticket USING gin ({col} gin_trgm_ops);"
+                        )
+        except Exception:
+            pass
         for q in queries:
             try:
                 with self.env.cr.savepoint():
@@ -1841,7 +1923,21 @@ class HelpdeskTicket(models.Model):
 
     )
 
+    is_audit_approved = fields.Boolean(
+        string="Audit Approved",
+        default=False,
+        copy=False,
+        tracking=True,
+        help="Flag indicating that Back-line audit has confirmed and approved the ticket resolution.",
+    )
 
+    resolved_by_id = fields.Many2one(
+        "res.users",
+        string="Resolved By (Agent)",
+        copy=False,
+        tracking=True,
+        help="The front-line agent or specialist who officially resolved the ticket.",
+    )
 
     review_submitted_by_id = fields.Many2one("res.users", string="Review Submitted By", copy=False)
 
@@ -1995,23 +2091,69 @@ class HelpdeskTicket(models.Model):
 
 
 
-    @api.depends("stage_id", "stage_id.name")
-
-
-
+    @api.depends("stage_id", "stage_id.name", "is_audit_approved")
     def _compute_is_under_review(self):
-
-
-
         for ticket in self:
-
-
-
             stage_name = (ticket.stage_id.name or "").lower() if ticket.stage_id else ""
+            ticket.is_under_review = ("review" in stage_name) and not ticket.is_audit_approved
 
+    def action_frontline_confirm_resolve(self):
+        """
+        Officially resolve the ticket after Back-line audit approval.
+        Moves stage from Review to Resolved and records resolved_by_id.
+        """
+        self.ensure_one()
+        if not self.is_audit_approved and (self.stage_id and "review" in (self.stage_id.name or "").lower()):
+            raise ValidationError(_("This ticket cannot be resolved yet. It is awaiting Back-line audit and approval."))
 
+        resolved_stage = self.env["helpdesk.ticket.stage"].search(
+            ["|", ("name", "=ilike", "Resolved"), ("name", "=ilike", "Resolve")], limit=1
+        )
+        if not resolved_stage:
+            resolved_stage = self.env["helpdesk.ticket.stage"].search([("name", "=ilike", "Done")], limit=1)
 
-            ticket.is_under_review = ("review" in stage_name)
+        user = self.env.user
+        vals = {
+            "is_resolved": True,
+            "resolved_by_id": user.id,
+            "closed_date": fields.Datetime.now(),
+        }
+        if resolved_stage:
+            vals["stage_id"] = resolved_stage.id
+
+        if self.review_submitted_by_id:
+            vals["user_id"] = self.review_submitted_by_id.id
+
+        self.sudo().with_context(bypass_stage_guard=True, skip_ou_user_constraint=True).write(vals)
+
+        auditor_name = self.reviewed_by_id.name if self.reviewed_by_id else "Back-Line"
+        root_case = self.inquiry_summary or getattr(self, "root_case", None) or "N/A"
+        resolution = self.resolution or self.agent_action_taken or "N/A"
+
+        self.sudo().message_post(
+            body=_(
+                "<div><strong>🎉 Ticket Officially Resolved by Front-line Agent %s</strong><br/>"
+                "• <strong>Resolved By:</strong> %s (Front-line)<br/>"
+                "• <strong>Audit Verified &amp; Approved By:</strong> %s (Back-line)<br/>"
+                "• <strong>Root Case:</strong> %s<br/>"
+                "• <strong>Resolution:</strong> %s<br/>"
+                "• <strong>Status:</strong> Case transitioned to <strong>Resolved</strong>.</div>"
+            ) % (user.name, user.name, auditor_name, root_case, resolution),
+            author_id=user.partner_id.id,
+            subtype_xmlid="mail.mt_comment",
+            body_is_html=True,
+        )
+
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Ticket Resolved"),
+                "message": _("Ticket %s has been successfully resolved.") % (self.number or self.name),
+                "type": "success",
+                "sticky": False,
+            },
+        }
 
 
 
@@ -3484,13 +3626,14 @@ class HelpdeskTicket(models.Model):
 
 
         default="pending",
+    )
 
-
-
-
-
-
-
+    cbs_searched = fields.Boolean(
+        string="Finacle CBS Searched",
+        default=False,
+        tracking=True,
+        copy=False,
+        help="Indicates whether the Finacle CBS lookup search button has been clicked.",
     )
 
 
@@ -3947,7 +4090,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-        string="Service Provider",
+        string="Parent Service Provider",
 
 
 
@@ -3987,7 +4130,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-        help="Service Provider / Parent Operating Unit (e.g. District, Directorate).",
+        help="Parent Operating Unit above the selected Service Provider (e.g. Retail Operation above South District).",
 
 
 
@@ -4019,7 +4162,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-        string="Sub Service Provider",
+        string="Service Provider",
 
 
 
@@ -4043,7 +4186,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-        help="Division / Child Operating Unit (e.g. Branch, Work Unit) resolving this ticket.",
+        help="Bank work unit or directorate providing this service and resolving this ticket.",
 
 
 
@@ -4051,6 +4194,24 @@ class HelpdeskTicket(models.Model):
 
 
 
+    )
+
+    eligible_sub_service_provider_coach_ids = fields.Many2many(
+        comodel_name="hr.employee.public",
+        string="Eligible Sub-Service Providers",
+        compute="_compute_eligible_sub_service_provider_coach_ids",
+        compute_sudo=True,
+        help="Authorized active Coach employees belonging to the selected Service Provider Operating Unit.",
+    )
+
+    sub_service_provider_coach_id = fields.Many2one(
+        comodel_name="hr.employee.public",
+        string="Sub-Service Provider",
+        domain="[('id', 'in', eligible_sub_service_provider_coach_ids)]",
+        context={"show_sub_service_provider_position": True},
+        tracking=True,
+        index=True,
+        help="Eligible Coach employee serving as Sub-Service Provider for this ticket's Operating Unit.",
     )
 
 
@@ -5088,7 +5249,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-        comodel_name="hr.employee",
+        comodel_name="hr.employee.public",
 
 
 
@@ -5144,7 +5305,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-        comodel_name="hr.employee",
+        comodel_name="hr.employee.public",
 
 
 
@@ -5233,558 +5394,158 @@ class HelpdeskTicket(models.Model):
 
 
     def _compute_contact_center_agent_ids(self):
-
-
-
-
-
-
-
-        """
-
-
-
-
-
-
-
-        Filter Contact Center Agents strictly to employees belonging to the SAME
-
-
-
-
-
-
-
+        """Filter Contact Center Agents strictly to employees belonging to the SAME
         operating unit(s) as the ticket creator, and ALWAYS including the creator's employee.
-
-
-
-
-
-
-
         """
-
-
-
-
-
-
-
-        def _get_creator_ous(user):
-
-
-
-
-
-
-
-            ous = self.env["operating.unit"]
-
-
-
-
-
-
-
-            if not user:
-
-
-
-
-
-
-
-                return ous
-
-
-
-
-
-
-
-            if user.default_operating_unit_id:
-
-
-
-
-
-
-
-                ous |= user.default_operating_unit_id
-
-
-
-
-
-
-
-            if user.assigned_operating_unit_ids:
-
-
-
-
-
-
-
-                ous |= user.assigned_operating_unit_ids
-
-
-
-
-
-
-
-            emp = self.env["hr.employee"].sudo().search([("user_id", "=", user.id)], limit=1)
-
-
-
-
-
-
-
-            if emp:
-
-
-
-
-
-
-
-                if emp.default_operating_unit_id:
-
-
-
-
-
-
-
-                    ous |= emp.default_operating_unit_id
-
-
-
-
-
-
-
-                if emp.operating_unit_ids:
-
-
-
-
-
-
-
-                    ous |= emp.operating_unit_ids
-
-
-
-
-
-
-
-            return ous.filtered(lambda o: o.active)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+        if not self:
+            return
+        Emp = self.env["hr.employee"].sudo()
+        EmpPub = self.env["hr.employee.public"].sudo()
+        ResUsers = self.env["res.users"].sudo()
+
+        creator_by_ticket = {}
+        creators_map = {}
         for ticket in self:
-
-
-
-
-
-
-
             creator = ticket.create_uid or self.env.user
-
-
-
-
-
-
-
-            creator_emp = self.env["hr.employee"].sudo().search([("user_id", "=", creator.id)], limit=1)
-
-
-
-
-
-
-
-            if not creator_emp:
-
-
-
-
-
-
-
-                creator_emp = getattr(creator.sudo(), "employee_id", self.env["hr.employee"].sudo())
-
-
-
-
-
-
-
-            if not creator_emp and creator.email:
-
-
-
-
-
-
-
-                creator_emp = self.env["hr.employee"].sudo().search([("work_email", "=", creator.email)], limit=1)
-
-
-
-
-
-
-
-            if not creator_emp:
-
-
-
-
-
-
-
-                creator_emp = self.env["hr.employee"].sudo().search([("name", "=", creator.name)], limit=1)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-            creator_ous = _get_creator_ous(creator)
-
-
-
-
-
-
-
-            ou_ids = creator_ous.ids
-
-
-
-
-
-
-
-            if not ou_ids:
-
-
-
-
-
-
-
-                cc_ous = self.env["operating.unit"].sudo().search([("name", "ilike", "contact center")])
-
-
-
-
-
-
-
-                if cc_ous:
-
-
-
-
-
-
-
-                    candidates = self.env["hr.employee"].sudo().search([
-
-
-
-
-
-
-
-                        ("active", "=", True),
-
-
-
-
-
-
-
-                        "|",
-
-
-
-
-
-
-
-                        ("default_operating_unit_id", "in", cc_ous.ids),
-
-
-
-
-
-
-
-                        ("operating_unit_ids", "in", cc_ous.ids),
-
-
-
-
-
-
-
-                    ])
-
-
-
-
-
-
-
-                else:
-
-
-
-
-
-
-
-                    candidates = self.env["hr.employee"].sudo().search([("active", "=", True)], limit=50)
-
-
-
-
-
-
-
-                ticket.contact_center_agent_ids = (candidates | creator_emp) if creator_emp else candidates
-
-
-
-
-
-
-
-                continue
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-            # Employees directly assigned to creator's operating unit(s)
-
-
-
-
-
-
-
-            emps_direct = self.env["hr.employee"].sudo().search([
-
-
-
-
-
-
-
+            creator_by_ticket[ticket] = creator
+            if creator:
+                creators_map[creator.id] = creator
+
+        emp_by_uid = {}
+        creator_ids = list(creators_map.keys())
+        if creator_ids:
+            for e in Emp.search([("user_id", "in", creator_ids)]):
+                if e.user_id.id not in emp_by_uid:
+                    emp_by_uid[e.user_id.id] = e
+            missing = [u for uid, u in creators_map.items() if uid not in emp_by_uid]
+            for u in missing:
+                e = getattr(u.sudo(), "employee_id", False)
+                if e:
+                    emp_by_uid[u.id] = e
+            missing = [u for uid, u in creators_map.items() if uid not in emp_by_uid and u.email]
+            if missing:
+                emp_by_email = {}
+                for e in Emp.search([("work_email", "in", [u.email for u in missing])]):
+                    if e.work_email and e.work_email not in emp_by_email:
+                        emp_by_email[e.work_email] = e
+                for u in missing:
+                    if u.email in emp_by_email:
+                        emp_by_uid[u.id] = emp_by_email[u.email]
+            missing = [u for uid, u in creators_map.items() if uid not in emp_by_uid and u.name]
+            if missing:
+                emp_by_name = {}
+                for e in Emp.search([("name", "in", [u.name for u in missing])]):
+                    if e.name and e.name not in emp_by_name:
+                        emp_by_name[e.name] = e
+                for u in missing:
+                    if u.name in emp_by_name:
+                        emp_by_uid[u.id] = emp_by_name[u.name]
+
+        creator_ou_ids_by_uid = {}
+        all_ou_ids = set()
+        has_empty_ou = False
+        for uid, u in creators_map.items():
+            ous = self.env["operating.unit"]
+            if u.default_operating_unit_id:
+                ous |= u.default_operating_unit_id
+            if u.assigned_operating_unit_ids:
+                ous |= u.assigned_operating_unit_ids
+            c_emp = emp_by_uid.get(uid)
+            if c_emp:
+                if c_emp.default_operating_unit_id:
+                    ous |= c_emp.default_operating_unit_id
+                if c_emp.operating_unit_ids:
+                    ous |= c_emp.operating_unit_ids
+            active_ou_ids = tuple(sorted(ous.filtered(lambda o: o.active).ids))
+            creator_ou_ids_by_uid[uid] = active_ou_ids
+            if active_ou_ids:
+                all_ou_ids.update(active_ou_ids)
+            else:
+                has_empty_ou = True
+
+        fallback_cand_ids = []
+        if has_empty_ou or not creators_map:
+            cc_ous = self.env["operating.unit"].sudo().search([("name", "ilike", "contact center")])
+            if cc_ous:
+                fallback_cand_ids = Emp.search([
+                    ("active", "=", True),
+                    "|",
+                    ("default_operating_unit_id", "in", cc_ous.ids),
+                    ("operating_unit_ids", "in", cc_ous.ids),
+                ]).ids
+            else:
+                fallback_cand_ids = Emp.search([("active", "=", True)], limit=50).ids
+
+        emps_by_ou = {}
+        emps_via_user_by_ou = {}
+        if all_ou_ids:
+            all_ou_list = sorted(all_ou_ids)
+            emps_direct_all = Emp.search([
                 ("active", "=", True),
-
-
-
-
-
-
-
                 "|",
-
-
-
-
-
-
-
-                ("default_operating_unit_id", "in", ou_ids),
-
-
-
-
-
-
-
-                ("operating_unit_ids", "in", ou_ids),
-
-
-
-
-
-
-
+                ("default_operating_unit_id", "in", all_ou_list),
+                ("operating_unit_ids", "in", all_ou_list),
             ])
+            for e in emps_direct_all:
+                if e.default_operating_unit_id and e.default_operating_unit_id.id in all_ou_ids:
+                    emps_by_ou.setdefault(e.default_operating_unit_id.id, []).append(e.id)
+                for oid in e.operating_unit_ids.ids:
+                    if oid in all_ou_ids:
+                        emps_by_ou.setdefault(oid, []).append(e.id)
 
-
-
-
-
-
-
-            # Employees whose linked user is assigned to creator's operating unit(s)
-
-
-
-
-
-
-
-            users_in_ou = self.env["res.users"].sudo().search([
-
-
-
-
-
-
-
+            users_in_ou_all = ResUsers.search([
                 ("active", "=", True),
-
-
-
-
-
-
-
                 ("share", "=", False),
-
-
-
-
-
-
-
                 "|",
-
-
-
-
-
-
-
-                ("default_operating_unit_id", "in", ou_ids),
-
-
-
-
-
-
-
-                ("assigned_operating_unit_ids", "in", ou_ids),
-
-
-
-
-
-
-
+                ("default_operating_unit_id", "in", all_ou_list),
+                ("assigned_operating_unit_ids", "in", all_ou_list),
             ])
+            if users_in_ou_all:
+                emps_by_linked_uid = {}
+                for e in Emp.search([("active", "=", True), ("user_id", "in", users_in_ou_all.ids)]):
+                    emps_by_linked_uid.setdefault(e.user_id.id, []).append(e.id)
+                for u in users_in_ou_all:
+                    u_emp_ids = emps_by_linked_uid.get(u.id, [])
+                    if not u_emp_ids:
+                        continue
+                    if u.default_operating_unit_id and u.default_operating_unit_id.id in all_ou_ids:
+                        emps_via_user_by_ou.setdefault(u.default_operating_unit_id.id, []).extend(u_emp_ids)
+                    for oid in u.assigned_operating_unit_ids.ids:
+                        if oid in all_ou_ids:
+                            emps_via_user_by_ou.setdefault(oid, []).extend(u_emp_ids)
 
+        raw_by_creator_key = {}
+        all_candidate_ids = []
+        for creator in set(creator_by_ticket.values()):
+            uid = creator.id if creator else 0
+            c_emp = emp_by_uid.get(uid)
+            ou_key = creator_ou_ids_by_uid.get(uid, ())
+            cache_key = (ou_key, c_emp.id if c_emp else 0)
+            if cache_key in raw_by_creator_key:
+                continue
+            if not ou_key:
+                raw_ids = list(dict.fromkeys(fallback_cand_ids + ([c_emp.id] if c_emp else [])))
+            else:
+                merged = []
+                for oid in ou_key:
+                    merged.extend(emps_by_ou.get(oid, ()))
+                    merged.extend(emps_via_user_by_ou.get(oid, ()))
+                if c_emp:
+                    merged.append(c_emp.id)
+                raw_ids = list(dict.fromkeys(merged))
+            raw_by_creator_key[cache_key] = raw_ids
+            all_candidate_ids.extend(raw_ids)
 
-
-
-
-
-
-            emps_via_user = self.env["hr.employee"].sudo().search([
-
-
-
-
-
-
-
-                ("active", "=", True),
-
-
-
-
-
-
-
-                ("user_id", "in", users_in_ou.ids),
-
-
-
-
-
-
-
-            ])
-
-
-
-
-
-
-
-            candidate_emps = (emps_direct | emps_via_user).filtered(lambda e: e.active)
-
-
-
-
-
-
-
-            if creator_emp:
-
-
-
-
-
-
-
-                candidate_emps |= creator_emp
-
-
-
-
-
-
-
-            ticket.contact_center_agent_ids = candidate_emps
+        readable_set = set(Emp._filter_readable_public_employee_ids(all_candidate_ids))
+        recs_by_key = {
+            k: EmpPub.browse([cid for cid in ids_list if cid in readable_set])
+            for k, ids_list in raw_by_creator_key.items()
+        }
+        for ticket, creator in creator_by_ticket.items():
+            uid = creator.id if creator else 0
+            c_emp = emp_by_uid.get(uid)
+            ou_key = creator_ou_ids_by_uid.get(uid, ())
+            ticket.contact_center_agent_ids = recs_by_key[(ou_key, c_emp.id if c_emp else 0)]
 
 
 
@@ -5968,7 +5729,10 @@ class HelpdeskTicket(models.Model):
 
 
 
-        return emp.id if emp else False
+        if emp:
+            readable_ids = self.env["hr.employee"]._filter_readable_public_employee_ids([emp.id])
+            return readable_ids[0] if readable_ids else False
+        return False
 
 
 
@@ -6612,6 +6376,12 @@ class HelpdeskTicket(models.Model):
 
 
 
+                continue
+
+            # Allow when ticket is under audit review or assigned to Contact Center Backline auditor
+            if ticket.is_under_review or (ticket.stage_id and (ticket.stage_id.name or "").lower() in ("review", "under review")):
+                continue
+            if getattr(ticket.user_id, "helpdesk_role", "") in ("contact_center_back_line", "contact_center_front_line", "contact_center", "contact_center_team_leader") or ticket.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line") or ticket.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center"):
                 continue
 
 
@@ -13182,139 +12952,39 @@ class HelpdeskTicket(models.Model):
 
         msg = _("Found in local database.")
 
-
-
-
-
-
-
-        # If not found in local DB, or partner lacks core banking account details or age, query the Finacle CBS
-
-
-
-
-
-
-
-        if not partner or not partner.account_number or not partner.age:
-
-
-
-
-
-
-
-            cbs_partner, cbs_msg = self._fetch_or_create_finacle_cbs_partner(q, id_type)
-
-
-
-
-
-
-
+        if id_type == "phone":
+            # Always query Finacle CBS via phone-accounts to fetch live Account, CIF, Fayda and customer details
+            cbs_partner, cbs_msg = self._fetch_or_create_finacle_cbs_partner(q, "phone")
             if cbs_partner:
-
-
-
-
-
-
-
                 partner = cbs_partner
-
-
-
-
-
-
-
                 msg = cbs_msg
-
-
-
-
-
-
-
-            elif not partner:
-
-
-
-
-
-
-
-                msg = cbs_msg
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+            elif partner:
+                msg = _("Customer found in local CRM (Phone: %s).") % q
+            else:
+                partner = False
+                msg = _("Finacle CBS search completed. No existing account found for phone %s. Customer marked as New Customer / Prospect.") % q
+        else:
+            # If not found in local DB, or partner lacks core banking account details or age, query the Finacle CBS
+            if not partner or not partner.account_number or not partner.age:
+                cbs_partner, cbs_msg = self._fetch_or_create_finacle_cbs_partner(q, id_type)
+                if cbs_partner:
+                    partner = cbs_partner
+                    msg = cbs_msg
+                elif not partner:
+                    msg = cbs_msg
 
         if partner:
-
-
-
-
-
-
-
+            self.cbs_searched = True
             self._apply_customer_profile(partner)
-
-
-
-
-
-
-
             return partner, msg
-
-
-
-
-
-
-
         else:
-
-
-
-
-
-
-
+            self.cbs_searched = True
             self.cbs_lookup_status = "not_found"
-
-
-
-
-
-
-
+            if not self.customer_status:
+                self.customer_status = "new"
+            if not self.customer_type:
+                self.customer_type = "external"
             return False, msg
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     # ── Onchange Triggers for Customer Identifiers & Service Catalogue ────────
 
@@ -13357,6 +13027,10 @@ class HelpdeskTicket(models.Model):
 
 
             self.customer_status = "existing"
+            try:
+                self._lookup_and_apply_cbs(val, "account")
+            except Exception:
+                pass
 
 
 
@@ -13948,43 +13622,13 @@ class HelpdeskTicket(models.Model):
 
 
 
-                # Only auto-fill parent_operating_unit_id if not already chosen by user
-
-
-
-                if not ticket.parent_operating_unit_id:
-
-
-
-
-
-
-
-                    if ticket.operating_unit_id and ticket.operating_unit_id.parent_unit:
-
-
-
-
-
-
-
-                        ticket.parent_operating_unit_id = ticket.operating_unit_id.parent_unit
-
-
-
-
-
-
-
-                    elif ou:
-
-
-
-
-
-
-
-                        ticket.parent_operating_unit_id = ou.parent_unit if ou.parent_unit else ou
+                # Keep Parent Service Provider synchronized with Service Provider (same as helpdesk.service)
+                if ticket.operating_unit_id:
+                    ticket.parent_operating_unit_id = ticket.operating_unit_id.parent_unit
+                elif ou:
+                    ticket.parent_operating_unit_id = ou.parent_unit
+                else:
+                    ticket.parent_operating_unit_id = False
 
 
 
@@ -14200,10 +13844,8 @@ class HelpdeskTicket(models.Model):
 
 
 
-                # Do NOT clear parent_operating_unit_id when operating_unit_id is empty
-
-
-
+                # Clear parent_operating_unit_id when operating_unit_id is empty (same as helpdesk.service)
+                ticket.parent_operating_unit_id = False
                 ticket.grandparent_operating_unit_id = False
 
 
@@ -14638,7 +14280,9 @@ class HelpdeskTicket(models.Model):
 
                     self.operating_unit_id = False
 
-
+            self._compute_eligible_sub_service_provider_coach_ids()
+            if self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = False
 
             return {"domain": {"operating_unit_id": ["|", ("parent_unit", "=", self.parent_operating_unit_id.id), ("id", "=", self.parent_operating_unit_id.id)]}}
 
@@ -14646,7 +14290,9 @@ class HelpdeskTicket(models.Model):
 
         else:
 
-
+            self._compute_eligible_sub_service_provider_coach_ids()
+            if self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = False
 
             return {"domain": {"operating_unit_id": []}}
 
@@ -14669,38 +14315,7 @@ class HelpdeskTicket(models.Model):
 
 
         if self.operating_unit_id:
-
-
-
-
-
-
-
-            if self.operating_unit_id.parent_unit and not self.parent_operating_unit_id:
-
-
-
-
-
-
-
-                self.parent_operating_unit_id = self.operating_unit_id.parent_unit
-
-
-
-
-
-
-
-            elif not self.parent_operating_unit_id:
-
-
-
-
-
-
-
-                self.parent_operating_unit_id = self.operating_unit_id
+            self.parent_operating_unit_id = self.operating_unit_id.parent_unit
 
 
 
@@ -15009,6 +14624,9 @@ class HelpdeskTicket(models.Model):
 
 
             self._compute_kb_article_id()
+            self._compute_eligible_sub_service_provider_coach_ids()
+            if self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = False
 
 
 
@@ -15041,17 +14659,7 @@ class HelpdeskTicket(models.Model):
 
 
             self.user_id = False
-
-
-
-
-
-
-
-            # NEVER clear parent_operating_unit_id here; the user may have chosen Service Provider first!
-
-
-
+            self.parent_operating_unit_id = False
             self.grandparent_operating_unit_id = False
 
 
@@ -15070,6 +14678,10 @@ class HelpdeskTicket(models.Model):
 
             self.operating_unit_hierarchy = False
 
+            self._compute_eligible_sub_service_provider_coach_ids()
+            if self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = False
+
 
 
 
@@ -15077,6 +14689,53 @@ class HelpdeskTicket(models.Model):
 
 
             return {"domain": {"user_id": [("id", "=", 0)]}}
+
+    def _get_sub_service_provider_scope_ous(self):
+        self.ensure_one()
+        return self.operating_unit_id or self.parent_operating_unit_id
+
+    @api.depends("operating_unit_id", "parent_operating_unit_id")
+    def _compute_eligible_sub_service_provider_coach_ids(self):
+        Emp = self.env["hr.employee"].sudo()
+        scope_by_ticket = {
+            ticket: tuple(sorted(ticket._get_sub_service_provider_scope_ous().ids))
+            for ticket in self
+        }
+        coaches_by_scope = Emp._get_eligible_coach_records_map(scope_by_ticket.values())
+        for ticket, scope_key in scope_by_ticket.items():
+            ticket.eligible_sub_service_provider_coach_ids = coaches_by_scope[scope_key]
+
+    @api.onchange("sub_service_provider_coach_id")
+    def _onchange_sub_service_provider_coach_id(self):
+        if not self.sub_service_provider_coach_id:
+            return
+        Emp = self.env["hr.employee"].sudo()
+        emp = Emp.browse(self.sub_service_provider_coach_id.id).exists()
+        if not emp:
+            return
+        scope_ou = self._get_sub_service_provider_scope_ous()
+        needs_fill = not self.operating_unit_id
+        if not needs_fill and scope_ou:
+            valid_ids = Emp._get_helpdesk_authorized_coach_ids(operating_unit_ids=scope_ou.ids)
+            needs_fill = emp.id not in valid_ids
+        if needs_fill:
+            target_ou = emp._get_default_helpdesk_service_provider_ou()
+            if target_ou:
+                self.operating_unit_id = target_ou
+                self.parent_operating_unit_id = target_ou.parent_unit
+                self._onchange_operating_unit_id()
+                self._compute_eligible_sub_service_provider_coach_ids()
+
+    @api.constrains("sub_service_provider_coach_id", "operating_unit_id", "parent_operating_unit_id")
+    def _check_sub_service_provider_coach_id(self):
+        Emp = self.env["hr.employee"].sudo()
+        for ticket in self:
+            if ticket.sub_service_provider_coach_id:
+                scope_ou = ticket._get_sub_service_provider_scope_ous()
+                Emp._validate_helpdesk_sub_service_provider(
+                    ticket.sub_service_provider_coach_id,
+                    operating_units=scope_ou or None,
+                )
 
 
 
@@ -15636,15 +15295,9 @@ class HelpdeskTicket(models.Model):
 
 
 
-            parent_ou = getattr(srv, "parent_operating_unit_id", False) or (self.operating_unit_id and self.operating_unit_id.parent_unit) or self.operating_unit_id
-
-
-
-            if parent_ou and not self.parent_operating_unit_id:
-
-
-
-                self.parent_operating_unit_id = parent_ou
+            self.parent_operating_unit_id = getattr(srv, "parent_operating_unit_id", False) or (
+                self.operating_unit_id and self.operating_unit_id.parent_unit
+            ) or False
 
 
 
@@ -15657,6 +15310,12 @@ class HelpdeskTicket(models.Model):
 
 
                 self._compute_operating_unit_user_ids()
+
+            self._compute_eligible_sub_service_provider_coach_ids()
+            if srv.sub_service_provider_id and srv.sub_service_provider_id.id in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = srv.sub_service_provider_id
+            elif self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = False
 
 
 
@@ -15776,39 +15435,14 @@ class HelpdeskTicket(models.Model):
 
 
 
-            # 3. Populate Service Provider (parent_operating_unit_id)
-
-
-
+            # 3. Populate Parent Service Provider (same as helpdesk.service)
             parent_ou = (
-
-
-
                 sub.parent_operating_unit_id
-
-
-
                 or (sub.service_id and getattr(sub.service_id, "parent_operating_unit_id", False))
-
-
-
                 or (self.operating_unit_id and self.operating_unit_id.parent_unit)
-
-
-
-                or self.operating_unit_id
-
-
-
+                or False
             )
-
-
-
-            if parent_ou and (not self.parent_operating_unit_id or self.parent_operating_unit_id != parent_ou):
-
-
-
-                self.parent_operating_unit_id = parent_ou
+            self.parent_operating_unit_id = parent_ou
 
 
 
@@ -15825,6 +15459,13 @@ class HelpdeskTicket(models.Model):
 
 
                 self._compute_operating_unit_user_ids()
+
+            self._compute_eligible_sub_service_provider_coach_ids()
+            svc_coach = sub.sub_service_provider_id or (sub.service_id and sub.service_id.sub_service_provider_id)
+            if svc_coach and svc_coach.id in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = svc_coach
+            elif self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = False
 
 
 
@@ -16103,6 +15744,81 @@ class HelpdeskTicket(models.Model):
 
 
 
+
+    @api.model
+    def rpc_lookup_cbs(self, vals):
+        """Lookup customer profile from Core Banking (CBS / Finacle) or CRM for draft ticket form."""
+        account_no = (vals.get("account_number") or "").strip()
+        cif_no = (vals.get("cif_number") or "").strip()
+        fayda_no = (vals.get("fayda_number") or "").strip()
+        phone_no = (vals.get("partner_phone") or vals.get("partner_phone_secondary") or "").strip()
+
+        query_val = account_no or cif_no or fayda_no or phone_no
+        if not query_val:
+            return {
+                "success": False,
+                "found": False,
+                "message": _("Please enter an Account Number, Phone, CIF, or Fayda ID before searching Finacle CBS."),
+                "data": {},
+            }
+
+        if account_no:
+            id_type = "account"
+            q = account_no
+        elif cif_no:
+            id_type = "cif"
+            q = cif_no
+        elif fayda_no:
+            id_type = "fayda"
+            q = fayda_no
+        else:
+            id_type = "phone"
+            q = phone_no
+
+        dummy = self.new({
+            "account_number": account_no,
+            "cif_number": cif_no,
+            "fayda_number": fayda_no,
+            "partner_phone": phone_no,
+            "customer_status": vals.get("customer_status"),
+            "customer_type": vals.get("customer_type"),
+        })
+        partner, msg = dummy._lookup_and_apply_cbs(q, id_type)
+
+        res_data = {
+            "cbs_searched": True,
+            "cbs_lookup_status": dummy.cbs_lookup_status or ("verified" if partner else "not_found"),
+        }
+        if partner:
+            res_data["partner_id"] = partner.id
+            if partner.name or dummy.customer_name:
+                res_data["customer_name"] = partner.name or dummy.customer_name
+            res_data["customer_status"] = "existing"
+            acct = partner.account_number or dummy.account_number
+            if acct:
+                res_data["account_number"] = acct
+            cif = partner.cif_number or dummy.cif_number
+            if cif:
+                res_data["cif_number"] = cif
+            fayda = getattr(partner, "fayda_number", False) or dummy.fayda_number
+            if fayda:
+                res_data["fayda_number"] = fayda
+            phone = partner.phone or dummy.partner_phone
+            if phone:
+                res_data["partner_phone"] = phone
+            if hasattr(partner, "customer_type") and partner.customer_type:
+                res_data["customer_type"] = partner.customer_type
+        else:
+            res_data["cbs_lookup_status"] = "not_found"
+            res_data["customer_status"] = "new"
+            res_data["customer_type"] = "external"
+
+        return {
+            "success": True,
+            "found": bool(partner),
+            "message": msg or (_("Finacle CBS lookup completed.") if partner else _("No record found in Finacle CBS. Customer marked as New Customer / Prospect.")),
+            "data": res_data,
+        }
 
     def action_lookup_cbs_account(self):
 
@@ -16480,6 +16196,7 @@ class HelpdeskTicket(models.Model):
 
 
 
+            vals["cbs_searched"] = True
             self.sudo().write(vals)
 
 
@@ -16688,6 +16405,7 @@ class HelpdeskTicket(models.Model):
 
 
 
+                vals["cbs_searched"] = True
                 self.sudo().write(vals)
 
 
@@ -17200,7 +16918,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            self.contact_center_agent_id = emp
+            self.contact_center_agent_id = emp.id
 
 
 
@@ -22760,7 +22478,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "contact_center_back_line": (2, _("Contact Center Backline"), False, False),
+            "contact_center_back_line": (1, _("Contact Center Backline (Level 1)"), False, False),
 
 
 
@@ -22768,7 +22486,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "contact_center_team_leader": (3, _("Contact Center Team Leader"), False, False),
+            "contact_center_team_leader": (2, _("Contact Center Team Leader (Level 2)"), False, False),
 
 
 
@@ -22776,7 +22494,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "contact_center_director": (4, _("Contact Center Director"), True, False),
+            "contact_center_director": (3, _("Contact Center Director (Level 3)"), True, False),
 
 
 
@@ -22784,7 +22502,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "contact_center": (1, _("Contact Center (Tier 1)"), False, False),
+            "contact_center": (1, _("Contact Center (Level 1)"), False, False),
 
 
 
@@ -22792,7 +22510,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "front_line": (1, _("Front line (Team) Escalation"), False, False),
+            "front_line": (1, _("Front line (Level 1) Escalation"), False, False),
 
 
 
@@ -22800,7 +22518,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "back_line": (2, _("Back line (Team) Escalation"), False, False),
+            "back_line": (2, _("Back line (Level 2) Escalation"), False, False),
 
 
 
@@ -22872,7 +22590,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "other_work": (2, _("Other Workunit Transfer Escalation"), False, False),
+            "other_work": (1, _("Other Workunit Transfer Escalation"), False, False),
 
 
 
@@ -22880,7 +22598,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "other_officer": (2, _("Other Workunit Officer Escalation"), False, False),
+            "other_officer": (1, _("Other Operating Unit: Front line (Level 1)"), False, False),
 
 
 
@@ -22888,7 +22606,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "other_senior_principal": (3, _("Other Workunit Senior/Principal Escalation"), False, False),
+            "other_senior_principal": (2, _("Other Operating Unit: Back line (Level 2)"), False, False),
 
 
 
@@ -22896,7 +22614,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "other_manager_team_leader": (3, _("Other Workunit Manager/Team Leader Escalation"), False, False),
+            "other_manager_team_leader": (3, _("Other Operating Unit: Team Leader (Level 3)"), False, False),
 
 
 
@@ -22904,7 +22622,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "other_directorate": (4, _("Other Workunit Directorate Escalation"), True, False),
+            "other_directorate": (4, _("Other Operating Unit: Directorate (Level 4)"), True, False),
 
 
 
@@ -22912,7 +22630,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "other_deputy_chief_chief": (5, _("Other Workunit Deputy Chief/Chief Escalation"), True, False),
+            "other_deputy_chief_chief": (5, _("Other Operating Unit: Deputy Chief/Chief (Level 5)"), True, False),
 
 
 
@@ -22920,7 +22638,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "other_ceo": (7, _("Other Workunit CEO Escalation"), True, True),
+            "other_ceo": (7, _("Other Operating Unit: CEO (Level 7)"), True, True),
 
 
 
@@ -23740,7 +23458,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            "escalation_level": max(self.escalation_level or 0, level_int),
+            "escalation_level": level_int if level_int else max(self.escalation_level or 0, 1),
 
 
 
@@ -23836,31 +23554,13 @@ class HelpdeskTicket(models.Model):
 
 
 
-        if ou_rec:
-
-
-
-
-
-
-
+        is_other_journey = (escalation_journey == "other_work_journey")
+        if is_other_journey and ou_rec and self.operating_unit_id and ou_rec != self.operating_unit_id:
             vals["operating_unit_id"] = ou_rec.id
-
-
-
-
-
-
-
         elif self.operating_unit_id:
-
-
-
-
-
-
-
             vals["operating_unit_id"] = self.operating_unit_id.id
+        elif ou_rec:
+            vals["operating_unit_id"] = ou_rec.id
 
 
 
@@ -24232,6 +23932,10 @@ class HelpdeskTicket(models.Model):
 
 
 
+            bunna_suppress_follower_notify=True,
+
+
+
         ).write(vals)
 
 
@@ -24512,7 +24216,11 @@ class HelpdeskTicket(models.Model):
 
 
 
-        self.message_post(body=chatter_msg, subtype_xmlid="mail.mt_note", body_is_html=True)
+        self.with_context(
+            bunna_suppress_follower_notify=True,
+            mail_post_autofollow=False,
+            mail_notify_noemail=True,
+        ).message_post(body=chatter_msg, subtype_xmlid="mail.mt_note", body_is_html=True)
 
 
 
@@ -24542,7 +24250,10 @@ class HelpdeskTicket(models.Model):
                 action_statement=_("%s has escalated this ticket to you for %s") % (author_name, level_title),
                 items=items,
             )
-            self.message_notify(
+            self.with_context(
+                mail_notify_force_send=False,
+                bunna_only_notify_partner_id=target_partner.id,
+            ).message_notify(
                 partner_ids=[target_partner.id],
                 subject=subject_target,
                 body=body_target,
@@ -24556,6 +24267,7 @@ class HelpdeskTicket(models.Model):
                 title=subject_target,
                 items=items,
                 author_user=self.env.user,
+                schedule_activity=False,
             )
 
         # ── Trigger Pop-Up Notification for Concerned Person / Work Unit ──
@@ -24731,11 +24443,14 @@ class HelpdeskTicket(models.Model):
 
 
             # 3. Handle Activities during escalation:
-            # - Mark any previous open activities on this ticket as done so previous assignees don't see stale activities
+            # - Mark any previous open activities on this ticket as done silently so previous assignees don't see stale activities or extra alerts
             try:
                 prev_acts = self.activity_ids.filtered(lambda a: a.user_id != concerned_user)
                 if prev_acts:
-                    prev_acts.sudo().action_feedback(feedback=_("Ticket escalated to %s") % (concerned_user.name or _("next stage")))
+                    prev_acts.with_context(
+                        bunna_suppress_follower_notify=True,
+                        mail_notify_noemail=True,
+                    ).sudo().action_feedback(feedback=_("Ticket escalated to %s") % (concerned_user.name or _("next stage")))
             except Exception as e:
                 _logger.warning("Could not mark previous activities as done: %s", e)
 
@@ -24745,7 +24460,10 @@ class HelpdeskTicket(models.Model):
                 if not existing_act:
                     act_type = self.env.ref("mail.mail_activity_data_warning", raise_if_not_found=False) or self.env.ref("mail.mail_activity_data_todo", raise_if_not_found=False)
                     if act_type:
-                        self.sudo().activity_schedule(
+                        act_ctx = {"mail_notify_force_send": False}
+                        if concerned_user.partner_id:
+                            act_ctx["bunna_only_notify_partner_id"] = concerned_user.partner_id.id
+                        self.with_context(**act_ctx).sudo().activity_schedule(
                             activity_type_id=act_type.id,
                             summary=_("🚨 Escalated Ticket: %s - Requires Attention") % (self.number or self.name),
                             note=_(
@@ -24989,29 +24707,19 @@ class HelpdeskTicket(models.Model):
 
             if self.operating_unit_id:
 
+                ou_sudo = self.operating_unit_id.sudo()
 
+                if hasattr(ou_sudo, "manager_id") and ou_sudo.manager_id:
 
-                if hasattr(self.operating_unit_id, "manager_id") and self.operating_unit_id.manager_id:
-
-
-
-                    mgr_emp = self.operating_unit_id.manager_id
-
-
+                    mgr_emp = ou_sudo.manager_id
 
                     if hasattr(mgr_emp, "user_id") and mgr_emp.user_id and mgr_emp.user_id.active:
 
-
-
                         ou_mgr_user = mgr_emp.user_id
 
+                if not ou_mgr_user and hasattr(ou_sudo, "user_id") and ou_sudo.user_id and ou_sudo.user_id.active:
 
-
-                if not ou_mgr_user and hasattr(self.operating_unit_id, "user_id") and self.operating_unit_id.user_id and self.operating_unit_id.user_id.active:
-
-
-
-                    ou_mgr_user = self.operating_unit_id.user_id
+                    ou_mgr_user = ou_sudo.user_id
 
 
 
@@ -26363,7 +26071,14 @@ class HelpdeskTicket(models.Model):
 
 
 
-        self.with_context(bypass_stage_guard=True, skip_ou_user_constraint=True).write(vals)
+        self.with_context(
+            bypass_stage_guard=True,
+            skip_ou_user_constraint=True,
+            skip_assign_notification=True,
+            skip_team_notification=True,
+            mail_auto_subscribe_no_notify=True,
+            bunna_suppress_follower_notify=True,
+        ).write(vals)
 
 
 
@@ -26587,155 +26302,30 @@ class HelpdeskTicket(models.Model):
 
 
 
-        self.message_post(body=chatter_msg, subtype_xmlid="mail.mt_note", body_is_html=True)
-
-
-
-
-
-
-
-        # Notify the previous user that SLA escalation time has expired
-
-
-
-        if prev_user and prev_user.partner_id:
-
-
-
-            try:
-
-
-
-                self.env["bus.bus"]._sendone(
-
-
-
-                    prev_user.partner_id,
-
-
-
-                    "simple_notification",
-
-
-
-                    {
-
-
-
-                        "type": "danger",
-
-
-
-                        "title": _("⚠️ SLA Escalation Time Expired"),
-
-
-
-                        "message": _("SLA time has expired for Ticket %s (%s). The case has been automatically escalated to %s (%s).") % (
-
-
-
-                            self.number or self.name,
-
-
-
-                            self.service_id.name if self.service_id else _("General"),
-
-
-
-                            next_manager.name,
-
-
-
-                            level_label,
-
-
-
-                        ),
-
-
-
-                        "sticky": True,
-
-
-
-                    },
-
-
-
-                )
-
-
-
-            except Exception as e:
-
-
-
-                _logger.warning("Could not send SLA expiration notification to previous assignee: %s", e)
-
-
-
-
-
-
-
-            try:
-
-
-
-                act_type = self.env.ref("mail.mail_activity_data_warning", raise_if_not_found=False) or self.env.ref("mail.mail_activity_data_todo", raise_if_not_found=False)
-
-
-
-                if act_type:
-
-
-
-                    self.activity_schedule(
-
-
-
-                        activity_type_id=act_type.id,
-
-
-
-                        summary=_("SLA Escalation Time Expired"),
-
-
-
-                        note=_("SLA escalation time has ended for Ticket %s. Automatically escalated to %s (%s).") % (
-
-
-
-                            self.number,
-
-
-
-                            next_manager.name,
-
-
-
-                            level_label,
-
-
-
-                        ),
-
-
-
-                        user_id=prev_user.id,
-
-
-
-                    )
-
-
-
-            except Exception as e:
-
-
-
-                _logger.warning("Could not schedule SLA expiration activity: %s", e)
+        self.with_context(
+            bunna_suppress_follower_notify=True,
+            mail_post_autofollow=False,
+            mail_notify_noemail=True,
+        ).message_post(body=chatter_msg, subtype_xmlid="mail.mt_note", body_is_html=True)
+
+        # Acknowledge any stale escalation popups & previous activities for non-target users
+        try:
+            Popup = self.env["helpdesk.ticket.escalation.popup"].sudo()
+            old_popups = Popup.search([
+                ("ticket_id", "=", self.id),
+                ("user_id", "!=", next_manager.id),
+                ("is_acknowledged", "=", False),
+            ])
+            if old_popups:
+                old_popups.action_acknowledge()
+            prev_acts = self.activity_ids.filtered(lambda a: a.user_id != next_manager)
+            if prev_acts:
+                prev_acts.with_context(
+                    bunna_suppress_follower_notify=True,
+                    mail_notify_noemail=True,
+                ).sudo().action_feedback(feedback=_("Ticket SLA escalated to %s") % next_manager.name)
+        except Exception as e:
+            _logger.warning("Could not clean up previous SLA activities/popups: %s", e)
 
 
 
@@ -26871,7 +26461,10 @@ class HelpdeskTicket(models.Model):
 
 
 
-            self.message_notify(
+            self.with_context(
+                mail_notify_force_send=False,
+                bunna_only_notify_partner_id=next_manager.partner_id.id,
+            ).message_notify(
 
 
 
@@ -26968,6 +26561,28 @@ class HelpdeskTicket(models.Model):
 
 
             )
+
+            # Real-time popup & bus notification ONLY for the escalated manager
+            try:
+                Popup = self.env["helpdesk.ticket.escalation.popup"].sudo()
+                if not Popup.search([("ticket_id", "=", self.id), ("user_id", "=", next_manager.id), ("is_acknowledged", "=", False)], limit=1):
+                    Popup.create({
+                        "ticket_id": self.id,
+                        "user_id": next_manager.id,
+                        "escalation_level_name": level_label,
+                        "escalated_by_id": self.env.user.id,
+                        "escalation_date": now,
+                    })
+                self.env["bus.bus"].sudo()._sendone(
+                    next_manager.partner_id,
+                    "bunna_helpdesk.ticket_escalated",
+                    {
+                        "ticket_id": self.id,
+                        "ticket_number": self.number or self.name,
+                    },
+                )
+            except Exception as e:
+                _logger.warning("Could not dispatch SLA escalation popup to %s: %s", next_manager.name, e)
 
 
 
@@ -27388,6 +27003,8 @@ class HelpdeskTicket(models.Model):
 
 
         defaults["parent_operating_unit_id"] = False
+
+        defaults["sub_service_provider_coach_id"] = False
 
 
 
@@ -28356,6 +27973,19 @@ class HelpdeskTicket(models.Model):
 
 
         for vals in vals_list:
+            # Enforce mandatory Finacle CBS search for user-created tickets in the UI
+            is_automated_source = bool(
+                self.env.context.get("bunna_skip_cbs_check")
+                or self.env.context.get("mail_create_nolog")
+                or self.env.context.get("fetchmail_cron_running")
+                or self.env.user.id == 1  # root / OdooBot
+                or (vals.get("name") and any(str(vals["name"]).startswith(p) for p in ("Telegram:", "Email:", "System:")))
+            )
+            if not is_automated_source:
+                is_searched = bool(vals.get("cbs_searched"))
+                if not is_searched:
+                    raise ValidationError(_("The Finacle search is not made. First search in Finacle!"))
+
             # Safely strip "company_id": False / null so default company takes effect
             if "company_id" in vals and not vals["company_id"]:
                 vals.pop("company_id", None)
@@ -29979,58 +29609,28 @@ class HelpdeskTicket(models.Model):
 
 
                 if is_fl and not is_bl:
-
-
-
-                    review_stage = self.env["helpdesk.ticket.stage"].search(
-
-
-
-                        ["|", ("name", "=ilike", "Review"), ("name", "=ilike", "Under Review")], limit=1
-
-
-
-                    )
-
-
-
-                    if not review_stage:
-
-
-
-                        review_stage = self.env["helpdesk.ticket.stage"].create({
-
-
-
-                            "name": "Review",
-
-
-
-                            "sequence": 4,
-
-
-
-                            "closed": False,
-
-
-
-                            "company_id": self.env.company.id or 1,
-
-
-
-                        })
-
-
-
-                    vals["stage_id"] = review_stage.id
-
-
-
-                    vals["review_submitted_by_id"] = curr_user.id
-
-
-
-                    vals["review_submitted_at"] = fields.Datetime.now()
+                    if not self.is_audit_approved and not self.env.context.get("from_frontline_resolve"):
+                        review_stage = self.env["helpdesk.ticket.stage"].search(
+                            ["|", ("name", "=ilike", "Review"), ("name", "=ilike", "Under Review")], limit=1
+                        )
+                        if not review_stage:
+                            review_stage = self.env["helpdesk.ticket.stage"].create({
+                                "name": "Review",
+                                "sequence": 4,
+                                "closed": False,
+                                "company_id": self.env.company.id or 1,
+                            })
+                        vals["stage_id"] = review_stage.id
+                        vals["is_under_review"] = True
+                        vals["is_audit_approved"] = False
+                        vals["review_submitted_by_id"] = curr_user.id
+                        vals["review_submitted_at"] = fields.Datetime.now()
+                        bl_user = self._find_target_backline_user()
+                        if bl_user:
+                            vals["user_id"] = bl_user.id
+                    else:
+                        vals["resolved_by_id"] = curr_user.id
+                        vals["is_resolved"] = True
 
 
 
@@ -33445,7 +33045,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-    def _send_discuss_chat_notification(self, target_user, title, items, author_user=None):
+    def _send_discuss_chat_notification(self, target_user, title, items, author_user=None, schedule_activity=True):
 
 
 
@@ -33749,7 +33349,11 @@ class HelpdeskTicket(models.Model):
 
 
 
-                chat.with_user(sender_user).sudo().message_post(
+                chat.with_context(
+                    mail_notify_force_send=False,
+                    mail_auto_subscribe_no_notify=True,
+                    mail_create_nosubscribe=True,
+                ).with_user(sender_user).sudo().message_post(
 
 
 
@@ -33893,7 +33497,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-            self.env["bus.bus"].sudo()._sendmany(toast_item)
+            self.env["bus.bus"].sudo()._sendone(recipient_partner, "simple_notification", toast_item[0][2] if toast_item else {})
 
 
 
@@ -33941,6 +33545,8 @@ class HelpdeskTicket(models.Model):
 
 
 
+            if not schedule_activity:
+                return
             existing = self.env["mail.activity"].sudo().search([
 
 
@@ -38780,6 +38386,50 @@ class HelpdeskTicket(models.Model):
 
 
 
+
+    def _find_target_backline_user(self):
+        """
+        Find and return the appropriate Contact Center Backline user for audit review.
+        Picks the least-loaded active Backline agent from the Contact Center operating unit.
+        """
+        self.ensure_one()
+        User = self.env["res.users"].sudo()
+        ou_obj = self.env["operating.unit"].sudo()
+        cc_ou = ou_obj.search([("name", "ilike", "Contact Center")], limit=1)
+
+        bl_users = User.search([
+            ("active", "=", True),
+            ("share", "=", False),
+            ("id", "not in", (1, 2)),
+        ]).filtered(
+            lambda u: getattr(u, "helpdesk_role", "") in ("contact_center_back_line", "back_line")
+            or u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+        )
+
+        if cc_ou:
+            cc_bl_users = bl_users.filtered(
+                lambda u: u.default_operating_unit_id == cc_ou
+                or cc_ou in u.operating_unit_ids
+                or (hasattr(cc_ou, "user_ids") and u in cc_ou.user_ids)
+            )
+            if cc_bl_users:
+                bl_users = cc_bl_users
+
+        curr_uid = self.env.uid
+        candidate_pool = bl_users.filtered(lambda u: u.id != curr_uid) or bl_users
+        if not candidate_pool and cc_ou and hasattr(cc_ou, "user_ids"):
+            candidate_pool = cc_ou.user_ids.filtered(lambda u: not u.share and u.active and u.id not in (1, 2) and u.id != curr_uid)
+
+        if candidate_pool:
+            counts = {
+                u.id: self.env["helpdesk.ticket"].sudo().search_count([
+                    ("user_id", "=", u.id),
+                    ("stage_id.closed", "=", False),
+                ]) for u in candidate_pool
+            }
+            return min(candidate_pool, key=lambda u: counts.get(u.id, 0))
+
+        return False
 
     def action_open_review_wizard(self):
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Discipline Management System',
-    'version': '19.0.2.0.2',
+    'version': '19.0.2.0.3',
     'category': 'Human Resources/Discipline',
     'summary': 'Manage employee misconduct, disciplinary cases, investigations, committee decisions, suspensions, appeals, and payroll deductions.',
     'description': """
@@ -38,6 +38,7 @@ Key Features:
         'security/ir.model.access.csv',
         'data/discipline_sequence.xml',
         'data/discipline_severity_level_data.xml',
+        'data/bunna_regulation_seed_data.xml',
         'data/discipline_cron.xml',
         'views/discipline_severity_level_views.xml',
         'views/discipline_article_views.xml',
@@ -56,6 +57,7 @@ Key Features:
         'wizards/discipline_revocation_wizard_views.xml',
         'wizards/discipline_attendance_scan_wizard_views.xml',
         'wizards/discipline_misconduct_selector_wizard_views.xml',
+        'wizards/discipline_signoff_wizard_views.xml',
         'report/discipline_report_templates.xml',
         'report/discipline_reports.xml',
         'views/discipline_menus.xml',

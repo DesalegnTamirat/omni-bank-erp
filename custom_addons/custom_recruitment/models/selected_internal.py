@@ -58,36 +58,46 @@ def _update_employee_job_grade(emp, grade_val):
         emp.write(vals)
 
 
-def _update_pbms_and_operating_unit_counts(env, operating_unit_id, job_id, count=1):
+def _update_pbms_and_operating_unit_counts(env, operating_unit_id, job_id, count=1, old_ou=None, old_job=None):
     """
     Increments fulfilled_quantity on pbms.plan.category.line
-    and recomputes operating.unit.job.position metrics for (operating_unit_id, job_id).
+    and recomputes operating.unit.job.position active/total/vacant metrics
+    for both the destination (operating_unit_id, job_id) and source (old_ou, old_job).
     """
-    if not operating_unit_id or not job_id:
-        return
-
-    ou_id = operating_unit_id.id if hasattr(operating_unit_id, 'id') else operating_unit_id
-    j_id = job_id.id if hasattr(job_id, 'id') else job_id
-
-    if 'pbms.plan.category.line' in env:
+    if 'pbms.plan.category.line' in env and operating_unit_id and job_id:
         PbmsLine = env['pbms.plan.category.line'].sudo()
-        lines = PbmsLine.search([
-            ('line_type', '=', 'manpower'),
-            ('org_unit_id', '=', ou_id),
-            ('job_id', '=', j_id),
-        ])
-        for line in lines:
-            curr_fulfilled = line.fulfilled_quantity or 0
-            line.write({'fulfilled_quantity': curr_fulfilled + count})
+        if 'fulfilled_quantity' in PbmsLine._fields:
+            ou_id = operating_unit_id.id if hasattr(operating_unit_id, 'id') else operating_unit_id
+            j_id = job_id.id if hasattr(job_id, 'id') else job_id
+            lines = PbmsLine.search([
+                ('line_type', '=', 'manpower'),
+                ('org_unit_id', '=', ou_id),
+                ('job_id', '=', j_id),
+            ])
+            for line in lines:
+                curr_fulfilled = line.fulfilled_quantity or 0
+                line.with_context(bypass_plan_lock=True).write({'fulfilled_quantity': curr_fulfilled + count})
 
     if 'operating.unit.job.position' in env:
         OUJobPos = env['operating.unit.job.position'].sudo()
-        pos_lines = OUJobPos.search([
-            ('operating_unit_id', '=', ou_id),
-            ('job_position_id', '=', j_id),
-        ])
-        if pos_lines:
-            pos_lines._recompute_all_counts()
+        pairs = []
+        if operating_unit_id and job_id:
+            pairs.append((
+                operating_unit_id.id if hasattr(operating_unit_id, 'id') else operating_unit_id,
+                job_id.id if hasattr(job_id, 'id') else job_id,
+            ))
+        if old_ou and old_job:
+            pairs.append((
+                old_ou.id if hasattr(old_ou, 'id') else old_ou,
+                old_job.id if hasattr(old_job, 'id') else old_job,
+            ))
+        for p_ou, p_job in set(pairs):
+            pos_lines = OUJobPos.search([
+                ('operating_unit_id', '=', p_ou),
+                ('job_position_id', '=', p_job),
+            ])
+            if pos_lines:
+                pos_lines._recompute_all_counts()
 
 
 class NewInternalRecruitmentSelected(models.Model):
@@ -141,6 +151,25 @@ class NewInternalRecruitmentSelected(models.Model):
     committee_notified = fields.Boolean(string="Committee Notified", default=False)
     minute_signed = fields.Boolean(string="Minute Signed", default=False)
     employees_promoted = fields.Boolean(string="Employees Promoted", default=False)
+
+    allowed_hiring_operating_unit_ids = fields.Many2many(
+        'operating.unit',
+        string="Allowed Hiring Work Units",
+        compute="_compute_allowed_hiring_work_units"
+    )
+
+    @api.depends('vacancy_id', 'recruitment_reference')
+    def _compute_allowed_hiring_work_units(self):
+        for rec in self:
+            vac = False
+            if rec.vacancy_id and isinstance(rec.vacancy_id, int):
+                vac = self.env['job.vacancy'].browse(rec.vacancy_id)
+            elif rec.vacancy_reference:
+                vac = self.env['job.vacancy'].search([('reference', '=', rec.vacancy_reference)], limit=1)
+            if vac and vac.exists():
+                rec.allowed_hiring_operating_unit_ids = vac.get_hiring_operating_units()
+            else:
+                rec.allowed_hiring_operating_unit_ids = self.env['operating.unit']
 
     def _auto_init(self):
         res = super()._auto_init()
@@ -1021,6 +1050,8 @@ class NewInternalRecruitmentSelected(models.Model):
 
             if attempt:
                 cand.written_exam_score = attempt.score_percentage
+                if getattr(attempt, 'target_work_unit_id', False):
+                    cand.assigned_work_unit_id = attempt.target_work_unit_id
                 fetched_count += 1
 
         # 2. Legacy SQL procedure fallback (only if function exists in Postgres DB)
@@ -1874,12 +1905,6 @@ class NewInternalRecruitmentSelected(models.Model):
             max_exp = max([cand.service_in_company or cand.relevant_experience or 1.0 for cand in all_candidates] or [1.0]) or 1.0
             max_loc = max([cand.service_in_current_location or 1.0 for cand in all_candidates] or [1.0]) or 1.0
 
-            dates = [cand.application_date or (cand.create_date.date() if cand.create_date else False) for cand in all_candidates]
-            dates = [d for d in dates if d]
-            min_date = min(dates) if dates else False
-            max_date = max(dates) if dates else False
-            date_span = (max_date - min_date).days if (min_date and max_date) else 0
-
             for cand in all_candidates:
                 pms = cand.pms_score or 0.0
                 rec_score = cand.supervisor_recommendation_score or 0.0
@@ -1888,12 +1913,8 @@ class NewInternalRecruitmentSelected(models.Model):
                 loc_val = cand.service_in_current_location or 0.0
                 loc_score = min(100.0, (loc_val / max_loc * 100.0)) if max_loc else 100.0
 
-                if date_span and date_span > 0:
-                    cand_date = cand.application_date or (cand.create_date.date() if cand.create_date else min_date)
-                    days_from_earliest = (cand_date - min_date).days if cand_date else 0
-                    app_score = max(0.0, min(100.0, 100.0 * (1.0 - (days_from_earliest / float(date_span)))))
-                else:
-                    app_score = 100.0
+                # During a transfer vacancy, all registered candidates get 100% for application date regardless of registration day.
+                app_score = 100.0
 
                 deduction = cand.written_warning or 0.0
                 ws = round(
@@ -2044,16 +2065,56 @@ class NewInternalRecruitmentSelected(models.Model):
                 else:
                     passed_cands.append((cand, score))
 
-            for rank_idx, (cand, score) in enumerate(passed_cands):
-                cand.rank = rank_idx + 1
-                if rank_idx < vac_slots:
-                    cand.selection_type = 'selected'
-                    cand.select_flag = True
-                    selected_count += 1
-                else:
-                    cand.selection_type = 'reserve'
-                    cand.select_flag = True
-                    reserve_count += 1
+            # Build hiring work unit quotas from vac.hiring_details
+            unit_quotas = {}
+            if vac and vac.exists() and vac.hiring_details:
+                for hd in vac.hiring_details:
+                    if hd.work_unit:
+                        unit_quotas[hd.work_unit.id] = hd.number_of_openings or 1
+            elif vac and vac.exists() and vac.operating_unit_id:
+                unit_quotas[vac.operating_unit_id.id] = vac_slots
+
+            # Ensure all passed candidates have their assigned hiring work unit resolved
+            for cand, score in passed_cands:
+                if not cand.assigned_work_unit_id:
+                    cand._compute_assigned_work_unit_id()
+
+            # Group candidates by their chosen hiring work unit
+            unit_groups = {}
+            for cand, score in passed_cands:
+                ou_id = cand.assigned_work_unit_id.id if cand.assigned_work_unit_id else 0
+                unit_groups.setdefault(ou_id, []).append((cand, score))
+
+            if len(unit_groups) > 1 or (unit_quotas and len(unit_quotas) > 1):
+                # Work Unit-based Segmented Ranking:
+                # Each hiring work unit ranks its own candidates, selecting top N up to that unit's quota
+                for ou_id, group in unit_groups.items():
+                    quota = unit_quotas.get(ou_id, 1) if ou_id else 1
+                    for rank_idx, (cand, score) in enumerate(group):
+                        cand.rank = rank_idx + 1
+                        if rank_idx < quota:
+                            cand.selection_type = 'selected'
+                            cand.select_flag = True
+                            cand.remarks = _("Selected (Rank %s)") % (rank_idx + 1)
+                            selected_count += 1
+                        else:
+                            cand.selection_type = 'reserve'
+                            cand.select_flag = True
+                            cand.remarks = _("Reserved (Rank %s)") % (rank_idx + 1)
+                            reserve_count += 1
+            else:
+                for rank_idx, (cand, score) in enumerate(passed_cands):
+                    cand.rank = rank_idx + 1
+                    if rank_idx < vac_slots:
+                        cand.selection_type = 'selected'
+                        cand.select_flag = True
+                        cand.remarks = _("Selected (Rank %s)") % (rank_idx + 1)
+                        selected_count += 1
+                    else:
+                        cand.selection_type = 'reserve'
+                        cand.select_flag = True
+                        cand.remarks = _("Reserved (Rank %s)") % (rank_idx + 1)
+                        reserve_count += 1
 
             total = len(results)
 
@@ -2211,8 +2272,18 @@ class NewInternalRecruitmentSelected(models.Model):
             vac = self.env['job.vacancy'].browse(self.vacancy_id)
         elif self.vacancy_reference:
             vac = self.env['job.vacancy'].search([('reference', '=', self.vacancy_reference)], limit=1)
-        if vac and vac.exists() and vac.operating_unit_id:
-            return vac.operating_unit_id.name
+        if vac and vac.exists():
+            ous = vac.get_hiring_operating_units() if hasattr(vac, 'get_hiring_operating_units') else False
+            if ous:
+                ou_names = [ou.name for ou in ous if ou.name]
+                if len(ou_names) == 1:
+                    return ou_names[0]
+                elif len(ou_names) == 2:
+                    return f"{ou_names[0]} እና {ou_names[1]}"
+                elif len(ou_names) > 2:
+                    return ", ".join(ou_names[:-1]) + f" እና {ou_names[-1]}"
+            if vac.operating_unit_id:
+                return vac.operating_unit_id.name
         if self.workunit_id:
             ou = self.env['operating.unit'].browse(self.workunit_id)
             if ou.exists():
@@ -2227,13 +2298,17 @@ class NewInternalRecruitmentSelected(models.Model):
         if emp_or_user._name == 'hr.employee':
             emp = emp_or_user
         elif emp_or_user._name == 'res.users':
-            emp = getattr(emp_or_user, 'employee_id', False) or (emp_or_user.employee_ids[0] if getattr(emp_or_user, 'employee_ids', False) else False)
+            emp = getattr(emp_or_user, 'employee_id', False) or (emp_or_user.employee_ids[0] if getattr(emp_or_user, 'employee_ids', False) and len(emp_or_user.employee_ids) > 0 else False)
             if not emp:
                 emp = emp_or_user.env['hr.employee'].sudo().search([('user_id', '=', emp_or_user.id)], limit=1)
         gender = (getattr(emp, 'gender', '') or '').lower() if emp else ''
-        sal = "ወ/ት" if gender in ('female', 'f') else "አቶ"
-        name = (emp_or_user.name or "").strip()
-        for p in ("አቶ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "Ato", "W/t", "W/ro", "W/rit", "Mr.", "Mrs.", "Ms."):
+        sal = "ወ/ይ" if gender in ('female', 'f', 'woman', 'w') else "አቶ"
+        name = ""
+        if emp:
+            name = (getattr(emp, 'name_amharic', False) or emp.name or "").strip()
+        if not name:
+            name = (emp_or_user.name or "").strip()
+        for p in ("አቶ", "ወ/ይ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "ዶ/ር", "Ato", "W/o", "W/t", "W/ro", "W/rit", "Mr.", "Mrs.", "Ms.", "Dr."):
             if name.startswith(p + " ") or name.startswith(p + "."):
                 name = name[len(p):].lstrip(". ")
                 break
@@ -2327,8 +2402,17 @@ class NewInternalRecruitmentSelected(models.Model):
 
             total_val = cand.weighted_score or (pms_val + exp_val + loc_val + app_val + rec_val)
 
-            is_selected = cand.selection_type in ('selected', 'Selected') or (cand.rank and cand.rank <= vac_slots)
-            decision_str = "ተመርጠዋል" if is_selected else "ተጠባባቂ"
+            sel_type = cand.selection_type or ''
+            if sel_type in ('selected', 'Selected'):
+                decision_str = "ተመርጠዋል"
+            elif sel_type in ('rejected', 'Disqualified') or cand.acceptance_status == 'rejected':
+                decision_str = "ውድቅ አድርገዋል" if cand.acceptance_status == 'rejected' else "አልተመረጡም"
+            elif sel_type in ('reserve', 'reserved', 'Reserve', 'Reserved'):
+                decision_str = "ተጠባባቂ"
+            elif cand.rank and cand.rank <= vac_slots:
+                decision_str = "ተመርጠዋል"
+            else:
+                decision_str = "ተጠባባቂ"
 
             res.append({
                 'rank': cand.rank or idx,
@@ -2355,8 +2439,19 @@ class NewInternalRecruitmentSelected(models.Model):
             min_rec = self.env['recruitment.selection.minute'].search([('vacancy_id', '=', vac.id)], order='id desc', limit=1)
             if min_rec and min_rec.committee_signature_ids:
                 for sig in min_rec.committee_signature_ids:
+                    u = sig.user_id
+                    u_name = ''
+                    if u:
+                        emp = getattr(u, 'employee_id', False) or (u.employee_ids[0] if getattr(u, 'employee_ids', False) and len(u.employee_ids) > 0 else False)
+                        if not emp:
+                            emp = self.env['hr.employee'].sudo().search([('user_id', '=', u.id)], limit=1)
+                        u_name = (getattr(emp, 'name_amharic', False) or u.name or '').strip()
+                        gender = (getattr(emp, 'gender', '') or '').lower() if emp else ''
+                        sal = "ወ/ይ" if gender in ('female', 'f', 'woman', 'w') else "አቶ"
+                        if u_name and not u_name.startswith(("አቶ", "ወ/ይ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "ዶ/ር")):
+                            u_name = f"{sal} {u_name}"
                     sigs.append({
-                        'name': sig.user_id.name if sig.user_id else '',
+                        'name': u_name,
                         'role_amharic': min_rec.get_amharic_role(sig.role_label or sig.role),
                         'signature_img': sig.signature_img or sig.digital_signature,
                     })
@@ -2367,11 +2462,19 @@ class NewInternalRecruitmentSelected(models.Model):
             for t in self.recr_selected_team_id:
                 u = t.employee_name or getattr(t, 'alternate_committee_member', False)
                 if u:
+                    emp = getattr(u, 'employee_id', False) or (u.employee_ids[0] if getattr(u, 'employee_ids', False) and len(u.employee_ids) > 0 else False)
+                    if not emp:
+                        emp = self.env['hr.employee'].sudo().search([('user_id', '=', u.id)], limit=1)
+                    u_name = (getattr(emp, 'name_amharic', False) or u.name or '').strip()
+                    gender = (getattr(emp, 'gender', '') or '').lower() if emp else ''
+                    sal = "ወ/ይ" if gender in ('female', 'f', 'woman', 'w') else "አቶ"
+                    if u_name and not u_name.startswith(("አቶ", "ወ/ይ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "ዶ/ር")):
+                        u_name = f"{sal} {u_name}"
                     r_str = str(t.role or '').lower()
                     r_am = "ሰብሳቢ" if 'chair' in r_str else ("አባል እና ፀሐፊ" if 'sec' in r_str else ("ታዛቢ" if 'obs' in r_str else "አባል"))
                     sig_img = getattr(u, 'digital_signature', False) or getattr(u, 'signature_img', False)
                     sigs.append({
-                        'name': u.name,
+                        'name': u_name,
                         'role_amharic': r_am,
                         'signature_img': sig_img,
                     })
@@ -2461,7 +2564,7 @@ class NewInternalRecruitmentSelected(models.Model):
             if not cand.emp_name:
                 continue
             # Exclude disqualified or rejected candidates from the Minute
-            if cand.selection_type == 'rejected' or getattr(cand, 'is_disqualified', False) or not cand.rank:
+            if cand.selection_type == 'rejected' or getattr(cand, 'is_disqualified', False):
                 continue
             status_val = 'selected' if cand.selection_type in ('selected', 'Selected') else 'reserve'
             line_vals.append((0, 0, {
@@ -2471,7 +2574,7 @@ class NewInternalRecruitmentSelected(models.Model):
                 'written_score': cand.written_exam_score or 0.0,
                 'interview_score': cand.interview_score or 0.0,
                 'final_score': cand.weighted_score or 0.0,
-                'rank': cand.rank or 0,
+                'rank': cand.rank or 1,
                 'selection_status': status_val,
             }))
 
@@ -2487,10 +2590,10 @@ class NewInternalRecruitmentSelected(models.Model):
                 minute_rec.action_load_panel_members_from_vacancy()
             elif minute_rec.state in ('draft', 'pending_approval'):
                 if signature_vals:
-                    minute_rec.committee_signature_ids.unlink()
+                    minute_rec.committee_signature_ids.with_context(line_unlink=True).unlink()
                     minute_rec.write({'committee_signature_ids': signature_vals})
             if minute_rec.state in ('draft', 'pending_approval') and line_vals:
-                minute_rec.ranking_line_ids.unlink()
+                minute_rec.ranking_line_ids.with_context(line_unlink=True).unlink()
                 minute_rec.write({'ranking_line_ids': line_vals})
         else:
             if not vac_id:
@@ -2722,11 +2825,13 @@ class NewInternalRecruitmentSelected(models.Model):
                         if is_lat:
                             cand.transfer_status = 'pending_release'
                             cand.promotion_status = 'pending_release'
+                            cand._apply_preliminary_assignment()
                             diff_unit_count += 1
                             cand.action_send_transfer_notification()
                             cand._notify_releasing_manager_to_release()
                         else:
                             cand.promotion_status = 'pending_release'
+                            cand._apply_preliminary_assignment()
                             diff_unit_count += 1
                             cand.action_send_promotion_notification()
                             # Notify the releasing manager via Discuss + email
@@ -2907,51 +3012,49 @@ class NewInternalRecruitmentSelected(models.Model):
             if val.emp_name and (val.select_flag or val.select_flag is None):
                 val.notified_by_user_id = self.env.user.id
                 usr = self._get_partner_for_employee(val.emp_name)
-                if usr:
-                    if val.selection_type in ['selected', 'Selected']:
-                        # Ensure candidate has response deadline initialized from settings
-                        deadline_days = int(self.env['ir.config_parameter'].sudo().get_param('custom_recruitment.internal_offer_deadline_days', '5'))
-                        if not val.deadline_date or val.deadline_date <= fields.Date.today():
-                            val.deadline_date = fields.Date.today() + timedelta(days=deadline_days)
+                pos_title = self.job_position.name if self.job_position else ''
+                if val.selection_type in ['selected', 'Selected']:
+                    # Ensure candidate offer acceptance_status and deadline_date are initialized
+                    deadline_days = int(self.env['ir.config_parameter'].sudo().get_param('custom_recruitment.internal_offer_deadline_days', '5'))
+                    init_vals = {}
+                    if val.acceptance_status not in ('accepted', 'rejected'):
+                        init_vals['acceptance_status'] = 'pending'
+                    if not val.deadline_date or val.deadline_date <= fields.Date.today():
+                        init_vals['deadline_date'] = fields.Date.today() + timedelta(days=deadline_days)
+                    if init_vals:
+                        val.sudo().write(init_vals)
 
+                    val._sync_employee_available_status(
+                        'Selected for Lateral Transfer' if is_lateral else 'Selected for Promotion'
+                    )
+                    if usr:
                         if is_lateral:
                             msg1 = _("We are pleased to inform you that you have been Selected for Lateral Transfer to the position of ")
-                            summary_msg = _('Action Required: Respond to Transfer Offer (%s)') % (self.job_position.name if self.job_position else '')
-                            note_text = _("<p>Congratulations! <a href='%s'>Click here to Review and Respond to Transfer Offer</a></p>")
                         else:
                             msg1 = _("We are pleased to inform you that you have been Selected for Internal Promotion to the position of ")
-                            summary_msg = _('Action Required: Respond to Promotion Offer (%s)') % (self.job_position.name if self.job_position else '')
-                            note_text = _("<p>Congratulations! <a href='%s'>Click here to Review and Respond to Promotion Offer</a></p>")
 
-                        msg2 = _("\n\nPlease review and indicate your acceptance/response via the ERP portal.\n\nCongratulations!")
+                        msg2 = _("\n\nPlease review and submit your decision (Accept or Decline) using the Offer Response Wizard link below.\n\nCongratulations!")
                         self.mail_channel_msgs_selection(
                             usr.id, val.emp_name.name, msg1,
-                            self.job_position.name if self.job_position else '',
+                            pos_title,
                             msg2, candidate_id=val.id, is_lateral=is_lateral,
                             sender_user=self.env.user
                         )
-                        if val.emp_name and val.emp_name.user_id:
-                            try:
-                                todo_type = self.env.ref('mail.mail_activity_data_todo', raise_if_not_found=False)
-                                base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '')
-                                p_url = f"{base_url.rstrip('/')}/recruitment/transfer_acceptance/{val.id}" if base_url else f"/recruitment/transfer_acceptance/{val.id}"
-                                self.activity_schedule(
-                                    activity_type_id=todo_type.id if todo_type else False,
-                                    summary=summary_msg,
-                                    note=Markup(note_text % p_url),
-                                    user_id=val.emp_name.user_id.id,
-                                )
-                            except Exception:
-                                pass
-                    elif val.selection_type in ['reserve', 'reserved', 'Reserve', 'Reserved']:
+                    self._schedule_offer_response_activity(val, is_lateral, pos_title, sender_user=self.env.user)
+                    val.decision_notified = 'Yes'
+                elif val.selection_type in ['reserve', 'reserved', 'Reserve', 'Reserved']:
+                    val._sync_employee_available_status('Reserve Pool')
+                    if usr:
                         msg1 = _("We are pleased to inform you that you have been placed in the Reserve Pool for the position of ")
                         msg2 = _("\n\nYour status is valid for 6 months.")
                         self.mail_channel_msgs_selection(
                             usr.id, val.emp_name.name, msg1,
-                            self.job_position.name if self.job_position else '',
+                            pos_title,
                             msg2, is_lateral=is_lateral, sender_user=self.env.user
                         )
                     val.decision_notified = 'Yes'
+            elif val.emp_name and val.selection_type in ('rejected', 'Disqualified'):
+                val._sync_employee_available_status('Not Selected')
         try:
             with self.env.cr.savepoint():
                 self.env.cr.execute('SELECT employee_notify_result(%s)', (self.id,))
@@ -2970,6 +3073,51 @@ class NewInternalRecruitmentSelected(models.Model):
             }
         }
     
+    def _schedule_offer_response_activity(self, cand, is_lateral, pos_title, sender_user=None):
+        """Creates an Odoo To-Do activity assigned to the selected employee with a direct Offer Response Wizard link."""
+        if not cand or not cand.emp_name or not cand.emp_name.user_id:
+            return False
+        user_id = cand.emp_name.user_id.id
+        todo_type = self.env.ref('mail.mail_activity_data_todo', raise_if_not_found=False)
+        base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '')
+        p_url = f"{base_url.rstrip('/')}/recruitment/transfer_acceptance/{cand.id}" if base_url else f"/recruitment/transfer_acceptance/{cand.id}"
+        if is_lateral:
+            summary_msg = _('Action Required: Respond to Transfer Offer (%s)') % pos_title
+            note_text = _("<p>Congratulations! You have been selected for Lateral Transfer.</p><p><a href='%s'>👉 Open Transfer Offer Response Wizard (Accept / Decline)</a></p>")
+        else:
+            summary_msg = _('Action Required: Respond to Promotion Offer (%s)') % pos_title
+            note_text = _("<p>Congratulations! You have been selected for Internal Promotion.</p><p><a href='%s'>👉 Open Promotion Offer Response Wizard (Accept / Decline)</a></p>")
+
+        # Prefer scheduling on the candidate selection record itself (or employee fallback)
+        target_rec = cand if hasattr(cand, 'activity_schedule') else cand.emp_name
+        if not hasattr(target_rec, 'activity_schedule'):
+            return False
+
+        existing = self.env['mail.activity'].sudo().search([
+            ('res_model', '=', target_rec._name),
+            ('res_id', '=', target_rec.id),
+            ('user_id', '=', user_id),
+            ('summary', '=', summary_msg),
+        ], limit=1)
+        if existing:
+            return existing
+
+        try:
+            act_vals = {
+                'res_model_id': self.env['ir.model']._get_id(target_rec._name),
+                'res_id': target_rec.id,
+                'activity_type_id': todo_type.id if todo_type else False,
+                'summary': summary_msg,
+                'note': Markup(note_text % p_url),
+                'user_id': user_id,
+                'date_deadline': cand.deadline_date or fields.Date.context_today(self),
+            }
+            ctx_user = sender_user or self.env.user
+            return self.env['mail.activity'].sudo().with_user(ctx_user).create(act_vals)
+        except Exception as e:
+            _logger.warning("Could not schedule offer response activity for candidate %s: %s", cand.id, e)
+            return False
+
     def mail_channel_msgs_selection(self, rec_id, emp, msg1, position, msg2, candidate_id=None, is_lateral=False, sender_user=None):
         if not sender_user:
             sender_user = (
@@ -3380,6 +3528,7 @@ class NewInternalRecruitmentSelectedDelegation(models.Model):
 
 class InternalRecruitmentSelectedCandidates(models.Model):
     _name = "new.internal.recruitment.selected.candidates"
+    _inherit = ['mail.thread', 'mail.activity.mixin']
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -3459,8 +3608,99 @@ class InternalRecruitmentSelectedCandidates(models.Model):
         store=True,
         help="Pre-filled from the employee's active contract PMS score. Can be manually overridden by HR."
     )
-    preferred_location=fields.Char(string="Preferred Location")
-    #preferred_location = fields.Many2one( "operating.unit",  string="Preferred Location")
+    preferred_location = fields.Char(string="Preferred Location")
+    assigned_work_unit_id = fields.Many2one(
+        'operating.unit',
+        string="Hiring Work Unit",
+        compute="_compute_assigned_work_unit_id",
+        store=True,
+        readonly=False,
+        help="The specific hiring work unit/branch assigned to this candidate for ranking and appointment."
+    )
+    allowed_hiring_operating_unit_ids = fields.Many2many(
+        'operating.unit',
+        string="Allowed Hiring Work Units",
+        compute="_compute_allowed_hiring_work_units"
+    )
+
+    @api.depends('new_int_sel_cand', 'new_int_sel_cand.vacancy_id', 'vacancy_id')
+    def _compute_allowed_hiring_work_units(self):
+        for rec in self:
+            vac = rec._get_parent_vacancy()
+            if vac and vac.exists():
+                rec.allowed_hiring_operating_unit_ids = vac.get_hiring_operating_units()
+            elif rec.new_int_sel_cand and rec.new_int_sel_cand.allowed_hiring_operating_unit_ids:
+                rec.allowed_hiring_operating_unit_ids = rec.new_int_sel_cand.allowed_hiring_operating_unit_ids
+            else:
+                rec.allowed_hiring_operating_unit_ids = self.env['operating.unit']
+
+    @api.depends('preferred_location', 'emp_name', 'new_int_sel_cand', 'vacancy_id')
+    def _compute_assigned_work_unit_id(self):
+        for rec in self:
+            if rec.assigned_work_unit_id:
+                continue
+            vac = rec._get_parent_vacancy()
+            allowed = vac.get_hiring_operating_units() if vac and vac.exists() else self.env['operating.unit']
+            chosen_ou = False
+
+            # 1. Lookup from employee.recruitment.available (Internal Job Position preferences)
+            if rec.emp_name and 'employee.recruitment.available' in self.env:
+                era_domain = [
+                    '|',
+                    ('employee_id', '=', rec.emp_name.id),
+                    ('employee_user_id', '=', rec.emp_name.user_id.id if rec.emp_name.user_id else 0),
+                ]
+                if vac and vac.exists():
+                    era_domain = ['&'] + era_domain + [
+                        '|',
+                        ('vacancy_id', '=', vac.id),
+                        ('job_vacancy_id', '=', vac.id),
+                    ]
+                era = self.env['employee.recruitment.available'].sudo().search(era_domain, order='id desc', limit=1)
+                if era:
+                    if era.preference_1_work_unit_id:
+                        chosen_ou = era.preference_1_work_unit_id
+                    elif getattr(era, 'preferred_location', False):
+                        pref_loc = str(era.preferred_location).strip()
+                        if pref_loc.isdigit():
+                            ou_by_id = self.env['operating.unit'].sudo().browse(int(pref_loc))
+                            if ou_by_id.exists():
+                                chosen_ou = ou_by_id
+                        elif allowed:
+                            matched = allowed.filtered(lambda u: u.name and u.name.strip().lower() == pref_loc.lower())
+                            if matched:
+                                chosen_ou = matched[0]
+
+            # 2. Check candidate attempt target_work_unit_id if exists in assessment_system
+            if not chosen_ou and rec.emp_name and 'exam.candidate.attempt' in self.env:
+                attempt = self.env['exam.candidate.attempt'].sudo().search([
+                    ('employee_id', '=', rec.emp_name.id),
+                    ('vacancy_id', '=', vac.id if vac else False),
+                ], order='id desc', limit=1)
+                if attempt and getattr(attempt, 'target_work_unit_id', False):
+                    chosen_ou = attempt.target_work_unit_id
+
+            # 3. Match preferred_location string against allowed operating units
+            if not chosen_ou and rec.preferred_location and allowed:
+                pref_clean = str(rec.preferred_location).strip().lower()
+                matched = allowed.filtered(lambda u: u.name and u.name.strip().lower() == pref_clean)
+                if matched:
+                    chosen_ou = matched[0]
+                else:
+                    ou_search = self.env['operating.unit'].sudo().search([('name', '=ilike', str(rec.preferred_location).strip())], limit=1)
+                    if ou_search and ou_search in allowed:
+                        chosen_ou = ou_search
+
+            # 4. If vacancy has only 1 hiring work unit, default to it
+            if not chosen_ou and allowed and len(allowed) == 1:
+                chosen_ou = allowed[0]
+
+            rec.assigned_work_unit_id = chosen_ou or False
+
+    @api.onchange('assigned_work_unit_id')
+    def _onchange_assigned_work_unit_id(self):
+        if self.assigned_work_unit_id:
+            self.preferred_location = self.assigned_work_unit_id.name
     written_warning = fields.Float(string="Months since Written Warning")
     demoted = fields.Boolean(string='Demoted Employee', default=False)
     written_exam_score = fields.Float(string="Written Exam Score")
@@ -3613,7 +3853,7 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                 rec.transfer_ref_no = False
 
     @api.depends(
-        'new_int_sel_cand.workunit_id', 'new_int_sel_cand.job_location',
+        'assigned_work_unit_id', 'new_int_sel_cand.workunit_id', 'new_int_sel_cand.job_location',
         'emp_name', 'emp_name.default_operating_unit_id',
         'acceptance_status'
     )
@@ -3700,6 +3940,117 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                     "Only the selected employee (%s) can accept or decline their own promotion/transfer offer."
                 ) % (cand_emp.name, cand_emp.name))
 
+    def _resolve_target_movement_details(self):
+        """Resolve destination operating unit, job position, grade, movement type,
+        and vacancy reference for this candidate without altering employee records."""
+        self.ensure_one()
+        cand = self
+        emp = cand.emp_name
+        parent_rec = cand.new_int_sel_cand
+        vac = False
+        if parent_rec and getattr(parent_rec, 'vacancy_id', False):
+            vac_id = parent_rec.vacancy_id if isinstance(parent_rec.vacancy_id, int) else parent_rec.vacancy_id.id
+            vac = self.env['job.vacancy'].browse(vac_id)
+        if not vac and getattr(cand, 'vacancy_id', False):
+            vac_id = cand.vacancy_id if isinstance(cand.vacancy_id, int) else cand.vacancy_id.id
+            vac = self.env['job.vacancy'].browse(vac_id)
+        if not vac and parent_rec and getattr(parent_rec, 'vacancy_reference', False):
+            vac = self.env['job.vacancy'].search([('reference', '=', parent_rec.vacancy_reference)], limit=1)
+
+        is_lat = bool(
+            getattr(cand, 'is_lateral_transfer', False)
+            or (parent_rec and (getattr(parent_rec, 'is_lateral_transfer', False) or 'LAT' in (getattr(parent_rec, 'vacancy_reference', '') or '').upper()))
+            or (vac and vac.exists() and (getattr(vac, 'is_lateral_transfer', False) or getattr(vac, 'internal_movement_type', False) in ('lateral', 'transfer')))
+            or (cand.transfer_type == 'same_unit')
+        )
+
+        if getattr(cand, 'transfer_request_id', False) and cand.transfer_request_id:
+            tr = cand.transfer_request_id.sudo()
+            target_ou = tr.target_operating_unit_id or tr.requested_operating_unit_id
+            job_pos = tr.target_job_position_id or (emp.job_position if emp and emp.job_position else (emp.job_id if emp else False))
+            grade_rec = tr.target_job_grade_id or tr.current_job_grade_id
+            vac_ref = tr.name or (parent_rec.vacancy_reference if parent_rec else False)
+        else:
+            job_pos = (parent_rec.job_position if parent_rec and parent_rec.job_position else False) or (vac.job_position if vac and vac.exists() and vac.job_position else False)
+            grade_val = (parent_rec.job_grade if parent_rec and hasattr(parent_rec, 'job_grade') else False) or getattr(parent_rec, 'job_grade_id', False) or (vac.job_grade if vac and vac.exists() else False) or (job_pos.grade if job_pos and getattr(job_pos, 'grade', False) else False)
+            grade_rec = False
+            if grade_val:
+                if hasattr(grade_val, 'id'):
+                    grade_rec = grade_val
+                elif isinstance(grade_val, int):
+                    grade_rec = self.env['employee.grade'].browse(grade_val)
+                else:
+                    g_str = _format_clean_text(grade_val)
+                    if g_str and str(g_str).strip().isdigit():
+                        grade_rec = self.env['employee.grade'].browse(int(str(g_str).strip()))
+                    elif g_str:
+                        grade_rec = self.env['employee.grade'].search([
+                            '|', ('grade_name', '=ilike', str(g_str).strip()), ('grade_code', '=ilike', str(g_str).strip())
+                        ], limit=1)
+            target_ou = cand.assigned_work_unit_id
+            if not target_ou and cand.preferred_location:
+                target_ou = self.env['operating.unit'].sudo().search([('name', '=ilike', cand.preferred_location.strip())], limit=1)
+            if not target_ou and vac and vac.exists() and vac.operating_unit_id:
+                target_ou = vac.operating_unit_id
+            if not target_ou and parent_rec and hasattr(parent_rec, 'operating_unit_id') and parent_rec.operating_unit_id:
+                target_ou = parent_rec.operating_unit_id
+            if not target_ou and emp:
+                target_ou = emp.default_operating_unit_id
+            vac_ref = (vac.reference if vac and vac.exists() else False) or (parent_rec.vacancy_reference if parent_rec else False)
+
+        old_grade_id = emp.job_grade.id if emp and emp.job_grade else False
+        new_grade_id = grade_rec.id if grade_rec and grade_rec.exists() else old_grade_id
+        old_pos_id = emp.job_position.id if emp and emp.job_position else (emp.job_id.id if emp and emp.job_id else False)
+        new_pos_id = job_pos.id if job_pos else old_pos_id
+        old_ou_id = emp.default_operating_unit_id.id if emp and emp.default_operating_unit_id else False
+        new_ou_id = target_ou.id if target_ou else old_ou_id
+
+        grade_changed = bool(old_grade_id and new_grade_id and old_grade_id != new_grade_id)
+        pos_changed = bool(old_pos_id != new_pos_id)
+        ou_changed = bool(old_ou_id != new_ou_id)
+
+        if grade_changed and not is_lat:
+            movement_type = 'promotion'
+        elif not pos_changed and not grade_changed and ou_changed:
+            movement_type = 'transfer'
+        elif is_lat or pos_changed:
+            movement_type = 'lateral_transfer'
+        else:
+            movement_type = 'promotion' if not is_lat else 'transfer'
+
+        return {
+            'vac': vac,
+            'is_lat': is_lat,
+            'target_ou': target_ou,
+            'job_pos': job_pos,
+            'grade_rec': grade_rec,
+            'movement_type': movement_type,
+            'vac_ref': vac_ref or f"CAND-{cand.id}",
+        }
+
+    def _apply_preliminary_assignment(self):
+        """Updates the employee's preliminary Operating Unit, Position, and Grade upon selection
+        for cross-unit promotion/transfer without altering official assignment, salary, or history."""
+        for cand in self:
+            emp = cand.emp_name
+            if not emp or not hasattr(emp, '_set_preliminary_assignment'):
+                continue
+            details = cand._resolve_target_movement_details()
+            emp._set_preliminary_assignment(
+                operating_unit=details['target_ou'],
+                job_position=details['job_pos'],
+                job_grade=details['grade_rec'],
+                movement_type=details['movement_type'],
+                selection_date=fields.Date.context_today(cand),
+                source_model=cand._name,
+                source_ref=details['vac_ref'],
+            )
+            if getattr(cand, 'transfer_request_id', False) and cand.transfer_request_id:
+                tr = cand.transfer_request_id.sudo()
+                if tr.state not in ('transferred', 'pending_release', 'rejected', 'withdrawn', 'refused'):
+                    tr.with_context(skip_transfer_write_check=True).write({'state': 'pending_release'})
+        return True
+
     def _apply_same_unit_movement(self):
         """Executes position, grade, and contract updates for candidates within the same Operating Unit.
         Called automatically on offer acceptance or when HR clicks Complete Transfer / Promote Selected Employees.
@@ -3708,6 +4059,8 @@ class InternalRecruitmentSelectedCandidates(models.Model):
             emp = cand.emp_name
             if not emp:
                 continue
+            old_ou = emp.default_operating_unit_id
+            old_job = (emp.job_position if hasattr(emp, 'job_position') and emp.job_position else False) or emp.job_id
             parent_rec = cand.new_int_sel_cand
             vac = False
             if parent_rec and getattr(parent_rec, 'vacancy_id', False):
@@ -3742,7 +4095,7 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                             '|', ('grade_name', '=ilike', str(g_str).strip()), ('grade_code', '=ilike', str(g_str).strip())
                         ], limit=1)
 
-            target_ou = (vac.operating_unit_id if vac and vac.exists() and vac.operating_unit_id else False) or (parent_rec.operating_unit_id if parent_rec and hasattr(parent_rec, 'operating_unit_id') and parent_rec.operating_unit_id else False) or emp.default_operating_unit_id
+            target_ou = cand.assigned_work_unit_id or (vac.operating_unit_id if vac and vac.exists() and vac.operating_unit_id else False) or (parent_rec.operating_unit_id if parent_rec and hasattr(parent_rec, 'operating_unit_id') and parent_rec.operating_unit_id else False) or emp.default_operating_unit_id
             vals = {}
             if target_ou:
                 if hasattr(emp, 'default_operating_unit_id'):
@@ -3757,17 +4110,17 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                     vals['job_position'] = job_pos.id
                 if hasattr(emp, 'job_name'):
                     vals['job_name'] = job_pos.name
-                if hasattr(emp, 'department_id') and job_pos.department_id:
-                    vals['department_id'] = job_pos.department_id.id
 
-            if target_ou and job_pos:
-                dept, new_mgr = emp._resolve_workunit_manager_and_department(target_ou, job_pos, emp) if hasattr(emp, '_resolve_workunit_manager_and_department') else (False, False)
+            if target_ou:
+                dept, new_mgr = emp._resolve_workunit_manager_and_department(target_ou, job_pos or emp.job_id, emp) if hasattr(emp, '_resolve_workunit_manager_and_department') else (False, False)
                 if not dept and getattr(target_ou, 'department', False):
                     dept = target_ou.department
-                if dept and hasattr(emp, 'department_id') and not vals.get('department_id'):
+                if not dept and job_pos and getattr(job_pos, 'department_id', False):
+                    dept = job_pos.department_id
+                if dept and hasattr(emp, 'department_id'):
                     vals['department_id'] = dept.id
                 if not new_mgr:
-                    new_mgr = target_ou.manager_id if getattr(target_ou, 'manager_id', False) else (job_pos.department_id.manager_id if getattr(job_pos, 'department_id', False) and getattr(job_pos.department_id, 'manager_id', False) else False)
+                    new_mgr = target_ou.manager_id if getattr(target_ou, 'manager_id', False) else (job_pos.department_id.manager_id if job_pos and getattr(job_pos, 'department_id', False) and getattr(job_pos.department_id, 'manager_id', False) else False)
                 if new_mgr and new_mgr.id != emp.id:
                     if hasattr(emp, 'coach_id'):
                         vals['coach_id'] = new_mgr.id
@@ -3775,6 +4128,8 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                         vals['parent_id'] = new_mgr.id
                     if hasattr(emp, 'planning_parent_id'):
                         vals['planning_parent_id'] = new_mgr.id
+            elif job_pos and hasattr(emp, 'department_id') and getattr(job_pos, 'department_id', False):
+                vals['department_id'] = job_pos.department_id.id
 
             if grade_rec and grade_rec.exists():
                 if hasattr(emp, 'job_grade'):
@@ -3807,11 +4162,25 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                 determined_movement = 'transfer' if ou_changed else 'lateral_transfer'
 
             determined_change_reason = 'transfer' if determined_movement in ('transfer', 'lateral_transfer') else determined_movement
+            if hasattr(emp, 'movement_status') and emp.movement_status == 'pending_release':
+                vals.update({
+                    'movement_status': 'none',
+                    'preliminary_operating_unit_id': False,
+                    'preliminary_job_position_id': False,
+                    'preliminary_job_grade_id': False,
+                    'preliminary_movement_type': False,
+                    'preliminary_selection_date': False,
+                    'preliminary_source_model': False,
+                    'preliminary_source_ref': False,
+                })
+            eff_date = cand.promotion_date or fields.Date.context_today(self)
             if vals:
                 emp.sudo().with_context(
                     job_history_reason=determined_movement,
                     reason_for_movement=determined_movement,
                     reason_for_change=determined_change_reason,
+                    movement_effective_date=eff_date,
+                    movement_new_wage=(cand.promoted_salary if not is_lat and cand.promoted_salary and cand.promoted_salary > 0 else False),
                 ).write(vals)
 
             # Update salary, job position & grade on hr.version & contract
@@ -3855,19 +4224,30 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                     except Exception as e:
                         _logger.warning("Could not update contract wage: %s", e)
 
-            # Log department.history
-            today = fields.Date.context_today(self)
+            # Log department.history (deduped)
+            today = eff_date
             if 'department.history' in self.env:
                 try:
-                    self.env['department.history'].sudo().create({
-                        'employee_id': emp.id,
-                        'employee_name': emp.name,
-                        'new_job_title': job_pos.id if job_pos else (emp.job_id.id if emp.job_id else False),
-                        'job_grade': grade_rec.id if grade_rec and grade_rec.exists() else (emp.job_grade.id if hasattr(emp, 'job_grade') and emp.job_grade else False),
-                        'job_history_start_date': today,
-                        'reason': _('Lateral Transfer via Internal Recruitment') if is_lat else _('Promotion via Internal Recruitment'),
-                        'operating_unit': emp.default_operating_unit_id.id if emp.default_operating_unit_id else False,
-                    })
+                    dh_job_id = job_pos.id if job_pos else (emp.job_id.id if emp.job_id else False)
+                    dh_grade_id = grade_rec.id if grade_rec and grade_rec.exists() else (emp.job_grade.id if hasattr(emp, 'job_grade') and emp.job_grade else False)
+                    dh_ou_id = emp.default_operating_unit_id.id if emp.default_operating_unit_id else False
+                    existing_dh = self.env['department.history'].sudo().search([
+                        ('employee_id', '=', emp.id),
+                        ('new_job_title', '=', dh_job_id),
+                        ('job_grade', '=', dh_grade_id),
+                        ('job_history_start_date', '=', today),
+                        ('operating_unit', '=', dh_ou_id),
+                    ], limit=1)
+                    if not existing_dh:
+                        self.env['department.history'].sudo().create({
+                            'employee_id': emp.id,
+                            'employee_name': emp.name,
+                            'new_job_title': dh_job_id,
+                            'job_grade': dh_grade_id,
+                            'job_history_start_date': today,
+                            'reason': _('Lateral Transfer via Internal Recruitment') if is_lat else _('Promotion via Internal Recruitment'),
+                            'operating_unit': dh_ou_id,
+                        })
                 except Exception as e:
                     _logger.warning("Failed to create department.history: %s", e)
 
@@ -3875,13 +4255,85 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                 'transfer_status': 'transferred' if is_lat else cand.transfer_status,
                 'promotion_status': 'promoted',
             })
-            _update_pbms_and_operating_unit_counts(self.env, emp.default_operating_unit_id or emp.operating_unit_id, job_pos or emp.job_id, count=1)
+            _update_pbms_and_operating_unit_counts(
+                self.env,
+                emp.default_operating_unit_id or emp.operating_unit_id,
+                job_pos or emp.job_position or emp.job_id,
+                count=1,
+                old_ou=old_ou,
+                old_job=old_job,
+            )
         return True
+
+    def _sync_employee_available_status(self, status_label, rejection_reason=False):
+        """Syncs application_status (and optional rejection_reason) to matching employee.recruitment.available rows."""
+        ERA = self.env['employee.recruitment.available'].sudo()
+        for rec in self:
+            if not rec.emp_name:
+                continue
+            parent = rec.new_int_sel_cand
+            vac_id = (parent.vacancy_id if parent else False) or getattr(rec, 'vacancy_id', False)
+            vac_ref = (parent.vacancy_reference if parent else False) or getattr(rec, 'vacancy_reference', False)
+            domain = [('employee_id', '=', rec.emp_name.id)]
+            if vac_id and vac_ref:
+                domain.extend(['|', ('vacancy_id', '=', vac_id), ('vacancy_reference', '=', vac_ref)])
+            elif vac_id:
+                domain.append(('vacancy_id', '=', vac_id))
+            elif vac_ref:
+                domain.append(('vacancy_reference', '=', vac_ref))
+            else:
+                continue
+            eras = ERA.search(domain)
+            if eras:
+                vals = {'application_status': status_label}
+                if rejection_reason:
+                    vals['rejection_reason'] = rejection_reason
+                eras.write(vals)
+
+    def _mark_offer_activities_done(self):
+        """Marks pending offer-response To-Do activities for this candidate as done."""
+        Activity = self.env['mail.activity'].sudo()
+        for rec in self:
+            acts = Activity.search([
+                ('res_model', '=', 'new.internal.recruitment.selected.candidates'),
+                ('res_id', '=', rec.id),
+                ('summary', 'ilike', 'Respond to'),
+            ])
+            if rec.emp_name and rec.emp_name.user_id:
+                acts |= Activity.search([
+                    ('res_model', '=', 'hr.employee'),
+                    ('res_id', '=', rec.emp_name.id),
+                    ('user_id', '=', rec.emp_name.user_id.id),
+                    ('summary', 'ilike', 'Respond to'),
+                ])
+            if acts:
+                try:
+                    acts.action_done()
+                except Exception:
+                    acts.unlink()
+
+    def action_open_offer_response_wizard(self):
+        """Opens the interactive Offer Response Wizard (Accept or Decline) for the selected candidate."""
+        self.ensure_one()
+        self._check_current_user_is_candidate()
+        return {
+            'name': _('Respond to Offer (Accept / Decline)'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'internal.selection.decline.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_candidate_id': self.id,
+                'default_response_action': 'accept',
+            }
+        }
 
     def action_accept_promotion(self):
         """Candidate accepts the promotion/transfer offer."""
         self._check_current_user_is_candidate()
         for rec in self:
+            if rec.acceptance_status == 'accepted':
+                continue
             is_lat = rec.is_lateral_transfer or (rec.new_int_sel_cand and rec.new_int_sel_cand.is_lateral_transfer)
             cand_unit = (rec.get_current_work_unit_name() or (rec.emp_name.default_operating_unit_id.name if rec.emp_name and rec.emp_name.default_operating_unit_id else '')).strip().lower()
             target_unit = (rec.get_target_work_unit_name() or '').strip().lower()
@@ -3896,6 +4348,8 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                 'transfer_status': new_trans_status,
                 'promotion_status': new_prom_status,
             })
+            rec._sync_employee_available_status('Offer Accepted')
+            rec._mark_offer_activities_done()
             if is_same:
                 try:
                     rec._apply_same_unit_movement()
@@ -3963,10 +4417,14 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                 'transfer_status': 'draft',
                 'promotion_status': 'draft',
             })
+            rec._sync_employee_available_status('Offer Declined', rejection_reason=reason)
+            rec._mark_offer_activities_done()
 
-            # Record 1-year (12-month) waiting period on the employee record
+            # Record 1-year (12-month) waiting period on the employee record and clear any preliminary assignment
             if rec.emp_name:
                 rec.emp_name.sudo().write({'offer_rejection_ineligible_until': cooling_until})
+                if hasattr(rec.emp_name, '_clear_preliminary_assignment'):
+                    rec.emp_name._clear_preliminary_assignment(source_model=rec._name)
 
             if parent_rec:
                 parent_rec.sudo().message_post(
@@ -3986,6 +4444,10 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                     if reserve_cands:
                         next_cand = reserve_cands[0]
                         next_name = next_cand.emp_name.name
+
+                        vac_id = parent_rec.vacancy_id if isinstance(parent_rec.vacancy_id, int) else getattr(parent_rec.vacancy_id, 'id', False)
+                        vac_ref = getattr(parent_rec, 'vacancy_reference', False) or getattr(parent_rec, 'recruitment_reference', False)
+                        vac = parent_rec.env["job.vacancy"].browse(vac_id) if vac_id else (parent_rec.env["job.vacancy"].search([("reference", "=", vac_ref)], limit=1) if vac_ref else False)
 
                         # Determine the HR user who should be the author and sender of this reserve pool selection
                         hr_user = (
@@ -4023,15 +4485,14 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                             )
                         })
 
-                        # Dispatch Selection Notification to newly promoted reserve candidate
-                        vac_id = parent_rec.vacancy_id if isinstance(parent_rec.vacancy_id, int) else getattr(parent_rec.vacancy_id, 'id', False)
-                        vac_ref = getattr(parent_rec, 'vacancy_reference', False) or getattr(parent_rec, 'recruitment_reference', False)
-                        vac = parent_rec.env["job.vacancy"].browse(vac_id) if vac_id else (parent_rec.env["job.vacancy"].search([("reference", "=", vac_ref)], limit=1) if vac_ref else False)
                         is_lat = (
                             (vac and getattr(vac, 'internal_movement_type', False) in ('lateral', 'transfer'))
                             or (vac and getattr(vac, 'transfer_eval_mode', False) == 'transfer_matrix_only')
                             or (vac_ref and 'LAT' in str(vac_ref).upper())
                             or (getattr(parent_rec, 'transfer_eval_mode', False) == 'transfer_matrix_only')
+                        )
+                        next_cand._sync_employee_available_status(
+                            'Selected for Lateral Transfer' if is_lat else 'Selected for Promotion'
                         )
 
                         usr = parent_rec._get_partner_for_employee(next_cand.emp_name)
@@ -4039,32 +4500,16 @@ class InternalRecruitmentSelectedCandidates(models.Model):
                         if usr:
                             if is_lat:
                                 msg1 = _("We are pleased to inform you that you have been Selected for Lateral Transfer from the Reserve Pool for the position of ")
-                                summary_msg = _('Action Required: Respond to Transfer Offer (%s)') % pos_title
-                                note_txt = _("<p>You have been selected from the Reserve Pool. <a href='%s'>Click here to Review and Respond to Transfer Offer</a></p>")
                             else:
                                 msg1 = _("We are pleased to inform you that you have been Selected for Internal Promotion from the Reserve Pool for the position of ")
-                                summary_msg = _('Action Required: Respond to Promotion Offer (%s)') % pos_title
-                                note_txt = _("<p>You have been selected from the Reserve Pool. <a href='%s'>Click here to Review and Respond to Promotion Offer</a></p>")
 
-                            msg2 = _("\n\nPlease review and indicate your acceptance/response via the ERP portal.\n\nCongratulations!")
+                            msg2 = _("\n\nPlease review and submit your decision (Accept or Decline) using the Offer Response Wizard link below.\n\nCongratulations!")
                             parent_rec.sudo().mail_channel_msgs_selection(
                                 usr.id, next_name, msg1, pos_title, msg2,
                                 candidate_id=next_cand.id, is_lateral=is_lat,
                                 sender_user=hr_user
                             )
-                            if next_cand.emp_name and next_cand.emp_name.user_id:
-                                try:
-                                    todo_type = parent_rec.env.ref('mail.mail_activity_data_todo', raise_if_not_found=False)
-                                    base_url = parent_rec.env['ir.config_parameter'].sudo().get_param('web.base.url', '')
-                                    p_url = f"{base_url.rstrip('/')}/recruitment/transfer_acceptance/{next_cand.id}" if base_url else f"/recruitment/transfer_acceptance/{next_cand.id}"
-                                    parent_rec.sudo().with_user(hr_user).activity_schedule(
-                                        activity_type_id=todo_type.id if todo_type else False,
-                                        summary=summary_msg,
-                                        note=Markup(note_txt % p_url),
-                                        user_id=next_cand.emp_name.user_id.id,
-                                    )
-                                except Exception:
-                                    pass
+                        parent_rec.sudo()._schedule_offer_response_activity(next_cand, is_lat, pos_title, sender_user=hr_user)
 
                         parent_rec.sudo().with_user(hr_user).message_post(
                             body=Markup(_(
@@ -4584,6 +5029,8 @@ class InternalRecruitmentSelectedCandidates(models.Model):
 
     def get_target_work_unit_name(self):
         self.ensure_one()
+        if self.assigned_work_unit_id:
+            return _format_clean_text(self.assigned_work_unit_id.name)
         if self.preferred_location:
             return _format_clean_text(self.preferred_location)
         vac = self._get_parent_vacancy()
@@ -4904,9 +5351,10 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6 {
             upd_vals = {}
             if existing.signatory_title != 'People Operation Management Directorate':
                 upd_vals['signatory_title'] = 'People Operation Management Directorate'
-            is_same = bool(self.transfer_type == 'same_unit')
-            if existing.is_same_unit != is_same:
-                upd_vals['is_same_unit'] = is_same
+            if hasattr(existing, 'is_same_unit'):
+                is_same = bool(self.transfer_type == 'same_unit')
+                if existing.is_same_unit != is_same:
+                    upd_vals['is_same_unit'] = is_same
             if upd_vals:
                 existing.write(upd_vals)
             return existing
@@ -4919,7 +5367,7 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6 {
 
         cur_unit = self.current_work_unit or (emp.operating_unit.name if emp and emp.operating_unit else _('Current Branch'))
         cur_pos = self.emp_position or (emp.job_title or (emp.job_id.name if emp and emp.job_id else _('Current Position')))
-        new_unit = (vac.operating_unit_id.name if vac and vac.operating_unit_id else False) or self.preferred_location or (parent_rec.job_location if parent_rec else False) or cur_unit
+        new_unit = (self.assigned_work_unit_id.name if self.assigned_work_unit_id else False) or (vac.operating_unit_id.name if vac and vac.operating_unit_id else False) or self.preferred_location or (parent_rec.job_location if parent_rec else False) or cur_unit
         new_pos = (vac.job_position.name if vac and vac.job_position else False) or (parent_rec.job_position.name if parent_rec and parent_rec.job_position else False) or cur_pos
         grade_name = (vac.job_grade.grade_name if vac and vac.job_grade else False) or (vac.job_position.grade.grade_name if vac and vac.job_position and vac.job_position.grade else False) or self.emp_grade or (getattr(emp, 'emp_grade', False) and emp.emp_grade.grade_name or 'Grade')
         salary = emp.contract_id.wage if (emp and emp.contract_id and emp.contract_id.wage) else (getattr(emp, 'monthly_salary', 0.0) or (self.promoted_salary or 0.0))
@@ -4928,7 +5376,6 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6 {
 
         letter_vals = {
             'vacancy_id': vac.id if vac else False,
-            'selected_candidate_id': self.id,
             'employee_id': emp.id,
             'employee_name': emp.name,
             'employee_title': title,
@@ -5122,7 +5569,7 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6 {
                     details_html=details_html,
                     attachment_ids=attachments,
                     candidate_emp=rec.emp_name,
-                    target_ou=getattr(rec, 'vacancy_id', False) and getattr(rec.vacancy_id, 'operating_unit_id', False)
+                    target_ou=rec.assigned_work_unit_id or (getattr(rec, 'vacancy_id', False) and getattr(rec.vacancy_id, 'operating_unit_id', False))
                 )
 
         return {
@@ -5137,7 +5584,7 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6 {
         }
 
     @api.depends(
-        'current_work_unit', 'preferred_location',
+        'assigned_work_unit_id', 'current_work_unit', 'preferred_location',
         'vacancy_id',
         'new_int_sel_cand.job_location', 'new_int_sel_cand.vacancy_id',
         'emp_name', 'emp_name.default_operating_unit_id',
@@ -5426,6 +5873,8 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6 {
             raise UserError(_("This candidate is promoted within the Same Work Unit. No release form is required as employee master data and versioned contract records are updated automatically."))
 
         emp = self.emp_name.sudo() if self.emp_name else False
+        if emp and self.acceptance_status == 'accepted' and getattr(emp, 'movement_status', 'none') != 'pending_release':
+            self._apply_preliminary_assignment()
         parent_rec = self.new_int_sel_cand.sudo() if self.new_int_sel_cand else False
 
         if self.transfer_request_id:

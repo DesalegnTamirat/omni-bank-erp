@@ -588,7 +588,7 @@
                                         <small class="text-muted"><i class="fa fa-calendar me-1"/> <t t-esc="vacancy.create_date.strftime('%Y-%m-%d')"/></small>
                                     </div>
                                     <h5 class="fw-bold mb-2" style="color: #541718;"><t t-esc="vacancy.job_position.name if vacancy.job_position else (vacancy.vacant_job_position or vacancy.reference)"/></h5>
-                                    <p class="text-muted small mb-2"><i class="fa fa-map-marker me-1"/> <t t-esc="vacancy.operating_unit_id.name if vacancy.operating_unit_id else 'Addis Ababa'"/></p>
+                                    <p class="text-muted small mb-2"><i class="fa fa-map-marker me-1"/> <t t-esc="vacancy.job_location or (vacancy.operating_unit_id.name if vacancy.operating_unit_id else 'Addis Ababa')"/></p>
 
                                     <!-- Status Indicator Badge (BRD FR-ATS-016) -->
                                     <div class="mb-3">
@@ -666,66 +666,45 @@
                                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                             </div>
                             <div class="modal-body p-4">
-                                <div id="modalStepChoice">
-                                    <div class="text-center py-2 mb-3">
-                                        <h5 class="fw-bold text-dark mb-1">Do you have a Bunna Bank account?</h5>
-                                        <p class="text-muted small">To apply for career vacancies at Bunna Bank, an active Bunna Bank account is required.</p>
-                                    </div>
-                                    <div class="row g-3 mb-2">
-                                        <div class="col-md-6">
-                                            <div class="card p-3 text-center border-success h-100 shadow-xs" style="cursor: pointer; transition: all 0.2s;" onclick="selectModalOption('yes')">
-                                                <i class="fa fa-check-circle fa-3x text-success mb-2"/>
-                                                <h6 class="fw-bold text-success mb-1">Yes, I have an account</h6>
-                                                <small class="text-muted">I already have an opened Bunna Bank account</small>
-                                            </div>
+                                <t t-if="candidate and candidate.phone">
+                                    <div class="d-flex align-items-center justify-content-between bg-light border rounded p-3 mb-3">
+                                        <div>
+                                            <small class="text-muted d-block">Registered Profile Mobile Phone</small>
+                                            <strong class="font-monospace text-dark" id="modalRegisteredPhoneVal"><t t-esc="candidate.phone"/></strong>
                                         </div>
-                                        <div class="col-md-6">
-                                            <div class="card p-3 text-center border-danger h-100 shadow-xs" style="cursor: pointer; transition: all 0.2s;" onclick="selectModalOption('no')">
-                                                <i class="fa fa-times-circle fa-3x text-danger mb-2"/>
-                                                <h6 class="fw-bold text-danger mb-1">No, I don't have an account</h6>
-                                                <small class="text-muted">I need to open an account before applying</small>
-                                            </div>
-                                        </div>
+                                        <span class="badge bg-secondary">Automatic Verification</span>
                                     </div>
-                                </div>
+                                </t>
 
-                                <!-- Modal Option Yes: Phone input -->
-                                <div id="modalYesPanel" style="display: none;" class="mt-3">
-                                    <div class="card border p-3 bg-light shadow-xs mb-3">
-                                        <h6 class="fw-bold text-dark mb-2"><i class="fa fa-university me-1 text-primary"/> Please enter your Bunna Bank Account Number:</h6>
-                                        <div class="input-group mb-2">
-                                            <span class="input-group-text bg-white"><i class="fa fa-university"/></span>
-                                            <input type="text" id="modalPhoneInput" class="form-control font-monospace" placeholder="e.g. 1019501012030" t-att-value="candidate.bunna_account_number if candidate and candidate.bunna_account_number else ''"/>
-                                            <button type="button" class="btn btn-bunna text-white" style="background-color: #541718;" onclick="performModalAccountCheck('yes')">
-                                                <span id="modalYesSpinner" class="spinner-border spinner-border-sm me-1" style="display: none;" role="status"></span>
-                                                Check Status
-                                            </button>
-                                        </div>
-                                        <div id="modalYesAlert"></div>
-                                    </div>
+                                <div id="modalAutoPhoneStatus" style="display: none;" class="alert alert-info border-0 shadow-xs mb-3 align-items-center d-none">
+                                    <span class="spinner-border spinner-border-sm me-2 text-primary" role="status"></span>
+                                    <span>Automatically checking your registered mobile phone (<strong class="font-monospace"><t t-esc="candidate.phone or ''"/></strong>) with Bunna Bank...</span>
                                 </div>
+                                <div id="modalAutoPhoneAlert"></div>
 
-                                <!-- Modal Option No: Open account message + link -->
+                                <!-- Shown only when registered phone verification fails or no phone is registered -->
                                 <div id="modalNoPanel" style="display: none;" class="mt-3">
-                                    <div class="alert alert-warning border-0 shadow-xs mb-3">
-                                        <i class="fa fa-exclamation-circle me-2 text-warning"/>
-                                        <strong>Please Open account first reapply again.</strong>
-                                        <div class="mt-2">
-                                            To open account please <a href="https://onboardingportal.bunnabanksc.com/" target="_blank" class="fw-bold text-decoration-underline" style="color: #541718;">click here: https://onboardingportal.bunnabanksc.com/</a>
+                                    <t t-if="candidate and candidate.phone">
+                                        <div class="alert alert-warning border-0 shadow-xs mb-0">
+                                            <i class="fa fa-exclamation-circle me-2 text-warning"/>
+                                            <strong>Please open a Bunna Bank account using your registered phone number first, then reapply.</strong>
+                                            <div class="mt-2">
+                                                To open an account please <a href="https://onboardingportal.bunnabanksc.com/" target="_blank" class="fw-bold text-decoration-underline" style="color: #541718;">click here: https://onboardingportal.bunnabanksc.com/</a>
+                                            </div>
+                                            <div class="mt-2 small text-muted">
+                                                If your registered mobile number changed, <a href="/my/candidate/profile" class="fw-bold text-decoration-underline" style="color: #541718;">update your ATS profile phone number</a>. Once your account is open, click <strong>Apply Now</strong> again and it will be verified automatically.
+                                            </div>
                                         </div>
-                                    </div>
-                                    <div class="card border p-3 bg-light shadow-xs mb-3">
-                                        <h6 class="fw-bold text-dark mb-2"><i class="fa fa-university me-1 text-primary"/> Enter your opened Bunna Bank Account Number:</h6>
-                                        <div class="input-group mb-2">
-                                            <span class="input-group-text bg-white"><i class="fa fa-university"/></span>
-                                            <input type="text" id="modalNoPhoneInput" class="form-control font-monospace" placeholder="e.g. 1019501012030"/>
-                                            <button type="button" class="btn btn-bunna text-white" style="background-color: #541718;" onclick="performModalAccountCheck('no')">
-                                                <span id="modalNoSpinner" class="spinner-border spinner-border-sm me-1" style="display: none;" role="status"></span>
-                                                Check Status
-                                            </button>
+                                    </t>
+                                    <t t-else="">
+                                        <div class="alert alert-warning border-0 shadow-xs mb-0">
+                                            <i class="fa fa-phone me-2 text-warning"/>
+                                            <strong>No registered mobile phone number found in your ATS profile.</strong>
+                                            <div class="mt-2">
+                                                Please <a href="/my/candidate/profile" class="fw-bold text-decoration-underline" style="color: #541718;">update your mobile phone number in your profile</a> to automatically verify your Bunna Bank account.
+                                            </div>
                                         </div>
-                                        <div id="modalNoAlert"></div>
-                                    </div>
+                                    </t>
                                 </div>
 
                                 <!-- Modal Verification Success Card -->
@@ -773,49 +752,40 @@
 
                 <script type="text/javascript">
                     var selectedApplyJobId = null;
+                    var bunnaAutoVerifyState = {
+                        verified: false,
+                        inFlight: false,
+                        data: null
+                    };
 
-                    document.addEventListener('DOMContentLoaded', function() {
-                        var triggers = document.querySelectorAll('.btn-trigger-bunna-check');
-                        triggers.forEach(function(btn) {
-                            btn.addEventListener('click', function(e) {
-                                e.preventDefault();
-                                selectedApplyJobId = this.getAttribute('data-job-id');
-                                var modalEl = document.getElementById('bunnaAccountModal');
-                                if (modalEl &amp;&amp; window.bootstrap) {
-                                    var modal = new bootstrap.Modal(modalEl);
-                                    modal.show();
-                                }
-                            });
-                        });
-                    });
+                    function showModalAlert(containerEl, typeClass, text) {
+                        if (!containerEl) return;
+                        containerEl.innerHTML = '';
+                        var div = document.createElement('div');
+                        div.className = 'alert ' + typeClass + ' small mt-2 mb-0';
+                        div.textContent = text;
+                        containerEl.appendChild(div);
+                    }
 
-                    function selectModalOption(opt) {
-                        var yesPanel = document.getElementById('modalYesPanel');
+                    function showModalVerifiedResult(d, fallbackIdentifier) {
+                        document.getElementById('modalResAcctNo').innerText = d.account_number || '';
+                        document.getElementById('modalResName').innerText = d.name || '';
+                        document.getElementById('modalResType').innerText = d.account_type || 'Saving Account';
+                        document.getElementById('modalResStatus').innerText = d.account_status || 'Active';
+                        document.getElementById('modalResBranch').innerText = d.branch_name || 'BIB Main Branch';
+                        document.getElementById('modalResPhone').innerText = d.phone || fallbackIdentifier || '';
+                        document.getElementById('modalResultCard').style.display = 'block';
                         var noPanel = document.getElementById('modalNoPanel');
-                        if (opt === 'yes') {
-                            yesPanel.style.display = 'block';
-                            noPanel.style.display = 'none';
-                        } else {
-                            yesPanel.style.display = 'none';
-                            noPanel.style.display = 'block';
+                        if (noPanel) noPanel.style.display = 'none';
+
+                        var applyBtn = document.getElementById('btnModalProceedApply');
+                        if (applyBtn &amp;&amp; selectedApplyJobId) {
+                            applyBtn.setAttribute('href', '/jobs/apply/' + selectedApplyJobId);
                         }
                     }
 
-                    function performModalAccountCheck(type) {
-                        var phoneInput = (type === 'yes') ? document.getElementById('modalPhoneInput') : document.getElementById('modalNoPhoneInput');
-                        var spinner = (type === 'yes') ? document.getElementById('modalYesSpinner') : document.getElementById('modalNoSpinner');
-                        var alertArea = (type === 'yes') ? document.getElementById('modalYesAlert') : document.getElementById('modalNoAlert');
-                        var phone = phoneInput ? phoneInput.value.trim() : '';
-
-                        if (!phone) {
-                            alertArea.innerHTML = '<div class="alert alert-danger small mt-2">Please enter your Bunna Bank account number.</div>';
-                            return;
-                        }
-
-                        spinner.style.display = 'inline-block';
-                        alertArea.innerHTML = '';
-
-                        fetch('/my/candidate/check_cbs_account', {
+                    function callCbsVerificationRpc(params) {
+                        return fetch('/my/candidate/check_cbs_account', {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json',
@@ -824,35 +794,97 @@
                             body: JSON.stringify({
                                 jsonrpc: '2.0',
                                 method: 'call',
-                                params: { account_number: phone }
+                                params: params || {}
                             })
+                        }).then(function(res) { return res.json(); });
+                    }
+
+                    document.addEventListener('DOMContentLoaded', function() {
+                        var triggers = document.querySelectorAll('.btn-trigger-bunna-check');
+                        triggers.forEach(function(btn) {
+                            btn.addEventListener('click', function(e) {
+                                e.preventDefault();
+                                selectedApplyJobId = this.getAttribute('data-job-id');
+                                if (bunnaAutoVerifyState.verified &amp;&amp; selectedApplyJobId) {
+                                    window.location.href = '/jobs/apply/' + selectedApplyJobId;
+                                    return;
+                                }
+                                var modalEl = document.getElementById('bunnaAccountModal');
+                                if (modalEl &amp;&amp; window.bootstrap) {
+                                    var modal = new bootstrap.Modal(modalEl);
+                                    modal.show();
+                                    var hasRegPhone = !!document.getElementById('modalRegisteredPhoneVal');
+                                    if (hasRegPhone &amp;&amp; !bunnaAutoVerifyState.inFlight) {
+                                        performModalPhoneCheck();
+                                    } else if (!hasRegPhone) {
+                                        var noPanel = document.getElementById('modalNoPanel');
+                                        if (noPanel) noPanel.style.display = 'block';
+                                    }
+                                }
+                            });
+                        });
+                    });
+
+                    function performModalPhoneCheck() {
+                        var autoStatusEl = document.getElementById('modalAutoPhoneStatus');
+                        var autoAlertEl = document.getElementById('modalAutoPhoneAlert');
+                        var noPanel = document.getElementById('modalNoPanel');
+                        var resultCard = document.getElementById('modalResultCard');
+                        var regPhoneEl = document.getElementById('modalRegisteredPhoneVal');
+                        var regPhone = regPhoneEl ? regPhoneEl.innerText.trim() : '';
+
+                        bunnaAutoVerifyState.inFlight = true;
+                        if (autoStatusEl) {
+                            autoStatusEl.classList.remove('d-none');
+                            autoStatusEl.classList.add('d-flex');
+                            autoStatusEl.style.display = 'flex';
+                        }
+                        if (autoAlertEl) autoAlertEl.innerHTML = '';
+                        if (noPanel) noPanel.style.display = 'none';
+                        if (resultCard) resultCard.style.display = 'none';
+
+                        callCbsVerificationRpc({
+                            use_registered_phone: true,
+                            verification_mode: 'phone',
+                            force_recheck: false
                         })
-                        .then(function(res) { return res.json(); })
                         .then(function(result) {
-                            spinner.style.display = 'none';
+                            bunnaAutoVerifyState.inFlight = false;
+                            if (autoStatusEl) {
+                                autoStatusEl.classList.remove('d-flex');
+                                autoStatusEl.classList.add('d-none');
+                                autoStatusEl.style.display = 'none';
+                            }
+
                             var resData = result.result || result;
                             if (resData.success &amp;&amp; resData.data) {
-                                var d = resData.data;
-                                document.getElementById('modalResAcctNo').innerText = d.account_number || '';
-                                document.getElementById('modalResName').innerText = d.name || '';
-                                document.getElementById('modalResType').innerText = d.account_type || 'Saving Account';
-                                document.getElementById('modalResStatus').innerText = d.account_status || 'Active';
-                                document.getElementById('modalResBranch').innerText = d.branch_name || 'BIB Main Branch';
-                                document.getElementById('modalResPhone').innerText = d.phone || phone;
-                                document.getElementById('modalResultCard').style.display = 'block';
-
-                                var applyBtn = document.getElementById('btnModalProceedApply');
-                                if (applyBtn &amp;&amp; selectedApplyJobId) {
-                                    applyBtn.setAttribute('href', '/jobs/apply/' + selectedApplyJobId);
-                                }
-                                alertArea.innerHTML = '<div class="alert alert-success small mt-2"><i class="fa fa-check me-1"/> ' + (resData.message || 'Account verified successfully.') + '</div>';
+                                bunnaAutoVerifyState.verified = true;
+                                bunnaAutoVerifyState.data = resData.data;
+                                showModalVerifiedResult(resData.data, regPhone);
+                                showModalAlert(
+                                    autoAlertEl,
+                                    'alert-success',
+                                    resData.message || 'Bunna Bank account verified using your registered phone number!'
+                                );
                             } else {
-                                alertArea.innerHTML = '<div class="alert alert-danger small mt-2"><i class="fa fa-exclamation-circle me-1"/> ' + (resData.message || 'No account found matching this phone number.') + '</div>';
+                                var errText = resData.message || 'No Bunna Bank account was found matching your registered mobile phone number.';
+                                showModalAlert(autoAlertEl, 'alert-warning', errText);
+                                if (noPanel) noPanel.style.display = 'block';
                             }
                         })
-                        .catch(function(err) {
-                            spinner.style.display = 'none';
-                            alertArea.innerHTML = '<div class="alert alert-danger small mt-2">Error checking account. Please try again.</div>';
+                        .catch(function() {
+                            bunnaAutoVerifyState.inFlight = false;
+                            if (autoStatusEl) {
+                                autoStatusEl.classList.remove('d-flex');
+                                autoStatusEl.classList.add('d-none');
+                                autoStatusEl.style.display = 'none';
+                            }
+                            showModalAlert(
+                                autoAlertEl,
+                                'alert-danger',
+                                'Unable to verify your registered phone right now. Please try again shortly.'
+                            );
+                            if (noPanel) noPanel.style.display = 'block';
                         });
                     }
                 </script>
@@ -3010,7 +3042,7 @@
                                     <i class="fa fa-info-circle fa-2x me-3 text-warning"/>
                                     <div>
                                         <strong>Bunna Account Verification Required for Application</strong>
-                                        <div class="small">You are applying for position: <strong><t t-esc="vacancy.job_position.name"/></strong>. Please verify your Bunna Bank account below to continue.</div>
+                                        <div class="small">You are applying for position: <strong><t t-esc="vacancy.job_position.name"/></strong>. Your Bunna Bank account is automatically verified using your registered mobile phone number.</div>
                                     </div>
                                 </div>
                             </t>
@@ -3020,10 +3052,10 @@
                                     <div class="d-flex justify-content-between align-items-center">
                                         <h5 class="fw-bold mb-0 text-white"><i class="fa fa-university me-2" style="color: #C17540;"/> Bunna Bank Account Information</h5>
                                         <t t-if="candidate and candidate.has_bunna_account">
-                                            <span class="badge bg-success px-3 py-2"><i class="fa fa-check-circle me-1"/> Verified</span>
+                                            <span id="pageHeaderStatusBadge" class="badge bg-success px-3 py-2"><i class="fa fa-check-circle me-1"/> Verified</span>
                                         </t>
                                         <t t-else="">
-                                            <span class="badge bg-warning text-dark px-3 py-2"><i class="fa fa-exclamation-circle me-1"/> Unverified</span>
+                                            <span id="pageHeaderStatusBadge" class="badge bg-warning text-dark px-3 py-2"><i class="fa fa-exclamation-circle me-1"/> Unverified</span>
                                         </t>
                                     </div>
                                 </div>
@@ -3034,7 +3066,7 @@
                                             <i class="fa fa-check-circle fa-2x me-3 text-success"/>
                                             <div>
                                                 <h6 class="fw-bold mb-1 text-success">Verified Bunna Bank Customer</h6>
-                                                <small class="text-muted">Your Bunna Bank account details are verified and automatically attached to your vacancy applications.</small>
+                                                <small class="text-muted">Your Bunna Bank account details are verified automatically via your registered mobile phone number and attached to your vacancy applications.</small>
                                             </div>
                                         </div>
 
@@ -3084,63 +3116,55 @@
                                                 </a>
                                             </div>
                                         </t>
-
-                                        <div class="mt-4 pt-3 border-top">
-                                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('recheckSection').style.display = 'block'; this.style.display = 'none';">
-                                                <i class="fa fa-refresh me-1"/> Re-verify / Update Account Number
-                                            </button>
-                                        </div>
                                     </t>
 
-                                    <!-- Verification Wizard Section -->
-                                    <div id="recheckSection" t-att-style="'display: none;' if (candidate and candidate.has_bunna_account) else 'display: block;'">
-                                        <div class="text-center py-2 mb-4">
-                                            <h5 class="fw-bold" style="color: #1D2B32;">Do you have a Bunna Bank account?</h5>
-                                            <p class="text-muted small">All applicants are required to have an active Bunna Bank account.</p>
-                                            <div class="d-flex justify-content-center gap-3 mt-3">
-                                                <button type="button" class="btn btn-outline-success px-4 py-2 fw-bold" id="btnPageYes" onclick="selectPageOption('yes')">
-                                                    <i class="fa fa-check-circle me-1"/> Yes, I have an account
-                                                </button>
-                                                <button type="button" class="btn btn-outline-danger px-4 py-2 fw-bold" id="btnPageNo" onclick="selectPageOption('no')">
-                                                    <i class="fa fa-times-circle me-1"/> No, I need to open an account
-                                                </button>
-                                            </div>
-                                        </div>
+                                    <!-- Automatic Registered Phone Verification Section -->
+                                    <div id="recheckSection"
+                                         t-att-data-phone-checked="'1' if phone_checked else '0'"
+                                         t-att-data-has-phone="'1' if (candidate and candidate.phone) else '0'"
+                                         t-att-data-has-bunna="'1' if (candidate and candidate.has_bunna_account) else '0'"
+                                         t-att-style="'display: none;' if (candidate and candidate.has_bunna_account) else 'display: block;'">
 
-                                        <!-- Panel A: Yes, I have an account -->
-                                        <div id="pageYesPanel" style="display: none;" class="card border p-4 bg-light shadow-xs mb-3">
-                                            <h6 class="fw-bold mb-2 text-dark"><i class="fa fa-university me-1 text-primary"/> Enter Your Bunna Bank Account Number</h6>
-                                            <p class="text-muted small mb-3">Please enter your 13-digit Bunna Bank account number to verify your profile:</p>
-                                            <div class="input-group mb-3" style="max-width: 450px;">
-                                                <span class="input-group-text bg-white"><i class="fa fa-university"/></span>
-                                                <input type="text" id="pagePhoneInput" class="form-control font-monospace" placeholder="e.g. 1019501012030" t-att-value="candidate.bunna_account_number if candidate and candidate.bunna_account_number else ''"/>
-                                                <button type="button" class="btn btn-bunna text-white" style="background-color: #541718;" onclick="performAccountCheck('page')">
-                                                    <span id="pageSpinner" class="spinner-border spinner-border-sm me-1" style="display: none;" role="status"></span>
-                                                    Check Status
-                                                </button>
-                                            </div>
-                                            <div id="pageAlertArea"></div>
-                                        </div>
-
-                                        <!-- Panel B: No, I need to open an account -->
-                                        <div id="pageNoPanel" style="display: none;" class="card border p-4 bg-light shadow-xs mb-3">
-                                            <div class="alert alert-warning border-0 shadow-xs mb-3">
-                                                <i class="fa fa-exclamation-circle me-2 text-warning"/>
-                                                <strong>Please Open account first reapply again.</strong>
-                                                <div class="mt-2">
-                                                    To open account please <a href="https://onboardingportal.bunnabanksc.com/" target="_blank" class="fw-bold text-decoration-underline" style="color: #541718;">click here: https://onboardingportal.bunnabanksc.com/</a>
+                                        <t t-if="candidate and candidate.phone">
+                                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 bg-light border rounded p-3 mb-3">
+                                                <div>
+                                                    <small class="text-muted d-block">Registered Mobile Phone Number</small>
+                                                    <strong class="font-monospace text-dark" id="pageRegisteredPhoneVal"><t t-esc="candidate.phone"/></strong>
                                                 </div>
+                                                <span class="badge bg-secondary">Automatic Verification</span>
                                             </div>
-                                            <p class="text-muted small mb-2">Once you have opened your account, please enter your opened Bunna Bank Account Number below to check status:</p>
-                                            <div class="input-group mb-3" style="max-width: 450px;">
-                                                <span class="input-group-text bg-white"><i class="fa fa-university"/></span>
-                                                <input type="text" id="pageNoPhoneInput" class="form-control font-monospace" placeholder="e.g. 1019501012030"/>
-                                                <button type="button" class="btn btn-bunna text-white" style="background-color: #541718;" onclick="performAccountCheck('pageNo')">
-                                                    <span id="pageNoSpinner" class="spinner-border spinner-border-sm me-1" style="display: none;" role="status"></span>
-                                                    Check Status
-                                                </button>
-                                            </div>
-                                            <div id="pageNoAlertArea"></div>
+                                        </t>
+
+                                        <div id="pageAutoPhoneStatus" style="display: none;" class="alert alert-info border-0 shadow-xs mb-3 align-items-center d-none">
+                                            <span class="spinner-border spinner-border-sm me-2 text-primary" role="status"></span>
+                                            <span>Automatically checking your registered mobile phone (<strong class="font-monospace"><t t-esc="candidate.phone or ''"/></strong>) with Bunna Bank...</span>
+                                        </div>
+
+                                        <div id="pageAlertArea"></div>
+
+                                        <!-- Onboarding Guidance Panel (shown when unverified and not currently checking) -->
+                                        <div id="pageNoPanel" t-att-style="'display: none;' if (candidate and candidate.phone and not phone_checked) else 'display: block;'" class="card border p-4 bg-light shadow-xs mb-3">
+                                            <t t-if="candidate and candidate.phone">
+                                                <div class="alert alert-warning border-0 shadow-xs mb-0">
+                                                    <i class="fa fa-exclamation-circle me-2 text-warning"/>
+                                                    <strong>Please open a Bunna Bank account using your registered mobile phone number first, then reapply.</strong>
+                                                    <div class="mt-2">
+                                                        To open an account please <a href="https://onboardingportal.bunnabanksc.com/" target="_blank" class="fw-bold text-decoration-underline" style="color: #541718;">click here: https://onboardingportal.bunnabanksc.com/</a>
+                                                    </div>
+                                                    <div class="mt-2 small text-muted">
+                                                        If your registered mobile phone number changed, <a href="/my/candidate/profile" class="fw-bold text-decoration-underline" style="color: #541718;">update your ATS profile phone number</a>. Your account status will be checked automatically when you revisit or apply.
+                                                    </div>
+                                                </div>
+                                            </t>
+                                            <t t-else="">
+                                                <div class="alert alert-warning border-0 shadow-xs mb-0">
+                                                    <i class="fa fa-phone me-2 text-warning"/>
+                                                    <strong>No mobile phone number is registered in your ATS candidate profile.</strong>
+                                                    <div class="mt-2">
+                                                        Please <a href="/my/candidate/profile" class="fw-bold text-decoration-underline" style="color: #541718;">update your mobile phone number in your profile</a> so your Bunna Bank account can be verified automatically.
+                                                    </div>
+                                                </div>
+                                            </t>
                                         </div>
 
                                         <!-- Live Verification Result Card -->
@@ -3191,39 +3215,34 @@
                 </div>
 
                 <script type="text/javascript">
-                    function selectPageOption(opt) {
-                        var yesPanel = document.getElementById('pageYesPanel');
+                    function showPageAlert(alertArea, typeClass, text) {
+                        if (!alertArea) return;
+                        alertArea.innerHTML = '';
+                        var div = document.createElement('div');
+                        div.className = 'alert ' + typeClass + ' small mt-2 mb-3';
+                        div.textContent = text;
+                        alertArea.appendChild(div);
+                    }
+
+                    function showPageVerifiedResult(d, fallbackIdentifier) {
+                        document.getElementById('resAcctNo').innerText = d.account_number || '';
+                        document.getElementById('resName').innerText = d.name || '';
+                        document.getElementById('resType').innerText = d.account_type || 'Saving Account';
+                        document.getElementById('resStatus').innerText = d.account_status || 'Active';
+                        document.getElementById('resBranch').innerText = d.branch_name || 'BIB Main Branch';
+                        document.getElementById('resPhone').innerText = d.phone || fallbackIdentifier || '';
+                        document.getElementById('pageResultCard').style.display = 'block';
                         var noPanel = document.getElementById('pageNoPanel');
-                        var btnYes = document.getElementById('btnPageYes');
-                        var btnNo = document.getElementById('btnPageNo');
-                        if (opt === 'yes') {
-                            yesPanel.style.display = 'block';
-                            noPanel.style.display = 'none';
-                            btnYes.classList.add('active');
-                            btnNo.classList.remove('active');
-                        } else {
-                            yesPanel.style.display = 'none';
-                            noPanel.style.display = 'block';
-                            btnNo.classList.add('active');
-                            btnYes.classList.remove('active');
+                        if (noPanel) noPanel.style.display = 'none';
+                        var badge = document.getElementById('pageHeaderStatusBadge');
+                        if (badge) {
+                            badge.className = 'badge bg-success px-3 py-2';
+                            badge.textContent = 'Verified';
                         }
                     }
 
-                    function performAccountCheck(type) {
-                        var phoneInput = (type === 'page') ? document.getElementById('pagePhoneInput') : document.getElementById('pageNoPhoneInput');
-                        var spinner = (type === 'page') ? document.getElementById('pageSpinner') : document.getElementById('pageNoSpinner');
-                        var alertArea = (type === 'page') ? document.getElementById('pageAlertArea') : document.getElementById('pageNoAlertArea');
-                        var phone = phoneInput ? phoneInput.value.trim() : '';
-
-                        if (!phone) {
-                            alertArea.innerHTML = '<div class="alert alert-danger small mt-2">Please enter your Bunna Bank account number.</div>';
-                            return;
-                        }
-
-                        spinner.style.display = 'inline-block';
-                        alertArea.innerHTML = '';
-
-                        fetch('/my/candidate/check_cbs_account', {
+                    function callPageCbsCheck(params) {
+                        return fetch('/my/candidate/check_cbs_account', {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json',
@@ -3232,32 +3251,63 @@
                             body: JSON.stringify({
                                 jsonrpc: '2.0',
                                 method: 'call',
-                                params: { account_number: phone }
+                                params: params || {}
                             })
+                        }).then(function(res) { return res.json(); });
+                    }
+
+                    function performRegisteredPhoneCheck() {
+                        var statusEl = document.getElementById('pageAutoPhoneStatus');
+                        var alertArea = document.getElementById('pageAlertArea');
+                        var noPanel = document.getElementById('pageNoPanel');
+                        var regPhoneEl = document.getElementById('pageRegisteredPhoneVal');
+                        var regPhone = regPhoneEl ? regPhoneEl.innerText.trim() : '';
+
+                        if (statusEl) {
+                            statusEl.classList.remove('d-none');
+                            statusEl.classList.add('d-flex');
+                            statusEl.style.display = 'flex';
+                        }
+                        if (alertArea) alertArea.innerHTML = '';
+                        if (noPanel) noPanel.style.display = 'none';
+
+                        callPageCbsCheck({
+                            use_registered_phone: true,
+                            verification_mode: 'phone',
+                            force_recheck: false
                         })
-                        .then(function(res) { return res.json(); })
                         .then(function(result) {
-                            spinner.style.display = 'none';
+                            if (statusEl) {
+                                statusEl.classList.remove('d-flex');
+                                statusEl.classList.add('d-none');
+                                statusEl.style.display = 'none';
+                            }
                             var resData = result.result || result;
                             if (resData.success &amp;&amp; resData.data) {
-                                var d = resData.data;
-                                document.getElementById('resAcctNo').innerText = d.account_number || '';
-                                document.getElementById('resName').innerText = d.name || '';
-                                document.getElementById('resType').innerText = d.account_type || 'Saving Account';
-                                document.getElementById('resStatus').innerText = d.account_status || 'Active';
-                                document.getElementById('resBranch').innerText = d.branch_name || 'BIB Main Branch';
-                                document.getElementById('resPhone').innerText = d.phone || phone;
-                                document.getElementById('pageResultCard').style.display = 'block';
-                                alertArea.innerHTML = '<div class="alert alert-success small mt-2"><i class="fa fa-check me-1"/> ' + (resData.message || 'Account verified successfully.') + '</div>';
+                                showPageVerifiedResult(resData.data, regPhone);
+                                showPageAlert(alertArea, 'alert-success', resData.message || 'Account verified using your registered phone number.');
                             } else {
-                                alertArea.innerHTML = '<div class="alert alert-danger small mt-2"><i class="fa fa-exclamation-circle me-1"/> ' + (resData.message || 'No account found matching this phone number.') + '</div>';
+                                showPageAlert(alertArea, 'alert-warning', resData.message || 'No Bunna Bank account was found matching your registered mobile phone number.');
+                                if (noPanel) noPanel.style.display = 'block';
                             }
                         })
-                        .catch(function(err) {
-                            spinner.style.display = 'none';
-                            alertArea.innerHTML = '<div class="alert alert-danger small mt-2">Error checking account. Please try again.</div>';
+                        .catch(function() {
+                            if (statusEl) {
+                                statusEl.classList.remove('d-flex');
+                                statusEl.classList.add('d-none');
+                                statusEl.style.display = 'none';
+                            }
+                            showPageAlert(alertArea, 'alert-danger', 'Error verifying registered phone number right now. Please try again shortly.');
+                            if (noPanel) noPanel.style.display = 'block';
                         });
                     }
+
+                    document.addEventListener('DOMContentLoaded', function() {
+                        var sec = document.getElementById('recheckSection');
+                        if (sec &amp;&amp; sec.getAttribute('data-has-bunna') !== '1' &amp;&amp; sec.getAttribute('data-has-phone') === '1' &amp;&amp; sec.getAttribute('data-phone-checked') !== '1') {
+                            performRegisteredPhoneCheck();
+                        }
+                    });
                 </script>
             </t>
         </template>

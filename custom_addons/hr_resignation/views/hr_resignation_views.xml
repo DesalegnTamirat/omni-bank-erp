@@ -237,7 +237,17 @@
 
                             groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"
 
-                            invisible="state in ('draft', 'submitted', 'returned', 'revoked')"/>
+                            invisible="state in ('draft', 'submitted', 'returned', 'revoked') or notice_period_accepted == 'no' or initiated_by == 'company'"/>
+
+                    <button string="Print Notification of Termination"
+
+                            type="object" name="action_print_termination_notification"
+
+                            class="btn-secondary" icon="fa-print"
+
+                            groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"
+
+                            invisible="state in ('draft', 'submitted', 'returned', 'revoked') or notice_period_accepted != 'no' or initiated_by == 'company'"/>
 
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved,handover_completed,clearance_in_progress,cleared"/>
 
@@ -297,9 +307,9 @@
 
                             <!-- HR: can select any employee while in draft. Employee: locked to self always -->
 
-                            <field name="initiated_by" groups="hr.group_hr_user" readonly="state != 'draft'"/>
+                            <field name="initiated_by" groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system" readonly="state != 'draft'"/>
 
-                            <field name="initiated_by" groups="!hr.group_hr_user" readonly="1"/>
+                            <field name="initiated_by" groups="!hr_resignation.group_pomd_officer,!hr_resignation.group_resignation_hr_manager,!hr_resignation.group_resignation_admin,!base.group_system" readonly="1"/>
 
                             <field name="initiated_by_user_id"
 
@@ -307,13 +317,13 @@
 
                                    invisible="initiated_by != 'company'"
 
-                                   groups="hr.group_hr_user"
+                                   groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"
 
                                    string="Creator (POMD/HR)"/>
 
-                            <field name="employee_id" string="Employee" required="1" readonly="state != 'draft'" groups="hr.group_hr_user"/>
+                            <field name="employee_id" string="Employee" required="1" readonly="state != 'draft'" groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
 
-                            <field name="employee_sudo_name" string="Employee" readonly="1" groups="!hr.group_hr_user"/>
+                            <field name="employee_sudo_name" string="Employee" readonly="1" groups="!hr_resignation.group_pomd_officer,!hr_resignation.group_resignation_hr_manager,!hr_resignation.group_resignation_admin,!base.group_system"/>
 
                                <field name="department_id" force_save="1" readonly="1"/>
 
@@ -351,6 +361,8 @@
 
                                    readonly="state != 'draft' or initiated_by == 'employee'"
 
+                                   options="{'min_date': 'today'}"
+
                                    force_save="1"/>
 
                             <field name="notice_period" invisible="1"/>
@@ -381,7 +393,11 @@
 
                                    required="bypass_handover"
 
-                                   readonly="not can_edit_release_date"/>
+                                   readonly="not can_edit_release_date"
+
+                                   options="{'min_date': 'today'}"
+
+                                   placeholder="Select release date..."/>
 
                             <field name="release_date_justification"
 
@@ -397,15 +413,15 @@
 
                                    invisible="state not in ('settled', 'completed')"
 
-                                   groups="hr.group_hr_user"/>
+                                   groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
 
                             <field name="acceptance_signing_mode"
 
                                    string="Acceptance Letter Print Option"
 
-                                   invisible="state in ('draft', 'submitted', 'returned', 'revoked')"
+                                   invisible="state in ('draft', 'submitted', 'returned', 'revoked') or initiated_by == 'company'"
 
-                                   groups="hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
+                                   groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
 
                         </group>
 
@@ -683,7 +699,7 @@
 
                                             icon="fa-refresh"
 
-                                            groups="hr.group_hr_user"
+                                            groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"
 
                                             invisible="state in ('cleared','settled','completed')"
 
@@ -863,7 +879,7 @@
 
                                         class="btn-primary mt-2" icon="fa-calculator"
 
-                                        groups="hr.group_hr_user,hr_resignation.group_pomd_officer,hr_resignation.group_resignation_auditor,hr_resignation.group_resignation_hr_manager"/>
+                                        groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_auditor,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
 
                             </div>
 
@@ -883,7 +899,7 @@
 
                                             class="btn-success mt-2" icon="fa-external-link"
 
-                                            groups="hr.group_hr_user,hr_resignation.group_pomd_officer,hr_resignation.group_resignation_auditor,hr_resignation.group_resignation_hr_manager,base.group_system"/>
+                                            groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_auditor,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
 
                                 </div>
 
@@ -897,7 +913,7 @@
 
                                             class="btn-info mt-2" icon="fa-external-link"
 
-                                            groups="hr.group_hr_user,hr_resignation.group_pomd_officer,hr_resignation.group_resignation_auditor,hr_resignation.group_resignation_hr_manager,base.group_system"/>
+                                            groups="hr_resignation.group_pomd_officer,hr_resignation.group_resignation_auditor,hr_resignation.group_resignation_hr_manager,hr_resignation.group_resignation_admin,base.group_system"/>
 
                                 </div>
 
@@ -1055,6 +1071,54 @@
 
     -->
 
+    <record id="hr_resignation_team_view_list" model="ir.ui.view">
+
+        <field name="name">hr.resignation.team.view.list</field>
+
+        <field name="model">hr.resignation</field>
+
+        <field name="inherit_id" ref="hr_resignation_view_list"/>
+
+        <field name="mode">primary</field>
+
+        <field name="priority" eval="99"/>
+
+        <field name="arch" type="xml">
+
+            <xpath expr="//list" position="attributes">
+
+                <attribute name="delete">0</attribute>
+
+            </xpath>
+
+        </field>
+
+    </record>
+
+    <record id="hr_resignation_team_view_form" model="ir.ui.view">
+
+        <field name="name">hr.resignation.team.view.form</field>
+
+        <field name="model">hr.resignation</field>
+
+        <field name="inherit_id" ref="hr_resignation_view_form"/>
+
+        <field name="mode">primary</field>
+
+        <field name="priority" eval="99"/>
+
+        <field name="arch" type="xml">
+
+            <xpath expr="//form" position="attributes">
+
+                <attribute name="delete">0</attribute>
+
+            </xpath>
+
+        </field>
+
+    </record>
+
     <record id="action_hr_resignation_team" model="ir.actions.act_window">
 
         <field name="name">My Team's Resignations</field>
@@ -1062,6 +1126,10 @@
         <field name="res_model">hr.resignation</field>
 
         <field name="view_mode">list,form</field>
+
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('hr_resignation_team_view_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('hr_resignation_team_view_form')})]"/>
 
         <field name="domain">[('is_my_team', '=', True)]</field>
 
@@ -1107,6 +1175,17 @@
 
         <field name="context">{'create': False}</field>
 
+    </record>
+
+    <record id="hr_version_list_view_resignation" model="ir.ui.view">
+        <field name="name">hr.version.list.resignation</field>
+        <field name="model">hr.version</field>
+        <field name="inherit_id" ref="hr.hr_version_list_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='additional_note']" position="after">
+                <field name="has_approved_resignation" optional="hide" readonly="1"/>
+            </xpath>
+        </field>
     </record>
 
 </odoo>

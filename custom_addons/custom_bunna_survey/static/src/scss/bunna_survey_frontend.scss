@@ -1,0 +1,148 @@
+/* ==========================================================================
+   Bunna Bank S.C. — Survey & Anonymous Feedback Frontend Branding
+   ========================================================================== */
+
+$bunna-maroon: #541718;
+$bunna-slate: #1D2B32;
+$bunna-forest: #425727;
+$bunna-bronze: #726732;
+$bunna-terracotta: #C17540;
+$bunna-pine: #1E2917;
+
+.o_bunna_portal_bg {
+    background-color: #f7f9f6;
+    min-height: 100vh;
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+}
+
+.bunna-portal-card {
+    background: #ffffff;
+    border-radius: 12px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 6px 24px rgba(29, 43, 50, 0.08);
+    overflow: hidden;
+}
+
+.bunna-portal-banner {
+    background: linear-gradient(135deg, $bunna-maroon 0%, #3a0d0e 60%, $bunna-slate 100%);
+    color: #ffffff;
+    padding: 1.25rem 1.75rem;
+    border-bottom: 3px solid $bunna-terracotta;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+
+    .bunna-portal-logo {
+        height: 46px;
+        width: auto;
+        background: #ffffff;
+        padding: 3px 8px;
+        border-radius: 6px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        object-fit: contain;
+        flex-shrink: 0;
+    }
+
+    .bunna-portal-title {
+        font-size: 1.35rem;
+        font-weight: 700;
+        margin: 0;
+        color: #ffffff;
+        letter-spacing: 0.2px;
+    }
+
+    .bunna-portal-subtitle {
+        font-size: 0.85rem;
+        color: #f3d7c5;
+        margin: 0.15rem 0 0;
+    }
+}
+
+.bunna-portal-body {
+    padding: 1.75rem;
+
+    .form-label {
+        font-weight: 600;
+        color: $bunna-slate;
+        font-size: 0.9rem;
+    }
+
+    .form-control:focus,
+    .form-select:focus {
+        border-color: $bunna-terracotta;
+        box-shadow: 0 0 0 0.2rem rgba(193, 117, 64, 0.2);
+    }
+}
+
+.bunna-privacy-note {
+    background-color: #f4f7f2;
+    border-left: 4px solid $bunna-forest;
+    color: $bunna-pine;
+    padding: 0.85rem 1rem;
+    border-radius: 0 8px 8px 0;
+    font-size: 0.9rem;
+    margin-bottom: 1.5rem;
+}
+
+.btn-bunna-primary {
+    background-color: $bunna-maroon;
+    border-color: $bunna-maroon;
+    color: #ffffff;
+    font-weight: 600;
+    padding: 0.55rem 1.35rem;
+    border-radius: 6px;
+    transition: all 0.2s ease;
+
+    &:hover,
+    &:focus {
+        background-color: #6e2021;
+        border-color: #6e2021;
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(84, 23, 24, 0.25);
+        transform: translateY(-1px);
+    }
+}
+
+.btn-bunna-secondary {
+    background-color: transparent;
+    border: 1px solid $bunna-terracotta;
+    color: $bunna-maroon;
+    font-weight: 600;
+    padding: 0.55rem 1.2rem;
+    border-radius: 6px;
+    transition: all 0.2s ease;
+
+    &:hover {
+        background-color: rgba(193, 117, 64, 0.1);
+        color: $bunna-maroon;
+    }
+}
+
+.bunna-tracking-box {
+    background: linear-gradient(135deg, #fdfaf7 0%, #f4f7f2 100%);
+    border: 2px dashed $bunna-terracotta;
+    border-radius: 10px;
+    padding: 1.25rem;
+    text-align: center;
+    color: $bunna-maroon;
+    letter-spacing: 1.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.bunna-reply-handler {
+    background-color: #fdf6f5;
+    border-left: 4px solid $bunna-maroon !important;
+}
+
+.bunna-reply-submitter {
+    background-color: #f4f7f2;
+    border-left: 4px solid $bunna-forest !important;
+}
+
+.bunna-portal-footer {
+    text-align: center;
+    padding: 1rem;
+    font-size: 0.8rem;
+    color: #64748b;
+}

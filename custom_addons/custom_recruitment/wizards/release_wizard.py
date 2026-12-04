@@ -63,36 +63,7 @@ def _update_employee_job_grade(emp, grade_val):
         emp.write(vals)
 
 
-def _update_pbms_and_operating_unit_counts(env, operating_unit_id, job_id, count=1):
-    """
-    Increments fulfilled_quantity on pbms.plan.category.line
-    and recomputes operating.unit.job.position metrics for (operating_unit_id, job_id).
-    """
-    if not operating_unit_id or not job_id:
-        return
-
-    ou_id = operating_unit_id.id if hasattr(operating_unit_id, 'id') else operating_unit_id
-    j_id = job_id.id if hasattr(job_id, 'id') else job_id
-
-    if 'pbms.plan.category.line' in env:
-        PbmsLine = env['pbms.plan.category.line'].sudo()
-        lines = PbmsLine.search([
-            ('line_type', '=', 'manpower'),
-            ('org_unit_id', '=', ou_id),
-            ('job_id', '=', j_id),
-        ])
-        for line in lines:
-            curr_fulfilled = line.fulfilled_quantity or 0
-            line.write({'fulfilled_quantity': curr_fulfilled + count})
-
-    if 'operating.unit.job.position' in env:
-        OUJobPos = env['operating.unit.job.position'].sudo()
-        pos_lines = OUJobPos.search([
-            ('operating_unit_id', '=', ou_id),
-            ('job_position_id', '=', j_id),
-        ])
-        if pos_lines:
-            pos_lines._recompute_all_counts()
+from ..models.selected_internal import _update_pbms_and_operating_unit_counts
 
 
 def _resolve_operating_unit(env, cand, parent_rec):
@@ -431,6 +402,10 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
         cand = self.candidate_id
         if not cand or not cand.emp_name:
             raise UserError(_("No valid candidate employee found for release."))
+        if cand.transfer_status == 'released' or cand.promotion_status == 'released':
+            raise UserError(_("This candidate has already been released."))
+        if getattr(cand, 'transfer_request_id', False) and cand.transfer_request_id and cand.transfer_request_id.state == 'transferred':
+            raise UserError(_("This candidate's linked transfer request has already been released and completed."))
         if hasattr(cand, '_check_current_user_is_releasing_manager'):
             cand._check_current_user_is_releasing_manager()
         self = self.sudo()
@@ -442,7 +417,7 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
         # 1. Capture old employee state before changes
         old_ou = emp.default_operating_unit_id
         old_dept = emp.department_id
-        old_job = emp.job_id or (emp.job_position if hasattr(emp, 'job_position') else False)
+        old_job = (emp.job_position if hasattr(emp, 'job_position') and emp.job_position else False) or emp.job_id
         old_grade = emp.job_grade if hasattr(emp, 'job_grade') else (emp.grade if hasattr(emp, 'grade') else False)
 
         # 2. Resolve destination values
@@ -467,8 +442,6 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
                 vals['job_position'] = job_pos.id
             if hasattr(emp, 'job_name'):
                 vals['job_name'] = job_pos.name
-            if hasattr(emp, 'department_id') and job_pos.department_id:
-                vals['department_id'] = job_pos.department_id.id
 
         if grade_rec:
             if hasattr(emp, 'job_grade'):
@@ -488,7 +461,9 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
             dept, new_mgr = emp._resolve_workunit_manager_and_department(dest_ou, job_pos or emp.job_id, emp) if hasattr(emp, '_resolve_workunit_manager_and_department') else (False, False)
             if not dept and getattr(dest_ou, 'department', False):
                 dept = dest_ou.department
-            if dept and hasattr(emp, 'department_id') and not vals.get('department_id'):
+            if not dept and job_pos and getattr(job_pos, 'department_id', False):
+                dept = job_pos.department_id
+            if dept and hasattr(emp, 'department_id'):
                 vals['department_id'] = dept.id
             if not new_mgr:
                 new_mgr = dest_ou.manager_id if getattr(dest_ou, 'manager_id', False) else (job_pos.department_id.manager_id if job_pos and getattr(job_pos, 'department_id', False) and getattr(job_pos.department_id, 'manager_id', False) else False)
@@ -499,6 +474,8 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
                     vals['parent_id'] = new_mgr.id
                 if hasattr(emp, 'planning_parent_id'):
                     vals['planning_parent_id'] = new_mgr.id
+        elif job_pos and hasattr(emp, 'department_id') and getattr(job_pos, 'department_id', False):
+            vals['department_id'] = job_pos.department_id.id
 
         old_grade_id = emp.job_grade.id if emp.job_grade else False
         new_grade_id = grade_rec.id if grade_rec and grade_rec.exists() else old_grade_id
@@ -520,24 +497,56 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
         else:
             determined_movement = 'transfer' if ou_changed else 'lateral_transfer'
 
-        # 4. Perform write with determined movement reason
+        # 4. Perform write with determined movement reason, official effective date, and clear preliminary state
+        eff_date = self.release_date or fields.Date.context_today(self)
+        if not cand.is_lateral_transfer and grade_changed and (not cand.promoted_salary or cand.promoted_salary <= 0):
+            if hasattr(cand, 'get_promoted_salary_figure'):
+                cand.promoted_salary = cand.get_promoted_salary_figure()
+
+        if hasattr(emp, 'movement_status') and emp.movement_status == 'pending_release':
+            vals.update({
+                'movement_status': 'none',
+                'preliminary_operating_unit_id': False,
+                'preliminary_job_position_id': False,
+                'preliminary_job_grade_id': False,
+                'preliminary_movement_type': False,
+                'preliminary_selection_date': False,
+                'preliminary_source_model': False,
+                'preliminary_source_ref': False,
+            })
+
         determined_change_reason = 'transfer' if determined_movement in ('transfer', 'lateral_transfer') else determined_movement
+        promo_wage = (
+            cand.promoted_salary
+            if (not cand.is_lateral_transfer and grade_changed and cand.promoted_salary and cand.promoted_salary > 0)
+            else False
+        )
         if vals:
             emp.sudo().with_context(
                 job_history_reason=determined_movement,
                 reason_for_movement=determined_movement,
                 reason_for_change=determined_change_reason,
+                movement_effective_date=eff_date,
+                movement_new_wage=promo_wage,
+                from_transfer_request=bool(getattr(cand, 'transfer_request_id', False)),
             ).write(vals)
 
-        # Increment PBMS Plan fulfilled_quantity and recompute operating.unit.job.position metrics
-        _update_pbms_and_operating_unit_counts(self.env, dest_ou or emp.default_operating_unit_id, job_pos or emp.job_id, count=1)
+        # Increment PBMS Plan fulfilled_quantity and recompute operating.unit.job.position metrics for source & destination
+        _update_pbms_and_operating_unit_counts(
+            self.env,
+            dest_ou or emp.default_operating_unit_id,
+            job_pos or emp.job_position or emp.job_id,
+            count=1,
+            old_ou=old_ou,
+            old_job=old_job,
+        )
 
         # Update salary, job position, grade, and operating unit on hr.version & contract upon release
         v_vals = {}
-        if cand.promoted_salary and cand.promoted_salary > 0:
-            v_vals['wage'] = cand.promoted_salary
+        if promo_wage:
+            v_vals['wage'] = promo_wage
             if 'salary' in self.env['hr.version']._fields:
-                v_vals['salary'] = cand.promoted_salary
+                v_vals['salary'] = promo_wage
         if job_pos:
             v_vals['job_id'] = job_pos.id
         if grade_rec and 'job_grade' in self.env['hr.version']._fields:
@@ -563,8 +572,8 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
 
         if hasattr(emp, 'contract_id') and emp.contract_id:
             c_vals = {}
-            if cand.promoted_salary and cand.promoted_salary > 0:
-                c_vals['wage'] = cand.promoted_salary
+            if promo_wage:
+                c_vals['wage'] = promo_wage
             if job_pos:
                 c_vals['job_id'] = job_pos.id
             if c_vals:
@@ -575,24 +584,35 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
 
         # 5. History Logging Rule:
         # If Grade CHANGED -> Log ONLY under Job History (handled automatically by HrEmployeeJobHistory)
-        # If Grade SAME -> Log ONLY under Transfer History (handled automatically by HrEmployeeJobHistory)
-        today = self.release_date or fields.Date.context_today(self)
+        # If Grade SAME -> Log ONLY under Transfer History if pure transfer (handled automatically by HrEmployeeJobHistory)
+        today = eff_date
         old_grade_id = old_grade.id if old_grade else False
         new_grade_id = grade_rec.id if grade_rec else False
         grade_changed = (old_grade_id != new_grade_id)
 
-        # Log department.history only if grade changed (promotion)
+        # Log department.history only if grade changed (promotion) and not already logged
         if grade_changed and 'department.history' in self.env:
             try:
-                self.env['department.history'].sudo().create({
-                    'employee_id': emp.id,
-                    'employee_name': emp.name,
-                    'new_job_title': job_pos.id if job_pos else (emp.job_id.id if emp.job_id else False),
-                    'job_grade': grade_rec.id if grade_rec else (emp.job_grade.id if hasattr(emp, 'job_grade') and emp.job_grade else False),
-                    'job_history_start_date': today,
-                    'reason': _('Promotion via Internal Recruitment (Release Form)'),
-                    'operating_unit': dest_ou.id if dest_ou else (emp.default_operating_unit_id.id if emp.default_operating_unit_id else False),
-                })
+                dh_job_id = job_pos.id if job_pos else (emp.job_id.id if emp.job_id else False)
+                dh_grade_id = grade_rec.id if grade_rec else (emp.job_grade.id if hasattr(emp, 'job_grade') and emp.job_grade else False)
+                dh_ou_id = dest_ou.id if dest_ou else (emp.default_operating_unit_id.id if emp.default_operating_unit_id else False)
+                existing_dh = self.env['department.history'].sudo().search([
+                    ('employee_id', '=', emp.id),
+                    ('new_job_title', '=', dh_job_id),
+                    ('job_grade', '=', dh_grade_id),
+                    ('job_history_start_date', '=', today),
+                    ('operating_unit', '=', dh_ou_id),
+                ], limit=1)
+                if not existing_dh:
+                    self.env['department.history'].sudo().create({
+                        'employee_id': emp.id,
+                        'employee_name': emp.name,
+                        'new_job_title': dh_job_id,
+                        'job_grade': dh_grade_id,
+                        'job_history_start_date': today,
+                        'reason': _('Promotion via Internal Recruitment (Release Form)'),
+                        'operating_unit': dh_ou_id,
+                    })
             except Exception as e:
                 _logger.warning("Failed to create department.history: %s", e)
 
@@ -628,23 +648,39 @@ class InternalRecruitmentReleaseWizard(models.TransientModel):
                     act.action_done()
                 except Exception:
                     pass
-            # Create transfer history record
-            try:
-                self.env["hr.employee.transfer.history"].sudo().create({
-                    "employee_id": emp.id,
-                    "date": self.release_date or fields.Date.today(),
-                    "transfer_reason": tr.reason_for_transfer or False,
-                    "from_operating_unit_id": tr.current_operating_unit_id.id if tr.current_operating_unit_id else False,
-                    "from_department_id": tr.department_id.id if tr.department_id else False,
-                    "from_job_id": tr.current_job_position_id.id if tr.current_job_position_id else False,
-                    "from_grade_id": tr.current_job_grade_id.id if tr.current_job_grade_id else False,
-                    "to_operating_unit_id": dest_ou.id if dest_ou else False,
-                    "to_department_id": emp.department_id.id if emp.department_id else False,
-                    "to_job_id": job_pos.id if job_pos else False,
-                    "to_grade_id": grade_rec.id if grade_rec else False,
-                })
-            except Exception as hist_err:
-                _logger.warning("Could not create transfer history: %s", hist_err)
+            # Ensure transfer history record exists without duplicating what HrEmployeeJobHistory already logged
+            if not grade_changed and not pos_changed and ou_changed:
+                try:
+                    TransferHist = self.env["hr.employee.transfer.history"].sudo()
+                    existing_th = TransferHist.search([
+                        ("employee_id", "=", emp.id),
+                        ("start_date", "=", today),
+                        ("to_operating_unit_id", "=", dest_ou.id if dest_ou else False),
+                    ], limit=1)
+                    if existing_th:
+                        if tr.reason_for_transfer and existing_th.transfer_reason != tr.reason_for_transfer:
+                            existing_th.with_context(skip_job_history_sync=True).write({
+                                "transfer_reason": tr.reason_for_transfer,
+                            })
+                    else:
+                        TransferHist.with_context(skip_job_history_sync=True).create({
+                            "employee_id": emp.id,
+                            "date": today,
+                            "start_date": today,
+                            "transfer_reason": tr.reason_for_transfer or "Transfer",
+                            "reason_for_movement": "transfer",
+                            "transfer_initiation_type": "self_initiated",
+                            "from_operating_unit_id": tr.current_operating_unit_id.id if tr.current_operating_unit_id else False,
+                            "from_department_id": tr.department_id.id if tr.department_id else False,
+                            "from_job_id": tr.current_job_position_id.id if tr.current_job_position_id else False,
+                            "from_grade_id": tr.current_job_grade_id.id if tr.current_job_grade_id else False,
+                            "to_operating_unit_id": dest_ou.id if dest_ou else False,
+                            "to_department_id": emp.department_id.id if emp.department_id else False,
+                            "to_job_id": job_pos.id if job_pos else False,
+                            "to_grade_id": grade_rec.id if grade_rec else False,
+                        })
+                except Exception as hist_err:
+                    _logger.warning("Could not create transfer history: %s", hist_err)
             try:
                 tr.message_post(
                     body=_(

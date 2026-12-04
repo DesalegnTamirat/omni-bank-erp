@@ -1,8 +1,11 @@
+import logging
 from datetime import timedelta
 from markupsafe import Markup
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 from odoo.tools.misc import format_date
+
+_logger = logging.getLogger(__name__)
 
 
 class DisciplineCaseWorkflow(models.Model):
@@ -99,18 +102,30 @@ class DisciplineCaseWorkflow(models.Model):
                     ) % (cfg_display, rec.offense_id.name or rec.severity_level_id.name or ''))
 
             rec.with_context(force_write=True).write({'state': 'initiated'})
-            partners_to_notify = []
+
             emp_sudo = rec.employee_id.sudo() if rec.employee_id else False
             rep_sudo = rec.reported_by_id.sudo() if rec.reported_by_id else False
-            if emp_sudo and emp_sudo.user_id and emp_sudo.user_id.partner_id:
-                partners_to_notify.append(emp_sudo.user_id.partner_id.id)
-            if rep_sudo and rep_sudo.user_id and rep_sudo.user_id.partner_id:
-                partners_to_notify.append(rep_sudo.user_id.partner_id.id)
-            rec.message_post(
-                body=Markup(_('Disciplinary case <strong>%s</strong> initiated for employee %s.') % (rec.name, emp_sudo.name if emp_sudo else '')),
-                partner_ids=list(set(partners_to_notify)) if partners_to_notify else False,
-            )
-            rec._send_employee_discuss_direct_message(message_type='initiate')
+
+            if rec.case_action_track == 'committee_escalation':
+                # Formal Disciplinary Track: Mandatory due process notification to subject employee
+                partners_to_notify = []
+                if emp_sudo and emp_sudo.user_id and emp_sudo.user_id.partner_id:
+                    partners_to_notify.append(emp_sudo.user_id.partner_id.id)
+                if rep_sudo and rep_sudo.user_id and rep_sudo.user_id.partner_id:
+                    partners_to_notify.append(rep_sudo.user_id.partner_id.id)
+                rec.message_post(
+                    body=Markup(_('Formal Disciplinary case <strong>%s</strong> initiated for employee %s. Proceedings routed for executive and committee review.') % (rec.name, emp_sudo.name if emp_sudo else '')),
+                    partner_ids=list(set(partners_to_notify)) if partners_to_notify else False,
+                )
+                rec._send_employee_discuss_direct_message(message_type='initiate')
+            else:
+                # Direct Coach Track: Suppress employee notification at initiation
+                # (Employee will receive single official notification upon decision enforcement)
+                rep_partner = rep_sudo.user_id.partner_id.id if (rep_sudo and rep_sudo.user_id and rep_sudo.user_id.partner_id) else False
+                rec.message_post(
+                    body=Markup(_('Disciplinary case <strong>%s</strong> initiated by Line Coach %s. Awaiting direct decision enforcement.') % (rec.name, rep_sudo.name if rep_sudo else self.env.user.name)),
+                    partner_ids=[rep_partner] if rep_partner else False,
+                )
 
     def _get_group_users(self, xml_id):
         """Retrieve active users belonging to an XML-defined group in modern Odoo 19."""
@@ -147,6 +162,14 @@ class DisciplineCaseWorkflow(models.Model):
                 )
                 rec._send_employee_discuss_direct_message(message_type='initiate')
                 rec._notify_assigned_secretaries_on_routing(rec.director_id, 'Director Review')
+                try:
+                    rec._send_executive_routing_official_email(
+                        stage_key='director_review',
+                        recipient_user=rec.director_id,
+                        cc_users=[rec.reported_by_id.user_id if rec.reported_by_id and rec.reported_by_id.user_id else False],
+                    )
+                except Exception as e:
+                    _logger.warning("Failed to dispatch director review email for %s: %s", rec.name, e)
             else:
                 # If no director in line, submit directly to Chief
                 rec.sudo().with_context(force_write=True, force_escalate=True).write({
@@ -189,6 +212,15 @@ class DisciplineCaseWorkflow(models.Model):
             rec._send_chief_submission_discuss_notification()
             if rec.chief_id:
                 rec._notify_assigned_secretaries_on_routing(rec.chief_id, 'Chief Review')
+                try:
+                    rec._send_executive_routing_official_email(
+                        stage_key='chief_review',
+                        recipient_user=rec.chief_id,
+                        cc_users=[rec.director_id if rec.director_id else False],
+                        extra_details={'extra_remarks': rec.director_review_notes or ''},
+                    )
+                except Exception as e:
+                    _logger.warning("Failed to dispatch chief review email for %s: %s", rec.name, e)
 
     def action_chief_exonerate(self):
         """Chief Officer reviews and officially exonerates the employee, dropping all charges."""
@@ -212,6 +244,16 @@ class DisciplineCaseWorkflow(models.Model):
             )
             rec._sync_linked_suspensions('exonerate')
             rec._send_chief_exoneration_discuss_notification()
+            try:
+                rec._send_discipline_official_email(
+                    event_type='exoneration',
+                    recipient_employee=rec.employee_id,
+                    cc_employees=[rec.coach_id, rec.director_id.employee_id if rec.director_id else False],
+                    pdf_report_xmlid='discipline_management.action_report_exoneration_certificate',
+                    force=True,
+                )
+            except Exception as e:
+                _logger.warning("Failed to dispatch official exoneration clearance email for %s: %s", rec.name, e)
 
     def action_chief_escalate_to_audit(self):
         """Disallowed per policy governance: Only CEO can refer cases to Internal Audit for investigation."""
@@ -259,6 +301,16 @@ class DisciplineCaseWorkflow(models.Model):
                 )
                 if target_user and target_user.partner_id:
                     rec._send_discuss_direct_message(current_user, target_user.partner_id, notification_body)
+                if target_user:
+                    try:
+                        rec._send_executive_routing_official_email(
+                            stage_key='ceo_review',
+                            recipient_user=target_user,
+                            cc_users=[current_user],
+                            extra_details={'extra_remarks': rec.chief_review_notes or ''},
+                        )
+                    except Exception as e:
+                        _logger.warning("Failed to dispatch CEO review email for %s: %s", rec.name, e)
             else:
                 # Step-by-step intermediate executive escalation (e.g. Deputy Chief -> Chief)
                 rec.with_context(force_write=True).write({
@@ -279,6 +331,15 @@ class DisciplineCaseWorkflow(models.Model):
                     rec.sudo().message_subscribe(partner_ids=[next_user.partner_id.id])
                     rec._send_discuss_direct_message(current_user, next_user.partner_id, notification_body)
                     rec._notify_assigned_secretaries_on_routing(next_user)
+                    try:
+                        rec._send_executive_routing_official_email(
+                            stage_key='chief_review',
+                            recipient_user=next_user,
+                            cc_users=[current_user],
+                            extra_details={'extra_remarks': rec.chief_review_notes or ''},
+                        )
+                    except Exception as e:
+                        _logger.warning("Failed to dispatch executive escalation email for %s: %s", rec.name, e)
 
         return {
             'type': 'ir.actions.client',
@@ -358,6 +419,19 @@ class DisciplineCaseWorkflow(models.Model):
                 })
 
             rec._send_ceo_announce_audit_discuss_notification()
+            audit_user = self.env['hr.employee'].sudo().get_audit_director_user()
+            cpco_user = self.env['hr.employee'].sudo().get_cpco_user()
+            sec_user = self.env['hr.employee'].sudo().get_secretary_user()
+            if audit_user:
+                try:
+                    rec._send_executive_routing_official_email(
+                        stage_key='audit_investigation',
+                        recipient_user=audit_user,
+                        cc_users=[cpco_user, sec_user, current_user],
+                        extra_details={'extra_remarks': rec.ceo_assignment_notes or ''},
+                    )
+                except Exception as e:
+                    _logger.warning("Failed to dispatch audit directive email for %s: %s", rec.name, e)
 
     def action_ceo_assign_to_audit(self):
         """Backward compatibility alias for action_ceo_announce_audit_and_suspend."""
@@ -394,6 +468,17 @@ class DisciplineCaseWorkflow(models.Model):
                 partner_ids=[cpco_user.partner_id.id] if (cpco_user and cpco_user.partner_id) else False,
             )
             rec._send_ceo_forward_to_chair_discuss_notification()
+            if cpco_user:
+                sec_user = self.env['hr.employee'].sudo().get_secretary_user()
+                try:
+                    rec._send_executive_routing_official_email(
+                        stage_key='chairman_review',
+                        recipient_user=cpco_user,
+                        cc_users=[sec_user, self.env.user],
+                        extra_details={'extra_remarks': rec.ceo_assignment_notes or ''},
+                    )
+                except Exception as e:
+                    _logger.warning("Failed to dispatch chairman review email for %s: %s", rec.name, e)
 
     def action_chair_forward_to_secretary(self):
         """Disciplinary Committee Chairman (CPCO) reviews case and forwards to Committee Secretary (POMD) for scheduling hearing."""
@@ -443,6 +528,15 @@ class DisciplineCaseWorkflow(models.Model):
                     )
 
             rec._send_chair_forward_to_secretary_discuss_notification()
+            if sec_user:
+                try:
+                    rec._send_executive_routing_official_email(
+                        stage_key='committee_secretary_review',
+                        recipient_user=sec_user,
+                        cc_users=[self.env.user],
+                    )
+                except Exception as e:
+                    _logger.warning("Failed to dispatch secretary review email for %s: %s", rec.name, e)
 
     def action_ceo_forward_to_committee(self):
         """Forward directly to committee chair."""
@@ -498,6 +592,16 @@ class DisciplineCaseWorkflow(models.Model):
                 ) % (self.env.user.name, emp_sudo.name if emp_sudo else _('Employee')),
                 partner_ids=list(set(partners_to_notify)) if partners_to_notify else False,
             )
+            try:
+                rec._send_discipline_official_email(
+                    event_type='exoneration',
+                    recipient_employee=rec.employee_id,
+                    cc_employees=[rec.coach_id, rec.director_id.employee_id if rec.director_id else False],
+                    pdf_report_xmlid='discipline_management.action_report_exoneration_certificate',
+                    force=True,
+                )
+            except Exception as e:
+                _logger.warning("Failed to dispatch official CPCO exoneration clearance email for %s: %s", rec.name, e)
 
     def action_ceo_endorse_exoneration(self):
         """Backward compatibility alias for action_cpco_endorse_exoneration."""
@@ -669,6 +773,45 @@ class DisciplineCaseWorkflow(models.Model):
             rec.delivery_receipt_date = fields.Date.context_today(self)
             rec.message_post(body=_('Disciplinary decision letter delivery acknowledged on %s. 10-day appeal countdown is active.') % rec.delivery_receipt_date)
 
+    def action_open_signoff_wizard(self):
+        """Open the digital sign-off and enforcement modal popup."""
+        self.ensure_one()
+        return {
+            'name': _('Official Disciplinary Digital Sign-Off & Enforcement'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'discipline.signoff.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_case_id': self.id,
+                'default_action_type': 'case_enforce',
+                'default_notice_language': self.notice_language or 'amharic',
+            }
+        }
+
+    def action_resend_official_email(self):
+        """Manually re-dispatch the official branded email notice and PDF attachment."""
+        self.ensure_one()
+        pdf_report = 'discipline_management.action_report_disciplinary_warning_letter'
+        success = self._send_discipline_official_email(
+            event_type='dismissal' if self.punishment_type == 'dismissal' else 'enforce',
+            recipient_employee=self.employee_id,
+            cc_employees=[self.coach_id, self.director_id.employee_id if self.director_id else False],
+            pdf_report_xmlid=pdf_report,
+            force=True,
+        )
+        if success:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Notice Resent'),
+                    'message': _('Official disciplinary email notice and signed PDF successfully resent.'),
+                    'type': 'success',
+                    'sticky': False,
+                }
+            }
+
     def action_approve_and_enforce(self):
         """Enforces the disciplinary penalty (Coach/Manager direct enforcement for Levels 2-5, or Committee/Executive enforcement)."""
         for rec in self:
@@ -721,9 +864,9 @@ class DisciplineCaseWorkflow(models.Model):
                 if not rec.severity_level_id and not rec.decided_punishment_type and not rec.punishment_type:
                     raise UserError(_('Severity Level and Final Decided Punishment must be assigned before enforcing this case.'))
 
-            # Digital Signature Validation & Auto-Population
+            # Digital Signature Validation & Auto-Population from Profile
             if not rec.is_exonerated_case and (not rec.signatory_signature or len(rec.signatory_signature) < 50):
-                user_saved_sig = getattr(current_user, 'discipline_digital_signature', False) or getattr(current_user, 'digital_signature', False)
+                user_saved_sig = current_user.get_effective_digital_signature()
                 if not user_saved_sig:
                     prev_case = self.search([
                         ('signatory_signature', '!=', False),
@@ -734,30 +877,16 @@ class DisciplineCaseWorkflow(models.Model):
                 if user_saved_sig:
                     rec.with_context(force_write=True).write({'signatory_signature': user_saved_sig})
                 else:
-                    if rec.case_action_track == 'direct_enforce':
-                        raise UserError(_(
-                            "Mandatory Digital Signature Required:\n\n"
-                            "Enforcing without signature is prevented. As the Line Manager / Supervisor enforcing this disciplinary decision, "
-                            "you must draw or load your digital signature under 'Digital Sign-off' before enforcing the official disciplinary notice."
-                        ))
-                    else:
-                        raise UserError(_(
-                            "Mandatory Digital Signature Required:\n\n"
-                            "Enforcing without signature is prevented. As the Executive Authority (CPCO / CEO) approving and enforcing this "
-                            "Disciplinary Committee decision, you must provide your digital signature under 'Digital Sign-off' before enforcing this case."
-                        ))
+                    return rec.action_open_signoff_wizard()
 
-            # Final validation check
+            # Final validation check: Launch modal if still missing signature
             if not rec.is_exonerated_case and (not rec.signatory_signature or len(rec.signatory_signature) < 50):
-                raise UserError(_(
-                    "Mandatory Digital Signature Required:\n\n"
-                    "Enforcing without signature is prevented. An authentic digital signature must be provided under 'Digital Sign-off'."
-                ))
+                return rec.action_open_signoff_wizard()
 
-            # Auto-persist signature to user profile so future cases never ask again
-            if rec.signatory_signature and not getattr(current_user, 'discipline_digital_signature', False):
+            # Auto-persist signature to employee master & user profile so future cases and master record stay synced
+            if rec.signatory_signature:
                 try:
-                    current_user.sudo().write({'discipline_digital_signature': rec.signatory_signature})
+                    current_user.save_effective_digital_signature(rec.signatory_signature)
                 except Exception:
                     pass
 
@@ -827,6 +956,18 @@ class DisciplineCaseWorkflow(models.Model):
             rec._send_employee_discuss_direct_message(message_type='enforce')
             if hasattr(rec, '_dispatch_cc_stakeholder_notifications'):
                 rec._dispatch_cc_stakeholder_notifications()
+
+            # Dispatch official corporate-branded email notice with digitally signed PDF
+            try:
+                pdf_report = 'discipline_management.action_report_disciplinary_warning_letter'
+                rec._send_discipline_official_email(
+                    event_type='dismissal' if rec.punishment_type == 'dismissal' else 'enforce',
+                    recipient_employee=rec.employee_id,
+                    cc_employees=[rec.coach_id, rec.director_id.employee_id if rec.director_id else False],
+                    pdf_report_xmlid=pdf_report,
+                )
+            except Exception as e:
+                _logger.warning("Failed to auto-dispatch official notice email on case %s: %s", rec.name, e)
 
             # Only for Disciplinary Committee track cases enforced by CPCO, formally brief CEO
             is_committee_enforcement = (
@@ -1101,6 +1242,14 @@ class DisciplineCaseWorkflow(models.Model):
                 emp.user_id.sudo().write({'active': False})
                 rec.message_post(body=_('System user access for user %s disabled due to dismissal.') % emp.user_id.name)
 
+            # Archive employment version/contract (hr_version) for dismissed employee
+            if 'hr.version' in self.env:
+                active_versions = self.env['hr.version'].sudo().with_context(active_test=False).search([('employee_id', '=', emp.id), ('active', '=', True)])
+                if active_versions:
+                    active_versions.with_context(force_archive_version=True).write({'active': False})
+                self.env.cr.execute("UPDATE hr_version SET active = FALSE WHERE employee_id = %s", (emp.id,))
+                rec.message_post(body=_('Employment version/contract (hr_version) archived following dismissal for %s.') % emp.name)
+
             rec._on_employee_dismissed(emp)
 
     def _on_employee_dismissed(self, employee):
@@ -1339,3 +1488,13 @@ class DisciplineCaseWorkflow(models.Model):
                 'case_action_track': 'audit_referral',
             })
             rec.message_post(body=_('Case %s submitted by Internal Audit Directorate directly to Chief Executive Officer (CEO) for executive review.') % rec.name)
+            ceo_user = self.env['hr.employee'].sudo().get_ceo_user()
+            if ceo_user:
+                try:
+                    rec._send_executive_routing_official_email(
+                        stage_key='audit_submitted_ceo',
+                        recipient_user=ceo_user,
+                        cc_users=[self.env.user],
+                    )
+                except Exception as e:
+                    _logger.warning("Failed to dispatch audit submitted to CEO email for %s: %s", rec.name, e)

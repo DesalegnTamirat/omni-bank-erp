@@ -67,6 +67,22 @@ class HrContract(models.Model):
             rec.employee_category = grade.category if (grade and hasattr(grade, 'category')) else False
 
     # hr.version already has contract_type_id (Many2one → hr.contract.type).
+    # Default to "Permanent" (hr.contract_type_permanent)
+    @api.model
+    def _default_contract_type_id(self):
+        permanent = self.env.ref('hr.contract_type_permanent', raise_if_not_found=False)
+        if permanent:
+            return permanent.id
+        permanent = self.env['hr.contract.type'].sudo().search([('name', '=ilike', 'Permanent')], limit=1)
+        return permanent.id if permanent else False
+
+    contract_type_id = fields.Many2one(
+        'hr.contract.type',
+        string="Contract Type",
+        default=_default_contract_type_id,
+        tracking=True,
+    )
+
     # We expose it via an alias so existing code using type_id still works.
     type_id = fields.Many2one(
         related='contract_type_id',
@@ -74,6 +90,17 @@ class HrContract(models.Model):
         readonly=False,
         store=False,
     )
+
+    @api.model
+    def default_get(self, fields_list):
+        res = super().default_get(fields_list)
+        if ('contract_type_id' in fields_list or 'type_id' in fields_list) and not res.get('contract_type_id'):
+            default_val = self._default_contract_type_id()
+            if default_val:
+                res['contract_type_id'] = default_val
+                if 'type_id' in fields_list:
+                    res['type_id'] = default_val
+        return res
 
     grade_id = fields.Many2one(
         'employee.grade',

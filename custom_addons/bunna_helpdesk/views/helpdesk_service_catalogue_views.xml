@@ -46,6 +46,8 @@
                                     <field name="sequence" widget="handle" />
                                     <field name="name" string="Sub Service Name" />
                                     <field name="operating_unit_id" string="Service Provider" options="{'no_create': True, 'no_open': True}" />
+                                    <field name="eligible_sub_service_provider_ids" column_invisible="1" />
+                                    <field name="sub_service_provider_id" string="Sub-Service Provider" context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id}" options="{'no_create': True, 'no_open': True}" optional="show" />
                                     <field name="default_sdt_hours" />
                                     <field name="sub_category_count" string="Sub Sub Services" />
                                     <field name="active" widget="boolean_toggle" />
@@ -102,6 +104,7 @@
                 <field name="sequence" widget="handle" />
                 <field name="name" string="Service Name" />
                 <field name="operating_unit_id" string="Service Provider" options="{'no_create': True, 'no_open': True}" />
+                <field name="sub_service_provider_id" string="Sub-Service Provider" context="{'show_sub_service_provider_position': True}" options="{'no_create': True, 'no_open': True}" optional="show" />
                 <field name="default_sdt_hours" string="SDT (Hours)" />
                 <field name="sub_category_count" string="Sub Services" />
                 <field name="active" widget="boolean_toggle" />
@@ -127,6 +130,8 @@
                             <field name="sequence" />
                             <field name="operating_unit_id" string="Service Provider" options="{'no_create': True, 'no_open': True}" />
                             <field name="parent_operating_unit_id" invisible="not operating_unit_id" readonly="1" string="Parent Service Provider" />
+                            <field name="eligible_sub_service_provider_ids" invisible="1" />
+                            <field name="sub_service_provider_id" string="Sub-Service Provider" context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id}" options="{'no_create': True, 'no_open': True}" placeholder="Select Coach Sub-Service Provider..." />
                         </group>
                         <group>
                             <field name="default_sdt_hours" />
@@ -230,6 +235,7 @@
                             <field name="service_id" string="Service" />
                             <field name="operating_unit_id" readonly="1" string="Service Provider" />
                             <field name="parent_operating_unit_id" readonly="1" string="Parent Service Provider" invisible="not parent_operating_unit_id" />
+                            <field name="sub_service_provider_id" readonly="1" string="Sub-Service Provider" context="{'show_sub_service_provider_position': True}" invisible="not sub_service_provider_id" />
                             <field name="code" />
                         </group>
                         <group>

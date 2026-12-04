@@ -28,7 +28,7 @@ $bunna-red-focus: rgba(220, 53, 69, 0.25);
     /* 2. Mandatory Inputs & Selects: Distinctive Red Left Accent */
     .o_field_widget.o_required_modifier .o_input,
     .o_field_widget.o_required_modifier.o_input,
-    .o_field_widget.o_required_modifier input,
+    .o_field_widget.o_required_modifier input:not([type="radio"]):not([type="checkbox"]),
     .o_field_widget.o_required_modifier textarea,
     .o_field_widget.o_required_modifier select,
     .o_field_widget.o_required_modifier .note-editable,
@@ -38,19 +38,45 @@ $bunna-red-focus: rgba(220, 53, 69, 0.25);
     }
 
     /* 3. Empty / Uncompleted Mandatory Inputs: Red Border & Light Red Tint */
-    .o_field_widget.o_required_modifier input:placeholder-shown,
+    .o_field_widget.o_required_modifier input:not([type="radio"]):not([type="checkbox"]):placeholder-shown,
     .o_field_widget.o_required_modifier textarea:placeholder-shown,
     .o_field_widget.o_required_modifier .o_input:placeholder-shown,
-    .o_field_widget.o_required_modifier input:empty,
+    .o_field_widget.o_required_modifier input:not([type="radio"]):not([type="checkbox"]):empty,
     .o_field_widget.o_required_modifier textarea:empty {
         background-color: $bunna-red-light;
         border-color: rgba(220, 53, 69, 0.45);
     }
 
-    /* 4. Active Focus on Mandatory Fields */
+    /* 4. Radio Buttons: Excluded from red mandatory styling; solid black when selected */
+    .o_field_radio,
+    .form-check {
+        input[type="radio"],
+        .form-check-input[type="radio"] {
+            border: 1.5px solid #495057 !important;
+            border-left: 1.5px solid #495057 !important;
+            background-color: #ffffff !important;
+            accent-color: #000000 !important;
+            box-shadow: none !important;
+
+            &:checked,
+            &[checked] {
+                background-color: #000000 !important;
+                border-color: #000000 !important;
+                border-left-color: #000000 !important;
+                background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='2' fill='%23ffffff'/%3e%3c/svg%3e") !important;
+            }
+
+            &:focus {
+                border-color: #000000 !important;
+                box-shadow: 0 0 0 0.2rem rgba(0, 0, 0, 0.25) !important;
+            }
+        }
+    }
+
+    /* 5. Active Focus on Mandatory Fields */
     .o_field_widget.o_required_modifier .o_input:focus,
     .o_field_widget.o_required_modifier.o_input:focus,
-    .o_field_widget.o_required_modifier input:focus,
+    .o_field_widget.o_required_modifier input:not([type="radio"]):not([type="checkbox"]):focus,
     .o_field_widget.o_required_modifier textarea:focus,
     .o_field_widget.o_required_modifier select:focus {
         border-color: $bunna-red !important;
@@ -59,12 +85,12 @@ $bunna-red-focus: rgba(220, 53, 69, 0.25);
     }
 
     /* 5. Incompleted / Invalid Fields on Save Attempt */
-    .o_field_widget.o_field_invalid .o_input,
-    .o_field_widget.o_field_invalid.o_input,
-    .o_field_widget.o_field_invalid input,
+    .o_field_widget.o_field_invalid:not(.o_field_radio) .o_input,
+    .o_field_widget.o_field_invalid:not(.o_field_radio).o_input,
+    .o_field_widget.o_field_invalid input:not([type="radio"]):not([type="checkbox"]),
     .o_field_widget.o_field_invalid textarea,
     .o_field_widget.o_field_invalid select,
-    .o_field_widget.o_field_invalid {
+    .o_field_widget.o_field_invalid:not(.o_field_radio) {
         border: 2px solid $bunna-red !important;
         border-left: 4px solid $bunna-red !important;
         background-color: $bunna-red-light !important;

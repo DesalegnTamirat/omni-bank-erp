@@ -204,8 +204,9 @@ class CbsCashIndemnityWizard(models.TransientModel):
             pass
 
         # HTTP 200 (OK) or 202 (Accepted - Processing started) are successful responses
-        if load_res.status_code not in (200, 202):
-            if load_res.status_code in (400, 409) and ('running' in load_res.text.lower() or 'started' in load_res.text.lower()):
+        if load_res.status_code not in (200, 201, 202):
+            lower_txt = load_res.text.lower()
+            if load_res.status_code in (400, 409) and any(kw in lower_txt for kw in ('running', 'started', 'already')):
                 pass  # A job is already active on CBS, we will query its status below
             else:
                 err_msg = res_data.get('message') or res_data.get('error') or load_res.text
@@ -236,14 +237,16 @@ class CbsCashIndemnityWizard(models.TransientModel):
             msg_type = 'success'
             sticky = False
         elif job_state in ('FAILED', 'ERROR'):
-            raise UserError(_("CBS Cash Indemnity calculation failed:\n%s") % (status_data.get('message') or status_data))
+            err_detail = status_data.get('message') or status_data.get('error') or res_data.get('message') or _('Background calculation reported FAILED state.')
+            raise UserError(_("CBS Cash Indemnity calculation failed:\n%s") % err_detail)
         else:
-            msg = _("CBS Cash Indemnity calculation is RUNNING in the background.\n"
-                    "Period: %s (%s to %s) | Working Days: %s\n"
-                    "Started: %s\n\n"
-                    "The calculation is processing in CBS. You can check status anytime using 'Check Status'.") % (
-                        period.name, self.from_date, self.to_date, self.working_days, started_at or 'just now'
-                    )
+            msg = "\n".join([
+                _("Cash Indemnity calculation is running in CBS for %s.") % period.name,
+                _("Date Range: %s to %s") % (self.from_date, self.to_date),
+                _("Working Days: %s") % self.working_days,
+                _("Started At: %s") % (started_at or _('Just now')),
+                _("Status: %s") % job_state,
+            ])
             title = _('Cash Indemnity Processing')
             msg_type = 'info'
             sticky = True
@@ -285,10 +288,17 @@ class CbsCashIndemnityWizard(models.TransientModel):
         except Exception as e:
             raise UserError(_("Failed to query CBS Status at %s:\n%s") % (status_url, str(e)))
 
-        if s_res.status_code != 200:
+        if s_res.status_code not in (200, 201, 202):
             raise UserError(_("CBS Status query failed (HTTP %s):\n%s") % (s_res.status_code, s_res.text))
 
-        status_data = s_res.json() if s_res.text else {}
+        status_data = {}
+        try:
+            status_data = s_res.json() if s_res.text else {}
+        except Exception:
+            pass
+        if not isinstance(status_data, dict):
+            status_data = {'message': str(status_data)}
+
         state = status_data.get('state', 'UNKNOWN')
         started = status_data.get('startedAt', 'N/A')
         from_d = status_data.get('fromDate', 'N/A')
@@ -299,13 +309,32 @@ class CbsCashIndemnityWizard(models.TransientModel):
         period_str = f" ({self.period_id.name})" if self.period_id else ""
 
         if state in ('COMPLETED', 'SUCCESS', 'DONE'):
-            msg = _("Cash Indemnity status: COMPLETED%s\nRecords loaded: %s\nRequested by: %s\nPeriod dates: %s to %s") % (period_str, rows, requested_by, from_d, to_d)
+            msg = "\n".join([
+                _("Cash Indemnity calculation completed%s.") % period_str,
+                _("Records Loaded: %s") % f"{int(rows or 0):,}",
+                _("Requested By: %s") % requested_by,
+                _("Period Dates: %s to %s") % (from_d, to_d),
+                _("Status: COMPLETED"),
+            ])
             msg_type = 'success'
         elif state == 'RUNNING':
-            msg = _("Cash Indemnity status: RUNNING in background on CBS%s\nStarted at: %s\nRequested by: %s\nPeriod dates: %s to %s") % (period_str, started, requested_by, from_d, to_d)
+            msg = "\n".join([
+                _("Cash Indemnity calculation is still running in CBS%s.") % period_str,
+                _("Started At: %s") % started,
+                _("Requested By: %s") % requested_by,
+                _("Period Dates: %s to %s") % (from_d, to_d),
+                _("Status: RUNNING"),
+            ])
             msg_type = 'info'
         else:
-            msg = _("Cash Indemnity status: %s\n%s") % (state, status_data)
+            extra_detail = status_data.get('message') or status_data.get('error') or ''
+            lines = [
+                _("Cash Indemnity job status%s: %s") % (period_str, state),
+                _("Period Dates: %s to %s") % (from_d, to_d),
+            ]
+            if extra_detail:
+                lines.append(_("Details: %s") % extra_detail)
+            msg = "\n".join(lines)
             msg_type = 'warning'
 
         return {

@@ -41,9 +41,23 @@
         <field name="name">bunna.payroll.summary.report.line.list</field>
         <field name="model">bunna.payroll.summary.report.line</field>
         <field name="arch" type="xml">
-            <list string="Payroll Summary Sheet" create="0" edit="0" delete="0">
+            <list string="Payroll Summary Sheet" create="0" edit="0" delete="0" action="action_open_payslip" type="object"
+                  decoration-warning="gross_change_status == 'increased'"
+                  decoration-danger="gross_change_status == 'decreased'">
+                <header>
+                    <button name="action_mark_period_audited"
+                            string="Audited"
+                            type="object"
+                            class="btn-success"
+                            icon="fa-check-square-o"
+                            display="always"
+                            invisible="not context.get('can_mark_audited')"
+                            confirm="Mark all journal entries for this payroll period as Audited?"/>
+                </header>
                 <field name="employee_code"/>
                 <field name="employee_name"/>
+                <field name="grade_name" optional="show"/>
+                <field name="job_position" optional="show"/>
                 <field name="payment_type" string="Pay Type" widget="badge" decoration-success="payment_type == 'full'" decoration-warning="payment_type == 'partial'" decoration-info="payment_type == 'proportional'"/>
                 <field name="operating_unit_name" optional="show"/>
                 <field name="department_name" optional="hide"/>
@@ -52,7 +66,6 @@
                 <field name="date_to" optional="hide"/>
                 <field name="payment_date" optional="show"/>
                 <field name="state" optional="hide"/>
-                <field name="bank_acc" optional="show"/>
                 <field name="basic" sum="Total Basic" optional="show"/>
                 <field name="house_rent" sum="Total Housing" optional="hide"/>
                 <field name="fuel" sum="Total Fuel" optional="hide"/>
@@ -66,6 +79,15 @@
                 <field name="overtime" sum="Total Overtime" optional="hide"/>
                 <field name="other_alw" sum="Total Other Alw" optional="hide"/>
                 <field name="gross" sum="Total Gross" optional="show"/>
+                <field name="prev_gross" sum="Total Prev Gross" optional="show"/>
+                <field name="gross_diff" sum="Total Gross Diff" optional="show"/>
+                <field name="is_gross_changed" column_invisible="1"/>
+                <field name="gross_change_status" widget="badge"
+                       decoration-success="gross_change_status == 'unchanged'"
+                       decoration-warning="gross_change_status == 'increased'"
+                       decoration-danger="gross_change_status == 'decreased'"
+                       decoration-info="gross_change_status == 'new'"
+                       optional="show"/>
                 <field name="totexe" sum="Total Tax Exemption" optional="hide"/>
                 <field name="taxinc" sum="Total Taxable" optional="show"/>
                 <field name="income_tax" sum="Total Tax" optional="show"/>
@@ -93,6 +115,8 @@
             <search string="Search Payroll Summary">
                 <field name="employee_code"/>
                 <field name="employee_name"/>
+                <field name="grade_name"/>
+                <field name="job_position"/>
                 <field name="operating_unit_name"/>
                 <field name="department_name"/>
                 <separator/>
@@ -100,7 +124,15 @@
                 <filter string="Partial Pay" name="pay_partial" domain="[('payment_type', '=', 'partial')]"/>
                 <filter string="Proportional Pay" name="pay_proportional" domain="[('payment_type', '=', 'proportional')]"/>
                 <separator/>
+                <filter string="Gross Changed (Audit Flag)" name="gross_changed" domain="[('is_gross_changed', '=', True)]"/>
+                <filter string="Gross Increased" name="gross_increased" domain="[('gross_change_status', '=', 'increased')]"/>
+                <filter string="Gross Decreased" name="gross_decreased" domain="[('gross_change_status', '=', 'decreased')]"/>
+                <filter string="New / No Prior Period" name="gross_new" domain="[('gross_change_status', '=', 'new')]"/>
+                <separator/>
                 <group>
+                    <filter string="Gross Change" name="group_gross_change" context="{'group_by': 'gross_change_status'}"/>
+                    <filter string="Grade" name="group_grade" context="{'group_by': 'grade_name'}"/>
+                    <filter string="Position" name="group_position" context="{'group_by': 'job_position'}"/>
                     <filter string="Pay Type" name="group_payment_type" context="{'group_by': 'payment_type'}"/>
                     <filter string="Branch / Operating Unit" name="group_ou" context="{'group_by': 'operating_unit_name'}"/>
                     <filter string="Department" name="group_dept" context="{'group_by': 'department_name'}"/>

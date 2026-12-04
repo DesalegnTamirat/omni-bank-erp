@@ -3,7 +3,8 @@
     <t t-inherit="web.ListRenderer" t-inherit-mode="extension">
         <xpath expr="//th[@t-if=&quot;column.type === 'field'&quot;]" position="inside">
             <t t-if="column.name === 'is_selected'">
-                <div class="o_automatch_select_all_cell d-flex align-items-center justify-content-center m-0 p-0 w-100 h-100">
+                <div class="o_automatch_select_all_cell d-flex align-items-center justify-content-center m-0 p-0 w-100 h-100"
+                     t-on-click.stop="(ev) => this.toggleAutoMatchSelectAll(column, ev)">
                     <div class="o-checkbox form-check d-flex align-items-center justify-content-center m-0 p-0">
                         <input type="checkbox"
                                class="form-check-input cursor-pointer m-0"

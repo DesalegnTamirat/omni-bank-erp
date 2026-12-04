@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from datetime import timedelta, datetime, time
+from markupsafe import Markup
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
 
@@ -52,11 +53,19 @@ class HrAttendance(models.Model):
                 ('date_to', '>=', dt_start),
             ])
             for pl in pub_leaves:
+                dow = getattr(pl, 'day_of_week', False)
+                h_weight = getattr(pl, 'holiday_day_weight', 1.0) or 1.0
+                # Recurring Saturday half-day is strictly for Time Off leave accrual.
+                # In Attendance, Saturday is an operational working day.
+                if dow and str(dow) == '5' and h_weight == 0.5:
+                    continue
                 s_d = max(date_from, pl.date_from.date())
                 e_d = min(date_to, pl.date_to.date())
+                target_dow = int(dow) if dow and str(dow).isdigit() else None
                 c_d = s_d
                 while c_d <= e_d:
-                    holiday_dates.add(c_d)
+                    if target_dow is None or c_d.weekday() == target_dow:
+                        holiday_dates.add(c_d)
                     c_d += timedelta(days=1)
         return holiday_dates
 
@@ -253,7 +262,9 @@ class HrAttendance(models.Model):
         if absence_dismissal_consecutive_days is None:
             absence_dismissal_consecutive_days = int(ICP.get_param('discipline.absence_dismissal_consecutive_days', 5))
         if absence_cumulative_days_threshold is None:
-            absence_cumulative_days_threshold = int(ICP.get_param('discipline.absence_cumulative_days_threshold', 2))
+            param_val = ICP.get_param('discipline.absence_cumulative_days_threshold', False) or ICP.get_param('discipline.cumulative_absence_threshold', False) or 1
+            absence_cumulative_days_threshold = int(param_val)
+        absence_monthly_threshold_days = int(ICP.get_param('discipline.absence_monthly_threshold_days', 3))
         if enable_force_checkout is None:
             enable_force_checkout = ICP.get_param('discipline.enable_force_checkout_discipline', 'False').lower() in ('true', '1')
         if force_threshold is None:
@@ -268,8 +279,22 @@ class HrAttendance(models.Model):
 
         if not date_to:
             date_to = fields.Date.context_today(self)
+        elif isinstance(date_to, str):
+            date_to = fields.Date.from_string(date_to)
+
         if not date_from:
             date_from = date_to - timedelta(days=rolling_days)
+        elif isinstance(date_from, str):
+            date_from = fields.Date.from_string(date_from)
+
+        # Enforce System Go-Live Date Barrier (protects historical dates prior to launch)
+        launch_date_str = ICP.get_param('discipline.system_launch_date', False)
+        launch_date = fields.Date.from_string(launch_date_str) if launch_date_str else False
+        if launch_date and date_from and date_from < launch_date:
+            date_from = launch_date
+
+        if date_from > date_to:
+            return CaseModel
 
         target_employees = False
         if employee_ids:
@@ -312,8 +337,29 @@ class HrAttendance(models.Model):
 
         sev_l1 = Severity.search([('code', '=', 'level_1')], limit=1)
         sev_l2 = Severity.search([('code', '=', 'level_2')], limit=1)
+        sev_l3 = Severity.search([('code', '=', 'level_3')], limit=1)
         sev_l4 = Severity.search([('code', '=', 'level_4')], limit=1)
         sev_l5 = Severity.search([('code', '=', 'level_5')], limit=1) or Severity.search([], limit=1)
+
+        def resolve_configured_offense(cba_param, mgr_param, cba_sub, mgr_sub, is_mgr):
+            """Dynamically resolve configured statutory offense from settings or fallback to statutory seed clause."""
+            param_key = mgr_param if is_mgr else cba_param
+            off_id_str = ICP.get_param(param_key, False)
+            if off_id_str:
+                try:
+                    off_id = int(off_id_str)
+                    found = Offense.browse(off_id)
+                    if found.exists():
+                        return found
+                except (ValueError, TypeError):
+                    pass
+            # Fallback by sub_article_code
+            sub_code = mgr_sub if is_mgr else cba_sub
+            cat_scope = 'managerial' if is_mgr else 'non_managerial'
+            found = Offense.search([('sub_article_code', '=', sub_code), ('staff_category', 'in', [cat_scope, 'all'])], limit=1)
+            if not found:
+                found = Offense.search([('sub_article_code', '=', sub_code)], limit=1)
+            return found
 
         created_cases = CaseModel
         public_holidays = self._get_public_holiday_dates(date_from, date_to)
@@ -363,30 +409,6 @@ class HrAttendance(models.Model):
         # 1. EVALUATE UNEXCUSED ABSENCES (SHIFT-AWARE CONSECUTIVE & CUMULATIVE)
         # -------------------------------------------------------------
         if violation_type in ('all', 'absence'):
-            off_abandonment = Offense.search([('name', '=ilike', '%Abandonment%')], limit=1)
-            if not off_abandonment:
-                off_abandonment = Offense.create({
-                    'name': _('Unexcused Absence Exceeding 5 Consecutive Days (Job Abandonment)'),
-                    'category_id': cat.id,
-                    'severity_level_id': sev_l1.id if sev_l1 else False,
-                })
-
-            off_prolonged = Offense.search([('name', '=ilike', '%Prolonged%')], limit=1)
-            if not off_prolonged:
-                off_prolonged = Offense.create({
-                    'name': _('Prolonged Unexcused Absence (3+ Consecutive Days)'),
-                    'category_id': cat.id,
-                    'severity_level_id': sev_l2.id if sev_l2 else False,
-                })
-
-            off_unexcused = Offense.search([('name', '=ilike', '%Unexcused Absence from Duty%')], limit=1)
-            if not off_unexcused:
-                off_unexcused = Offense.create({
-                    'name': _('Unexcused Absence from Duty / Post'),
-                    'category_id': cat.id,
-                    'severity_level_id': sev_l4.id if sev_l4 else (sev_l5.id if sev_l5 else False),
-                })
-
             all_atts = self.search([
                 ('employee_id', 'in', target_employees.ids),
                 '|',
@@ -421,6 +443,30 @@ class HrAttendance(models.Model):
             # because 'today' is currently active and shifts/afternoon hours are still pending.
             absence_eval_date_to = min(date_to, today - timedelta(days=1))
 
+            # Pre-fetch penalized dates from already enforced/closed attendance cases
+            # to avoid double jeopardy and ensure subsequent unpenalized absent days
+            # trigger progressive disciplinary occurrences.
+            enforced_prior_cases = CaseModel.search([
+                ('employee_id', 'in', target_employees.ids),
+                ('state', 'in', ['enforced', 'closed']),
+                ('is_attendance_case', '=', True),
+                ('date_to', '>=', date_from),
+            ])
+            emp_penalized_dates = {}
+            for pc in enforced_prior_cases:
+                emp_dates = emp_penalized_dates.setdefault(pc.employee_id.id, set())
+                if pc.absent_dates_summary:
+                    for t in pc.absent_dates_summary.replace(',', ' ').split():
+                        try:
+                            emp_dates.add(datetime.strptime(t.strip(), '%Y-%m-%d').date())
+                        except Exception:
+                            pass
+                if not pc.absent_dates_summary and pc.date_from and pc.date_to:
+                    cur = pc.date_from
+                    while cur <= pc.date_to:
+                        emp_dates.add(cur)
+                        cur += timedelta(days=1)
+
             if absence_eval_date_to >= date_from:
                 for emp in target_employees:
                     work_days, is_shift, sched_label = get_cached_schedule(emp)
@@ -432,7 +478,13 @@ class HrAttendance(models.Model):
                     checkins = emp_checkin_dates.get(emp.id, set())
                     leaves = emp_leave_dates.get(emp.id, set())
 
-                    absent_days = [d for d in completed_work_days if d not in checkins and d not in leaves]
+                    raw_absent_days = [d for d in completed_work_days if d not in checkins and d not in leaves]
+                    if not raw_absent_days:
+                        continue
+
+                    # Filter out dates already penalized in enforced/closed cases
+                    penalized = emp_penalized_dates.get(emp.id, set())
+                    absent_days = [d for d in raw_absent_days if d not in penalized]
                     if not absent_days:
                         continue
 
@@ -444,21 +496,96 @@ class HrAttendance(models.Model):
                     att_vtype = False
                     target_state = 'coach_review'
 
+                    is_mgr = CaseModel._is_employee_managerial(emp)
+
+                    # Determine absence pattern and prior warning status
+                    has_prior_warning = False
+                    prior_warning_ref = False
+                    prior_warning_dt = False
+                    abs_pattern = 'consecutive'
+
+                    # 1. 5+ consecutive working days -> Dismissal Review (Director Review -> POMD)
                     if max_consecutive >= absence_dismissal_consecutive_days:
-                        target_offense = off_abandonment
-                        target_severity = sev_l1
+                        target_offense = resolve_configured_offense(
+                            'discipline.absence_dismissal_cba_offense_id',
+                            'discipline.absence_dismissal_mgr_offense_id',
+                            '33.4.9',
+                            '10.5.1(a)',
+                            is_mgr,
+                        )
+                        target_severity = (target_offense and target_offense.severity_level_id) or sev_l1
                         att_vtype = 'absence_dismissal'
                         target_state = 'director_review'
+                        abs_pattern = 'consecutive'
+                    # 2. Cumulative 5+ days in evaluation period (Non-consecutive)
+                    elif total_absent >= absence_dismissal_consecutive_days:
+                        abs_pattern = 'cumulative'
+                        has_prior_warning, prior_warning_ref, prior_warning_dt = CaseModel.check_employee_prior_warning(
+                            emp, eval_date=absence_eval_date_to
+                        )
+                        if has_prior_warning:
+                            # Prerequisite warning satisfied -> Dismissal Review
+                            target_offense = resolve_configured_offense(
+                                'discipline.absence_dismissal_cba_offense_id',
+                                'discipline.absence_dismissal_mgr_offense_id',
+                                '33.4.9',
+                                '10.5.1(a)',
+                                is_mgr,
+                            )
+                            target_severity = (target_offense and target_offense.severity_level_id) or sev_l1
+                            att_vtype = 'absence_dismissal'
+                            target_state = 'director_review'
+                        else:
+                            # No prior warning -> Final Written Warning (Prerequisite Served)
+                            target_offense = resolve_configured_offense(
+                                'discipline.absence_prolonged_cba_offense_id',
+                                'discipline.absence_prolonged_mgr_offense_id',
+                                '33.5.3',
+                                '10.4.3',
+                                is_mgr,
+                            )
+                            target_severity = (target_offense and target_offense.severity_level_id) or sev_l2
+                            att_vtype = 'absence_prolonged'
+                            target_state = 'coach_review'
+                    # 3. 3 or 4 consecutive working days -> Prolonged Absence (Final Written Warning)
                     elif max_consecutive >= absence_warning_consecutive_days:
-                        target_offense = off_prolonged
-                        target_severity = sev_l2
+                        target_offense = resolve_configured_offense(
+                            'discipline.absence_prolonged_cba_offense_id',
+                            'discipline.absence_prolonged_mgr_offense_id',
+                            '33.5.3',
+                            '10.4.2(d)',
+                            is_mgr,
+                        )
+                        target_severity = (target_offense and target_offense.severity_level_id) or sev_l2
                         att_vtype = 'absence_prolonged'
                         target_state = 'coach_review'
+                        abs_pattern = 'consecutive'
+                    # 4. Non-consecutive Cumulative Monthly Absences (>= monthly threshold e.g. 3 days in month)
+                    elif total_absent >= absence_monthly_threshold_days:
+                        target_offense = resolve_configured_offense(
+                            'discipline.absence_monthly_cba_offense_id',
+                            'discipline.absence_monthly_mgr_offense_id',
+                            '33.5.3',
+                            '10.4.2(d)',
+                            is_mgr,
+                        )
+                        target_severity = (target_offense and target_offense.severity_level_id) or (sev_l2 if not is_mgr else sev_l3)
+                        att_vtype = 'absence_prolonged'
+                        target_state = 'coach_review'
+                        abs_pattern = 'cumulative'
+                    # 5. 1 or 2 unexcused days -> Minor Absence (1 day: 1st Warning; 2 days: 2nd Warning)
                     elif total_absent >= absence_cumulative_days_threshold:
-                        target_offense = off_unexcused
-                        target_severity = sev_l4
+                        target_offense = resolve_configured_offense(
+                            'discipline.absence_minor_cba_offense_id',
+                            'discipline.absence_minor_mgr_offense_id',
+                            '33.6.17',
+                            '10.4.1(a)',
+                            is_mgr,
+                        )
+                        target_severity = (target_offense and target_offense.severity_level_id) or (sev_l4 if total_absent == 1 else sev_l3)
                         att_vtype = 'absence_minor'
                         target_state = 'coach_review'
+                        abs_pattern = 'cumulative'
 
                     if not target_offense:
                         continue
@@ -468,9 +595,10 @@ class HrAttendance(models.Model):
                     if skip_existing_active_cases:
                         existing = CaseModel.search([
                             ('employee_id', '=', emp.id),
-                            ('state', 'in', ['draft', 'coach_review', 'director_review', 'pomd_review', 'enforced']),
+                            ('state', 'in', ['draft', 'coach_review', 'director_review', 'pomd_review']),
+                            ('is_attendance_case', '=', True),
                             ('date_from', '<=', date_to),
-                            ('date_to', '>=', date_from),
+                            ('date_to', '>=', min(absent_days)),
                         ], limit=1)
                         if existing:
                             # Dynamic Escalation & Update for Active Ongoing Absence Cases
@@ -479,17 +607,39 @@ class HrAttendance(models.Model):
                                 if len(absent_days) > 12:
                                     dates_str += f" (+{len(absent_days) - 12} more)"
 
-                                # Threshold crossed: 5+ consecutive working days -> Dismissal (escalates to Director Review)
-                                if max_consecutive >= absence_dismissal_consecutive_days and existing.violation_type != 'absence_dismissal':
+                                # Check cumulative 5 days vs consecutive 5 days escalation
+                                is_consecutive_dismissal = max_consecutive >= absence_dismissal_consecutive_days
+                                is_cumulative_5_days = total_absent >= absence_dismissal_consecutive_days
+                                has_prior_warn = False
+                                prior_ref = False
+                                prior_dt = False
+                                if is_cumulative_5_days and not is_consecutive_dismissal:
+                                    has_prior_warn, prior_ref, prior_dt = CaseModel.check_employee_prior_warning(
+                                        existing.employee_id, eval_date=absence_eval_date_to
+                                    )
+
+                                # Threshold crossed: 5+ consecutive OR (cumulative 5+ with prior warning) -> Dismissal (escalates to Director Review)
+                                if (is_consecutive_dismissal or (is_cumulative_5_days and has_prior_warn)) and existing.violation_type != 'absence_dismissal':
+                                    esc_off = resolve_configured_offense(
+                                        'discipline.absence_dismissal_cba_offense_id',
+                                        'discipline.absence_dismissal_mgr_offense_id',
+                                        '33.4.9',
+                                        '10.5.1(a)',
+                                        existing.is_managerial,
+                                    )
                                     prior_vtype_label = dict(CaseModel._fields['violation_type'].selection).get(existing.violation_type, existing.violation_type)
                                     existing.write({
                                         'violation_type': 'absence_dismissal',
-                                        'offense_id': off_abandonment.id,
-                                        'severity_level_id': sev_l1.id if sev_l1 else False,
+                                        'offense_id': esc_off.id if esc_off else existing.offense_id.id,
+                                        'severity_level_id': (esc_off and esc_off.severity_level_id.id) or (sev_l1.id if sev_l1 else False),
                                         'state': 'director_review',
                                         'absent_dates_summary': dates_str,
                                         'absent_days_count': total_absent,
                                         'max_consecutive_days': max_consecutive,
+                                        'absence_pattern': 'consecutive' if is_consecutive_dismissal else 'cumulative',
+                                        'has_prior_warning': has_prior_warn,
+                                        'prior_warning_reference': prior_ref,
+                                        'prior_warning_date': prior_dt,
                                         'date_to': absence_eval_date_to,
                                         'incident_date': absence_eval_date_to,
                                     })
@@ -508,9 +658,76 @@ class HrAttendance(models.Model):
                                         existing.name,
                                     ))
                                     existing.message_post(body=msg)
+                                    if existing.director_id:
+                                        existing._post_discuss_dm_to_user(existing.director_id, msg)
+                                    if existing.coach_id:
+                                        existing._post_discuss_dm_to_user(existing.coach_id, msg)
                                     created_cases |= existing
 
-                                # Ongoing absences increased but still within warning/coach stage
+                                # Threshold crossed: 3-4 working days or cumulative monthly threshold -> Prolonged Absence / Final Warning (Level 2)
+                                elif (max_consecutive >= absence_warning_consecutive_days or total_absent >= absence_monthly_threshold_days) and existing.violation_type == 'absence_minor':
+                                    cba_sub = '33.5.3' if max_consecutive >= absence_warning_consecutive_days else '33.4.9'
+                                    cba_param = 'discipline.absence_prolonged_cba_offense_id' if max_consecutive >= absence_warning_consecutive_days else 'discipline.absence_monthly_cba_offense_id'
+                                    mgr_param = 'discipline.absence_prolonged_mgr_offense_id' if max_consecutive >= absence_warning_consecutive_days else 'discipline.absence_monthly_mgr_offense_id'
+                                    esc_off = resolve_configured_offense(cba_param, mgr_param, cba_sub, '10.4.2(d)', existing.is_managerial)
+                                    prior_vtype_label = dict(CaseModel._fields['violation_type'].selection).get(existing.violation_type, existing.violation_type)
+                                    existing.write({
+                                        'violation_type': 'absence_prolonged',
+                                        'offense_id': esc_off.id if esc_off else existing.offense_id.id,
+                                        'severity_level_id': (esc_off and esc_off.severity_level_id.id) or (sev_l2.id if sev_l2 else False),
+                                        'absent_dates_summary': dates_str,
+                                        'absent_days_count': total_absent,
+                                        'max_consecutive_days': max_consecutive,
+                                        'date_to': absence_eval_date_to,
+                                        'incident_date': absence_eval_date_to,
+                                    })
+                                    existing._compute_sanction_details()
+                                    msg = Markup(_(
+                                        '<strong>⚠️ Automated Escalation to Final Written Warning (3–4 Days Absence):</strong><br/>'
+                                        '• Ongoing unexcused absences accumulated from <strong>%s</strong> to <strong>%d working days</strong> (Max consecutive: %d days).<br/>'
+                                        '• <strong>New Classification:</strong> Prolonged Unexcused Absence (Severity Level 2 — Final Written Warning + Penalty).<br/>'
+                                        '• <strong>Stage:</strong> Pending Coach Action (%s).<br/>'
+                                        '• <strong>Action Required:</strong> Direct Coach to urgently contact employee, request justification, or enforce disciplinary sanction.'
+                                    ) % (
+                                        prior_vtype_label,
+                                        total_absent,
+                                        max_consecutive,
+                                        existing.name,
+                                    ))
+                                    existing.message_post(body=msg)
+                                    if existing.coach_id:
+                                        existing._post_discuss_dm_to_user(existing.coach_id, msg)
+                                    created_cases |= existing
+
+                                # Ongoing absences increased from 1 day to 2 days -> Second Written Warning
+                                elif total_absent >= 2 and existing.absent_days_count < 2 and existing.violation_type == 'absence_minor':
+                                    existing.write({
+                                        'absent_dates_summary': dates_str,
+                                        'absent_days_count': total_absent,
+                                        'max_consecutive_days': max_consecutive,
+                                        'date_to': absence_eval_date_to,
+                                        'incident_date': absence_eval_date_to,
+                                    })
+                                    existing._compute_sanction_details()
+                                    deduction_label = '10% Salary Deduction' if not existing.is_managerial else '2 Days Fine'
+                                    msg = Markup(_(
+                                        '<strong>⚠️ Automated Escalation to Second Written Warning (2 Days Absence):</strong><br/>'
+                                        '• Ongoing unexcused absences accumulated from <strong>1 day</strong> to <strong>%d working days</strong>.<br/>'
+                                        '• <strong>Prior Measure:</strong> First Written Warning<br/>'
+                                        '• <strong>New Measure:</strong> Second Written Warning (%s).<br/>'
+                                        '• <strong>Stage:</strong> Pending Coach Action (%s).<br/>'
+                                        '• <strong>Action Required:</strong> Direct Coach to review employee post-absence justification.'
+                                    ) % (
+                                        total_absent,
+                                        deduction_label,
+                                        existing.name,
+                                    ))
+                                    existing.message_post(body=msg)
+                                    if existing.coach_id:
+                                        existing._post_discuss_dm_to_user(existing.coach_id, msg)
+                                    created_cases |= existing
+
+                                # Ongoing absences increased but within same tier
                                 elif max_consecutive > existing.max_consecutive_days or total_absent > existing.absent_days_count:
                                     existing.write({
                                         'absent_dates_summary': dates_str,
@@ -525,6 +742,8 @@ class HrAttendance(models.Model):
                                         'Unexcused absences accumulated to <strong>%d days</strong> (Max consecutive: %d days). Evaluation period updated to %s.'
                                     ) % (total_absent, max_consecutive, absence_eval_date_to)))
                                     created_cases |= existing
+                                else:
+                                    created_cases |= existing
 
                             continue
 
@@ -532,18 +751,25 @@ class HrAttendance(models.Model):
                     if len(absent_days) > 12:
                         dates_str += f" (+{len(absent_days) - 12} more)"
 
+                    case_date_from = min(absent_days) if absent_days else date_from
+                    case_date_to = max(absent_days) if absent_days else absence_eval_date_to
+
                     case = CaseModel.create({
                         'employee_id': emp.id,
                         'is_attendance_case': True,
                         'violation_type': att_vtype,
                         'offense_id': target_offense.id,
                         'severity_level_id': target_severity.id if target_severity else False,
-                        'incident_date': absence_eval_date_to,
-                        'date_from': date_from,
-                        'date_to': absence_eval_date_to,
+                        'incident_date': case_date_to,
+                        'date_from': case_date_from,
+                        'date_to': case_date_to,
                         'absent_dates_summary': dates_str,
                         'absent_days_count': total_absent,
                         'max_consecutive_days': max_consecutive,
+                        'absence_pattern': abs_pattern,
+                        'has_prior_warning': has_prior_warning,
+                        'prior_warning_reference': prior_warning_ref,
+                        'prior_warning_date': prior_warning_dt,
                         'is_shift_worker': is_shift,
                         'shift_schedule_summary': sched_label,
                         'state': target_state,
@@ -569,22 +795,14 @@ class HrAttendance(models.Model):
                             else _('Direct Coach Review (Enforce Warning/Fine, or Adjust with Approved Leave).'),
                         ),
                     })
+                    case._compute_occurrence_count()
+                    case._compute_sanction_details()
                     created_cases |= case
 
         # -------------------------------------------------------------
         # 2. EVALUATE CUMULATIVE LATE TIME (MINUTES)
         # -------------------------------------------------------------
         if violation_type in ('all', 'late') and late_minutes_threshold > 0:
-            late_offense = Offense.search([('name', '=ilike', '%Lateness%')], limit=1)
-            if not late_offense:
-                late_offense = Offense.create({
-                    'name': _('Repeated Lateness Violation (ተደጋጋሚ የማርፈድ ጥፋት)'),
-                    'category_id': cat.id,
-                    'severity_level_id': sev_l5.id if sev_l5 else (sev_l4.id if sev_l4 else False),
-                    'punishment_type': 'verbal_warning',
-                    'penalty_percentage': 0.0,
-                })
-
             att_domain = [
                 ('employee_id', 'in', target_employees.ids),
                 ('check_in', '>=', date_from),
@@ -626,11 +844,16 @@ class HrAttendance(models.Model):
                 if total_mins < late_minutes_threshold:
                     continue
 
+                hours = int(total_mins // 60)
+                rem_mins = int(round(total_mins % 60))
+                time_str = f"{hours}h {rem_mins}m" if hours > 0 else f"{rem_mins} minutes"
+
                 emp = data['emp']
                 if skip_existing_active_cases:
                     existing = CaseModel.search([
                         ('employee_id', '=', emp.id),
-                        ('state', 'in', ['draft', 'coach_review', 'director_review', 'pomd_review', 'enforced']),
+                        ('state', 'in', ['draft', 'coach_review', 'director_review', 'pomd_review']),
+                        ('is_attendance_case', '=', True),
                         ('date_from', '<=', date_to),
                         ('date_to', '>=', date_from),
                     ], limit=1)
@@ -649,18 +872,22 @@ class HrAttendance(models.Model):
                                 'Late time increased to <strong>%s</strong> (%d check-in occurrences). Period extended to %s.'
                             ) % (time_str, data['count'], date_to)))
                         continue
-
-                hours = int(total_mins // 60)
-                rem_mins = int(round(total_mins % 60))
-                time_str = f"{hours}h {rem_mins}m" if hours > 0 else f"{rem_mins} minutes"
                 _w_days, is_shift, sched_label = get_cached_schedule(emp)
+                is_mgr = CaseModel._is_employee_managerial(emp)
+                late_offense = resolve_configured_offense(
+                    'discipline.attendance_late_cba_offense_id',
+                    'discipline.attendance_late_mgr_offense_id',
+                    '33.7.7',
+                    '10.4.1(a)',
+                    is_mgr,
+                )
 
                 case = CaseModel.create({
                     'employee_id': emp.id,
                     'is_attendance_case': True,
                     'violation_type': 'late',
-                    'offense_id': late_offense.id,
-                    'severity_level_id': late_offense.severity_level_id.id if late_offense.severity_level_id else (sev_l5.id if sev_l5 else False),
+                    'offense_id': late_offense.id if late_offense else False,
+                    'severity_level_id': (late_offense and late_offense.severity_level_id.id) or (sev_l5.id if sev_l5 else False),
                     'incident_date': date_to,
                     'date_from': date_from,
                     'date_to': date_to,
@@ -678,6 +905,8 @@ class HrAttendance(models.Model):
                         '- Direct Coach Action: Enforce Warning/Penalty, or adjust absent/late time with approved leave.'
                     ) % (emp.name, emp.identification_id or 'N/A', date_from, date_to, time_str, int(total_mins), data['count'], late_minutes_threshold),
                 })
+                case._compute_occurrence_count()
+                case._compute_sanction_details()
                 flagged_employee_ids.add(emp.id)
                 created_cases |= case
 
@@ -685,17 +914,6 @@ class HrAttendance(models.Model):
         # 3. EVALUATE FORCE CHECK-OUT (CONFIGURABLE)
         # -------------------------------------------------------------
         if violation_type in ('all', 'force_checkout') and enable_force_checkout and force_threshold > 0:
-            force_offense_name = _('Repeated Failure to Check-Out / Force Check-Out Violation')
-            force_offense = Offense.search([('name', '=ilike', force_offense_name)], limit=1)
-            if not force_offense:
-                force_offense = Offense.create({
-                    'name': force_offense_name,
-                    'category_id': cat.id,
-                    'severity_level_id': sev_l4.id if sev_l4 else (sev_l5.id if sev_l5 else False),
-                    'punishment_type': 'verbal_warning',
-                    'penalty_percentage': 0.0,
-                })
-
             force_domain = [
                 ('employee_id', 'in', target_employees.ids),
                 ('check_in', '>=', date_from),
@@ -712,7 +930,8 @@ class HrAttendance(models.Model):
                 if skip_existing_active_cases:
                     existing = CaseModel.search([
                         ('employee_id', '=', emp.id),
-                        ('state', 'in', ['draft', 'coach_review', 'director_review', 'pomd_review', 'enforced']),
+                        ('state', 'in', ['draft', 'coach_review', 'director_review', 'pomd_review']),
+                        ('is_attendance_case', '=', True),
                         ('date_from', '<=', date_to),
                         ('date_to', '>=', date_from),
                     ], limit=1)
@@ -720,13 +939,21 @@ class HrAttendance(models.Model):
                         continue
 
                 _w_days, is_shift, sched_label = get_cached_schedule(emp)
+                is_mgr = CaseModel._is_employee_managerial(emp)
+                force_offense = resolve_configured_offense(
+                    'discipline.attendance_force_checkout_cba_offense_id',
+                    'discipline.attendance_force_checkout_mgr_offense_id',
+                    '33.6.16',
+                    '10.4.1(f)',
+                    is_mgr,
+                )
 
                 case = CaseModel.create({
                     'employee_id': emp.id,
                     'is_attendance_case': True,
                     'violation_type': 'force_checkout',
-                    'offense_id': force_offense.id,
-                    'severity_level_id': force_offense.severity_level_id.id if force_offense.severity_level_id else (sev_l5.id if sev_l5 else False),
+                    'offense_id': force_offense.id if force_offense else False,
+                    'severity_level_id': (force_offense and force_offense.severity_level_id.id) or (sev_l4.id if sev_l4 else (sev_l5.id if sev_l5 else False)),
                     'incident_date': date_to,
                     'date_from': date_from,
                     'date_to': date_to,
@@ -741,6 +968,8 @@ class HrAttendance(models.Model):
                         '- Force Check-Out Count: %d (Threshold: %d)'
                     ) % (emp.name, emp.identification_id or 'N/A', date_from, date_to, f_count, force_threshold),
                 })
+                case._compute_occurrence_count()
+                case._compute_sanction_details()
                 flagged_employee_ids.add(emp.id)
                 created_cases |= case
 
@@ -749,13 +978,19 @@ class HrAttendance(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
-        records._sync_attendance_discipline_cases()
+        if not self.env.context.get('skip_sync_discipline'):
+            records._sync_attendance_discipline_cases()
         return records
 
     def write(self, vals):
         res = super().write(vals)
-        if any(k in vals for k in ('is_acknowledged', 'check_in', 'check_out', 'work_date')):
-            self._sync_attendance_discipline_cases()
+        if not self.env.context.get('skip_sync_discipline'):
+            if any(k in vals for k in (
+                'is_acknowledged', 'check_in', 'check_out', 'work_date',
+                'in_mode', 'out_mode', 'check_in_status', 'acknowledged_by',
+                'acknowledged_late', 'late_time_hour', 'attendance_reason_ids'
+            )):
+                self._sync_attendance_discipline_cases()
         return res
 
     def _sync_attendance_discipline_cases(self):
@@ -763,6 +998,7 @@ class HrAttendance(models.Model):
         CaseModel = self.env.get('discipline.attendance.case')
         if CaseModel is None:
             return
+        cases_to_recheck = CaseModel.browse()
         for att in self:
             emp = att.employee_id
             if not emp:
@@ -772,12 +1008,15 @@ class HrAttendance(models.Model):
                 continue
             active_cases = CaseModel.sudo().search([
                 ('employee_id', '=', emp.id),
-                ('state', 'in', ['coach_review', 'director_review', 'pomd_review']),
-                ('date_from', '<=', d),
-                ('date_to', '>=', d),
+                ('state', 'in', ['draft', 'coach_review', 'director_review', 'pomd_review']),
+                '|',
+                '&', ('date_from', '<=', d), ('date_to', '>=', d),
+                ('incident_date', '=', d),
             ])
-            for c in active_cases:
-                c.action_recheck_leave_coverage(silent=True)
+            cases_to_recheck |= active_cases
+
+        for c in cases_to_recheck:
+            c.action_recheck_leave_coverage(silent=True)
 
     @api.model
     def _cron_escalate_attendance_violations(self):

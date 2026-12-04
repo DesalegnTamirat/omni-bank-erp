@@ -41,10 +41,25 @@ class DisciplineRevocationWizard(models.TransientModel):
         # Revert employee disciplinary status
         emp = case.sudo().employee_id
         if emp:
-            emp.with_context(no_leave_resource_calendar_update=True).write({
+            emp_vals = {
                 'active_disciplinary_action': False,
                 'disciplinary_warning_count': max(0, emp.disciplinary_warning_count - 1),
-            })
+            }
+            if not emp.active:
+                emp_vals['active'] = True
+                if 'departure_reason_id' in emp._fields:
+                    emp_vals['departure_reason_id'] = False
+                if 'departure_date' in emp._fields:
+                    emp_vals['departure_date'] = False
+                if 'departure_description' in emp._fields:
+                    emp_vals['departure_description'] = False
+            emp.with_context(no_leave_resource_calendar_update=True).write(emp_vals)
+            if emp.user_id and not emp.user_id.active:
+                emp.user_id.sudo().write({'active': True})
+            if 'hr.version' in self.env:
+                versions = self.env['hr.version'].sudo().with_context(active_test=False).search([('employee_id', '=', emp.id)])
+                if versions:
+                    versions.write({'active': True})
 
         # Cancel any active/pending payroll penalties associated with this case
         case.sudo().payroll_penalty_ids.write({'state': 'cancelled'})

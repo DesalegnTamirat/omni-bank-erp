@@ -34,6 +34,7 @@ export class ManpowerDashboard extends Component {
                 total_authorized: 0,
                 total_baseline: 0,
                 total_approved_plan: 0,
+                total_exceptional_approved: 0,
                 total_active: 0,
                 total_vacant: 0,
                 total_inflight: 0,
@@ -49,6 +50,8 @@ export class ManpowerDashboard extends Component {
             tableRows: [],
             currentPage: 1,
             pageSize: 15,
+            sortField: "vacant_position_count",
+            sortAsc: false,
         });
 
         onWillStart(async () => {
@@ -99,8 +102,15 @@ export class ManpowerDashboard extends Component {
             );
 
             this.state.matchedOuIds = res.matched_ou_ids || [];
-            this.state.summary = res.summary || this.state.summary;
+            this.state.summary = {
+                ...this.state.summary,
+                ...(res.summary || {}),
+                total_exceptional_approved: (res.summary && res.summary.total_exceptional_approved != null)
+                    ? res.summary.total_exceptional_approved
+                    : 0,
+            };
             this.state.tableRows = res.tableRows || [];
+            this._sortRows();
             this.state.currentPage = 1;
             this.state.loading = false;
 
@@ -147,7 +157,40 @@ export class ManpowerDashboard extends Component {
         await this._fetchDashboardData();
     }
 
-    // ── Pagination Helpers ────────────────────────────────────────────────
+    // ── Pagination & Sorting Helpers ─────────────────────────────────────
+    sortBy(field) {
+        if (this.state.sortField === field) {
+            this.state.sortAsc = !this.state.sortAsc;
+        } else {
+            this.state.sortField = field;
+            // Text columns default ascending, numeric columns default descending
+            this.state.sortAsc = ["operating_unit_name", "district_name", "job_position_name", "grade_name"].includes(field);
+        }
+        this._sortRows();
+    }
+
+    _sortRows() {
+        const field = this.state.sortField || "vacant_position_count";
+        const asc = this.state.sortAsc;
+        this.state.tableRows.sort((a, b) => {
+            let valA = a[field] ?? 0;
+            let valB = b[field] ?? 0;
+            if (typeof valA === "number" && typeof valB === "number") {
+                if (valA !== valB) {
+                    return asc ? valA - valB : valB - valA;
+                }
+                // Secondary sort: operating unit name ascending
+                const nameA = (a.operating_unit_name || "").toLowerCase();
+                const nameB = (b.operating_unit_name || "").toLowerCase();
+                return nameA.localeCompare(nameB);
+            }
+            valA = String(valA).toLowerCase();
+            valB = String(valB).toLowerCase();
+            return asc ? valA.localeCompare(valB) : valB.localeCompare(valA);
+        });
+        this.state.currentPage = 1;
+    }
+
     get paginatedRows() {
         const start = (this.state.currentPage - 1) * this.state.pageSize;
         return this.state.tableRows.slice(start, start + this.state.pageSize);
@@ -326,6 +369,24 @@ export class ManpowerDashboard extends Component {
         }
         this.actionService.doAction({
             name: _t("Approved PBMS Plan Additions"),
+            type: "ir.actions.act_window",
+            res_model: "operating.unit.job.position",
+            views: [[false, "list"], [false, "form"]],
+            domain: domain,
+            target: "current",
+        });
+    }
+
+    onClickExceptionalApproved() {
+        const matchingIds = (this.state.tableRows || [])
+            .filter(r => (r.exceptional_approved_count || 0) > 0)
+            .map(r => r.id);
+        const domain = [["id", "in", matchingIds.length > 0 ? matchingIds : [-1]]];
+        if (this.state.matchedOuIds && this.state.matchedOuIds.length > 0) {
+            domain.push(["operating_unit_id", "in", this.state.matchedOuIds]);
+        }
+        this.actionService.doAction({
+            name: _t("Approved Exceptional Workforce Positions"),
             type: "ir.actions.act_window",
             res_model: "operating.unit.job.position",
             views: [[false, "list"], [false, "form"]],

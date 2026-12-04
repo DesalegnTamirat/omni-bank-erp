@@ -14,6 +14,7 @@ access_supervisor_recommendation_wizard_all,supervisor.recommendation.wizard.all
 access_transfer_recommendation_wizard_all,transfer.recommendation.wizard.all,model_transfer_recommendation_wizard,,1,1,1,1
 access_committee_minute_sign_wizard_all,committee.minute.sign.wizard.all,model_committee_minute_sign_wizard,,1,1,1,1
 access_hr_employee_signature_wizard_all,hr.employee.signature.wizard.all,model_hr_employee_signature_wizard,,1,1,1,1
+access_employee_transfer_reject_wizard_all,employee.transfer.reject.wizard.all,model_employee_transfer_reject_wizard,,1,1,1,1
 access_supervisor_recommendation_line_all,supervisor.recommendation.line.all,model_supervisor_recommendation_line,,1,1,1,1
 
 access_candidate_certification_all,candidate.certification.all,model_candidate_certification,,1,1,1,1
@@ -24,6 +25,7 @@ access_candidate_language_all,candidate.language.all,model_candidate_language,,1
 access_candidate_profile_all,candidate.profile.all,model_candidate_profile,,1,1,1,1
 access_candidate_reference_all,candidate.reference.all,model_candidate_reference,,1,1,1,1
 access_candidate_skill_all,candidate.skill.all,model_candidate_skill,,1,1,1,1
+access_candidate_workunit_preference_all,candidate.workunit.preference.all,model_candidate_workunit_preference,,1,1,1,1
 
 access_blacklist_pool_officer,blacklist.pool.officer,model_blacklist_pool,group_recruitment_officer,1,1,1,0
 access_blacklist_pool_manager,blacklist.pool.manager,model_blacklist_pool,group_recruitment_manager,1,1,1,0
@@ -427,3 +429,7 @@ access_offer_acceptance_config_user,offer.acceptance.config.user,model_offer_acc
 access_offer_acceptance_config_officer,offer.acceptance.config.officer,model_offer_acceptance_config,group_recruitment_officer,1,1,1,1
 access_offer_acceptance_config_manager,offer.acceptance.config.manager,model_offer_acceptance_config,group_recruitment_manager,1,1,1,1
 access_offer_acceptance_config_admin,offer.acceptance.config.admin,model_offer_acceptance_config,group_recruitment_administrator,1,1,1,1
+access_pbms_planning_category_rec_officer,pbms.planning.category.recruitment_officer,bunna_pbms.model_pbms_planning_category,group_recruitment_officer,1,0,0,0
+access_pbms_planning_category_hr_user,pbms.planning.category.hr_user,bunna_pbms.model_pbms_planning_category,hr.group_hr_user,1,0,0,0
+access_pbms_plan_category_line_rec_officer,pbms.plan.category.line.recruitment_officer,bunna_pbms.model_pbms_plan_category_line,group_recruitment_officer,1,0,0,0
+access_pbms_plan_category_line_hr_user,pbms.plan.category.line.hr_user,bunna_pbms.model_pbms_plan_category_line,hr.group_hr_user,1,0,0,0

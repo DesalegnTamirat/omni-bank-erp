@@ -366,9 +366,9 @@ class DisciplineCaseReportHelpers(models.Model):
         for pc in prior_cases.sorted('final_decision_date'):
             p_name = amharic_punish_map.get(pc.punishment_type, str(pc.punishment_type or 'የዲሲፕሊን ቅጣት'))
             if pc.penalty_percentage > 0:
-                p_name += f" ከ {pc.penalty_percentage}% ቅጣት ጋር"
+                p_name += f" እና {pc.penalty_percentage}% ቅጣት"
             elif pc.fine_days > 0:
-                p_name += f" ከ {int(pc.fine_days)} ቀን ቅጣት ጋር"
+                p_name += f" እና {int(pc.fine_days)} ቀን ቅጣት"
             dec_date = pc.final_decision_date or pc.incident_date
             short_eth, _, _ = gregorian_to_ethiopian(dec_date)
             results.append({
@@ -526,10 +526,17 @@ class DisciplineCaseReportHelpers(models.Model):
     def get_formatted_employee_name_amharic(self):
         self.ensure_one()
         salut = self.get_salutation_label_amharic()
-        emp_name = (self.employee_name_amharic or '').strip()
-        if not emp_name:
-            emp = self.sudo().employee_id
-            emp_name = (getattr(emp, 'name_amharic', False) or (emp.name if emp else '')).strip()
+        emp = self.sudo().employee_id
+        lang = self.notice_language or self.env['ir.config_parameter'].sudo().get_param('discipline.default_notice_language', 'amharic')
+        if lang == 'amharic' and emp and getattr(emp, 'name_amharic', False) and emp.name_amharic.strip():
+            emp_name = emp.name_amharic.strip()
+        elif self.employee_name_amharic and self.employee_name_amharic.strip():
+            emp_name = self.employee_name_amharic.strip()
+        elif emp and emp.name:
+            emp_name = emp.name.strip()
+        else:
+            emp_name = ''
+
         if emp_name.startswith(('አቶ ', 'ወ/ሮ ', 'ወ/ሪት ', 'ዶ/ር ')):
             return emp_name
         return f"{salut} {emp_name}" if emp_name else salut
@@ -553,7 +560,7 @@ class DisciplineCaseReportHelpers(models.Model):
             penalty_details.append(f"{int(self.fine_days)} ቀን የደመወዝ ቅጣት")
 
         if penalty_details:
-            return f"{sanction_name} ከ {' እና '.join(penalty_details)} ጋር"
+            return f"{sanction_name} እና {' እና '.join(penalty_details)}"
         return sanction_name
 
     def get_signatory_title_amharic(self):

@@ -173,10 +173,10 @@ div[name="match_line_ids"] .o_list_table td,
    ══════════════════════════════════════════════════════════════════════════ */
 
 /* 1. Exact Column Geometry for TH and TD (Header & Body Cells) */
-div[name="line_ids"] table.o_list_table th[data-name="is_selected"],
-div[name="line_ids"] table.o_list_table td:first-child,
-div[name="line_ids"] table.o_list_table td:has([name="is_selected"]),
-div[name="line_ids"] table.o_list_table td:has(input[type="checkbox"]),
+div[name="line_ids"]:has(th[data-name="is_selected"]) table.o_list_table th[data-name="is_selected"],
+div[name="line_ids"]:has(th[data-name="is_selected"]) table.o_list_table td:first-child,
+div[name="line_ids"]:has(th[data-name="is_selected"]) table.o_list_table td:has([name="is_selected"]),
+div[name="line_ids"]:has(th[data-name="is_selected"]) table.o_list_table td:has(input[type="checkbox"]),
 div[name="match_line_ids"] table.o_list_table th[data-name="is_selected"],
 div[name="match_line_ids"] table.o_list_table td:first-child,
 div[name="match_line_ids"] table.o_list_table td:has([name="is_selected"]),
@@ -196,16 +196,16 @@ div[name="match_line_ids"] table.o_list_table td:has(input[type="checkbox"]),
 }
 
 /* 2. Container wrappers inside TH and TD (centering and zero padding) */
-div[name="line_ids"] th[data-name="is_selected"] > div,
-div[name="line_ids"] th[data-name="is_selected"] .o-checkbox,
-div[name="line_ids"] th[data-name="is_selected"] .form-check,
-div[name="line_ids"] td:first-child > div,
-div[name="line_ids"] td:first-child .o_field_widget,
-div[name="line_ids"] td:first-child .o-checkbox,
-div[name="line_ids"] td:first-child .form-check,
-div[name="line_ids"] td:has([name="is_selected"]) .o_field_widget,
-div[name="line_ids"] td:has([name="is_selected"]) .o-checkbox,
-div[name="line_ids"] td:has([name="is_selected"]) .form-check,
+div[name="line_ids"]:has(th[data-name="is_selected"]) th[data-name="is_selected"] > div,
+div[name="line_ids"]:has(th[data-name="is_selected"]) th[data-name="is_selected"] .o-checkbox,
+div[name="line_ids"]:has(th[data-name="is_selected"]) th[data-name="is_selected"] .form-check,
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:first-child > div,
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:first-child .o_field_widget,
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:first-child .o-checkbox,
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:first-child .form-check,
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:has([name="is_selected"]) .o_field_widget,
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:has([name="is_selected"]) .o-checkbox,
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:has([name="is_selected"]) .form-check,
 div[name="match_line_ids"] th[data-name="is_selected"] > div,
 div[name="match_line_ids"] th[data-name="is_selected"] .o-checkbox,
 div[name="match_line_ids"] th[data-name="is_selected"] .form-check,
@@ -238,11 +238,11 @@ div[name="match_line_ids"] td:has([name="is_selected"]) .form-check,
 }
 
 /* 3. The Input Checkboxes — Clean Native + Accent Color Styling across Header & Rows */
-div[name="line_ids"] th[data-name="is_selected"] input[type="checkbox"],
-div[name="line_ids"] td:first-child input[type="checkbox"],
-div[name="line_ids"] td:has([name="is_selected"]) input[type="checkbox"],
-div[name="line_ids"] td:has(input[type="checkbox"]) input[type="checkbox"],
-div[name="line_ids"] td[name="is_selected"] input[type="checkbox"],
+div[name="line_ids"]:has(th[data-name="is_selected"]) th[data-name="is_selected"] input[type="checkbox"],
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:first-child input[type="checkbox"],
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:has([name="is_selected"]) input[type="checkbox"],
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:has(input[type="checkbox"]) input[type="checkbox"],
+div[name="line_ids"]:has(th[data-name="is_selected"]) td[name="is_selected"] input[type="checkbox"],
 div[name="match_line_ids"] th[data-name="is_selected"] input[type="checkbox"],
 div[name="match_line_ids"] td:first-child input[type="checkbox"],
 div[name="match_line_ids"] td:has([name="is_selected"]) input[type="checkbox"],
@@ -272,9 +272,9 @@ div[name="match_line_ids"] td[name="is_selected"] input[type="checkbox"],
 }
 
 /* Checked state: Crisp Blue with checkmark */
-div[name="line_ids"] th[data-name="is_selected"] input[type="checkbox"]:checked,
-div[name="line_ids"] td:first-child input[type="checkbox"]:checked,
-div[name="line_ids"] td[name="is_selected"] input[type="checkbox"]:checked,
+div[name="line_ids"]:has(th[data-name="is_selected"]) th[data-name="is_selected"] input[type="checkbox"]:checked,
+div[name="line_ids"]:has(th[data-name="is_selected"]) td:first-child input[type="checkbox"]:checked,
+div[name="line_ids"]:has(th[data-name="is_selected"]) td[name="is_selected"] input[type="checkbox"]:checked,
 div[name="match_line_ids"] th[data-name="is_selected"] input[type="checkbox"]:checked,
 div[name="match_line_ids"] td:first-child input[type="checkbox"]:checked,
 div[name="match_line_ids"] td[name="is_selected"] input[type="checkbox"]:checked,
@@ -287,14 +287,14 @@ div[name="match_line_ids"] td[name="is_selected"] input[type="checkbox"]:checked
 }
 
 /* Indeterminate state: Header partial selection */
-div[name="line_ids"] input[type="checkbox"]:indeterminate,
+div[name="line_ids"]:has(th[data-name="is_selected"]) input[type="checkbox"]:indeterminate,
 div[name="match_line_ids"] input[type="checkbox"]:indeterminate,
 .o_automatch_candidates_field input[type="checkbox"]:indeterminate {
     accent-color: #0d6efd !important;
 }
 
 /* Hover state */
-div[name="line_ids"] input[type="checkbox"]:hover,
+div[name="line_ids"]:has(th[data-name="is_selected"]) input[type="checkbox"]:hover,
 div[name="match_line_ids"] input[type="checkbox"]:hover,
 .o_automatch_candidates_field input[type="checkbox"]:hover {
     border-color: #0d6efd !important;

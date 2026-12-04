@@ -37,9 +37,9 @@ PBMS_DISTRICT_REVIEW_STATES = frozenset({
     "submitted", "info_requested",
 })
 
-# Head Office functional reviewer may act on district-endorsed, direct HO unit plans, or returned HO plans:
+# Head Office functional reviewer may act on district-endorsed, district-approved, or submitted HO unit plans:
 PBMS_HO_REVIEW_STATES = frozenset({
-    "draft", "returned", "info_requested", "submitted", "district_approved", "district_endorsed", "ho_endorse", "committee_review",
+    "info_requested", "submitted", "district_approved", "district_endorsed", "ho_endorse",
 })
 
 # SPPMD Administrator / Final Approver review stages:
@@ -79,9 +79,15 @@ PBMS_CONTENT_FIELDS = frozenset({
     "line_ids", "deposit_line_ids", "customer_base_line_ids", "fx_line_ids",
     "digital_banking_line_ids", "expense_line_ids", "manpower_line_ids", "fixed_asset_line_ids",
     "loan_disbursement_line_ids", "loan_outstanding_line_ids",
+    "credit_portfolio_line_ids", "initiative_budget_line_ids",
     *PBMS_MONTH_FIELDS,
-    "deposit_type_id", "base_type", "fx_source_type", "channel_id", "expense_account_id",
-    "loan_product_id", "loan_flow_type",
+    "opening_balance", "annual_total", "quantity", "estimated_unit_price",
+    "fa_q1", "fa_q2", "fa_q3", "fa_q4",
+    "deposit_type_id", "customer_type_id", "base_type", "fx_source_type", "channel_id",
+    "expense_account_id", "loan_product_id", "loan_disbursement_collection_id", "loan_flow_type",
+    "credit_portfolio_item_id", "initiative_name", "initiative_description", "initiative_cost",
+    "nature", "category_id", "item_description_id", "item_description", "purpose",
+    "position_type_id", "employment_type", "job_id", "new_job_title", "job_grade_id", "new_job_grade_id",
     "justification_category_id", "other_justification", "business_justification",
     "fulfillment_promotion", "fulfillment_transfer", "fulfillment_lateral", "fulfillment_external",
     "is_office_rent", "cycle_id", "org_unit_id", "category",
@@ -772,8 +778,6 @@ class ResUsers(models.Model):
         return group_ids
 
     def has_group(self, group_ext_id: str) -> bool:
-        if not self:
-            return False
         if super().has_group(group_ext_id):
             return True
         if group_ext_id in ("bunna_pbms.group_pbms_branch_user", "bunna_pbms.group_pbms_user"):
@@ -796,20 +800,51 @@ class ResUsers(models.Model):
             or self._pbms_has_dynamic_privilege("edit")
         )
 
+    @api.depends('group_ids.all_implied_ids')
+    def _compute_all_group_ids(self):
+        super()._compute_all_group_ids()
+        branch_group = self.env.ref("bunna_pbms.group_pbms_branch_user", raise_if_not_found=False)
+        if branch_group:
+            for user in self:
+                if user._pbms_is_operating_unit_manager() and branch_group not in user.all_group_ids:
+                    user.all_group_ids = user.all_group_ids | branch_group
+
     @api.model
     def _sync_all_ou_managers_branch_group(self):
         """Automatically ensure all operating unit managers have the Branch / Head Office User privilege."""
         branch_group = self.env.ref("bunna_pbms.group_pbms_branch_user", raise_if_not_found=False)
         if not branch_group:
             return
-        ous = self.env["operating.unit"].sudo().search([("manager_id.user_id", "!=", False)])
-        mgr_users = ous.mapped("manager_id.user_id")
+        cr = self.env.cr
+        try:
+            cr.execute("SELECT to_regclass('operating_unit') IS NOT NULL")
+            row = cr.fetchone()
+            if not row or not row[0]:
+                return
+        except Exception:
+            return
+        ous = self.env["operating.unit"].sudo().search([("manager_id", "!=", False)])
+        mgr_users = self.env["res.users"].sudo()
+        for ou in ous:
+            if ou.manager_id.user_id:
+                mgr_users |= ou.manager_id.user_id
+            else:
+                u = self.env["res.users"].sudo().search([("employee_id", "=", ou.manager_id.id)], limit=1)
+                if u:
+                    mgr_users |= u
         mgr_group = self.env.ref("hr_employee_custom.group_manager_operating_unit", raise_if_not_found=False)
         if mgr_group:
             mgr_users |= self.sudo().search([("group_ids", "in", [mgr_group.id])])
         for u in mgr_users:
             if branch_group not in u.group_ids:
                 u.write({"group_ids": [(4, branch_group.id)]})
+
+    def init(self):
+        super().init()
+        try:
+            self._sync_all_ou_managers_branch_group()
+        except Exception as e:
+            _logger.warning("Error running _sync_all_ou_managers_branch_group during init: %s", e)
 
     @tools.ormcache("self.id")
     def _pbms_is_budget_hiring_committee(self):
@@ -829,7 +864,6 @@ class ResUsers(models.Model):
             return False
         if (
             self.has_group("bunna_pbms.group_pbms_ceo")
-            or self.has_group("bunna_pbms.group_pbms_approver")
             or self.has_group("bunna_pbms.group_pbms_manager")
             or self.has_group("base.group_system")
             or self._pbms_has_dynamic_role("role_ceo")
@@ -1065,13 +1099,18 @@ class ResUsers(models.Model):
             chief_cats = {"manpower", "general_expense", "fixed_asset", "credit_portfolio", "initiative_budget", "loan_disbursement_collection", "loan_outstanding"}
             user_ou_ids = self._pbms_operating_unit_ids()
             if user_ou_ids:
-                self.env.cr.execute(
-                    "SELECT DISTINCT category FROM pbms_planning_category WHERE org_unit_id IN %s AND active = true",
-                    (tuple(user_ou_ids),),
-                )
-                for (cat,) in self.env.cr.fetchall():
-                    if cat:
-                        chief_cats.add(cat)
+                try:
+                    self.env.cr.execute("SELECT to_regclass('pbms_planning_category') IS NOT NULL")
+                    if self.env.cr.fetchone()[0]:
+                        self.env.cr.execute(
+                            "SELECT DISTINCT category FROM pbms_planning_category WHERE org_unit_id IN %s AND active = true",
+                            (tuple(user_ou_ids),),
+                        )
+                        for (cat,) in self.env.cr.fetchall():
+                            if cat:
+                                chief_cats.add(cat)
+                except Exception:
+                    pass
             return [c for c in all_cats if c in chief_cats]
 
         # Head Office Functional Reviewer
@@ -1080,13 +1119,18 @@ class ResUsers(models.Model):
             # Also include categories where their own unit(s) have active plans
             user_ou_ids = self._pbms_operating_unit_ids()
             if user_ou_ids:
-                self.env.cr.execute(
-                    "SELECT DISTINCT category FROM pbms_planning_category WHERE org_unit_id IN %s AND active = true",
-                    (tuple(user_ou_ids),),
-                )
-                for (cat,) in self.env.cr.fetchall():
-                    if cat:
-                        ho_cats.add(cat)
+                try:
+                    self.env.cr.execute("SELECT to_regclass('pbms_planning_category') IS NOT NULL")
+                    if self.env.cr.fetchone()[0]:
+                        self.env.cr.execute(
+                            "SELECT DISTINCT category FROM pbms_planning_category WHERE org_unit_id IN %s AND active = true",
+                            (tuple(user_ou_ids),),
+                        )
+                        for (cat,) in self.env.cr.fetchall():
+                            if cat:
+                                ho_cats.add(cat)
+                except Exception:
+                    pass
 
             if ho_cats:
                 return [c for c in all_cats if c in ho_cats]
@@ -1250,6 +1294,12 @@ def send_pbms_inbox_notification(env, doc, recipients, subject, body):
                 _logger.debug("Bus notification failed for user %s: %s", user.id, e)
 
 
+class HrVersionPbmsLabelFix(models.Model):
+    _inherit = "hr.version"
+
+    type_id = fields.Many2one(string="Contract Type (alias)")
+
+
 class HrEmployeePbmsCache(models.Model):
     _inherit = "hr.employee"
 
@@ -1323,6 +1373,28 @@ class IrUiMenu(models.Model):
         # Admins, SPPMD approvers, and SPPMD managers see all review menus
         if user._pbms_is_sppmd_admin() or user._pbms_is_sppmd_approver() or self.env.is_admin() or self.env.su:
             return visible
+
+        # If user has no PBMS access and is not an Operating Unit Manager, hide root Plan & Budget menu
+        root_menu = self.env.ref("bunna_pbms.menu_pbms_root", raise_if_not_found=False)
+        if root_menu and root_menu in visible:
+            is_ou_mgr = user._pbms_is_operating_unit_manager()
+            has_pbms_access = (
+                is_ou_mgr
+                or user.has_group("bunna_pbms.group_pbms_branch_user")
+                or user.has_group("bunna_pbms.group_pbms_manager")
+                or user.has_group("bunna_pbms.group_pbms_approver")
+                or user.has_group("bunna_pbms.group_pbms_district_reviewer")
+                or user.has_group("bunna_pbms.group_pbms_ho_reviewer")
+                or user.has_group("bunna_pbms.group_pbms_ceo")
+                or user.has_group("bunna_pbms.group_pbms_respective_chief")
+                or user.has_group("bunna_pbms.group_pbms_people_solutions")
+                or user.has_group("bunna_pbms.group_pbms_cpco")
+                or user.has_group("bunna_pbms.group_pbms_people_operations")
+                or user.has_group("bunna_pbms.group_pbms_budget_hiring_committee")
+                or (hasattr(user, "_pbms_has_any_privilege") and user._pbms_has_any_privilege())
+            )
+            if not has_pbms_access:
+                visible = visible - root_menu
 
         # District Reviewers see all branch category review menus
         is_district = bool(user._pbms_is_district_reviewer())

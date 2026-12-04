@@ -114,13 +114,8 @@
                                 <field name="employee_id" string="Name" class="fw-bold" readonly="1" force_save="1"/>
                                 <field name="invitation_id" column_invisible="1" force_save="1"/>
                                 <field name="grade_name" string="Grade" readonly="1" force_save="1"/>
-                                <field name="succession_track" string="Track" widget="badge"
-                                       decoration-warning="is_director_level"
-                                       decoration-success="not is_director_level"
-                                       readonly="1" force_save="1" optional="hide"/>
                                 <field name="job_title" string="Current Position" readonly="1" force_save="1"/>
                                 <field name="latest_pms_score" string="Latest PMS" readonly="1" force_save="1"/>
-                                <field name="category" string="Category" readonly="1" optional="hide" force_save="1"/>
                                 <field name="gender" string="Gender" readonly="1" optional="show" force_save="1"/>
                                 <field name="current_location" string="Location" readonly="1" optional="show" force_save="1"/>
                                 <field name="current_department" string="Department" readonly="1" optional="show" force_save="1"/>

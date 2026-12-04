@@ -12,7 +12,7 @@ class HrAttendance(models.Model):
     _inherit = ['hr.attendance', 'mail.thread', 'mail.activity.mixin']
 
     active = fields.Boolean(string="Active", default=True, index=True)
-    is_force_checkout = fields.Boolean(string="Force Checkout", default=False, index=True)
+    is_force_checkout = fields.Boolean(string="Force Checkout", default=False)
     attendance_reason_ids = fields.Many2many("hr.attendance.reason", string="Acknowledgement Reason")
     is_acknowledged = fields.Boolean(string="Manager Acknowledged", default=False, index=True)
     late_by = fields.Char(string="Late By", compute="_compute_late_by", store=True)
@@ -57,10 +57,16 @@ class HrAttendance(models.Model):
             CREATE INDEX IF NOT EXISTS hr_attendance_employee_checkin_idx
             ON hr_attendance (employee_id, check_in);
         """)
-        # 5. Index on check_in_status
+        # 5. Clean up duplicate, legacy, and redundant indexes to ensure optimal write speed
         self.env.cr.execute("""
-            CREATE INDEX IF NOT EXISTS hr_attendance_checkin_status_idx
-            ON hr_attendance (check_in_status);
+            DROP INDEX IF EXISTS idx_hr_attendance_active;
+            DROP INDEX IF EXISTS idx_hr_attendance_employee_id;
+            DROP INDEX IF EXISTS hr_attendance_checkin_status_idx;
+            DROP INDEX IF EXISTS hr_attendance__is_force_checkout_index;
+            DROP INDEX IF EXISTS idx_hr_attendance_create_uid;
+            DROP INDEX IF EXISTS idx_hr_attendance_write_uid;
+            DROP INDEX IF EXISTS idx_hr_attendance_overtime_approved_by_id;
+            DROP INDEX IF EXISTS idx_hr_attendance_pre_defined_attendance_id;
         """)
         # 6. Partial index on is_force_checkout for reporting queries
         self.env.cr.execute("""
@@ -68,6 +74,21 @@ class HrAttendance(models.Model):
             ON hr_attendance (employee_id)
             WHERE is_force_checkout = TRUE;
         """)
+        # 7. Self-healing guard: Nullify orphaned last_attendance_id references on hr_employee
+        try:
+            self.env.cr.execute("""
+                UPDATE hr_employee
+                SET last_attendance_id = NULL
+                WHERE last_attendance_id IS NOT NULL
+                  AND last_attendance_id NOT IN (SELECT id FROM hr_attendance);
+            """)
+        except Exception:
+            pass
+        # 8. Ensure system-wide attachment storage is configured as 'db' (Base64 in database)
+        try:
+            self.env['ir.config_parameter'].sudo().set_param('ir_attachment.location', 'db')
+        except Exception:
+            pass
         return res
 
     @api.depends('late_time_hour')
@@ -99,20 +120,22 @@ class HrAttendance(models.Model):
          ('both', 'Acknowledged Check In & Out')], compute="_compute_reason_type", store=True, index=True)
     in_mode = fields.Selection(
         selection_add=[
+            ('normal', 'Normal'),
             ('predefined', 'Predefined Request'),
-            ('acknowledged', 'Manager Acknowledged'),
+            ('acknowledged', 'Acknowledged'),
             ('batch', 'Batch / Duty OFF'),
         ],
-        ondelete={'predefined': 'set default', 'acknowledged': 'set default', 'batch': 'set default'}
+        ondelete={'normal': 'set default', 'predefined': 'set default', 'acknowledged': 'set default', 'batch': 'set default'}
     )
     out_mode = fields.Selection(
         selection_add=[
+            ('normal', 'Normal'),
             ('predefined', 'Predefined Request'),
-            ('acknowledged', 'Manager Acknowledged'),
+            ('acknowledged', 'Acknowledged'),
             ('batch', 'Batch / Duty OFF'),
         ],
         default=False,
-        ondelete={'predefined': 'set default', 'acknowledged': 'set default', 'batch': 'set default'}
+        ondelete={'normal': 'set default', 'predefined': 'set default', 'acknowledged': 'set default', 'batch': 'set default'}
     )
     acknowledged_by = fields.Many2one('res.users', string="Acknowledged By", readonly=True)
 
@@ -709,7 +732,7 @@ class HrAttendance(models.Model):
                 self.acknowledged_late = late_hours
                 self.is_late = True
             else:
-                self.check_in_status = 'Acknowledged Check-In' if self.attendance_reason_ids else 'Manager Manual Check-In'
+                self.check_in_status = 'Acknowledged Check-In'
                 self.late_time_hour = 0.0
                 self.acknowledged_late = 0.0
                 self.is_late = False
@@ -733,7 +756,7 @@ class HrAttendance(models.Model):
                 self.early_exit_hour = early_exit
                 self.acknowledged_exit = early_exit
             else:
-                self.check_out_status = 'Acknowledged Check-Out' if self.attendance_reason_ids else 'Manager Manual Check-Out'
+                self.check_out_status = 'Acknowledged Check-Out'
                 self.early_exit_hour = 0.0
                 self.acknowledged_exit = 0.0
 
@@ -814,7 +837,7 @@ class HrAttendance(models.Model):
             if 'out_mode' not in vals:
                 for rec in self:
                     if not rec.out_mode:
-                        vals['out_mode'] = 'manual'
+                        vals['out_mode'] = rec.in_mode or 'normal'
             if not vals.get('check_out_ip'):
                 ip = self._resolve_check_out_ip(vals)
                 if ip:
@@ -853,31 +876,6 @@ class HrAttendance(models.Model):
                 if rec.sudo().attendance_reason_ids:
                     rec._compute_reason_type()
                     rec._apply_manager_logic()
-
-        # Send Manager Acknowledgement Notification
-        if 'is_acknowledged' in vals and vals['is_acknowledged']:
-            for rec in self:
-                emp_user = rec.employee_id.user_id
-                if emp_user and emp_user.partner_id:
-                    from markupsafe import Markup
-                    mgr_name = self.env.user.name
-                    reasons_str = ", ".join(rec.sudo().attendance_reason_ids.mapped('name')) if rec.sudo().attendance_reason_ids else "N/A"
-                    c_date_str = rec.check_in.strftime('%Y-%m-%d') if rec.check_in else ''
-                    body = Markup(
-                        f"ℹ️ <b>Attendance Exception Acknowledged</b><br/>"
-                        f"Your attendance exception for <b>{c_date_str}</b> "
-                        f"has been acknowledged by manager {mgr_name}.<br/>"
-                        f"<b>Reason(s):</b> {reasons_str}"
-                    )
-                    try:
-                        rec.sudo().message_post(
-                            body=body,
-                            partner_ids=[emp_user.partner_id.id],
-                            message_type='comment',
-                            subtype_xmlid='mail.mt_comment'
-                        )
-                    except Exception as e:
-                        _logger.warning(f"Could not post acknowledgement notification: {e}")
 
         return res
 
@@ -989,79 +987,43 @@ class HrAttendance(models.Model):
     @api.model
     def cron_job_abandonment_detection(self):
         """
-        Executes the high-performance PostgreSQL function detect_job_abandonment_cases()
-        daily at 03:00 AM off-peak to detect 3+ consecutive absence days and create discipline cases.
-        Runs natively inside PostgreSQL on the DB server with zero app server load.
+        [DEPRECATED] Attendance discipline and job abandonment detection is handled exclusively
+        by the shift-aware and leave-reconciled engine in discipline_management
+        (ir_cron_discipline_attendance_nightly_scan).
+        Retained as a safe no-op to prevent broken external or scheduled calls.
         """
-        enabled = self.env['ir.config_parameter'].sudo().get_param(
-            'hr_attendance.enable_job_abandonment_cron', 'True'
-        )
-        if enabled.lower() not in ('true', '1'):
-            return
+        _logger.info("cron_job_abandonment_detection: Attendance discipline is managed by discipline_management.")
+        return
 
-        self.env.cr.execute("SELECT detect_job_abandonment_cases();")
-        _logger.info("Executed daily job abandonment detection PostgreSQL function.")
+    @api.model
+    def _send_discuss_dm(self, target_user, html_body, sender_user=None):
+        """Lightweight Discuss DM helper (no mail.activity bloat, safe against errors)."""
+        if not target_user or not target_user.partner_id:
+            return
+        try:
+            from markupsafe import Markup
+            if sender_user and sender_user.partner_id:
+                author_user = sender_user
+                partners = list({target_user.partner_id.id, author_user.partner_id.id})
+            else:
+                author_user = self.env.ref('base.user_root', raise_if_not_found=False) or self.env.ref('base.user_admin')
+                partners = [target_user.partner_id.id]
+            channel = self.env['discuss.channel'].sudo().with_user(author_user)._get_or_create_chat(
+                partners_to=partners
+            )
+            if channel:
+                channel.sudo().with_user(author_user).message_post(
+                    body=Markup(html_body),
+                    message_type='comment',
+                    subtype_xmlid='mail.mt_comment'
+                )
+        except Exception as e:
+            _logger.warning("Could not send attendance Discuss DM: %s", e)
 
     @api.model
     def cron_notify_missing_attendance(self):
-        """Sends missing check-in / check-out notifications to employees.
-        Notifies employees who are missing check-in or check-out.
-        Deduplicates via hr.attendance.notification.log.
-        """
-        today = fields.Date.context_today(self)
-        notif_log = self.env['hr.attendance.notification.log']
-
-        # 1. MISSING CHECK-IN: active employees with no attendance and no approved leave today
-        sql_missing_in = """
-            SELECT emp.id, emp.name, emp.user_id
-            FROM hr_employee emp
-            WHERE emp.active = TRUE
-              AND NOT EXISTS (
-                  SELECT 1 FROM hr_attendance att
-                  WHERE att.employee_id = emp.id
-                    AND att.check_in >= %s::timestamp
-                    AND (att.active = TRUE OR att.active IS NULL)
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM hr_leave l
-                  WHERE l.employee_id = emp.id
-                    AND l.state = 'validate'
-                    AND l.date_from <= %s
-                    AND l.date_to >= %s
-              );
-        """
-        self.env.cr.execute(sql_missing_in, (today, today, today))
-        missing_in_records = self.env.cr.fetchall()
-
-        for emp_id, emp_name, user_id in missing_in_records:
-            if notif_log.log_and_check(emp_id, 'missing_checkin', today):
-                if user_id:
-                    self.env['mail.activity'].sudo().create({
-                        'res_model_id': self.env.ref('hr.model_hr_employee').id,
-                        'res_id': emp_id,
-                        'user_id': user_id,
-                        'summary': _('Reminder: Missing Check-In for Today'),
-                        'note': _('Dear %s, you have not recorded a check-in for today (%s). Please check in or submit an attendance request.') % (emp_name, today),
-                        'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    })
-
-        # 2. MISSING CHECK-OUT: employees with an open attendance record from today
-        open_attendances = self.sudo().search([
-            ('check_out', '=', False),
-            ('check_in', '>=', today),
-        ])
-        for att in open_attendances:
-            emp = att.employee_id
-            if emp and emp.user_id:
-                if notif_log.log_and_check(emp.id, 'missing_checkout', today):
-                    self.env['mail.activity'].sudo().create({
-                        'res_model_id': self.env.ref('hr_attendance.model_hr_attendance').id,
-                        'res_id': att.id,
-                        'user_id': emp.user_id.id,
-                        'summary': _('Reminder: Open Attendance / Missing Check-Out'),
-                        'note': _('Dear %s, your attendance session is still open. Please check out before leaving.') % emp.name,
-                        'activity_type_id': self.env.ref('mail.mail_activity_data_todo').id,
-                    })
+        """Deprecated: Missing attendance mail.activity reminders removed to prevent DB bloat."""
+        return
 
 
 
@@ -1309,42 +1271,13 @@ class HrAttendance(models.Model):
             $$ LANGUAGE plpgsql;
         """)
 
-        # 3. detect_job_abandonment_cases()
+        # 3. detect_job_abandonment_cases() - Deprecated (Handled by discipline_management)
         self.env.cr.execute("""
             CREATE OR REPLACE FUNCTION detect_job_abandonment_cases()
             RETURNS void AS $$
-            DECLARE
-                v_offense_id INT;
-                p_check_from DATE := (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date - INTERVAL '4 days';
-                p_today DATE := (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date;
             BEGIN
-                SELECT id INTO v_offense_id FROM discipline_offense WHERE name ILIKE '%job abandonment%' OR name ILIKE '%unexcused absence%' LIMIT 1;
-                IF v_offense_id IS NOT NULL THEN
-                    INSERT INTO discipline_case (
-                        employee_id, offense_id, description, reference, state, incident_date, create_uid, write_uid, create_date, write_date
-                    )
-                    SELECT 
-                        emp.id AS employee_id, v_offense_id AS offense_id,
-                        'Automatically flagged by System Audit: Unexcused absence for 3+ consecutive working days.',
-                        'JOB-ABANDON-' || emp.id || '-' || TO_CHAR(p_today, 'YYYYMMDD'),
-                        'draft' AS state, p_today AS incident_date,
-                        1 AS create_uid, 1 AS write_uid, NOW() AS create_date, NOW() AS write_date
-                    FROM hr_employee emp
-                    WHERE emp.active = TRUE
-                      AND NOT EXISTS (
-                          SELECT 1 FROM discipline_case dc
-                          WHERE dc.employee_id = emp.id AND dc.reference LIKE 'JOB-ABANDON-%' AND dc.state NOT IN ('revoked', 'closed') AND dc.incident_date >= p_check_from
-                      )
-                      AND (
-                          SELECT COUNT(DISTINCT (att.check_in AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Addis_Ababa')::date)
-                          FROM hr_attendance att
-                          WHERE att.employee_id = emp.id AND (att.check_in AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Addis_Ababa')::date >= p_check_from AND (att.active = TRUE OR att.active IS NULL)
-                      ) = 0
-                      AND NOT EXISTS (
-                          SELECT 1 FROM hr_leave l
-                          WHERE l.employee_id = emp.id AND l.state = 'validate' AND l.date_from::date <= p_today AND l.date_to::date >= p_check_from
-                      );
-                END IF;
+                -- Handled exclusively by discipline_management shift-aware engine
+                RETURN;
             END;
             $$ LANGUAGE plpgsql;
         """)

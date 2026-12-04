@@ -424,7 +424,7 @@
                             </group>
                         </group>
                         <div class="alert alert-info mt-2" role="alert">
-                            <i class="fa fa-info-circle"/> <strong>GL Routing Rules:</strong>
+                            <i class="fa fa-info-circle" title="Info"/> <strong>GL Routing Rules:</strong>
                             <ul class="mb-0">
                                 <li>Employees in an <strong>IFB Operating Unit</strong> will automatically route postings to the <strong>IFB GL</strong> account.</li>
                                 <li>Employees in a <strong>Conventional Operating Unit</strong> will route postings to the <strong>Conventional GL</strong> account.</li>

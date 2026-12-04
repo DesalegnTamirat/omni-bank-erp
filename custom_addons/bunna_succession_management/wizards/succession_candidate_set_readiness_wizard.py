@@ -32,7 +32,7 @@ class SuccessionCandidateSetReadinessWizard(models.TransientModel):
     readiness_level_id = fields.Many2one(
         'succession.readiness.level',
         string='Assigned Readiness Level (Official)',
-        required=True,
+        required=False,
         domain="[('active', '=', True)]",
         index=True,
         help="Official readiness level decided and calibrated by PPDD following assessment review.")
@@ -42,19 +42,22 @@ class SuccessionCandidateSetReadinessWizard(models.TransientModel):
 
     def action_confirm_readiness(self):
         self.ensure_one()
-        if not self.readiness_level_id:
-            raise ValidationError(_('Please select an official Readiness Level before completing the assessment.'))
-        
         cand = self.candidate_id
 
         # Validate that all evaluations and scorecard lines are completed
         cand._validate_assessment_complete()
+        cand._refresh_assessment_scores()
 
-        is_ready = self.readiness_level_id.is_ready_for_deployment
+        is_failed = (cand.assessment_result == 'fail')
+        if not is_failed and not self.readiness_level_id:
+            raise ValidationError(_('Please select an official Readiness Level before completing the assessment.'))
 
-        # Update candidate with PPDD's chosen readiness level and notes in a single atomic write
+        assigned_level = False if is_failed else self.readiness_level_id
+        is_ready = bool(assigned_level and assigned_level.is_ready_for_deployment)
+
+        # Update candidate with PPDD's decision and notes in a single atomic write
         cand_vals = {
-            'readiness_level_id': self.readiness_level_id.id,
+            'readiness_level_id': assigned_level.id if assigned_level else False,
             'manager_override': True,
             'assessment_done': True,
             'assessment_date': fields.Datetime.now(),
@@ -66,13 +69,19 @@ class SuccessionCandidateSetReadinessWizard(models.TransientModel):
         cand.with_context(force_write=True).write(cand_vals)
 
         # Summary notification text
-        if is_ready:
-            next_step_msg = '<b>Next Step:</b> Candidate is marked <i>Ready Now (Deployment Ready)</i>. Eligible for SPMC Final Approval to join the active Talent Pool bench.'
+        if is_failed:
+            next_step_msg = (
+                '<b>Assessment Result:</b> Candidate scored <b>below the pass mark</b> '
+                'and is <b>not eligible</b> for a Readiness Level or the Talent Pool.'
+            )
+        elif is_ready:
+            next_step_msg = '<b>Next Step:</b> Candidate is marked <i>Ready Now (Deployment Ready)</i>. Eligible for SPMC Final Approval to join the active Talent Pool.'
         else:
             next_step_msg = '<b>Next Step:</b> Candidate has development needs. Please proceed to <b>Tab 3 (Successor Development Plan)</b> to establish targeted development interventions.'
 
+        level_label = assigned_level.name if assigned_level else _('Not Eligible (Below Pass Mark)')
         cand.message_post(body=_(
-            '<b>Assessment Completed &amp; Official Readiness Level Set by PPDD</b><br/>'
+            '<b>Assessment Completed by PPDD</b><br/>'
             '<ul>'
             '<li><b>Assigned Readiness Level:</b> %(level)s</li>'
             '<li><b>Assessment Score:</b> %(score).2f%%</li>'
@@ -82,7 +91,7 @@ class SuccessionCandidateSetReadinessWizard(models.TransientModel):
             '</ul>'
             '<p class="mt-2 text-primary">%(next_step)s</p>'
         ) % {
-            'level': self.readiness_level_id.name,
+            'level': level_label,
             'score': cand.final_assessment_score,
             'match': cand.competency_match_percent,
             'gaps': cand.competency_gap_count,
@@ -93,20 +102,24 @@ class SuccessionCandidateSetReadinessWizard(models.TransientModel):
 
         cand._log_candidate_event(
             'candidate_assessed',
-            'PPDD assigned readiness level %s to candidate %s' % (self.readiness_level_id.name, cand.employee_id.name)
+            'PPDD finalized assessment for candidate %s (Readiness: %s)' % (cand.employee_id.name, level_label)
         )
 
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': _('Readiness Level Assigned & Assessment Finalized'),
-                'message': _('Candidate %s is now Assessed as "%s". %s') % (
-                    cand.employee_id.name,
-                    self.readiness_level_id.name,
-                    'Eligible for SPMC Approval.' if is_ready else 'Proceed to Successor Development Plan.'
+                'title': _('Assessment Finalized') if is_failed else _('Readiness Level Assigned & Assessment Finalized'),
+                'message': (
+                    _('Candidate %s scored below the pass mark and was finalized as Assessed without a Readiness Level or Talent Pool entry.') % cand.employee_id.name
+                    if is_failed else
+                    _('Candidate %s is now Assessed as "%s". %s') % (
+                        cand.employee_id.name,
+                        assigned_level.name,
+                        'Awaiting SPMC Approval.'
+                    )
                 ),
-                'type': 'success',
+                'type': 'warning' if is_failed else 'success',
                 'sticky': False,
                 'next': {'type': 'ir.actions.act_window_close'}
             }

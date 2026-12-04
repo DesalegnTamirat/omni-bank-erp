@@ -9,6 +9,7 @@
                 <list string="Replacement Logs" create="false" delete="false">
                     <field name="create_date"/>
                     <field name="loan_id"/>
+                    <field name="borrower_id"/>
                     <field name="old_guarantor_id"/>
                     <field name="new_guarantor_id"/>
                     <field name="action_by"/>
@@ -26,6 +27,7 @@
                     <sheet>
                         <group>
                             <field name="loan_id" readonly="1"/>
+                            <field name="borrower_id" readonly="1"/>
                             <field name="create_date" readonly="1"/>
                             <field name="action_by" readonly="1"/>
                             <field name="is_hr_action" readonly="1"/>
@@ -51,6 +53,7 @@
             <field name="arch" type="xml">
                 <search string="Search Replacement Logs">
                     <field name="loan_id"/>
+                    <field name="borrower_id"/>
                     <field name="old_guarantor_id"/>
                     <field name="new_guarantor_id"/>
                     <field name="action_by"/>
@@ -64,6 +67,7 @@
             <field name="arch" type="xml">
                 <kanban default_group_by="is_hr_action" >
                     <field name="loan_id"/>
+                    <field name="borrower_id"/>
                     <field name="old_guarantor_id"/>
                     <field name="new_guarantor_id"/>
                     <field name="action_by"/>
@@ -81,6 +85,7 @@
                                     <span class="badge text-bg-secondary">Employee</span>
                                 </t>
                             </div>
+                            <div><strong>Borrower:</strong> <field name="borrower_id"/></div>
                             <div><strong>Old:</strong> <field name="old_guarantor_id"/></div>
                             <div><strong>New:</strong> <field name="new_guarantor_id"/></div>
                             <div class="mt-1 text-muted small">

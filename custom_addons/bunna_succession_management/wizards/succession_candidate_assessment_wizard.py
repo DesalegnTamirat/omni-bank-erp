@@ -174,7 +174,7 @@ class SuccessionCandidateAssessmentWizard(models.TransientModel):
                         'plan_include_pms': not line.waived,
                         'pms_exemption_reason': line.waiver_reason if line.waived else False,
                     })
-                elif 'exam' in (line.component_name or '').lower():
+                elif (line.component_id and line.component_id.evaluation_type in ('exam', 'interview')) or 'exam' in (line.component_name or '').lower():
                     cand.write({
                         'plan_include_exam': not line.waived,
                         'exam_exemption_reason': line.waiver_reason if line.waived else False,

@@ -42,46 +42,6 @@ class OverTime(models.Model):
             rec.write({'active': False})
         return True
 
-    @api.model_create_multi
-    def create(self, vals_list):
-        records = super().create(vals_list)
-        for rec in records:
-            emp = rec.employee_id
-            mgr_user = False
-            if emp:
-                if emp.parent_id and emp.parent_id.user_id:
-                    mgr_user = emp.parent_id.user_id
-                elif emp.coach_id and emp.coach_id.user_id:
-                    mgr_user = emp.coach_id.user_id
-                elif emp.attendance_manager_id:
-                    mgr_user = emp.attendance_manager_id
-
-            if mgr_user and mgr_user.partner_id:
-                from markupsafe import Markup
-                body = Markup(
-                    f"⏰ <b>New Overtime Logged</b><br/>"
-                    f"<b>Employee:</b> {emp.name}<br/>"
-                    f"<b>Date:</b> {rec.date}<br/>"
-                    f"<b>Hours:</b> {rec.over_time_hour:.1f} hrs<br/>"
-                    f"<b>Reason:</b> {rec.over_time_reason or 'N/A'}"
-                )
-                try:
-                    rec.sudo().message_post(
-                        body=body,
-                        partner_ids=[mgr_user.partner_id.id],
-                        message_type='comment',
-                        subtype_xmlid='mail.mt_comment'
-                    )
-                    rec.activity_schedule(
-                        'mail.mail_activity_data_todo',
-                        user_id=mgr_user.id,
-                        summary=f"Overtime Logged for {emp.name}",
-                        note=f"Overtime logged for {rec.date} ({rec.over_time_hour:.1f} hrs). Reason: {rec.over_time_reason or ''}"
-                    )
-                except Exception as e:
-                    _logger.warning(f"Could not send notification for overtime: {e}")
-        return records
-
     over_time_hour = fields.Float(
         string="Over Time Hour",
         compute="_compute_over_time_hour",

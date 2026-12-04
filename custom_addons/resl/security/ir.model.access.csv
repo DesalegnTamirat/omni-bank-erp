@@ -1,13 +1,13 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_resl_loan_employee,resl.loan employee,model_resl_loan,base.group_user,1,1,1,0
-access_resl_loan_manager,resl.loan manager,model_resl_loan,resl.group_resl_manager,1,1,1,1
-access_resl_loan_hr,resl.loan hr,model_resl_loan,resl.group_resl_hr,1,1,1,1
+access_resl_loan_manager,resl.loan manager,model_resl_loan,resl.group_resl_manager,1,1,1,0
+access_resl_loan_hr,resl.loan hr,model_resl_loan,resl.group_resl_hr,1,1,1,0
 access_resl_loan_guarantee_employee,resl.loan.guarantee employee,model_resl_loan_guarantee,base.group_user,1,1,1,0
 access_resl_loan_guarantee_manager,resl.loan.guarantee manager,model_resl_loan_guarantee,resl.group_resl_manager,1,1,1,1
 access_resl_loan_guarantee_hr,resl.loan.guarantee hr,model_resl_loan_guarantee,resl.group_resl_hr,1,1,1,1
 access_resl_loan_replacement_log_employee,resl.loan.replacement.log employee,model_resl_loan_replacement_log,base.group_user,1,0,0,0
-access_resl_loan_replacement_log_manager,resl.loan.replacement.log manager,model_resl_loan_replacement_log,resl.group_resl_manager,1,1,1,1
-access_resl_loan_replacement_log_hr,resl.loan.replacement.log hr,model_resl_loan_replacement_log,resl.group_resl_hr,1,1,1,1
+access_resl_loan_replacement_log_manager,resl.loan.replacement.log manager,model_resl_loan_replacement_log,resl.group_resl_manager,1,1,1,0
+access_resl_loan_replacement_log_hr,resl.loan.replacement.log hr,model_resl_loan_replacement_log,resl.group_resl_hr,1,1,1,0
 access_resl_loan_replacement_wizard_employee,resl.loan.replacement.wizard employee,model_resl_loan_replacement_wizard,base.group_user,1,1,1,1
 access_resl_loan_replacement_wizard_hr,resl.loan.replacement.wizard hr,model_resl_loan_replacement_wizard,resl.group_resl_hr,1,1,1,1
 access_resl_guarantor_lookup_employee,resl.guarantor.lookup employee,model_resl_guarantor_lookup,base.group_user,1,1,1,1
@@ -30,3 +30,10 @@ access_resl_routing_rule_job_system,resl.routing.rule.job system,model_resl_rout
 access_resl_routing_rule_job_resl_admin,resl.routing.rule.job resl_admin,model_resl_routing_rule_job,resl.group_resl_admin,1,1,1,1
 access_resl_routing_unit_system,resl.routing.unit system,model_resl_routing_unit,base.group_system,1,1,1,1
 access_resl_routing_unit_resl_admin,resl.routing.unit resl_admin,model_resl_routing_unit,resl.group_resl_admin,1,1,1,1
+access_resl_loan_system,resl.loan system,model_resl_loan,base.group_system,1,1,1,1
+access_resl_loan_replacement_log_system,resl.loan.replacement.log system,model_resl_loan_replacement_log,base.group_system,1,1,1,1
+access_resl_loan_guarantee_system,resl.loan.guarantee system,model_resl_loan_guarantee,base.group_system,1,1,1,1
+access_hr_employee_resl_admin,hr.employee resl admin,hr.model_hr_employee,resl.group_resl_admin,1,0,0,0
+access_hr_job_resl_admin,hr.job resl admin,hr.model_hr_job,resl.group_resl_admin,1,0,0,0
+access_resl_dashboard_ho,resl.dashboard ho setup,model_resl_dashboard,resl.group_resl_dashboard,1,0,0,0
+access_resl_dashboard_system,resl.dashboard system,model_resl_dashboard,base.group_system,1,0,0,0

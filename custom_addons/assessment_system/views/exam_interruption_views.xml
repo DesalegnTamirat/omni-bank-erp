@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Search View: Exam Interruption Logs -->
+    <record id="view_exam_interruption_log_search" model="ir.ui.view">
+        <field name="name">exam.interruption.log.search</field>
+        <field name="model">exam.interruption.log</field>
+        <field name="arch" type="xml">
+            <search string="Search Interrupted Examinations">
+                <field name="name" string="Reference"/>
+                <field name="candidate_name" string="Candidate Name"/>
+                <field name="candidate_code" string="Candidate ID"/>
+                <field name="session_id" string="Exam Session"/>
+                <field name="job_id" string="Job Position"/>
+                <filter string="Pending HR Review" name="filter_pending_review" domain="[('state', '=', 'detected')]"/>
+                <filter string="Resumed" name="filter_resumed" domain="[('state', '=', 'approved_resume')]"/>
+                <filter string="Reopened" name="filter_reopened" domain="[('state', '=', 'approved_new_attempt')]"/>
+                <filter string="Denied" name="filter_rejected" domain="[('state', '=', 'rejected')]"/>
+                <separator/>
+                <filter string="Power Outage" name="filter_power" domain="[('interruption_type', '=', 'power_failure')]"/>
+                <filter string="Network Disconnection" name="filter_network" domain="[('interruption_type', '=', 'network_disconnection')]"/>
+                <filter string="Browser Crash" name="filter_crash" domain="[('interruption_type', '=', 'browser_crash')]"/>
+                <group>
+                    <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
+                    <filter string="Interruption Type" name="group_type" context="{'group_by': 'interruption_type'}"/>
+                    <filter string="Exam Session" name="group_session" context="{'group_by': 'session_id'}"/>
+                    <filter string="Job Position" name="group_job" context="{'group_by': 'job_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Tree View: Exam Interruption Logs -->
+    <record id="view_exam_interruption_log_tree" model="ir.ui.view">
+        <field name="name">exam.interruption.log.list</field>
+        <field name="model">exam.interruption.log</field>
+        <field name="arch" type="xml">
+            <list string="Interrupted Examinations" decoration-warning="state == 'detected'" decoration-success="state in ['approved_resume', 'approved_new_attempt']" decoration-danger="state == 'rejected'">
+                <field name="name"/>
+                <field name="interruption_datetime"/>
+                <field name="candidate_code"/>
+                <field name="candidate_name"/>
+                <field name="candidate_type" widget="badge"/>
+                <field name="session_id"/>
+                <field name="job_id"/>
+                <field name="interruption_type" widget="badge"/>
+                <field name="remaining_time_display"/>
+                <field name="answered_questions_count" string="Answered Qs"/>
+                <field name="total_questions_count" string="Total Qs"/>
+                <field name="state" widget="badge" decoration-warning="state == 'detected'" decoration-success="state in ['approved_resume', 'approved_new_attempt']" decoration-danger="state == 'rejected'"/>
+                <field name="action_taken" optional="show"/>
+                <field name="hr_user_id" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Form View: Exam Interruption Log -->
+    <record id="view_exam_interruption_log_form" model="ir.ui.view">
+        <field name="name">exam.interruption.log.form</field>
+        <field name="model">exam.interruption.log</field>
+        <field name="arch" type="xml">
+            <form string="Interrupted Examination Review &amp; Authorization">
+                <header>
+                    <button name="action_authorize_resume"
+                            string="Authorize Resumption (Continue Exam)"
+                            type="object"
+                            class="btn-success"
+                            invisible="state != 'detected'"
+                            confirm="Are you sure you want to authorize this employee to resume their examination? Their remaining time will be restored and they will continue from their last saved question."
+                            groups="hr.group_hr_user,hr.group_hr_manager,assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager"/>
+                    
+                    <button name="action_authorize_new_attempt"
+                            string="Grant New Attempt (Fresh Start)"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state != 'detected'"
+                            confirm="This will grant the employee a clean, brand-new examination attempt with full time duration while archiving this attempt. Proceed?"
+                            groups="hr.group_hr_user,hr.group_hr_manager,assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager"/>
+
+                    <button name="action_reject_resumption"
+                            string="Deny Resumption"
+                            type="object"
+                            class="btn-danger"
+                            invisible="state != 'detected'"
+                            confirm="Are you sure you want to deny examination resumption? The current submission or disqualification will remain in effect."
+                            groups="hr.group_hr_user,hr.group_hr_manager,assessment_system.group_assessment_officer,assessment_system.group_assessment_manager,assessment_system.group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager"/>
+
+                    <field name="state" widget="statusbar" statusbar_visible="detected,approved_resume,approved_new_attempt,rejected"/>
+                </header>
+                <sheet>
+                    <field name="can_review" invisible="1"/>
+                    <div class="oe_title">
+                        <label for="name" string="Interruption Reference"/>
+                        <h2><field name="name" readonly="1"/></h2>
+                    </div>
+
+                    <!-- Alert Banner for Reviewers -->
+                    <div class="alert alert-warning d-flex align-items-center gap-2 mb-4 p-3 rounded" role="alert" invisible="state != 'detected'">
+                        <i class="fa fa-exclamation-triangle fa-2x text-warning me-2" title="Warning"/>
+                        <div>
+                            <b>Pending HR Review:</b> This employee experienced an unexpected examination interruption.
+                            Review the recorded technical telemetry, last saved progress, and remaining time below.
+                            Fill in the <b>HR Decision Justification</b> and authorize either <b>Resumption</b> (restore time &amp; progress) or <b>Grant New Attempt</b>.
+                        </div>
+                    </div>
+
+                    <div class="alert alert-success d-flex align-items-center gap-2 mb-4 p-3 rounded" role="alert" invisible="state != 'approved_resume'">
+                        <i class="fa fa-check-circle fa-2x text-success me-2" title="Success"/>
+                        <div>
+                            <b>Resumption Authorized:</b> Candidate was permitted to continue the exam with their restored time and progress.
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info d-flex align-items-center gap-2 mb-4 p-3 rounded" role="alert" invisible="state != 'approved_new_attempt'">
+                        <i class="fa fa-repeat fa-2x text-info me-2" title="New Attempt"/>
+                        <div>
+                            <b>New Attempt Granted:</b> A fresh examination attempt has been scheduled and dispatched to the employee.
+                        </div>
+                    </div>
+
+                    <group>
+                        <group string="Employee &amp; Candidate Identification">
+                            <field name="candidate_name"/>
+                            <field name="candidate_code"/>
+                            <field name="candidate_type"/>
+                            <field name="employee_id" invisible="not employee_id"/>
+                            <field name="applicant_id" invisible="not applicant_id"/>
+                            <field name="candidate_email"/>
+                        </group>
+                        <group string="Exam Session &amp; Context">
+                            <field name="attempt_id"/>
+                            <field name="session_id"/>
+                            <field name="job_id"/>
+                            <field name="vacancy_reference" invisible="not vacancy_reference"/>
+                        </group>
+                    </group>
+
+                    <group string="Interruption Telemetry &amp; Detection">
+                        <group>
+                            <field name="interruption_datetime"/>
+                            <field name="interruption_type" readonly="state != 'detected'"/>
+                            <field name="detection_source"/>
+                            <field name="exam_status_at_interruption"/>
+                        </group>
+                        <group>
+                            <field name="remaining_time_display"/>
+                            <field name="remaining_time_seconds" groups="base.group_no_one"/>
+                            <field name="last_saved_datetime"/>
+                            <field name="last_answered_sequence"/>
+                        </group>
+                    </group>
+
+                    <group string="Progress Recorded at Interruption">
+                        <group>
+                            <field name="total_questions_count"/>
+                            <field name="answered_questions_count"/>
+                        </group>
+                        <group>
+                            <field name="disqualification_log_id" invisible="not disqualification_log_id"/>
+                        </group>
+                    </group>
+
+                    <group string="Technical Interruption Notes">
+                        <field name="details" placeholder="Client browser telemetry, error traces, network logs, or invigilator incident observations..." readonly="state != 'detected'"/>
+                    </group>
+
+                    <!-- HR Review & Authorization Section -->
+                    <group string="HR Authorization &amp; Decision" class="mt-3">
+                        <group>
+                            <field name="grace_time_minutes" readonly="state != 'detected'"/>
+                            <field name="action_taken"/>
+                        </group>
+                        <group>
+                            <field name="hr_user_id"/>
+                            <field name="hr_decision_date"/>
+                        </group>
+                    </group>
+
+                    <group string="HR Decision Justification (Mandatory for Approval or Rejection)">
+                        <field name="hr_decision_reason"
+                               placeholder="State the circumstances verified by HR (e.g. 'Confirmed power failure at branch', 'Verified network outage with IT', 'Hardware crash verified by invigilator')..."
+                               readonly="state != 'detected'"
+                               required="state == 'detected'"/>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- Action Window: Exam Interruption Logs -->
+    <record id="action_exam_interruption_logs" model="ir.actions.act_window">
+        <field name="name">Interrupted Examinations</field>
+        <field name="res_model">exam.interruption.log</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_exam_interruption_log_search"/>
+        <field name="context">{'search_default_filter_pending_review': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No interrupted examinations recorded.
+            </p>
+            <p>
+                When an employee's examination is interrupted by a power failure, network loss, browser closure,
+                or technical issue, it will appear here for authorized HR review, time restoration, and resumption.
+            </p>
+        </field>
+    </record>
+
+</odoo>

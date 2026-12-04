@@ -256,6 +256,22 @@ class BunnaMyAttendance(http.Controller):
         week_schedules = employee._resolve_schedules_batch(start_of_week, end_of_week)
 
         data['job_title'] = employee.job_title or (employee.job_id.name if employee.job_id else "") or ""
+
+        try:
+            emp_sudo = employee.sudo()
+            img_raw = emp_sudo.image_128
+            if not img_raw:
+                read_res = emp_sudo.read(['image_128'])
+                if read_res:
+                    img_raw = read_res[0].get('image_128')
+            if img_raw:
+                img_b64 = img_raw.decode('ascii') if isinstance(img_raw, bytes) else str(img_raw)
+                mime = 'image/jpeg' if img_b64.startswith('/9j/') else 'image/png'
+                data['employee_avatar'] = f"data:{mime};base64,{img_b64}"
+            else:
+                data['employee_avatar'] = ""
+        except Exception:
+            data['employee_avatar'] = ""
         
         # Resolve exact physical location badge (Branch for branch staff, exact directorate/division for HO)
         ou = employee.default_operating_unit_id
@@ -280,7 +296,14 @@ class BunnaMyAttendance(http.Controller):
 
         data['department_name'] = location_label
         data['operating_unit_name'] = ou.name if ou else ""
-        data['shift_info'] = week_schedules.get(today, employee._get_employee_shift_info(target_date=today))
+        data['shift_info'] = dict(week_schedules.get(today, employee._get_employee_shift_info(target_date=today)) or {})
+        active_del = employee._get_active_delegation(target_date=today) if hasattr(employee, '_get_active_delegation') else False
+        if active_del:
+            data['shift_info']['is_delegated'] = True
+            data['shift_info']['delegation_info'] = (
+                f"Delegated to {active_del.delegate_id.name or 'another employee'} "
+                f"({active_del.start_date} to {active_del.end_date})"
+            )
         cfg = employee._get_attendance_config_params()
 
         # Month calculation

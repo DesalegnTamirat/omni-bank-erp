@@ -2,6 +2,8 @@
 from odoo import fields, models, api, _
 import re
 import logging
+from datetime import timedelta
+from dateutil.relativedelta import relativedelta
 from markupsafe import Markup, escape
 from odoo.exceptions import ValidationError, UserError
 
@@ -43,17 +45,77 @@ class ServiceRequestEmployee(models.Model):
         ("Self Service Letter", "Self Service Letter"),
     ], string="SR Category", default="Self Service Letter", required=True)
 
-    letter_name = fields.Selection([
-        ("Guarantee Letter", "Guarantee Letter"),
-        ("Support Letter",   "Support Letter"),
-    ], string="Letter Name", required=True)
+    @api.model
+    def _is_workunit_manager(self, employee=None, user=None):
+        """Check if an employee or user is a Work Unit Manager.
+        Strictly restricted to Work Unit Managers (operating unit managers, department managers,
+        line managers heading a unit) and HR administrators.
+        General coach-only employees are excluded.
+        """
+        if user:
+            usr = user
+            emp = employee or getattr(usr, 'employee_id', False) or self.env['hr.employee'].sudo().search([('user_id', '=', usr.id)], limit=1)
+        elif employee:
+            emp = employee
+            usr = emp.user_id if emp.user_id else False
+        else:
+            usr = self.env.user
+            emp = getattr(usr, 'employee_id', False) or self.env['hr.employee'].sudo().search([('user_id', '=', usr.id)], limit=1)
 
-    requestor = fields.Many2one("hr.employee", string="Requestor")
+        if not emp and usr:
+            return usr._is_admin() or usr.has_group('base.group_system')
 
-    requesting_work_unit = fields.Many2one(
-        "operating.unit",
-        string="Requesting Work Unit",
-        readonly=True,
+        # 1. Explicit Operating Unit Manager
+        is_ou_manager = False
+        if emp:
+            if hasattr(self.env['operating.unit'], 'manager_id'):
+                is_ou_manager = self.env['operating.unit'].sudo().search_count([
+                    ('manager_id', '=', emp.id),
+                    ('active', '=', True),
+                ]) > 0 or bool(emp.default_operating_unit_id and emp.default_operating_unit_id.manager_id == emp)
+            if not is_ou_manager and hasattr(emp, 'operating_unit_id') and emp.operating_unit_id:
+                is_ou_manager = bool(getattr(emp.operating_unit_id, 'manager_id', False) == emp)
+
+        # 2. Explicit Department Manager
+        is_dept_manager = False
+        if emp:
+            is_dept_manager = self.env['hr.department'].sudo().search_count([
+                ('manager_id', '=', emp.id)
+            ]) > 0 or bool(emp.department_id and emp.department_id.manager_id == emp)
+
+        # 3. Line Manager with active subordinates (Branch/Team/Unit Manager)
+        is_line_manager = False
+        if emp:
+            is_line_manager = self.env['hr.employee'].sudo().search_count([
+                ('parent_id', '=', emp.id),
+                ('active', '=', True)
+            ]) > 0
+
+        # 4. HR Admin / Superuser
+        is_hr_admin = False
+        if usr:
+            is_hr_admin = (
+                usr.has_group('hr_employee_custom.group_service_request_manager')
+                or usr.has_group('hr.group_hr_manager')
+                or usr._is_admin()
+            )
+
+        return is_ou_manager or is_dept_manager or is_line_manager or is_hr_admin
+
+    @api.model
+    def _get_letter_name_selection(self):
+        options = [
+            ("Guarantee Letter", "Guarantee Letter"),
+            ("Support Letter",   "Support Letter"),
+        ]
+        if self._is_workunit_manager():
+            options.append(("Acting Request", "Acting Request"))
+        return options
+
+    letter_name = fields.Selection(
+        selection=_get_letter_name_selection,
+        string="Request Name",
+        required=True,
     )
 
     authorizing_office = fields.Selection([
@@ -78,8 +140,11 @@ class ServiceRequestEmployee(models.Model):
         default=fields.Date.context_today,
         readonly=True,
     )
+    acting_end_date = fields.Date(
+        string="End Date",
+    )
 
-    sr_comments = fields.Text(string="Request Details", required=True)
+    sr_comments = fields.Text(string="Request Details")
 
     attachment = fields.Many2many(
         'ir.attachment',
@@ -167,6 +232,69 @@ class ServiceRequestEmployee(models.Model):
     hire_date = fields.Date(string="Hire Date / Start Date")
 
     # -------------------------------------------------------------------------
+    # Acting Request
+    # -------------------------------------------------------------------------
+    acting_allowed_job_ids = fields.Many2many(
+        "hr.job",
+        compute="_compute_acting_allowed_job_ids",
+        string="Allowed Positions for Work Unit",
+    )
+    acting_vacant_position_id = fields.Many2one(
+        "hr.job",
+        string="Vacant Position (Acting)",
+        domain="[('active', '=', True)]",
+    )
+    acting_request_details = fields.Text(string="Request Details")
+
+    # Replaced Employee (Current Position Holder)
+    replaced_employee_id = fields.Many2one("hr.employee", string="Replaced Employee")
+    replaced_employee_name = fields.Char(string="Full Name (Replaced)", compute="_compute_replaced_employee_fields", store=True, readonly=False)
+    replaced_position_id = fields.Many2one("hr.job", string="Position (Replaced)", compute="_compute_replaced_employee_fields", store=True, readonly=False)
+    replaced_work_unit = fields.Char(string="Work Unit (Replaced)", compute="_compute_replaced_employee_fields", store=True, readonly=False)
+    replaced_salary = fields.Float(string="Salary (Replaced)", compute="_compute_replaced_employee_fields", store=True, readonly=False)
+    replaced_reason = fields.Selection([
+        ('maternity', 'Maternity Leave'),
+        ('sick', 'Extended Sick Leave'),
+        ('study', 'Study / Education Leave'),
+        ('annual', 'Annual Leave'),
+        ('resignation', 'Resignation / Separation'),
+        ('suspension', 'Disciplinary Suspension'),
+        ('secondment', 'Secondment / Special Assignment'),
+        ('transfer', 'Transfer / Promotion Vacancy'),
+        ('other', 'Other Reason'),
+    ], string="Reason for Change")
+    replaced_reason_other = fields.Char(string="Specify Reason")
+
+    # Suggested Employee (Acting)
+    suggested_allowed_employee_ids = fields.Many2many(
+        "hr.employee",
+        compute="_compute_suggested_allowed_employee_ids",
+        string="Allowed Suggested Employees",
+    )
+    suggested_employee_id = fields.Many2one(
+        "hr.employee",
+        string="Suggested Employee (Acting)",
+        domain="[('id', 'in', suggested_allowed_employee_ids)]",
+    )
+    suggested_employee_name = fields.Char(string="Full Name (Suggested)", compute="_compute_suggested_employee_fields", store=True, readonly=False)
+    suggested_current_position_id = fields.Many2one("hr.job", string="Current Position (Suggested)", compute="_compute_suggested_employee_fields", store=True, readonly=False)
+    suggested_work_unit = fields.Char(string="Work Unit (Suggested)", compute="_compute_suggested_employee_fields", store=True, readonly=False)
+    suggested_position_id = fields.Many2one(
+        "hr.job",
+        string="Suggested Position (Acting)",
+        compute="_compute_suggested_employee_fields",
+        store=True,
+        readonly=False,
+        domain="[('id', 'in', acting_allowed_job_ids)]",
+    )
+    suggested_salary = fields.Float(string="Salary (Suggested)", compute="_compute_suggested_employee_fields", store=True, readonly=False)
+
+    # Base64 Database Attachment (Physical bytea column)
+    acting_attachment_file = fields.Binary(string="Attachment (Base64)", attachment=False)
+    acting_attachment_filename = fields.Char(string="Attachment Filename")
+    supplementary_role_id = fields.Many2one("supplementary.role", string="Supplementary Role Record", readonly=True, copy=False)
+
+    # -------------------------------------------------------------------------
     # Extension Fields
     # -------------------------------------------------------------------------
     rejection_reason = fields.Text(
@@ -202,6 +330,383 @@ class ServiceRequestEmployee(models.Model):
                     create_vals['sr_type'] = self.letter_name
                 sr_type_rec = sr_type_model.create(create_vals)
             self.sr_type = sr_type_rec.id
+
+        if self.letter_name == 'Acting Request':
+            return {
+                'domain': {
+                    'acting_vacant_position_id': [('active', '=', True)],
+                    'suggested_position_id': [('active', '=', True)],
+                }
+            }
+
+    @api.onchange('replaced_reason')
+    def _onchange_replaced_reason(self):
+        if self.replaced_reason != 'other':
+            self.replaced_reason_other = False
+
+    @api.depends('replaced_employee_id')
+    def _compute_replaced_employee_fields(self):
+        for rec in self:
+            if rec.replaced_employee_id:
+                emp = rec.replaced_employee_id
+                rec.replaced_employee_name = emp.name or ''
+                rec.replaced_position_id = emp.job_id.id if emp.job_id else False
+                wu = getattr(emp, 'default_operating_unit_id', False) or getattr(emp, 'department_id', False)
+                rec.replaced_work_unit = wu.name if wu else ''
+                wage = 0.0
+                if hasattr(emp, 'get_experience_letter_salary_info'):
+                    wage = emp.get_experience_letter_salary_info().get('amount', 0.0)
+                rec.replaced_salary = wage
+            else:
+                rec.replaced_employee_name = False
+                rec.replaced_position_id = False
+                rec.replaced_work_unit = False
+                rec.replaced_salary = 0.0
+
+    @api.depends('suggested_employee_id', 'acting_vacant_position_id')
+    def _compute_suggested_employee_fields(self):
+        for rec in self:
+            if rec.suggested_employee_id:
+                emp = rec.suggested_employee_id
+                rec.suggested_employee_name = emp.name or ''
+                rec.suggested_current_position_id = emp.job_id.id if emp.job_id else False
+                wu = getattr(emp, 'default_operating_unit_id', False) or getattr(emp, 'department_id', False)
+                rec.suggested_work_unit = wu.name if wu else ''
+                if not rec.suggested_position_id and rec.acting_vacant_position_id:
+                    rec.suggested_position_id = rec.acting_vacant_position_id.id
+                wage = 0.0
+                if hasattr(emp, 'get_experience_letter_salary_info'):
+                    wage = emp.get_experience_letter_salary_info().get('amount', 0.0)
+                rec.suggested_salary = wage
+            else:
+                rec.suggested_employee_name = False
+                rec.suggested_current_position_id = False
+                rec.suggested_work_unit = False
+                rec.suggested_salary = 0.0
+
+    @api.onchange('acting_vacant_position_id')
+    def _onchange_acting_vacant_position(self):
+        if self.acting_vacant_position_id and not self.suggested_position_id:
+            self.suggested_position_id = self.acting_vacant_position_id
+
+        if not self.acting_vacant_position_id or self.letter_name != 'Acting Request':
+            self.suggested_allowed_employee_ids = [(6, 0, [])]
+            return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
+
+        target_grade = self._get_acting_target_grade(self.acting_vacant_position_id)
+        if not target_grade:
+            self.suggested_allowed_employee_ids = [(6, 0, [])]
+            return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
+
+        eligible_grade_ids = self._get_eligible_acting_grade_ids(target_grade)
+        if not eligible_grade_ids:
+            self.suggested_allowed_employee_ids = [(6, 0, [])]
+            return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
+
+        domain = [
+            ('active', '=', True),
+            ('job_grade', 'in', eligible_grade_ids),
+        ]
+        if self.replaced_employee_id:
+            domain.append(('id', '!=', self.replaced_employee_id.id))
+
+        allowed_emps = self.env['hr.employee'].search(domain)
+        self.suggested_allowed_employee_ids = [(6, 0, allowed_emps.ids)]
+        if self.suggested_employee_id and self.suggested_employee_id.id not in allowed_emps.ids:
+            self.suggested_employee_id = False
+
+        return {
+            'domain': {
+                'suggested_employee_id': [('id', 'in', allowed_emps.ids)],
+            }
+        }
+
+    @api.onchange('replaced_employee_id')
+    def _onchange_replaced_employee_id(self):
+        if self.replaced_employee_id and self.suggested_employee_id and self.suggested_employee_id.id == self.replaced_employee_id.id:
+            self.suggested_employee_id = False
+
+        if not self.acting_vacant_position_id or self.letter_name != 'Acting Request':
+            self.suggested_allowed_employee_ids = [(6, 0, [])]
+            return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
+
+        target_grade = self._get_acting_target_grade(self.acting_vacant_position_id)
+        if not target_grade:
+            self.suggested_allowed_employee_ids = [(6, 0, [])]
+            return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
+
+        eligible_grade_ids = self._get_eligible_acting_grade_ids(target_grade)
+        if not eligible_grade_ids:
+            self.suggested_allowed_employee_ids = [(6, 0, [])]
+            return {'domain': {'suggested_employee_id': [('id', 'in', [])]}}
+
+        domain = [
+            ('active', '=', True),
+            ('job_grade', 'in', eligible_grade_ids),
+        ]
+        if self.replaced_employee_id:
+            domain.append(('id', '!=', self.replaced_employee_id.id))
+
+        allowed_emps = self.env['hr.employee'].search(domain)
+        self.suggested_allowed_employee_ids = [(6, 0, allowed_emps.ids)]
+        return {
+            'domain': {
+                'suggested_employee_id': [('id', 'in', allowed_emps.ids)],
+            }
+        }
+
+    @api.onchange('suggested_employee_id')
+    def _onchange_suggested_employee_id(self):
+        if self.suggested_employee_id and self.replaced_employee_id and self.replaced_employee_id.id == self.suggested_employee_id.id:
+            self.replaced_employee_id = False
+
+        domain = [('active', '=', True)]
+        if self.suggested_employee_id:
+            domain.append(('id', '!=', self.suggested_employee_id.id))
+        return {
+            'domain': {
+                'replaced_employee_id': domain,
+            }
+        }
+
+    @api.constrains('replaced_employee_id', 'suggested_employee_id', 'letter_name')
+    def _check_acting_replaced_suggested_distinct(self):
+        for rec in self:
+            if rec.letter_name == 'Acting Request':
+                if rec.replaced_employee_id and rec.suggested_employee_id:
+                    if rec.replaced_employee_id.id == rec.suggested_employee_id.id:
+                        raise ValidationError(_(
+                            "The Suggested Employee (Acting) cannot be the same person as the Replaced Employee (%(emp)s)."
+                        ) % {'emp': rec.replaced_employee_id.name})
+
+    @api.constrains('letter_name')
+    def _check_acting_request_permission(self):
+        for rec in self:
+            if rec.letter_name == 'Acting Request':
+                emp = rec.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.uid)], limit=1)
+                if not rec._is_workunit_manager(employee=emp):
+                    raise ValidationError(_(
+                        "Access Restricted: Acting Requests can only be initiated by a Work Unit Manager."
+                    ))
+
+    @api.constrains('sr_comments', 'letter_name')
+    def _check_sr_comments_required(self):
+        for rec in self:
+            if rec.letter_name in ('Guarantee Letter', 'Support Letter') and not rec.sr_comments:
+                raise ValidationError(_("Request Details is mandatory for %s.") % rec.letter_name)
+
+    @api.constrains('expecting_date', 'acting_end_date', 'letter_name')
+    def _check_acting_duration(self):
+        for rec in self:
+            if rec.letter_name == 'Acting Request':
+                if not rec.acting_end_date:
+                    raise ValidationError(_("Please specify the End Date for the Acting Request."))
+                start_date = rec.expecting_date or fields.Date.today()
+                if rec.acting_end_date < start_date:
+                    raise ValidationError(_("End Date cannot be earlier than Application Date."))
+                max_date = start_date + relativedelta(months=6)
+                if rec.acting_end_date > max_date:
+                    raise ValidationError(_(
+                        "Acting duration cannot exceed a maximum of 6 months.\n\n"
+                        "• Application Date: %(start)s\n"
+                        "• End Date entered: %(end)s\n"
+                        "• Maximum allowable End Date: %(max_date)s\n\n"
+                        "Setting an acting assignment longer than 6 months is strictly prohibited."
+                    ) % {
+                        'start': start_date,
+                        'end': rec.acting_end_date,
+                        'max_date': max_date,
+                    })
+
+    @api.onchange('expecting_date', 'acting_end_date', 'letter_name')
+    def _onchange_acting_dates(self):
+        if self.letter_name == 'Acting Request' and self.expecting_date and self.acting_end_date:
+            if self.acting_end_date < self.expecting_date:
+                return {
+                    'warning': {
+                        'title': _("Invalid End Date"),
+                        'message': _("End Date cannot be earlier than Application Date."),
+                    }
+                }
+            max_date = self.expecting_date + relativedelta(months=6)
+            if self.acting_end_date > max_date:
+                return {
+                    'warning': {
+                        'title': _("Exceeded Maximum Duration"),
+                        'message': _(
+                            "Acting duration cannot exceed a maximum of 6 months.\n"
+                            "The maximum allowable End Date for Application Date %s is %s."
+                        ) % (self.expecting_date, max_date),
+                    }
+                }
+
+    def _get_requester_work_unit(self):
+        self.ensure_one()
+        emp = self.employee_id
+        if not emp:
+            emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.uid)], limit=1)
+        if emp:
+            if hasattr(emp, 'default_operating_unit_id') and emp.default_operating_unit_id:
+                return emp.default_operating_unit_id
+            if hasattr(emp, 'operating_unit_ids') and emp.operating_unit_ids:
+                return emp.operating_unit_ids[0]
+        return False
+
+    def _get_operating_unit_job_ids(self, operating_unit):
+        """Returns hr.job records that belong to the specified operating unit:
+        1. Defined positions in operating.unit.job.position
+        2. Positions occupied by active employees in this operating unit
+        3. Positions belonging to departments linked to this operating unit
+        """
+        if not operating_unit:
+            return self.env['hr.job'].sudo().browse()
+
+        ou_id = operating_unit.id if hasattr(operating_unit, 'id') else operating_unit
+        job_ids = set()
+
+        # 1. Planned positions in operating.unit.job.position
+        ou_jobs = self.env['operating.unit.job.position'].sudo().search([
+            ('operating_unit_id', '=', ou_id),
+            ('active', '=', True)
+        ])
+        job_ids.update(ou_jobs.mapped('job_position_id').filtered(lambda j: j.active).ids)
+
+        # 2. Positions of active employees in this operating unit
+        emp_jobs = self.env['hr.employee'].sudo().search([
+            '|',
+            ('default_operating_unit_id', '=', ou_id),
+            ('operating_unit_ids', 'in', ou_id),
+            ('active', '=', True),
+            ('job_position', '!=', False)
+        ]).mapped('job_position').filtered(lambda j: j.active).ids
+        job_ids.update(emp_jobs)
+
+        # 3. Positions whose department is linked to this operating unit
+        dept_jobs = self.env['hr.job'].sudo().search([
+            ('department_id.operating_unit_id', '=', ou_id),
+            ('active', '=', True)
+        ]).ids
+        job_ids.update(dept_jobs)
+
+        # 4. Positions belonging to the department assigned to this operating unit
+        ou_rec = self.env['operating.unit'].sudo().browse(ou_id) if isinstance(ou_id, int) else operating_unit
+        if hasattr(ou_rec, 'department') and ou_rec.department:
+            dept_val = ou_rec.department
+            dept_id = dept_val.id if hasattr(dept_val, 'id') else (dept_val if isinstance(dept_val, int) else False)
+            if dept_id:
+                more_jobs = self.env['hr.job'].sudo().search([
+                    ('department_id', '=', dept_id),
+                    ('active', '=', True)
+                ]).ids
+                job_ids.update(more_jobs)
+
+        if job_ids:
+            return self.env['hr.job'].sudo().browse(list(job_ids))
+        return self.env['hr.job'].sudo().browse()
+
+    def _get_acting_target_grade(self, job_position):
+        if not job_position:
+            return False
+        if job_position.grade:
+            return job_position.grade
+        work_unit = self._get_requester_work_unit()
+        if work_unit:
+            ou_job = self.env['operating.unit.job.position'].sudo().search([
+                ('operating_unit_id', '=', work_unit.id),
+                ('job_position_id', '=', job_position.id),
+                ('active', '=', True),
+            ], limit=1)
+            if ou_job and ou_job.job_grade_id:
+                return ou_job.job_grade_id
+        # Check any operating.unit.job.position bank-wide
+        ou_job_any = self.env['operating.unit.job.position'].sudo().search([
+            ('job_position_id', '=', job_position.id),
+            ('active', '=', True),
+            ('job_grade_id', '!=', False),
+        ], limit=1)
+        if ou_job_any and ou_job_any.job_grade_id:
+            return ou_job_any.job_grade_id
+        # Check active employee holding this job position
+        emp_holder = self.env['hr.employee'].sudo().search([
+            ('job_id', '=', job_position.id),
+            ('active', '=', True),
+            ('job_grade', '!=', False),
+        ], limit=1)
+        if emp_holder and emp_holder.job_grade:
+            return emp_holder.job_grade
+        return False
+
+    def _get_eligible_acting_grade_ids(self, target_grade):
+        if not target_grade:
+            return []
+        all_grades = self.env['employee.grade'].sudo().search([])
+        return [
+            g.id for g in all_grades
+            if hasattr(g, 'is_eligible_acting_grade') and g.is_eligible_acting_grade(target_grade)
+        ]
+
+    @api.depends('employee_id')
+    def _compute_acting_allowed_job_ids(self):
+        for rec in self:
+            jobs = self.env['hr.job'].sudo().search([('active', '=', True)])
+            rec.acting_allowed_job_ids = [(6, 0, jobs.ids)]
+
+    @api.depends('acting_vacant_position_id', 'replaced_employee_id', 'letter_name')
+    def _compute_suggested_allowed_employee_ids(self):
+        for rec in self:
+            if rec.letter_name != 'Acting Request' or not rec.acting_vacant_position_id:
+                rec.suggested_allowed_employee_ids = [(6, 0, [])]
+                continue
+
+            target_grade = rec._get_acting_target_grade(rec.acting_vacant_position_id)
+            if not target_grade:
+                rec.suggested_allowed_employee_ids = [(6, 0, [])]
+                continue
+
+            eligible_grade_ids = rec._get_eligible_acting_grade_ids(target_grade)
+            if not eligible_grade_ids:
+                rec.suggested_allowed_employee_ids = [(6, 0, [])]
+                continue
+
+            domain = [
+                ('active', '=', True),
+                ('job_grade', 'in', eligible_grade_ids),
+            ]
+            if rec.replaced_employee_id:
+                domain.append(('id', '!=', rec.replaced_employee_id.id))
+
+            allowed_emps = rec.env['hr.employee'].sudo().search(domain)
+            rec.suggested_allowed_employee_ids = [(6, 0, allowed_emps.ids)]
+
+    @api.constrains('suggested_employee_id', 'acting_vacant_position_id', 'letter_name')
+    def _check_acting_grade_sequence(self):
+        for rec in self:
+            if rec.letter_name == 'Acting Request' and rec.suggested_employee_id and rec.acting_vacant_position_id:
+                target_grade = rec._get_acting_target_grade(rec.acting_vacant_position_id)
+                emp = rec.suggested_employee_id
+                emp_grade = emp.job_grade
+                if target_grade and emp_grade and hasattr(emp_grade, 'is_eligible_acting_grade'):
+                    if not emp_grade.is_eligible_acting_grade(target_grade):
+                        curr_code = emp_grade.grade_name or emp_grade.grade_code
+                        tgt_code = target_grade.grade_name or target_grade.grade_code
+                        curr_num = emp_grade.get_grade_level_num() if hasattr(emp_grade, 'get_grade_level_num') else 0
+                        tgt_num = target_grade.get_grade_level_num() if hasattr(target_grade, 'get_grade_level_num') else 0
+                        raise ValidationError(_(
+                            "Invalid Acting Assignment Sequence!\n\n"
+                            "Employee '%(emp)s' has substantive Grade %(curr)s (Level %(cl)s), "
+                            "which cannot act in vacant position '%(pos)s' Grade %(tgt)s (Level %(tl)s).\n\n"
+                            "Under Supplementary / Acting Role policy, the Acting Sequence Rule permits upward progression "
+                            "to any higher job grade up to a maximum of 4 job grades difference "
+                            "(e.g., Grade VI can act in Grade VII, VIII, IX, or X). "
+                            "Assigning to equal, lower, or more than 4 grades higher is strictly prohibited."
+                        ) % {
+                            'emp': emp.name,
+                            'curr': curr_code,
+                            'cl': curr_num,
+                            'pos': rec.acting_vacant_position_id.display_name or rec.acting_vacant_position_id.name,
+                            'tgt': tgt_code,
+                            'tl': tgt_num,
+                        })
 
     def _sync_sr_type_from_letter_name_vals(self, vals):
         letter_name = vals.get('letter_name') or (self.letter_name if self else False)
@@ -326,9 +831,7 @@ class ServiceRequestEmployee(models.Model):
             salary_val = getattr(employee.contract_id, 'wage', 0.0) or 0.0
 
         return {
-            'requestor': employee.id,
             'employee_id': employee.id,
-            'requesting_work_unit': requesting_wu_id,
             'employee_manager': manager.name if manager else '',
             'manager_user_id': manager.user_id.id if manager and manager.user_id else 0,
             'manager_partner_id': manager_partner_id,
@@ -358,6 +861,9 @@ class ServiceRequestEmployee(models.Model):
 
         meta = self._extract_employee_meta(employee)
         res.update(meta)
+        if employee and hasattr(employee, 'default_operating_unit_id') and employee.default_operating_unit_id:
+            jobs = self._get_operating_unit_job_ids(employee.default_operating_unit_id)
+            res['acting_allowed_job_ids'] = [(6, 0, jobs.ids)]
         return res
 
     # =========================================================================
@@ -368,7 +874,7 @@ class ServiceRequestEmployee(models.Model):
     def create(self, vals_list):
         for vals in vals_list:
             vals['reference'] = _('New')
-            emp_id = vals.get('employee_id') or vals.get('requestor')
+            emp_id = vals.get('employee_id')
             if not emp_id:
                 emp = self.env['hr.employee'].search(
                     [('user_id', '=', self.env.uid)], limit=1
@@ -387,7 +893,12 @@ class ServiceRequestEmployee(models.Model):
     def write(self, vals):
         for record in self:
             record._sync_sr_type_from_letter_name_vals(vals)
-        return super().write(vals)
+        res = super().write(vals)
+        if 'acting_end_date' in vals and not self.env.context.get('syncing_end_date'):
+            for rec in self:
+                if rec.supplementary_role_id and rec.supplementary_role_id.end_date != rec.acting_end_date:
+                    rec.supplementary_role_id.sudo().with_context(syncing_end_date=True).write({'end_date': rec.acting_end_date})
+        return res
 
     # =========================================================================
     # SEQUENCE HELPER
@@ -450,7 +961,7 @@ class ServiceRequestEmployee(models.Model):
         """Fetch/reload the service request form and refresh employee data"""
         self.ensure_one()
 
-        employee = self.employee_id or self.requestor or self.env['hr.employee'].search(
+        employee = self.employee_id or self.env['hr.employee'].search(
             [('user_id', '=', self.env.uid)], limit=1
         )
 
@@ -520,10 +1031,76 @@ class ServiceRequestEmployee(models.Model):
                     raise ValidationError(
                         _("You cannot submit a Guarantee Letter request because you already have more than 3 guarantee requests.")
                     )
+                if not self.sr_comments:
+                    raise ValidationError(_("Please provide the Request Details."))
 
             elif self.letter_name == "Support Letter":
                 if not self.organization_name:
                     raise ValidationError('Please fill in the Organization Name.')
+                if not self.sr_comments:
+                    raise ValidationError(_("Please provide the Request Details."))
+
+            elif self.letter_name == "Acting Request":
+                req_emp = self.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.uid)], limit=1)
+                if not self._is_workunit_manager(employee=req_emp):
+                    raise ValidationError(_(
+                        "Access Restricted: Acting Requests can only be initiated by a Work Unit Manager."
+                    ))
+                if not self.acting_vacant_position_id:
+                    raise ValidationError(_("Please select the Vacant Position (Acting)."))
+                if not self.replaced_employee_id:
+                    raise ValidationError(_("Please select the Replaced Employee (Current Position Holder)."))
+                if not self.replaced_reason:
+                    raise ValidationError(_("Please specify the Reason for Change for the Replaced Employee."))
+                if self.replaced_reason == 'other' and not self.replaced_reason_other:
+                    raise ValidationError(_("Please specify the reason for change in 'Specify Reason'."))
+                if not self.suggested_employee_id:
+                    raise ValidationError(_("Please select the Suggested Employee for the Acting assignment."))
+                if self.replaced_employee_id and self.suggested_employee_id and self.replaced_employee_id.id == self.suggested_employee_id.id:
+                    raise ValidationError(_("The Suggested Employee (Acting) cannot be the same person as the Replaced Employee."))
+
+                target_grade = self._get_acting_target_grade(self.acting_vacant_position_id)
+                emp = self.suggested_employee_id
+                if target_grade and emp and emp.job_grade and hasattr(emp.job_grade, 'is_eligible_acting_grade'):
+                    if not emp.job_grade.is_eligible_acting_grade(target_grade):
+                        curr_code = emp.job_grade.grade_name or emp.job_grade.grade_code
+                        tgt_code = target_grade.grade_name or target_grade.grade_code
+                        curr_num = emp.job_grade.get_grade_level_num() if hasattr(emp.job_grade, 'get_grade_level_num') else 0
+                        tgt_num = target_grade.get_grade_level_num() if hasattr(target_grade, 'get_grade_level_num') else 0
+                        raise ValidationError(_(
+                            "Invalid Acting Assignment Sequence!\n\n"
+                            "Employee '%(emp)s' has substantive Grade %(curr)s (Level %(cl)s), "
+                            "which cannot act in vacant position '%(pos)s' Grade %(tgt)s (Level %(tl)s).\n\n"
+                            "Under Supplementary / Acting Role policy, the Acting Sequence Rule permits upward progression "
+                            "to any higher job grade up to a maximum of 4 job grades difference "
+                            "(e.g., Grade VI can act in Grade VII, VIII, IX, or X). "
+                            "Assigning to equal, lower, or more than 4 grades higher is strictly prohibited."
+                        ) % {
+                            'emp': emp.name,
+                            'curr': curr_code,
+                            'cl': curr_num,
+                            'pos': self.acting_vacant_position_id.display_name or self.acting_vacant_position_id.name,
+                            'tgt': tgt_code,
+                            'tl': tgt_num,
+                        })
+
+                # Request Details is optional for Acting Request
+                if self.acting_request_details and not self.sr_comments:
+                    self.sr_comments = self.acting_request_details
+                elif not self.sr_comments:
+                    self.sr_comments = 'Acting Request'
+
+                if not self.acting_end_date:
+                    raise ValidationError(_("Please specify the End Date for the Acting Request."))
+                start_date = self.expecting_date or fields.Date.today()
+                if self.acting_end_date < start_date:
+                    raise ValidationError(_("End Date cannot be earlier than Application Date."))
+                max_date = start_date + relativedelta(months=6)
+                if self.acting_end_date > max_date:
+                    raise ValidationError(_(
+                        "Acting duration cannot exceed a maximum of 6 months.\n"
+                        "Maximum allowable End Date is %s."
+                    ) % max_date)
 
         # ----- Step 2: Stamp reference number --------------------------------
         self._assign_reference_if_new()
@@ -540,12 +1117,8 @@ class ServiceRequestEmployee(models.Model):
                 or ''
             )
 
-        requestor_name = ''
-        if rec.requestor:
-            requestor_name = rec.requestor.name or ''
-        elif rec.employee_id:
-            requestor_name = rec.employee_id.name or ''
-        else:
+        requestor_name = rec.employee_id.name if rec.employee_id else ''
+        if not requestor_name:
             live_emp = self.env['hr.employee'].search(
                 [('user_id', '=', self.env.uid)], limit=1
             )
@@ -684,6 +1257,78 @@ class ServiceRequestEmployee(models.Model):
                     self.id, e
                 )
 
+        # ----- Step 6b: Create or update Supplementary Role (for Acting Requests) -----
+        if self.letter_name == 'Acting Request':
+            try:
+                supp_role_model = self.env['supplementary.role']
+                existing_supp = False
+                if self.supplementary_role_id:
+                    existing_supp = self.supplementary_role_id
+                elif 'service_request_id' in supp_role_model._fields:
+                    existing_supp = supp_role_model.sudo().search([
+                        '|', ('service_request_id', '=', self.id), ('sr_ref', '=', self.reference)
+                    ], limit=1)
+                else:
+                    existing_supp = supp_role_model.sudo().search([
+                        ('sr_ref', '=', self.reference)
+                    ], limit=1)
+
+                reason_dict = dict(self._fields['replaced_reason'].selection or [])
+                reason_label = reason_dict.get(self.replaced_reason, self.replaced_reason or '')
+                if self.replaced_reason == 'other' and self.replaced_reason_other:
+                    reason_label = f"{reason_label} ({self.replaced_reason_other})"
+
+                if self.acting_request_details:
+                    acting_reason_text = f"{reason_label}: {self.acting_request_details}" if reason_label else self.acting_request_details
+                else:
+                    acting_reason_text = reason_label
+
+                req_ou = self._get_requester_work_unit() or (self.employee_id.default_operating_unit_id if self.employee_id else False)
+                acting_ou_name = (
+                    self.acting_vacant_position_id.department_id.operating_unit_id.name
+                    if self.acting_vacant_position_id and self.acting_vacant_position_id.department_id and self.acting_vacant_position_id.department_id.operating_unit_id
+                    else (req_ou.name if req_ou else False)
+                )
+
+                supp_vals = {
+                    'sr_ref': self.reference,
+                    'requesting_operating_unit': req_ou.id if req_ou else False,
+                    'acting_employee': self.suggested_employee_id.id if self.suggested_employee_id else False,
+                    'employee_name': self.suggested_employee_id.id if self.suggested_employee_id else False,
+                    'employee_id': self.suggested_employee_id.identification_id if (self.suggested_employee_id and hasattr(self.suggested_employee_id, 'identification_id')) else str(self.suggested_employee_id.id),
+                    'acting_position': self.acting_vacant_position_id.id if self.acting_vacant_position_id else False,
+                    'acting_job_position': (self.suggested_position_id.id if self.suggested_position_id else (self.acting_vacant_position_id.id if self.acting_vacant_position_id else False)),
+                    'current_job_position': self.suggested_employee_id.job_position.id if self.suggested_employee_id and self.suggested_employee_id.job_position else False,
+                    'current_work_unit': self.suggested_employee_id.default_operating_unit_id.id if self.suggested_employee_id and self.suggested_employee_id.default_operating_unit_id else False,
+                    'acting_work_unit': acting_ou_name,
+                    'acting_reason': acting_reason_text,
+                    'start_date': self.expecting_date or fields.Date.today(),
+                    'end_date': self.acting_end_date,
+                    'acting_basic': self.replaced_salary or 0.0,
+                    'existing_basic': self.suggested_salary or 0.0,
+                    'base_salary': self.suggested_salary or 0.0,
+                    'state': 'submitted',
+                    'status': 'submitted',
+                }
+                if 'service_request_id' in supp_role_model._fields:
+                    supp_vals['service_request_id'] = self.id
+                if self.suggested_employee_id and self.suggested_employee_id.job_grade:
+                    supp_vals['job_grade'] = self.suggested_employee_id.job_grade.id
+                    supp_vals['job_grade1'] = self.suggested_employee_id.job_grade.id
+                if self.suggested_employee_id and self.suggested_employee_id.job_position and hasattr(self.suggested_employee_id.job_position, 'employee_category'):
+                    supp_vals['job_category'] = self.suggested_employee_id.job_position.employee_category
+
+                if existing_supp:
+                    existing_supp.sudo().write(supp_vals)
+                    supp_record = existing_supp
+                else:
+                    supp_record = supp_role_model.sudo().create(supp_vals)
+
+                self.sudo().write({'supplementary_role_id': supp_record.id})
+                _logger.info("SR notify() id=%s: Supplementary Role %s (id=%s) created/updated in submitted state.", self.id, supp_record.reference, supp_record.id)
+            except Exception as e:
+                _logger.error("SR notify() id=%s: failed to populate supplementary role: %s", self.id, e)
+
         # ----- Step 7: Mark submitted and return success toast notification ---
         self.write({'status': 'submitted'})
 
@@ -763,9 +1408,11 @@ class ServiceRequestEmployee(models.Model):
                     _("Only submitted requests can be accepted into progress.")
                 )
             record.write({"status": "in_progress"})
+            if record.supplementary_role_id and record.supplementary_role_id.state == 'submitted':
+                record.supplementary_role_id.sudo().write({'state': 'under_review'})
 
             # Notify requestor that request has been accepted and is now in progress
-            emp = record.requestor or record.employee_id
+            emp = record.employee_id
             if emp and emp.user_id and emp.user_id.partner_id:
                 requestor_partner_id = emp.user_id.partner_id.id
                 sr_type_label = ""
@@ -848,7 +1495,7 @@ class ServiceRequestEmployee(models.Model):
 
             # Normal completion flow for non-Guarantee Letters
             record.write({"status": "completed"})
-            emp = record.requestor or record.employee_id
+            emp = record.employee_id
             if (
                 emp
                 and emp.user_id
@@ -1155,3 +1802,17 @@ class ServiceRequestEmployee(models.Model):
         if self.status != 'completed':
             raise UserError(_("You can only print the Support Letter once the request is approved and completed."))
         return self.env.ref('hr_employee_custom.action_report_support_letter').report_action(self)
+
+    def action_view_supplementary_role(self):
+        """Navigate to the linked Supplementary Role record."""
+        self.ensure_one()
+        if not self.supplementary_role_id:
+            return
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Supplementary Role'),
+            'res_model': 'supplementary.role',
+            'view_mode': 'form',
+            'res_id': self.supplementary_role_id.id,
+            'target': 'current',
+        }

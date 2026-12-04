@@ -9,19 +9,29 @@ _logger = logging.getLogger(__name__)
 class PbmsPlanningCategoryDefinition(models.Model):
     def init(self):
         super().init()
-        self.env.cr.execute("""
+        cr = self.env.cr
+        cr.execute("""
             CREATE INDEX IF NOT EXISTS pbms_cat_def_code_active_idx
                 ON pbms_planning_category_definition (code, active);
             UPDATE pbms_planning_category_definition
             SET branch_submission_destination = 'district_reviewer'
             WHERE code = 'initiative_budget' AND branch_submission_destination = 'respective_chief';
-            UPDATE pbms_planning_category
-            SET state = 'submitted'
-            WHERE category = 'initiative_budget'
-              AND state = 'chief_review'
-              AND org_unit_type NOT IN ('head_office', 'district_office')
-              AND (is_head_office_unit IS NULL OR is_head_office_unit = FALSE);
         """)
+        try:
+            cr.execute("SELECT to_regclass('pbms_planning_category') IS NOT NULL")
+            row = cr.fetchone()
+            if row and row[0]:
+                with cr.savepoint(flush=False):
+                    cr.execute("""
+                        UPDATE pbms_planning_category
+                        SET state = 'submitted'
+                        WHERE category = 'initiative_budget'
+                          AND state = 'chief_review'
+                          AND org_unit_type NOT IN ('head_office', 'district_office')
+                          AND (is_head_office_unit IS NULL OR is_head_office_unit = FALSE);
+                    """)
+        except Exception:
+            pass
     """Centralized, dynamic configuration of PBMS Planning Categories.
     Allows administrators to configure, activate, deactivate, and extend planning categories
     without source code changes."""
@@ -106,6 +116,19 @@ class PbmsPlanningCategoryDefinition(models.Model):
         string="District Office Submission Destination",
         default="default",
         help="Where plans submitted by District Offices for their own units route to.",
+    )
+    chief_submission_destination = fields.Selection(
+        [
+            ("default", "Standard Default (HO Functional Reviewer / People Solutions)"),
+            ("ho_reviewer", "Head Office Functional Reviewer (State: submitted)"),
+            ("people_solutions", "People Solutions Directorate (State: people_solutions_review)"),
+            ("respective_chief", "CEO Review (State: chief_review)"),
+            ("sppmd_approver", "SPPMD Final Approver (State: ho_reviewed)"),
+            ("final_approved", "Direct Final Approval (State: approved)"),
+        ],
+        string="Respective Chief Submission Destination",
+        default="default",
+        help="Where plans submitted by a PBMS Respective Chief route to. Standard default routes workforce to People Solutions Directorate and other categories directly to Head Office Functional Reviewer, bypassing CEO review.",
     )
     submission_required_privilege_id = fields.Many2one(
         "pbms.privilege",
@@ -274,15 +297,12 @@ class PbmsWorkUnitType(models.Model):
 class PbmsPrivilege(models.Model):
     def init(self):
         super().init()
-        try:
-            self.env.cr.execute("""
-                CREATE INDEX IF NOT EXISTS pbms_privilege_action_active_idx
-                    ON pbms_privilege (action_type, active);
-                CREATE INDEX IF NOT EXISTS pbms_privilege_code_active_idx
-                    ON pbms_privilege (code, active);
-            """)
-        except Exception:
-            pass
+        self.env.cr.execute("""
+            CREATE INDEX IF NOT EXISTS pbms_privilege_action_active_idx
+                ON pbms_privilege (action_type, active);
+            CREATE INDEX IF NOT EXISTS pbms_privilege_code_active_idx
+                ON pbms_privilege (code, active);
+        """)
     """Granular PBMS Privileges controlling planning actions and permissions."""
     _name = "pbms.privilege"
     _description = "PBMS Privilege"

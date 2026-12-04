@@ -177,19 +177,18 @@
                       decoration-danger="state == 'resigned'"
                       decoration-success="state == 'approved'"
                       decoration-info="state == 'assessed'"
-                      decoration-primary="state == 'placed'"
+                      decoration-primary="state in ('placed', 'promoted_other')"
                       decoration-warning="state == 'nominated'">
                     <field name="employee_id" class="fw-bold" string="Candidate"/>
                     <field name="critical_position_id" class="fw-bold text-primary" string="Critical Position"/>
                     <field name="job_id" string="Current Position"/>
                     <field name="department_id" string="Department" optional="show"/>
-                    <field name="is_manager_evaluator_only" column_invisible="1"/>
                     <field name="competency_eval_score" string="Evaluated Score (%)" class="fw-bold text-primary"
-                           invisible="not is_manager_evaluator_only"/>
+                           groups="base.group_user,!bunna_succession_management.group_succession_ppdd,!bunna_succession_management.group_succession_ppdd_manager,!bunna_succession_management.group_succession_spmc,!bunna_succession_management.group_succession_admin,!base.group_erp_manager"/>
                     <field name="manager_evaluation_status" widget="badge" string="Evaluation Submitted"
                            decoration-success="manager_evaluation_status == 'submitted'"
                            decoration-warning="manager_evaluation_status == 'pending'"
-                           invisible="not is_manager_evaluator_only"/>
+                           groups="base.group_user,!bunna_succession_management.group_succession_ppdd,!bunna_succession_management.group_succession_ppdd_manager,!bunna_succession_management.group_succession_spmc,!bunna_succession_management.group_succession_admin,!base.group_erp_manager"/>
                     <field name="final_assessment_score" string="Assessment Score (%)" class="fw-bold text-primary"
                            groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
                     <field name="assessment_result" widget="badge" string="Result"
@@ -202,7 +201,7 @@
                     <field name="state" widget="badge" string="Status"
                            decoration-success="state == 'approved'"
                            decoration-info="state == 'assessed'"
-                           decoration-primary="state == 'placed'"
+                           decoration-primary="state in ('placed', 'promoted_other')"
                            decoration-danger="state == 'resigned'"
                            decoration-warning="state == 'nominated'"
                            decoration-muted="state in ('rejected','waitlisted')"
@@ -228,11 +227,7 @@
 
 
 
-                        <button name="action_reopen_assessment"
-                                string="Reopen Assessment"
-                                type="object" class="btn-secondary"
-                                invisible="state != 'assessed'"
-                                groups="bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
+
 
 
                         <!-- Start / Continue Evaluation Button -->
@@ -293,7 +288,8 @@
                         <div class="oe_button_box" name="button_box">
                             <button name="action_view_development_plans" type="object"
                                     class="oe_stat_button" icon="fa-graduation-cap"
-                                    invisible="state not in ('approved', 'placed')">
+                                    invisible="state not in ('approved', 'placed')"
+                                    groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin">
                                 <field name="dev_plan_count" widget="statinfo" string="Dev Plans"/>
                             </button>
                             <button type="object" name="action_compute_gap_analysis"
@@ -307,7 +303,6 @@
                                 <field name="employee_id" readonly="1"/>
                                 <field name="job_id" string="Current Position" readonly="1"/>
                                 <field name="critical_position_id" readonly="1"/>
-                                <field name="coach_id" readonly="1"/>
                                 <field name="parent_id" readonly="1" string="Line Manager"/>
                                 <field name="spmc_assigned_user_id" widget="many2one_avatar_user"
                                        readonly="1"
@@ -315,7 +310,7 @@
                                 <field name="spmc_assessor_ids" widget="many2many_tags"
                                        options="{'no_create': True, 'color_field': 'color'}"
                                        readonly="1"
-                                       domain="[('all_group_ids', 'in', [%(bunna_succession_management.group_succession_spmc)d])]"
+                                       domain="[('group_ids', 'in', [%(bunna_succession_management.group_succession_spmc)d])]"
                                        string="Assigned SPMC Assessors"
                                        required="has_competency_assessment and plan_include_spmc"
                                        invisible="not has_competency_assessment or not plan_include_spmc or is_manager_evaluator_only"/>
@@ -486,12 +481,12 @@
                                 </div>
 
                                 <div class="row g-3 mb-3" invisible="not has_competency_assessment">
-                                    <!-- 1. Coach / Manager Evaluation KPI Card -->
+                                    <!-- 1. Line Manager Evaluation KPI Card -->
                                     <div class="col-md-4" invisible="not plan_include_manager">
                                         <div class="p-3 bg-white rounded border border-primary-subtle shadow-sm h-100">
                                             <div class="d-flex justify-content-between align-items-center mb-1">
                                                 <span class="fw-bold text-primary small text-uppercase">
-                                                    <i class="fa fa-user-tie me-1"/> 1. Coach / Line Manager
+                                                    <i class="fa fa-user-tie me-1"/> 1. Line Manager
                                                     <span class="badge bg-success text-white ms-1" invisible="not manager_evaluation_submitted"><i class="fa fa-check me-1"/>Submitted</span>
                                                 </span>
                                                 <span class="badge bg-primary-subtle text-primary border border-primary text-nowrap flex-shrink-0">
@@ -505,8 +500,8 @@
                                             <div class="small text-muted mt-1">
                                                 <field name="manager_eval_status_display" readonly="1"/>
                                             </div>
-                                            <div class="small text-muted mt-1" invisible="not coach_id and not parent_id">
-                                                <i class="fa fa-id-badge me-1"/>Assessor: <strong><field name="coach_id" readonly="1" nolabel="1" invisible="not coach_id"/><field name="parent_id" readonly="1" nolabel="1" invisible="coach_id"/></strong>
+                                            <div class="small text-muted mt-1" invisible="not parent_id">
+                                                <i class="fa fa-id-badge me-1"/>Assessor: <strong><field name="parent_id" readonly="1" nolabel="1"/></strong>
                                             </div>
                                         </div>
                                     </div>
@@ -665,8 +660,8 @@
                                             <div class="d-flex align-items-center gap-2">
                                                 <field name="spmc_assessment_document_filename" invisible="1"/>
                                                 <!-- SPMC members: can upload until submitted -->
-                                                <field name="spmc_assessment_document" widget="binary" filename="spmc_assessment_document_filename"
-                                                       options="{'accepted_file_extensions': '.pdf'}"
+                                                <field name="spmc_assessment_document" widget="limited_binary" filename="spmc_assessment_document_filename"
+                                                       options="{'accepted_file_extensions': '.pdf', 'max_file_size': 2097152}"
                                                        class="w-100"
                                                        readonly="spmc_evaluation_submitted or not is_spmc_user"
                                                        invisible="not spmc_assessment_document and not is_spmc_user"/>
@@ -677,12 +672,16 @@
                                                         icon="fa-download"
                                                         invisible="not spmc_assessment_document"/>
                                             </div>
+                                            <!-- Warning banner directly below upload button -->
+                                            <div class="alert alert-warning py-1 px-2 mt-2 mb-0 small d-flex align-items-center"
+                                                 role="alert"
+                                                 invisible="not is_spmc_user or spmc_evaluation_submitted">
+                                                <i class="fa fa-exclamation-triangle me-2 flex-shrink-0"/>
+                                                <span>max file size 2MB</span>
+                                            </div>
                                             <!-- shown when no document uploaded and viewer is not SPMC -->
                                             <div class="form-text small text-muted mt-1" invisible="spmc_assessment_document or is_spmc_user">
                                                 <i class="fa fa-clock-o me-1 text-warning"/>No committee document uploaded yet.
-                                            </div>
-                                            <div class="form-text small text-muted mt-1" invisible="not spmc_assessment_document or not is_spmc_user">
-                                                <i class="fa fa-info-circle me-1"/><strong>Optional:</strong> You may attach a signed committee assessment document (PDF) as supporting documentation. All competencies must be rated before submitting.
                                             </div>
                                         </div>
                                         <div class="col-md-6">
@@ -720,11 +719,6 @@
                                             Committee Score: <field name="spmc_score" readonly="1"/>%
                                         </span>
                                     </div>
-                                </div>
-
-                                <div class="alert alert-info py-2 px-3 mb-2 d-flex align-items-center small" invisible="not spmc_document_evaluator_note">
-                                    <i class="fa fa-info-circle me-2 text-info fs-6"/>
-                                    <span><field name="spmc_document_evaluator_note" readonly="1"/></span>
                                 </div>
 
                                 <div class="mb-3">
@@ -851,16 +845,15 @@
                 <search>
                     <field name="employee_id"/>
                     <field name="critical_position_id"/>
-                    <field name="coach_id"/>
                     <field name="parent_id" string="Line Manager"/>
                     <field name="spmc_assigned_user_id"/>
                     <field name="department_id"/>
                     <separator/>
-                    <filter string="My Coached &amp; Managed Candidates" name="filter_my_reports"
-                            domain="['|', ('employee_id.coach_id.user_id', '=', uid), ('employee_id.parent_id.user_id', '=', uid)]"/>
+                    <filter string="My Managed Candidates" name="filter_my_reports"
+                            domain="[('employee_id.parent_id.user_id', '=', uid)]"/>
                     <filter string="Assigned to Me (SPMC)" name="filter_my_spmc"
                             domain="['|', ('spmc_assigned_user_id', '=', uid), ('spmc_assessor_ids', 'in', [uid])]"/>
-                    <filter string="Pending Coach/Manager Rating" name="filter_pending_coach_eval"
+                    <filter string="Pending Line Manager Rating" name="filter_pending_coach_eval"
                             domain="[('plan_include_manager', '=', True), ('manager_evaluation_submitted', '=', False)]"/>
                     <filter string="Pending SPMC Evaluation" name="filter_pending_spmc_eval"
                             domain="[('plan_include_spmc', '=', True), ('spmc_evaluation_submitted', '=', False)]"/>
@@ -878,12 +871,14 @@
                             domain="[('state','=','assessed')]"/>
                     <filter string="Deployed / Promoted" name="filter_deployed"
                             domain="[('state','=','placed')]"/>
+                    <filter string="Promoted (Other Role)" name="filter_promoted_other"
+                            domain="[('state','=','promoted_other')]"/>
                     <filter string="Employee Resigned" name="filter_resigned"
                             domain="[('state','=','resigned')]"/>
                     <filter string="Employee Demoted" name="filter_demoted"
                             domain="[('state','=','demoted')]"/>
                     <filter string="Pool Departures (Promoted, Resigned, Demoted)" name="filter_pool_departures"
-                            domain="[('state','in',['placed','resigned','demoted'])]"/>
+                            domain="[('state','in',['placed','promoted_other','resigned','demoted'])]"/>
                     <filter string="Waitlisted" name="filter_waitlisted"
                             domain="[('state','=','waitlisted')]"/>
                     <filter string="Awaiting Assessment Results" name="awaiting_results"
@@ -999,10 +994,11 @@
             <field name="res_model">succession.candidate</field>
             <field name="view_mode">list,kanban,form,pivot</field>
             <field name="search_view_id" ref="view_succession_candidate_search"/>
+            <field name="domain">[('state', 'not in', ['placed', 'promoted_other', 'resigned', 'demoted', 'rejected'])]</field>
             <field name="context">{'search_default_group_position': 1}</field>
             <field name="help" type="html">
                 <p class="o_view_nocontent_smiling_face">
-                    Active Succession Pipeline &amp; Talent Bench
+                    Active Succession Pipeline &amp; Talent Pool
                 </p>
                 <p>
                     Manage nominated successors through formal assessment, competency multi-rater ratings, gap analysis, and SPMC executive approval.
@@ -1045,7 +1041,7 @@
                       default_order="create_date desc, id desc"
                       decoration-success="state == 'approved'"
                       decoration-info="state == 'assessed'"
-                      decoration-primary="state == 'placed'"
+                      decoration-primary="state in ('placed', 'promoted_other')"
                       decoration-danger="state == 'resigned'">
                     <field name="can_deploy_from_pool" column_invisible="1"/>
                     <field name="critical_position_id" class="fw-bold text-primary" string="Target Critical Position"/>
@@ -1068,7 +1064,7 @@
                     <field name="state" widget="badge" string="Pipeline Status"
                            decoration-success="state == 'approved'"
                            decoration-info="state == 'assessed'"
-                           decoration-primary="state == 'placed'"
+                           decoration-primary="state in ('placed', 'promoted_other')"
                            decoration-danger="state == 'resigned'"/>
                     <field name="nomination_date" string="Nominated On" optional="show"/>
                     <button name="action_deploy_candidate"
@@ -1109,8 +1105,8 @@
             <field name="view_mode">list,kanban,form,pivot</field>
             <field name="view_id" ref="view_succession_talent_pool_list"/>
             <field name="search_view_id" ref="view_succession_candidate_search"/>
-            <field name="domain">[('state', 'in', ['placed', 'resigned', 'demoted'])]</field>
-            <field name="context">{}</field>
+            <field name="domain">[('state', 'in', ['placed', 'promoted_other', 'resigned', 'demoted'])]</field>
+            <field name="context">{'active_test': False}</field>
             <field name="help" type="html">
                 <p class="o_view_nocontent_smiling_face">
                     No candidates currently recorded in pool status changes.
@@ -1148,7 +1144,7 @@
                     <field name="state" widget="badge" string="Pipeline Status"
                            decoration-success="state == 'approved'"
                            decoration-info="state == 'assessed'"
-                           decoration-primary="state == 'placed'"
+                           decoration-primary="state in ('placed', 'promoted_other')"
                            decoration-danger="state == 'resigned'"/>
                     <field name="nomination_date" string="Nominated On" optional="show"/>
                 </list>
@@ -1162,7 +1158,7 @@
             <field name="view_mode">list,kanban,form,pivot,graph</field>
             <field name="view_id" ref="view_succession_readiness_level_candidate_list"/>
             <field name="search_view_id" ref="view_succession_candidate_search"/>
-            <field name="domain">[('assessment_result', '=', 'pass')]</field>
+            <field name="domain">[('assessment_result', '=', 'pass'), ('state', '=', 'approved')]</field>
             <field name="context">{'search_default_group_position': 1, 'search_default_group_readiness': 2, 'search_default_passed_assessment': 1}</field>
             <field name="help" type="html">
                 <p class="o_view_nocontent_smiling_face">

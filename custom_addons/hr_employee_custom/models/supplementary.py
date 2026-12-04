@@ -1,7 +1,11 @@
 import logging
+import base64
 from datetime import timedelta
+from dateutil.relativedelta import relativedelta
+from markupsafe import Markup, escape
 from odoo import api, models, fields, _
 from odoo.exceptions import ValidationError, UserError
+from odoo.tools.sql import table_exists
 
 _logger = logging.getLogger(__name__)
 
@@ -20,6 +24,8 @@ class Supplementary_details(models.Model):
 
     reference = fields.Char(string='Reference', required=True, copy=False, readonly=True, default=lambda self: _('New'))
     sr_ref = fields.Char(string="SR Reference", readonly=True)
+    service_request_id = fields.Many2one("employee.service.request", string="Service Request", readonly=True, copy=False)
+    delegation_id = fields.Many2one("hr.employee.delegation", string="Delegation Request", readonly=True, copy=False, ondelete='set null', index=True)
     allowed_operating_unit_ids = fields.Many2many(
         "operating.unit",
         compute="_compute_allowed_operating_units",
@@ -61,6 +67,7 @@ class Supplementary_details(models.Model):
         ('submitted', 'Submitted'),
         ('under_review', 'Under Review'),
         ('approved', 'Approved'),
+        ('revoked', 'Revoked'),
     ], string="Status", default='draft', compute='_compute_status', store=True)
     first_month = fields.Float('First month', default=0.00)
     second_month = fields.Float('Second Month', default=0.25)
@@ -89,6 +96,7 @@ class Supplementary_details(models.Model):
         ('submitted', 'Submitted'),
         ('under_review', 'Under Review'),
         ('approved', 'Approved'),
+        ('revoked', 'Revoked'),
     ], string="State", default='draft')
     is_managerial = fields.Boolean(
         string="Is Managerial Position",
@@ -96,55 +104,95 @@ class Supplementary_details(models.Model):
         store=True,
         help="Indicates whether the acting/vacant position is Managerial (eligible for acting allowance & benefits)."
     )
+    is_step_increment_applicable = fields.Boolean(
+        string="Is Step Increment Applicable",
+        compute="_compute_benefit_type_flags",
+        store=True,
+        help="True when suggested employee basic salary is greater than or equal to replaced employee basic salary."
+    )
     can_review_or_approve = fields.Boolean(
         string="Can Review or Approve",
         compute="_compute_can_review_or_approve"
     )
-    revoked_date = fields.Date("Revoked Date")
+
+    @api.depends('acting_basic', 'existing_basic')
+    def _compute_benefit_type_flags(self):
+        for rec in self:
+            rec.is_step_increment_applicable = bool(
+                rec.existing_basic and rec.acting_basic and rec.existing_basic >= rec.acting_basic
+            )
+    revoked_date = fields.Date("Revoked Date", readonly=True, copy=False)
+    revoked_by_user_id = fields.Many2one("res.users", string="Revoked By", readonly=True, copy=False)
+    revocation_reason = fields.Text("Revocation Reason", readonly=True, copy=False)
     supplementary_details = fields.One2many("hr.supplementary.salary", "supplementary_id2", "Supplementary Salary Details")
     supplementary_payouts = fields.One2many("hr.supplementary.payout", "supplementary_id3", "Supplementary Salary Payouts")
     sup_delg_team = fields.One2many("supplementary.delegation.team", "supp_role_del_id", "Supplementary Delegation Team")
 
+    @api.constrains('start_date', 'end_date')
+    def _check_acting_duration(self):
+        for rec in self:
+            if rec.start_date and rec.end_date:
+                if rec.end_date < rec.start_date:
+                    raise ValidationError(_("End Date cannot be earlier than Start Date."))
+                # Delegations > 30 days manage their own duration rules after coach approval
+                if rec.delegation_id:
+                    continue
+                max_date = rec.start_date + relativedelta(months=6)
+                if rec.end_date > max_date:
+                    raise ValidationError(_(
+                        "Acting duration cannot exceed a maximum of 6 months.\n"
+                        "Start Date: %(start)s\n"
+                        "End Date: %(end)s\n"
+                        "Maximum allowable End Date is %(max_date)s."
+                    ) % {
+                        'start': rec.start_date,
+                        'end': rec.end_date,
+                        'max_date': max_date,
+                    })
+
     def _auto_init(self):
-        # Drop legacy foreign key constraints if field was converted from Many2one to Char
-        self.env.cr.execute("""
-            ALTER TABLE supplementary_role 
-            DROP CONSTRAINT IF EXISTS supplementary_role_job_category_fkey;
-            ALTER TABLE supplementary_role 
-            DROP CONSTRAINT IF EXISTS supplementary_role_job_category1_fkey;
-        """)
+        # 1. Let Odoo create/update table and schema first
         res = super()._auto_init()
-        # Restore substantive grade for acting employees (acting role changes position, NOT grade)
-        try:
-            with self.env.cr.savepoint():
-                self.env.cr.execute("""
-                    UPDATE hr_employee he
-                    SET job_grade = sr.job_grade
-                    FROM supplementary_role sr
-                    WHERE (sr.employee_name = he.id OR sr.acting_employee = he.id)
-                      AND sr.state = 'approved'
-                      AND sr.job_grade IS NOT NULL
-                      AND he.job_grade = sr.job_grade1
-                      AND sr.job_grade != sr.job_grade1;
+        # 2. Safely run migrations only if table exists
+        if table_exists(self.env.cr, 'supplementary_role'):
+            # Drop legacy foreign key constraints if field was converted from Many2one to Char
+            self.env.cr.execute("""
+                ALTER TABLE IF EXISTS supplementary_role 
+                DROP CONSTRAINT IF EXISTS supplementary_role_job_category_fkey;
+                ALTER TABLE IF EXISTS supplementary_role 
+                DROP CONSTRAINT IF EXISTS supplementary_role_job_category1_fkey;
+            """)
+            # Restore substantive grade for acting employees (acting role changes position, NOT grade)
+            try:
+                with self.env.cr.savepoint(flush=False):
+                    self.env.cr.execute("""
+                        UPDATE hr_employee he
+                        SET job_grade = sr.job_grade
+                        FROM supplementary_role sr
+                        WHERE (sr.employee_name = he.id OR sr.acting_employee = he.id)
+                          AND sr.state = 'approved'
+                          AND sr.job_grade IS NOT NULL
+                          AND he.job_grade = sr.job_grade1
+                          AND sr.job_grade != sr.job_grade1;
 
-                    UPDATE hr_version hv
-                    SET job_grade = sr.job_grade
-                    FROM supplementary_role sr
-                    WHERE (sr.employee_name = hv.employee_id OR sr.acting_employee = hv.employee_id)
-                      AND sr.state = 'approved'
-                      AND sr.job_grade IS NOT NULL
-                      AND hv.job_grade = sr.job_grade1
-                      AND sr.job_grade != sr.job_grade1
-                      AND hv.state IN ('open', 'draft', 'probation');
+                        UPDATE hr_version hv
+                        SET job_grade = sr.job_grade
+                        FROM supplementary_role sr
+                        WHERE (sr.employee_name = hv.employee_id OR sr.acting_employee = hv.employee_id)
+                          AND sr.state = 'approved'
+                          AND sr.job_grade IS NOT NULL
+                          AND hv.job_grade = sr.job_grade1
+                          AND sr.job_grade != sr.job_grade1
+                          AND hv.state IN ('open', 'draft', 'probation');
 
-                    -- For supplementary role, acting job grade (job_grade1) must match substantive grade (job_grade)
-                    UPDATE supplementary_role sr
-                    SET job_grade1 = sr.job_grade
-                    WHERE sr.job_grade IS NOT NULL
-                      AND (sr.job_grade1 IS NULL OR sr.job_grade1 != sr.job_grade);
-                """)
-        except Exception as e:
-            _logger.warning("Could not restore substantive grade for acting employees in _auto_init: %s", e)
+                        -- For supplementary role, acting job grade (job_grade1) must match substantive grade (job_grade)
+                        UPDATE supplementary_role sr
+                        SET job_grade1 = sr.job_grade
+                        WHERE sr.job_grade IS NOT NULL
+                          AND (sr.job_grade1 IS NULL OR sr.job_grade1 != sr.job_grade);
+                    """)
+            except Exception as e:
+                _logger.warning("Could not restore substantive grade for acting employees in _auto_init: %s", e)
         return res
 
 
@@ -359,6 +407,8 @@ class Supplementary_details(models.Model):
     @api.constrains('requesting_operating_unit', 'acting_position')
     def _check_acting_position_operating_unit(self):
         for rec in self:
+            if rec.delegation_id:
+                continue
             if rec.requesting_operating_unit and rec.acting_position:
                 allowed_jobs = rec._get_operating_unit_job_ids(rec.requesting_operating_unit)
                 if rec.acting_position not in allowed_jobs:
@@ -533,6 +583,11 @@ class Supplementary_details(models.Model):
                 raise UserError(_("Only authorized employees under the People Operation Management Directorate (or Coach ID 4561) can move this request to Under Review."))
             rec.state = 'under_review'
             rec.status = 'under_review'
+
+            # Synchronize linked Service Request to 'in_progress'
+            sr = rec.service_request_id or (self.env['employee.service.request'].sudo().search([('reference', '=', rec.sr_ref)], limit=1) if rec.sr_ref else False)
+            if sr and sr.status == 'submitted':
+                sr.sudo().write({'status': 'in_progress'})
             ref, emp_name, vacant_pos, unit = rec._get_summary_info()
             recipients = set(rec._get_acting_notification_partners())
             cat_label = 'Managerial' if rec.is_managerial else 'Non-Managerial'
@@ -560,6 +615,8 @@ class Supplementary_details(models.Model):
         NOTE: For supplementary/acting role, only the position changes; the employee's substantive
         grade DOES NOT change (e.g., Abebe with Grade XII acting as Manager with Grade XIV keeps Grade XII)."""
         for rec in self:
+            if rec.delegation_id:
+                continue
             emp = rec.employee_name or rec.acting_employee
             acting_pos = rec.acting_position or rec.acting_job_position
             if not emp or not acting_pos:
@@ -607,6 +664,8 @@ class Supplementary_details(models.Model):
     def _revert_to_substantive_position(self):
         """Reverts the employee profile and active contract back to substantive position."""
         for rec in self:
+            if rec.delegation_id:
+                continue
             emp = rec.employee_name or rec.acting_employee
             orig_pos = rec.current_job_position
             if not emp or not orig_pos:
@@ -646,13 +705,166 @@ class Supplementary_details(models.Model):
                     c_vals['operating_unit_id'] = rec.current_work_unit.id
                 if orig_pos.department_id and 'department_id' in v_fields:
                     c_vals['department_id'] = orig_pos.department_id.id
+                if 'acting_allowance' in v_fields:
+                    c_vals['acting_allowance'] = 0.0
                 if c_vals:
                     contracts.write(c_vals)
+
+    def _compute_and_apply_managerial_benefits(self):
+        """Calculates and records Acting Allowance Benefits for Managerial acting roles upon Approval.
+        Policy Rules:
+        1. If Basic Salary of Replaced Employee > Basic Salary of Suggested Employee:
+           - Difference = Replaced Salary - Suggested Salary
+           - Month 1: Free / No payment (0.00)
+           - Months 2 & 3: 25% of difference each
+           - Remaining Months (Month 4+): 50% of difference each
+        2. If Basic Salary of Suggested Employee >= Basic Salary of Replaced Employee:
+           - Payout basis = 1 Step Increment of the target position's job grade
+           - Month 1: Free / No payment (0.00)
+           - Months 2 & 3: 25% of 1 Step Increment each
+           - Remaining Months (Month 4+): 50% of 1 Step Increment each
+        """
+        for rec in self:
+            if not rec.is_managerial:
+                continue
+
+            sr = rec.service_request_id or (
+                self.env['employee.service.request'].sudo().search([('reference', '=', rec.sr_ref)], limit=1)
+                if rec.sr_ref else False
+            )
+
+            # 1. Resolve Replaced Employee Basic Salary
+            replaced_salary = 0.0
+            if sr and sr.replaced_salary:
+                replaced_salary = float(sr.replaced_salary)
+            elif rec.acting_basic:
+                replaced_salary = float(rec.acting_basic)
+            elif sr and sr.replaced_employee_id:
+                if hasattr(sr.replaced_employee_id, 'get_experience_letter_salary_info'):
+                    replaced_salary = float(sr.replaced_employee_id.get_experience_letter_salary_info().get('amount', 0.0))
+            elif rec.delegation_id and rec.delegation_id.employee_id:
+                delegator = rec.delegation_id.employee_id.sudo()
+                if hasattr(delegator, 'get_experience_letter_salary_info'):
+                    replaced_salary = float(delegator.get_experience_letter_salary_info().get('amount', 0.0))
+
+            # 2. Resolve Suggested Employee Basic Salary
+            suggested_salary = 0.0
+            emp = rec.employee_name or rec.acting_employee or (sr.suggested_employee_id if sr else False)
+            if sr and sr.suggested_salary:
+                suggested_salary = float(sr.suggested_salary)
+            elif rec.existing_basic:
+                suggested_salary = float(rec.existing_basic)
+            elif emp and hasattr(emp, 'get_experience_letter_salary_info'):
+                suggested_salary = float(emp.get_experience_letter_salary_info().get('amount', 0.0))
+
+            # 3. Resolve Current Grade of Suggested Employee & 1 Step Increment
+            current_grade = False
+            if emp and emp.job_grade:
+                current_grade = emp.job_grade
+            elif rec.job_grade:
+                current_grade = rec.job_grade
+            elif rec.job_grade1:
+                current_grade = rec.job_grade1
+            elif sr and sr.suggested_employee_id and sr.suggested_employee_id.job_grade:
+                current_grade = sr.suggested_employee_id.job_grade
+
+            one_step_increment = 0.0
+            if current_grade:
+                # Priority A: Grade increments table
+                if hasattr(current_grade, 'increment_id') and current_grade.increment_id:
+                    inc_row = current_grade.increment_id[0]
+                    if inc_row.amount_1 and current_grade.base_salary:
+                        one_step_increment = round(float(inc_row.amount_1) - float(current_grade.base_salary), 2)
+                    elif inc_row.amount_2 and inc_row.amount_1:
+                        one_step_increment = round(float(inc_row.amount_2) - float(inc_row.amount_1), 2)
+                # Priority B: Base salary * (salary_factor - 1.0)
+                if not one_step_increment and current_grade.base_salary and current_grade.salary_factor and current_grade.salary_factor > 1.0:
+                    one_step_increment = round(float(current_grade.base_salary) * (float(current_grade.salary_factor) - 1.0), 2)
+
+            # Fallback for one step increment using employee contract factor if not defined on grade
+            if not one_step_increment and emp:
+                c = self.env['hr.version'].sudo().search([('employee_id', '=', emp.id), ('state', '=', 'open')], limit=1)
+                if c and c.wage and c.factor and c.factor > 1.0:
+                    one_step_increment = round(float(c.wage) * (float(c.factor) - 1.0), 2)
+
+            # 4. Determine Allowance Basis & Flags
+            is_step_basis = bool(suggested_salary and replaced_salary and suggested_salary >= replaced_salary)
+            if not is_step_basis:
+                acting_diff = round(max(0.0, replaced_salary - suggested_salary), 2)
+                basic_diff = acting_diff
+                step_increment_val = 0.0
+            else:
+                acting_diff = one_step_increment
+                basic_diff = 0.0
+                step_increment_val = one_step_increment
+
+            rec.acting_basic = replaced_salary
+            rec.existing_basic = suggested_salary
+            rec.base_salary = suggested_salary
+            rec.basic_difference = basic_diff
+            rec.step_increment_value = step_increment_val
+            rec.acting_basic_per_month = acting_diff
+            rec.is_step_increment_applicable = is_step_basis
+
+            # 5. Generate Monthly Payout Schedule
+            start_date = rec.start_date or fields.Date.today()
+            end_date = rec.end_date or (start_date + relativedelta(months=1))
+            if end_date <= start_date:
+                end_date = start_date + relativedelta(months=1)
+
+            # Unlink any previous payouts (line_unlink avoids audit_trail blocking child regeneration)
+            rec.supplementary_payouts.with_context(line_unlink=True).unlink()
+
+            payout_vals = []
+            curr_start = start_date
+            month_idx = 1
+
+            while curr_start < end_date:
+                next_start = min(curr_start + relativedelta(months=1), end_date)
+                period_end = next_start if next_start == end_date else (next_start - timedelta(days=1))
+                days = (period_end - curr_start).days + 1
+
+                # Payout factor progression (same policy whether difference or 1-step increment):
+                # Month 1: 0% (free / no payment)
+                # Months 2 & 3: 25% of allowance basis
+                # Month 4 onwards: 50% of allowance basis
+                if month_idx == 1:
+                    factor = 0.00
+                elif month_idx in (2, 3):
+                    factor = 0.25
+                else:
+                    factor = 0.50
+                payout_amt = round(acting_diff * factor, 2)
+
+                payout_vals.append((0, 0, {
+                    'hr_period_name': f"Month {month_idx} ({curr_start.strftime('%b %d')} - {period_end.strftime('%b %d, %Y')})",
+                    'start_date': curr_start,
+                    'end_date': period_end,
+                    'effective_days': days,
+                    'factor': factor,
+                    'payout_value': payout_amt,
+                    'status': True,
+                }))
+
+                if next_start == end_date:
+                    break
+                curr_start = next_start
+                month_idx += 1
+
+            rec.supplementary_payouts = payout_vals
+            _logger.info("Managerial Acting Benefits computed for %s: basis=%s (%s), payouts=%d",
+                         rec.reference, acting_diff,
+                         'difference' if replaced_salary > suggested_salary else '1_step',
+                         len(payout_vals))
 
     def action_approve(self):
         for rec in self:
             if not rec._is_people_operation_approver():
                 raise UserError(_("Only authorized employees under the People Operation Management Directorate (or Coach ID 4561) can approve Supplementary Role requests."))
+
+            # Apply Managerial Acting Allowance Benefits Calculation if Managerial
+            if rec.is_managerial:
+                rec._compute_and_apply_managerial_benefits()
             # Record acting role in hr.job.history cleanly via ORM
             emp = rec.employee_name or rec.acting_employee
             substantive_grade = rec.job_grade.id if rec.job_grade else (emp.job_grade.id if emp and emp.job_grade else False)
@@ -677,6 +889,11 @@ class Supplementary_details(models.Model):
 
             rec.state = 'approved'
             rec.status = 'approved'
+
+            # Synchronize linked Service Request to 'completed'
+            sr = rec.service_request_id or (self.env['employee.service.request'].sudo().search([('reference', '=', rec.sr_ref)], limit=1) if rec.sr_ref else False)
+            if sr and sr.status in ('submitted', 'in_progress'):
+                sr.sudo().write({'status': 'completed'})
 
             ref, emp_name, vacant_pos, unit = rec._get_summary_info()
             start_date = rec.start_date.strftime('%Y-%m-%d') if rec.start_date else 'N/A'
@@ -714,6 +931,11 @@ class Supplementary_details(models.Model):
                 rec._revert_to_substantive_position()
             rec.state = 'draft'
             rec.status = 'draft'
+
+            # Synchronize linked Service Request to 'draft'
+            sr = rec.service_request_id or (self.env['employee.service.request'].sudo().search([('reference', '=', rec.sr_ref)], limit=1) if rec.sr_ref else False)
+            if sr:
+                sr.sudo().write({'status': 'draft'})
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -734,6 +956,166 @@ class Supplementary_details(models.Model):
             return self.env.ref('hr_employee_custom.action_acting_assignment_managerial').report_action(self)
         else:
             return self.env.ref('hr_employee_custom.action_acting_assignment').report_action(self)
+
+    def action_send_acting_letter(self):
+        self.ensure_one()
+        if self.state != 'approved':
+            raise UserError(_("You can only send the Acting Letter once the request is approved."))
+
+        emp = self.acting_employee or self.employee_name
+        sr = self.service_request_id or (self.env['employee.service.request'].sudo().search([('reference', '=', self.sr_ref)], limit=1) if self.sr_ref else False)
+
+        mgr = False
+        if sr and sr.employee_id:
+            mgr = sr.employee_id
+        elif self.requesting_operating_unit and self.requesting_operating_unit.manager_id:
+            mgr = self.requesting_operating_unit.manager_id
+        elif emp and emp.parent_id:
+            mgr = emp.parent_id
+
+        emp_email = (emp.work_email or (emp.user_id.email if emp.user_id else False) or (emp.user_id.partner_id.email if (emp.user_id and emp.user_id.partner_id) else False)) if emp else False
+        mgr_email = (mgr.work_email or (mgr.user_id.email if mgr.user_id else False) or (mgr.user_id.partner_id.email if (mgr.user_id and mgr.user_id.partner_id) else False)) if mgr else False
+
+        if not emp_email and not mgr_email:
+            missing = []
+            if not emp_email:
+                missing.append(f"Suggested Employee ({emp.name if emp else 'N/A'})")
+            if not mgr_email:
+                missing.append(f"Requestor Work Unit Manager ({mgr.name if mgr else 'N/A'})")
+            raise UserError(_("Unable to send email. The following recipient(s) do not have a configured Work Email:\n• %s\nPlease update their employee profile with a valid Work Email.") % "\n• ".join(missing))
+
+        # 1. Render official report PDF
+        report_xmlid = 'hr_employee_custom.action_acting_assignment_managerial' if self.is_managerial else 'hr_employee_custom.action_acting_assignment'
+        report = self.env.ref(report_xmlid)
+        pdf_content, _report_format = self.env['ir.actions.report']._render_qweb_pdf(report, [self.id])
+
+        # 2. Create Attachment
+        ref_clean = (self.reference or str(self.id)).replace('/', '_')
+        filename = f"Acting_Assignment_Letter_{ref_clean}.pdf"
+        attachment = self.env['ir.attachment'].sudo().create({
+            'name': filename,
+            'type': 'binary',
+            'datas': base64.b64encode(pdf_content),
+            'res_model': 'supplementary.role',
+            'res_id': self.id,
+            'mimetype': 'application/pdf',
+        })
+
+        def _clean_email(email):
+            if not email or not str(email).strip():
+                return False
+            e = str(email).strip()
+            # If domain was mistakenly configured as @bunna.com instead of @bunnabanksc.com, auto-correct to valid domain
+            if e.lower().endswith('@bunna.com'):
+                e = e[:-10] + '@bunnabanksc.com'
+            return e
+
+        # 3. Recipients
+        email_list = []
+        c_emp_email = _clean_email(emp_email)
+        c_mgr_email = _clean_email(mgr_email)
+        if c_emp_email:
+            email_list.append(c_emp_email)
+        if c_mgr_email and c_mgr_email not in email_list:
+            email_list.append(c_mgr_email)
+        email_to = ', '.join(email_list)
+
+        vacant_pos_name = (
+            self.acting_position.name if self.acting_position
+            else (self.acting_job_position.name if self.acting_job_position else 'Acting Position')
+        )
+        emp_name = emp.name if emp else 'Colleague'
+        mgr_name = mgr.name if mgr else 'Work Unit Manager'
+        start_str = self.start_date.strftime('%b %d, %Y') if self.start_date else 'N/A'
+        end_str = self.end_date.strftime('%b %d, %Y') if self.end_date else 'N/A'
+        unit_name = self.requesting_operating_unit.name if self.requesting_operating_unit else 'Bunna Bank'
+
+        subject = f"Acting Assignment Letter: {emp_name} - {vacant_pos_name} ({self.reference})"
+        body_html = Markup(f"""
+        <div style="font-family: Arial, sans-serif; font-size: 14px; color: #333333; line-height: 1.6;">
+            <p>Dear <b>{escape(emp_name)}</b> and <b>{escape(mgr_name)}</b>,</p>
+            <p>Please find attached the official <b>Acting Assignment Letter</b> for the approved role at Bunna Bank.</p>
+            <table style="border-collapse: collapse; margin: 15px 0; font-size: 13px; min-width: 320px;">
+                <tr><td style="padding: 6px 12px; font-weight: bold; background-color: #f7f7f7; border: 1px solid #ddd;">Reference:</td><td style="padding: 6px 12px; border: 1px solid #ddd;">{escape(self.reference or '')}</td></tr>
+                <tr><td style="padding: 6px 12px; font-weight: bold; background-color: #f7f7f7; border: 1px solid #ddd;">Acting Employee:</td><td style="padding: 6px 12px; border: 1px solid #ddd;">{escape(emp_name)}</td></tr>
+                <tr><td style="padding: 6px 12px; font-weight: bold; background-color: #f7f7f7; border: 1px solid #ddd;">Acting Position:</td><td style="padding: 6px 12px; border: 1px solid #ddd;">{escape(vacant_pos_name)}</td></tr>
+                <tr><td style="padding: 6px 12px; font-weight: bold; background-color: #f7f7f7; border: 1px solid #ddd;">Work Unit:</td><td style="padding: 6px 12px; border: 1px solid #ddd;">{escape(unit_name)}</td></tr>
+                <tr><td style="padding: 6px 12px; font-weight: bold; background-color: #f7f7f7; border: 1px solid #ddd;">Duration:</td><td style="padding: 6px 12px; border: 1px solid #ddd;">{start_str} to {end_str}</td></tr>
+            </table>
+            <p>The official approved letter is attached as a PDF document for your records and compliance.</p>
+            <p style="margin-top: 20px;">Best regards,<br/><b>People Operation Management Directorate</b><br/>Bunna Bank S.C.</p>
+        </div>
+        """)
+
+        # Determine verified outgoing sender
+        MailServer = self.env['ir.mail_server'].sudo()
+        mail_server = MailServer.search([('active', '=', True)], order='sequence, id', limit=1)
+        default_from = (
+            self.env['ir.config_parameter'].sudo().get_param('mail.default.from')
+            or (mail_server.smtp_user if mail_server else False)
+        )
+        user_name = self.env.user.name or 'Bunna Bank HR'
+        user_email = self.env.user.email
+
+        # When sending through an authenticated SMTP server, the envelope sender must match the authenticated account
+        # while keeping the user's name as the display header and setting Reply-To to the user's email:
+        if default_from:
+            formatted_from = f'"{user_name}" <{default_from}>'
+        else:
+            formatted_from = _clean_email(user_email) or self.env.company.email or 'noreply@bunnabanksc.com'
+
+        reply_to = _clean_email(user_email) or default_from or formatted_from
+
+        mail_values = {
+            'subject': subject,
+            'body_html': body_html,
+            'email_to': email_to,
+            'email_from': formatted_from,
+            'reply_to': reply_to,
+            'mail_server_id': mail_server.id if mail_server else False,
+            'attachment_ids': [(6, 0, [attachment.id])],
+            'auto_delete': False,
+        }
+        mail = self.env['mail.mail'].sudo().create(mail_values)
+        mail.send(raise_exception=False)
+
+        # Check if email delivery failed
+        if mail.state == 'exception':
+            fail_reason = mail.failure_reason or _('Unknown SMTP delivery error')
+            _logger.error("Failed sending acting letter email (mail.mail id: %s): %s", mail.id, fail_reason)
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Email Delivery Failed'),
+                    'message': _('The Acting Assignment Letter was generated, but outgoing email delivery failed: %s') % fail_reason,
+                    'type': 'danger',
+                    'sticky': True,
+                }
+            }
+
+        # Internal discuss / bus toast notification
+        recipients_pids = []
+        if emp and emp.user_id and emp.user_id.partner_id:
+            recipients_pids.append(emp.user_id.partner_id.id)
+        if mgr and mgr.user_id and mgr.user_id.partner_id and mgr.user_id.partner_id.id not in recipients_pids:
+            recipients_pids.append(mgr.user_id.partner_id.id)
+        if recipients_pids:
+            try:
+                self._send_stage_notification(recipients_pids, subject, f"Dear Colleague,\n\nThe official Acting Assignment Letter ({self.reference}) has been sent to your work email ({email_to}).")
+            except Exception as e:
+                _logger.warning("Failed to send stage notification for acting letter: %s", e)
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Acting Letter Sent'),
+                'message': _('The Acting Assignment Letter has been sent successfully to %(recipients)s.') % {'recipients': email_to},
+                'type': 'success',
+                'sticky': False,
+            }
+        }
 
     def notify(self):
         for rec in self:
@@ -968,6 +1350,8 @@ class Supplementary_details(models.Model):
     @api.constrains('employee_name', 'acting_employee', 'acting_position', 'job_grade')
     def _check_acting_grade_sequence(self):
         for rec in self:
+            if rec.delegation_id:
+                continue
             emp = rec.employee_name or rec.acting_employee
             emp_grade = rec.job_grade or (emp.job_grade if emp else False)
             target_grade = rec.acting_position.grade if (rec.acting_position and rec.acting_position.grade) else (rec.acting_job_position.grade if (rec.acting_job_position and rec.acting_job_position.grade) else False)
@@ -1021,6 +1405,275 @@ class Supplementary_details(models.Model):
             }
         }
 
+    def action_open_revoke_wizard(self):
+        self.ensure_one()
+        if self.state != 'approved':
+            raise UserError(_("Only Approved acting assignments can be revoked."))
+        if not self.can_review_or_approve:
+            raise UserError(_("You do not have permission to revoke this Acting / Supplementary Role assignment."))
+
+        emp = self.employee_name or self.acting_employee
+        acting_pos = self.acting_position or self.acting_job_position
+        return {
+            'name': _('Revoke Acting / Supplementary Role'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'supplementary.role.revoke.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_supplementary_role_id': self.id,
+                'default_employee_id': emp.id if emp else False,
+                'default_acting_position_id': acting_pos.id if acting_pos else False,
+                'default_revoked_date': fields.Date.context_today(self),
+            }
+        }
+
+    def _cancel_or_prorate_payouts(self, rev_date):
+        """Clear active contract acting allowance and cancel/prorate scheduled monthly payouts from rev_date."""
+        for rec in self:
+            rev_d = rev_date or fields.Date.context_today(rec)
+            emp = rec.employee_name or rec.acting_employee
+            if emp:
+                contracts = self.env['hr.version'].sudo().search([
+                    ('employee_id', '=', emp.id),
+                    ('state', 'in', ['open', 'draft', 'probation']),
+                ])
+                if contracts and 'acting_allowance' in contracts._fields:
+                    contracts.write({'acting_allowance': 0.0})
+            unstarted_payouts = self.env['hr.supplementary.payout']
+            for payout in rec.supplementary_payouts:
+                if not payout.start_date:
+                    continue
+                if payout.start_date > rev_d:
+                    unstarted_payouts |= payout
+                elif payout.start_date == rev_d or (payout.end_date and payout.start_date < rev_d <= payout.end_date):
+                    prefix = (payout.hr_period_name or '').split(' (')[0].strip() or _('Period')
+                    period_label = f"{prefix} ({payout.start_date.strftime('%b %d')} - {rev_d.strftime('%b %d, %Y')})"
+                    if payout.start_date == rev_d:
+                        payout.sudo().write({
+                            'hr_period_name': period_label,
+                            'end_date': rev_d,
+                            'effective_days': 0,
+                            'status': False,
+                            'payout_value': 0.0,
+                        })
+                    else:
+                        prorated_days = max(0, (rev_d - payout.start_date).days)
+                        total_days = (payout.end_date - payout.start_date).days + 1
+                        prorated_val = round((payout.payout_value / total_days) * prorated_days, 2) if total_days > 0 else 0.0
+                        payout.sudo().write({
+                            'hr_period_name': period_label,
+                            'end_date': rev_d,
+                            'effective_days': prorated_days,
+                            'payout_value': prorated_val,
+                            'status': bool(prorated_days > 0 and payout.status),
+                        })
+            if unstarted_payouts:
+                unstarted_payouts.sudo().with_context(line_unlink=True).unlink()
+
+    def action_revoke_acting_role(self, revoked_date, reason):
+        for rec in self:
+            if rec.state != 'approved':
+                raise UserError(_("Only Approved acting assignments can be revoked."))
+            if not rec.can_review_or_approve:
+                raise UserError(_("You do not have permission to revoke this Acting / Supplementary Role assignment."))
+
+            rev_d = revoked_date or fields.Date.context_today(rec)
+            bounded_end = max(rec.start_date, rev_d) if rec.start_date else rev_d
+
+            # 1. Revert Employee Profile & Contract (substantive position, grade, work unit)
+            rec._revert_to_substantive_position()
+
+            # 2. Cancel / Prorate future scheduled monthly payouts & clear contract allowance
+            rec._cancel_or_prorate_payouts(rev_d)
+
+            # 4. Update acting history record end date to rev_d and record return in hr.job.history
+            emp = rec.employee_name or rec.acting_employee
+            orig_pos = rec.current_job_position
+            substantive_grade = rec.job_grade.id if rec.job_grade else (emp.job_grade.id if emp and emp.job_grade else False)
+            if emp and 'hr.job.history' in self.env:
+                acting_pos_id = rec.acting_position.id if rec.acting_position else (rec.acting_job_position.id if rec.acting_job_position else False)
+                try:
+                    # A. Update existing acting assignment job history record end date to rev_d
+                    # so that the duration is counted up to the terminated date instead of the initial end date
+                    hist_domain = [
+                        ('employee_id', '=', emp.id),
+                        ('reason_for_change', '=', 'acting_role'),
+                    ]
+                    if rec.delegation_id:
+                        hist_domain = [('delegation_id', '=', rec.delegation_id.id)]
+                    elif acting_pos_id:
+                        hist_domain.append(('to_job_id', '=', acting_pos_id))
+                    acting_hist = self.env['hr.job.history'].sudo().search(hist_domain, order='id desc', limit=1)
+                    if acting_hist:
+                        hist_end = max(acting_hist.job_history_start_date, rev_d) if acting_hist.job_history_start_date else rev_d
+                        acting_hist.sudo().write({
+                            'job_history_end_date': hist_end,
+                        })
+
+                    # B. Record return movement to substantive position (not needed for delegation-linked roles)
+                    if not rec.delegation_id:
+                        self.env['hr.job.history'].sudo().create({
+                            'employee_id': emp.id,
+                            'from_job_id': acting_pos_id,
+                            'to_job_id': orig_pos.id if orig_pos else False,
+                            'from_grade_id': substantive_grade,
+                            'to_grade_id': substantive_grade,
+                            'from_operating_unit_id': rec.requesting_operating_unit.id if rec.requesting_operating_unit else False,
+                            'to_operating_unit_id': rec.current_work_unit.id if rec.current_work_unit else False,
+                            'job_history_start_date': rev_d,
+                            'reason_for_change': 'acting_role',
+                            'reason_for_movement': 'acting_termination',
+                            'remarks': _("Acting assignment revoked/terminated on %s. Reason: %s") % (rev_d, reason or _("N/A")),
+                        })
+                except Exception as e:
+                    _logger.warning("Failed to update/create job history on acting revocation: %s", e)
+
+            # 5. Synchronize linked Service Request if present
+            sr = rec.service_request_id or (
+                self.env['employee.service.request'].sudo().search([('reference', '=', rec.sr_ref)], limit=1)
+                if rec.sr_ref else False
+            )
+            if sr:
+                try:
+                    existing_comments = sr.sr_comments or ""
+                    revocation_note = _("\n[Acting Role Revoked on %s: %s]") % (rev_d, reason or _("N/A"))
+                    sr_vals = {
+                        'sr_comments': (existing_comments + revocation_note).strip(),
+                    }
+                    if sr.acting_end_date != bounded_end:
+                        sr_vals['acting_end_date'] = bounded_end
+                    sr.sudo().with_context(syncing_end_date=True).write(sr_vals)
+                except Exception:
+                    pass
+
+            # 6. Update record state, date, reason, and set end_date to bounded_end
+            rec.with_context(syncing_end_date=True).write({
+                'state': 'revoked',
+                'status': 'revoked',
+                'end_date': bounded_end,
+                'revoked_date': rev_d,
+                'revocation_reason': reason,
+                'revoked_by_user_id': self.env.user.id,
+            })
+
+            # 6b. Synchronize linked Delegation Request end_date, duration, and state when revoked here
+            if rec.delegation_id and rec.delegation_id.state != 'cancelled':
+                deleg = rec.delegation_id.sudo()
+                del_end = bounded_end
+                if deleg.start_date and del_end < deleg.start_date:
+                    del_end = deleg.start_date
+                if deleg.end_date and del_end > deleg.end_date:
+                    del_end = deleg.end_date
+                deleg.with_context(skip_delegation_sync=True).write({
+                    'state': 'cancelled',
+                    'active': False,
+                    'end_date': del_end,
+                    'cancellation_date': rev_d,
+                    'cancellation_reason': reason,
+                    'cancelled_by_id': self.env.user.id,
+                })
+                deleg._sync_delegation_hierarchy()
+
+            # 7. Notify stakeholders
+            ref, emp_name, vacant_pos, unit = rec._get_summary_info()
+            revoke_msg = (
+                f"Acting / Supplementary Role Revoked\n\n"
+                f"• Reference: {ref}\n"
+                f"• Employee: {emp_name}\n"
+                f"• Acting Position: {vacant_pos}\n"
+                f"• Effective Revocation Date: {rev_d}\n"
+                f"• Reason: {reason or 'N/A'}\n"
+                f"• Revoked By: {self.env.user.name}\n\n"
+                f"The employee has reverted to their substantive position and all acting allowances and benefits have been removed."
+            )
+            try:
+                recipients = set(rec._get_stakeholder_partners() + rec._get_hr_partners())
+                rec._send_stage_notification(recipients, f"Supplementary Role Revoked: {ref}", revoke_msg)
+            except Exception:
+                pass
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Acting Role Revoked'),
+                'message': _('Acting role has been revoked. Allowances/benefits removed and employee reverted to substantive position.'),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.act_window_close'},
+            }
+        }
+
+    def action_print_acting_termination_letter(self):
+        self.ensure_one()
+        if self.state != 'revoked':
+            raise UserError(_("You can only print the Termination Letter once the acting role is revoked."))
+        return self.env.ref('hr_employee_custom.action_acting_termination').report_action(self)
+
+    def get_termination_letter_cc_list(self):
+        """Build CC recipient list for Acting Termination Letter:
+        1. IT - Security Management Directorate
+        2. Current branch / work unit of the employee
+        3. Respective parent unit work unit (only for out-of-head-office units; head office units do NOT add parent unit)
+        """
+        self.ensure_one()
+        cc_items = []
+
+        # 1. IT - Security Management Directorate
+        it_sec = self.env['operating.unit'].sudo().search([
+            ('name', 'ilike', 'IT Security Management Directorate')
+        ], limit=1)
+        if it_sec:
+            cc_items.append(it_sec.name)
+        else:
+            cc_items.append("IT - Security Management Directorate")
+
+        # 2. Current branch / work unit of the employee
+        emp = self.employee_name or self.acting_employee
+        current_unit = self.current_work_unit or (emp.default_operating_unit_id if emp else False) or self.requesting_operating_unit
+
+        if current_unit:
+            cc_items.append(current_unit.name)
+
+            # Check if current work unit is Head Office
+            is_head_office = (
+                current_unit.work_unit_type == 'head_office' or
+                'head office' in (current_unit.name or '').lower()
+            )
+
+            # If out of head office, add its respective parent unit work unit
+            if not is_head_office and current_unit.parent_unit:
+                parent_name = current_unit.parent_unit.name
+                if parent_name and parent_name not in cc_items:
+                    cc_items.append(parent_name)
+
+        # 3. If acting work unit was different, also include it if not present
+        if self.requesting_operating_unit and self.requesting_operating_unit != current_unit:
+            req_unit = self.requesting_operating_unit
+            if req_unit.name not in cc_items:
+                cc_items.append(req_unit.name)
+            is_req_ho = (
+                req_unit.work_unit_type == 'head_office' or
+                'head office' in (req_unit.name or '').lower()
+            )
+            if not is_req_ho and req_unit.parent_unit and req_unit.parent_unit.name not in cc_items:
+                cc_items.append(req_unit.parent_unit.name)
+
+        # 4. Any manually selected cc_workunits from the form
+        if self.cc_workunits:
+            for extra in self.cc_workunits:
+                if extra.name and extra.name not in cc_items:
+                    cc_items.append(extra.name)
+
+        # Deduplicate while preserving order
+        unique_cc = []
+        for c in cc_items:
+            if c and c not in unique_cc:
+                unique_cc.append(c)
+
+        return unique_cc
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
@@ -1038,6 +1691,13 @@ class Supplementary_details(models.Model):
 
     def write(self, vals):
         res = super().write(vals)
+        if 'end_date' in vals and not self.env.context.get('syncing_end_date'):
+            for rec in self:
+                sr = rec.service_request_id or (self.env['employee.service.request'].sudo().search([('reference', '=', rec.sr_ref)], limit=1) if rec.sr_ref else False)
+                if sr and sr.acting_end_date != rec.end_date:
+                    sr.sudo().with_context(syncing_end_date=True).write({'acting_end_date': rec.end_date})
+                if rec.is_managerial and rec.state == 'approved':
+                    rec._compute_and_apply_managerial_benefits()
         for rec in self:
             emp = rec.employee_name or rec.acting_employee
             if emp and emp.job_grade:

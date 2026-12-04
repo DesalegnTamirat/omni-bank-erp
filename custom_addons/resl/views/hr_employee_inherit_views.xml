@@ -49,12 +49,17 @@
                         <group>
                             <field name="guarantee_count" readonly="1"/>
                             <field name="months_of_service" readonly="1"/>
-                        </group>
-                        <field name="loan_ids" context="{'default_employee_id': id}">
+                            <!-- inside the group, so the names "Loans" and "Loans Guaranteed" show on the left -->
+                        <field name="loan_ids" string="Loans" context="{'default_employee_id': id}">
                             <list>
                                 <field name="name"/>
+                                <field name="request_date"/>
+                                <field name="requested_amount"/>
+                                <field name="approved_amount"/>
+                                <field name="loan_term_months" string="Term (months)"/>
                                 <field name="loan_amount"/>
                                 <field name="status"/>
+                                <field name="disbursement_date"/>
                                 <field name="needs_guarantor_replacement"/>
                             </list>
                         </field>
@@ -62,9 +67,13 @@
                             <list>
                                 <field name="loan_id" string="Loan"/>
                                 <field name="loan_employee_id" string="Borrower"/>
+                                <field name="loan_request_date"/>
+                                <field name="loan_approved_amount"/>
+                                <field name="loan_currency_id" column_invisible="1"/>
                                 <field name="state" string="Status"/>
                             </list>
                         </field>
+                        </group>
                     </page>
                 </xpath>
 

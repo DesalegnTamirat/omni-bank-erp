@@ -52,6 +52,10 @@ class ReslAgreementController(http.Controller):
         cfg = loan._agr_config(int(g) if (g or '').isdigit() else None)
         # ?print=1 (only honoured for approvers / admins): open the print dialog
         cfg['autoPrint'] = bool(kw.get('print')) and bool(cfg.get('canPrint'))
+        # ?view=1: the agreement to read only (nothing to agree here)
+        if kw.get('view'):
+            cfg['editable'] = False
+            cfg['viewOnly'] = True
         return self._render_page(cfg)
 
     @http.route('/resl/agreement/<int:loan_id>/save', type='http', auth='user',

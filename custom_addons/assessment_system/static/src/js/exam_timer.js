@@ -31,6 +31,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function showQuestion(index) {
         if (index < 0 || index >= totalQuestions) return;
         currentIndex = index;
+        window.examCurrentQuestionIndex = currentIndex;
 
         questionCards.forEach((card, idx) => {
             if (idx === currentIndex) {
@@ -230,6 +231,7 @@ document.addEventListener("DOMContentLoaded", () => {
             timerElement.classList.add("timer-danger");
         }
 
+        examContainer.dataset.durationSeconds = String(remainingSeconds);
         remainingSeconds--;
     }
 
@@ -289,14 +291,18 @@ document.addEventListener("DOMContentLoaded", () => {
             body: JSON.stringify({
                 jsonrpc: "2.0",
                 method: "call",
-                params: { answers: payload },
+                params: {
+                    answers: payload,
+                    remaining_seconds: remainingSeconds,
+                    last_sequence: currentIndex + 1,
+                },
                 id: Date.now()
             })
         })
         .then(res => res.json())
         .then(data => {
             const result = data.result || data;
-            if (result && result.status === "disqualified") {
+            if (result && (result.status === "disqualified" || result.status === "interrupted")) {
                 window.location.reload();
                 return;
             }
@@ -307,6 +313,8 @@ document.addEventListener("DOMContentLoaded", () => {
         })
         .catch(err => console.error("Auto-save error:", err));
     }
+
+    window.triggerAutoSave = autoSaveAnswers;
 
     const autoSaveInterval = setInterval(autoSaveAnswers, 30000);
 
@@ -408,5 +416,6 @@ document.addEventListener("DOMContentLoaded", () => {
     initWordCounters();
     initFillInBlankSlots();
     initOptionCardClicks();
-    showQuestion(0);
+    const initialIndex = parseInt(examContainer.dataset.initialQuestionIndex || "0", 10);
+    showQuestion(initialIndex >= 0 && initialIndex < totalQuestions ? initialIndex : 0);
 });

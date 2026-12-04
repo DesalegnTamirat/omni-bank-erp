@@ -413,6 +413,34 @@ class HrAttendanceManualWizard(models.TransientModel):
         local_dt = eat_tz.localize(datetime.datetime.combine(target_date, datetime.time(hours, minutes)))
         return local_dt.astimezone(pytz.UTC).replace(tzinfo=None)
 
+    @staticmethod
+    def _format_float_hhmm(val):
+        h = int(val or 0.0)
+        m = int(round(((val or 0.0) - h) * 60))
+        if m >= 60:
+            h += 1
+            m -= 60
+        return f"{max(0, min(23, h)):02d}:{m:02d}"
+
+    def _notify_employee_manual_attendance(self, action_label, time_info):
+        """Send a lightweight Discuss DM to the employee when manual attendance is recorded."""
+        emp = self.employee_id.sudo()
+        emp_user = emp.user_id if emp else False
+        if not emp_user or not emp_user.partner_id:
+            return
+        mgr_name = self.env.user.employee_id.name or self.env.user.name
+        reasons_str = ", ".join(self.attendance_reason_ids.mapped('name')) if self.attendance_reason_ids else "Manager Entry"
+        dm_body = (
+            f"<p>Dear {emp.name},</p>"
+            f"<p>A <b>{action_label}</b> has been recorded for you:</p>"
+            f"<p><b>Date:</b> {self.work_date}<br/>"
+            f"<b>Time:</b> {time_info}<br/>"
+            f"<b>Recorded By:</b> {mgr_name}<br/>"
+            f"<b>Reason:</b> {reasons_str}<br/>"
+            f"<b>Justification:</b> {self.justification or 'N/A'}</p>"
+        )
+        self.env['hr.attendance']._send_discuss_dm(emp_user, dm_body, sender_user=self.env.user)
+
     def action_create_manual_attendance(self):
         """Main execution action for Individual, Batch, or Finacle Rest entries."""
         self.ensure_one()
@@ -574,9 +602,9 @@ class HrAttendanceManualWizard(models.TransientModel):
                 else:
                     if effective_out > s_end:
                         over_time_hour = round(effective_out - s_end, 2)
-                    check_out_status = 'Acknowledged Check-Out' if self.attendance_reason_ids else 'Manager Manual Check-Out'
+                    check_out_status = 'Acknowledged Check-Out'
 
-                out_mode_val = 'acknowledged' if self.attendance_reason_ids else 'manual'
+                out_mode_val = 'acknowledged'
                 open_att.sudo().write({
                     'check_out': dt_check_out,
                     'out_mode': out_mode_val,
@@ -602,6 +630,7 @@ class HrAttendanceManualWizard(models.TransientModel):
 
                 if hasattr(open_att, 'message_post'):
                     open_att.message_post(body=_('Manual check-out recorded by %s. Justification: %s') % (self.env.user.name, self.justification))
+                self._notify_employee_manual_attendance('Manual Check-Out', self._format_float_hhmm(self.check_out_time))
 
                 return {
                     'type': 'ir.actions.client',
@@ -677,12 +706,12 @@ class HrAttendanceManualWizard(models.TransientModel):
                     acknowledged_late = late_hours
                     is_late = True
                 else:
-                    status = 'Acknowledged Check-In' if self.attendance_reason_ids else 'Manager Manual Check-In'
+                    status = 'Acknowledged Check-In'
                     late_time_hour = 0.0
                     acknowledged_late = 0.0
                     is_late = False
 
-                in_mode_val = 'acknowledged' if self.attendance_reason_ids else 'manual'
+                in_mode_val = 'acknowledged'
                 vals = {
                     'employee_id': self.employee_id.id,
                     'work_date': self.work_date,
@@ -707,6 +736,7 @@ class HrAttendanceManualWizard(models.TransientModel):
 
                 if hasattr(att, 'message_post'):
                     att.message_post(body=_('Manual check-in created by %s. Justification: %s') % (self.env.user.name, self.justification))
+                self._notify_employee_manual_attendance('Manual Check-In', self._format_float_hhmm(self.check_in_time))
 
                 return {
                     'type': 'ir.actions.client',
@@ -761,7 +791,7 @@ class HrAttendanceManualWizard(models.TransientModel):
                     (effective_in <= lunch_start and effective_out >= afternoon_start)
                 ))
 
-                mode_val = 'acknowledged' if self.attendance_reason_ids else 'manual'
+                mode_val = 'acknowledged'
 
                 if is_full_day_span:
                     # Create 2 clean sessions: Morning (shift_start -> lunch_start) and Afternoon (afternoon_start -> shift_end)
@@ -852,6 +882,10 @@ class HrAttendanceManualWizard(models.TransientModel):
 
                     if hasattr(att_afternoon, 'message_post'):
                         att_afternoon.message_post(body=_('Full day manual attendance created by %s. Justification: %s') % (self.env.user.name, self.justification))
+                    self._notify_employee_manual_attendance(
+                        'Full-Day Manual Attendance',
+                        f"{self._format_float_hhmm(self.check_in_time)} - {self._format_float_hhmm(self.check_out_time)}"
+                    )
 
                     return {
                         'type': 'ir.actions.client',
@@ -966,6 +1000,10 @@ class HrAttendanceManualWizard(models.TransientModel):
 
                 if hasattr(att, 'message_post'):
                     att.message_post(body=_('Manual attendance created by %s. Justification: %s') % (self.env.user.name, self.justification))
+                self._notify_employee_manual_attendance(
+                    'Manual Attendance Entry',
+                    f"{self._format_float_hhmm(self.check_in_time)} - {self._format_float_hhmm(self.check_out_time)}"
+                )
 
                 return {
                     'type': 'ir.actions.client',

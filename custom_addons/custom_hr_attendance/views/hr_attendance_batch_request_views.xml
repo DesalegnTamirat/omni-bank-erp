@@ -40,6 +40,8 @@
                         <group string="Reason &amp; Justification">
                             <field name="attendance_reason_ids" widget="many2many_tags" readonly="1"/>
                             <field name="justification" readonly="1"/>
+                            <field name="attachment" filename="attachment_name" widget="binary" readonly="state != 'to_approve' or not is_creator"/>
+                            <field name="attachment_name" invisible="1"/>
                         </group>
                     </sheet>
                     <chatter/>

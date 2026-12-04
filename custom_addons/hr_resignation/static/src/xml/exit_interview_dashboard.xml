@@ -56,8 +56,42 @@
                 </select>
             </div>
 
+            <!-- Date range -->
+            <div class="eid_filter_group">
+                <label class="eid_filter_lbl">DATE RANGE</label>
+                <select class="eid_sel" t-att-value="state.f_period" t-on-change="onPeriodChange">
+                    <option value="all" t-att-selected="state.f_period === 'all'">All Time</option>
+                    <option value="today" t-att-selected="state.f_period === 'today'">Today</option>
+                    <option value="this_week" t-att-selected="state.f_period === 'this_week'">This Week</option>
+                    <option value="this_month" t-att-selected="state.f_period === 'this_month'">This Month</option>
+                    <option value="custom" t-att-selected="state.f_period === 'custom'">Custom</option>
+                </select>
+            </div>
+
             <span class="eid_lock">
-                <i class="fa fa-lock" title="Anonymized"/> Anonymized · min. 5 responses per segment
+                <i class="fa fa-lock" title="Anonymized"/> Anonymized &#183; min. 5 responses per segment
+            </span>
+        </div>
+
+        <!-- Custom Date Inputs & Active Period Label -->
+        <div t-if="state.f_period === 'custom' or (state.f_period !== 'all' and state.periodInfo.label)" class="eid_period_row">
+            <div t-if="state.f_period === 'custom'" class="eid_custom_dates">
+                <label class="eid_filter_lbl">FROM</label>
+                <input type="date"
+                       class="eid_date_inp"
+                       t-att-value="state.dateFrom"
+                       t-on-change="(ev) => this.onCustomDateChange('dateFrom', ev)"
+                       title="From Date"/>
+                <span class="eid_date_sep">to</span>
+                <label class="eid_filter_lbl">TO</label>
+                <input type="date"
+                       class="eid_date_inp"
+                       t-att-value="state.dateTo"
+                       t-on-change="(ev) => this.onCustomDateChange('dateTo', ev)"
+                       title="To Date"/>
+            </div>
+            <span t-if="state.f_period !== 'all' and state.periodInfo.label" class="eid_period_badge">
+                <i class="fa fa-calendar-check-o"/> <t t-esc="state.periodInfo.label"/>
             </span>
         </div>
 
@@ -68,157 +102,173 @@
 
         <t t-if="!state.loading">
 
-            <!-- ── KPI cards ── -->
-            <div class="eid_kpis" style="grid-template-columns: repeat(4, 1fr);">
-                <div class="eid_kpi" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-top: 1px solid var(--line); padding: 24px 16px; cursor: pointer;"
-                     title="Click to view Completed Exit Interviews"
-                     t-on-click="onKpiClickAll">
-                    <div style="font-size: 32px; font-weight: 800; color: var(--ink); line-height: 1; margin-bottom: 8px;"><t t-esc="state.kpis.total || 0"/></div>
-                    <div style="font-size: 15px; font-weight: 500; color: var(--ink);">Responses</div>
+            <!-- Section Tabs + Plain Total Responses Number -->
+            <div class="eid_subbar">
+                <div t-if="state.sections.length &gt; 0" class="eid_sec_tabs">
+                    <button type="button"
+                            t-att-class="state.activeSection == 'ALL' ? 'eid_sec_tab active' : 'eid_sec_tab'"
+                            t-on-click="() => this.setSection('ALL')">
+                        All Sections
+                    </button>
+                    <t t-foreach="state.sections" t-as="sec" t-key="sec.key">
+                        <button type="button"
+                                t-att-class="state.activeSection == sec.key ? 'eid_sec_tab active' : 'eid_sec_tab'"
+                                t-on-click="() => this.setSection(sec.key)">
+                            <t t-esc="sec.title"/>
+                        </button>
+                    </t>
                 </div>
-                <div class="eid_kpi" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-top: 1px solid var(--line); padding: 24px 16px; cursor: pointer;"
-                     title="Click to view Completion Status (All Exit Interviews)"
-                     t-on-click="onKpiClickCompletion">
-                    <div style="font-size: 32px; font-weight: 800; color: var(--ink); line-height: 1; margin-bottom: 8px;"><t t-esc="state.kpis.completion_pct || 0"/>%</div>
-                    <div style="font-size: 15px; font-weight: 500; color: var(--ink);">Completion Rate</div>
-                </div>
-                <div class="eid_kpi" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-top: 1px solid var(--line); padding: 24px 16px; cursor: pointer;"
-                     title="Click to view Manager &amp; Satisfaction Ratings"
-                     t-on-click="onKpiClickRating">
-                    <div style="font-size: 32px; font-weight: 800; color: var(--ink); line-height: 1; margin-bottom: 8px;"><t t-esc="state.kpis.avg_sat || '—'"/> / 5</div>
-                    <div style="font-size: 15px; font-weight: 500; color: var(--ink);">Manager Rating</div>
-                </div>
-                <div class="eid_kpi" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-top: 1px solid var(--line); padding: 24px 16px; cursor: pointer;"
-                     title="Click to view Recommendation Responses"
-                     t-on-click="onKpiClickRecommend">
-                    <div style="font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 8px;">Would Recommend:</div>
-                    <div style="font-size: 32px; font-weight: 800; color: var(--ink); line-height: 1;"><t t-esc="state.kpis.recommend_pct || 0"/>%</div>
-                </div>
+
+                <span class="eid_total_plain" t-on-click="onKpiClickAll" title="Click to view Completed Exit Interviews">
+                    Total Responses: <strong class="eid_total_num"><t t-esc="state.kpis.total || 0"/></strong>
+                </span>
             </div>
 
-            <!-- ── Row 1: Bars + Donut ── -->
-            <div class="eid_row2">
+            <!-- Empty Cohort State -->
+            <div t-if="state.sections.length == 0" class="eid_card eid_empty">
+                No completed exit interviews match the selected filters.
+            </div>
 
-                <!-- Primary reason for leaving -->
-                <div class="eid_card">
-                    <div class="eid_card_tag">MULTIPLE CHOICE · SINGLE ANSWER</div>
-                    <div class="eid_card_title">Primary reason for leaving</div>
-                    <div class="eid_card_sub">Share of respondents</div>
-                    <t t-if="state.bars.length == 0">
-                        <div class="eid_empty mt12">No data available</div>
-                    </t>
-                    <div class="eid_bars mt12">
-                        <t t-foreach="state.bars" t-as="b" t-key="b.l">
-                            <div t-if="b_index &lt; 4 || state.showAllBars" class="eid_bar_row" style="cursor: pointer;" t-att-data-answer="b.l" t-on-click="onBarClick">
-                                <span class="eid_bar_lbl" t-att-title="b.l"><t t-esc="b.l"/></span>
-                                <div class="eid_bar_track">
-                                    <div class="eid_bar_fill eid_fill_teal" t-att-style="'width:' + b.v + '%'"/>
-                                </div>
-                                <span class="eid_bar_pct"><t t-esc="b.v"/>%</span>
-                            </div>
-                        </t>
-                        <div t-if="state.bars.length &gt; 4" class="eid_collapse_toggle" t-on-click="toggleShowAllBars">
-                            <span class="eid_collapse_btn">
-                                <t t-if="!state.showAllBars">
-                                    <i class="fa fa-chevron-down" style="font-size: 10px; margin-right: 4px;"/>
-                                    <span>Show <t t-esc="state.bars.length - 4"/> more reasons</span>
-                                </t>
-                                <t t-if="state.showAllBars">
-                                    <i class="fa fa-chevron-up" style="font-size: 10px; margin-right: 4px;"/>
-                                    <span>Show fewer reasons</span>
-                                </t>
-                            </span>
-                        </div>
+            <!-- Section Blocks -->
+            <t t-foreach="visibleSections" t-as="sec" t-key="sec.key">
+                <div class="eid_sec_block">
+                    <div class="eid_sec_hd_bar">
+                        <h2 class="eid_sec_title"><t t-esc="sec.title"/></h2>
+                        <span class="eid_sec_count"><t t-esc="sec.q_count"/> questions</span>
                     </div>
-                </div>
 
-                <!-- Where are you going next? Donut -->
-                <div class="eid_card">
-                    <div class="eid_card_tag">DROPDOWN</div>
-                    <div class="eid_card_title">Where are you going next?</div>
-                    <div class="eid_card_sub">Destination sector</div>
-                    <t t-if="state.donuts.length == 0">
-                        <div class="eid_empty mt12">No data available</div>
-                    </t>
-                    <t t-if="state.donuts.length > 0">
-                        <div class="eid_donut_wrap mt12">
-                            <div class="eid_ring" t-att-style="'background:conic-gradient(' + state.cg + ')'"/>
-                            <div class="eid_legend">
-                                <t t-foreach="state.donuts" t-as="d" t-key="d.l">
-                                    <div class="eid_leg_row" style="cursor: pointer;" t-att-data-answer="d.l" t-on-click="onBarClick">
-                                        <span class="eid_leg_dot" t-att-style="'background:' + d.c"/>
-                                        <span class="eid_leg_txt"><t t-esc="d.l"/> <b><t t-esc="d.v"/>%</b></span>
+                    <div class="eid_sec_grid">
+                        <t t-foreach="sec.items" t-as="card" t-key="card.id">
+
+                            <!-- Choice / Multi-Select Bars -->
+                            <div t-if="card.kind == 'choice_bars'"
+                                 class="eid_card eid_sec_card eid_choice_card"
+                                 t-att-style="'grid-column: span ' + (card.span || 3) + ((card.row_span || 1) &gt; 1 ? '; grid-row: span ' + card.row_span : '')">
+                                <div>
+                                    <div class="eid_card_tag"><t t-esc="card.kicker"/></div>
+                                    <div class="eid_card_title"><t t-esc="card.question"/></div>
+                                    <div class="eid_card_sub"><t t-esc="card.subtitle"/></div>
+                                    <t t-if="card.bars.length == 0">
+                                        <div class="eid_empty mt12">No data available</div>
+                                    </t>
+                                    <div class="eid_bars mt12">
+                                        <t t-foreach="card.bars" t-as="b" t-key="b.l">
+                                            <div t-if="!card.collapsible || b_index &lt; 4 || isCardExpanded(card.id)"
+                                                 class="eid_bar_row eid_bar_row_cnt"
+                                                 style="cursor: pointer;"
+                                                 t-att-data-answer="b.l"
+                                                 t-att-data-question="card.question"
+                                                 t-on-click="onBarClick">
+                                                <span class="eid_bar_lbl" t-att-title="b.l"><t t-esc="b.l"/></span>
+                                                <div class="eid_bar_track">
+                                                    <div class="eid_bar_fill eid_fill_teal" t-att-style="'width:' + b.pct + '%'"/>
+                                                </div>
+                                                <span class="eid_bar_cnt"><t t-esc="b.count"/> of <t t-esc="b.total"/></span>
+                                            </div>
+                                        </t>
+                                    </div>
+                                </div>
+                                <div t-if="card.collapsible" class="eid_collapse_toggle" t-on-click="() => this.toggleCardExpand(card.id)">
+                                    <span class="eid_collapse_btn">
+                                        <t t-if="!isCardExpanded(card.id)">
+                                            <i class="fa fa-chevron-down" style="font-size: 10px; margin-right: 4px;"/>
+                                            <span>Show <t t-esc="card.bars.length - 4"/> more reasons</span>
+                                        </t>
+                                        <t t-if="isCardExpanded(card.id)">
+                                            <i class="fa fa-chevron-up" style="font-size: 10px; margin-right: 4px;"/>
+                                            <span>Show fewer reasons</span>
+                                        </t>
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- Donut Chart -->
+                            <div t-if="card.kind == 'donut'"
+                                 class="eid_card eid_sec_card"
+                                 t-att-style="'grid-column: span ' + (card.span || 3)">
+                                <div class="eid_card_tag"><t t-esc="card.kicker"/></div>
+                                <div class="eid_card_title"><t t-esc="card.question"/></div>
+                                <div class="eid_card_sub"><t t-esc="card.subtitle"/></div>
+                                <t t-if="card.donuts.length == 0">
+                                    <div class="eid_empty mt12">No data available</div>
+                                </t>
+                                <t t-if="card.donuts.length &gt; 0">
+                                    <div class="eid_donut_wrap mt12">
+                                        <div class="eid_ring" t-att-style="'background:conic-gradient(' + card.cg + ')'"/>
+                                        <div class="eid_legend">
+                                            <t t-foreach="card.donuts" t-as="d" t-key="d.l">
+                                                <div class="eid_leg_row"
+                                                     style="cursor: pointer;"
+                                                     t-att-data-answer="d.l"
+                                                     t-att-data-question="card.question"
+                                                     t-on-click="onBarClick">
+                                                    <span class="eid_leg_dot" t-att-style="'background:' + d.c"/>
+                                                    <span class="eid_leg_txt"><t t-esc="d.l"/> <b><t t-esc="d.count"/> of <t t-esc="d.total"/></b></span>
+                                                </div>
+                                            </t>
+                                        </div>
                                     </div>
                                 </t>
                             </div>
-                        </div>
-                    </t>
-                </div>
-            </div>
 
-            <!-- ── Row 2: Likert + Yes/No ── -->
-            <div class="eid_row2">
-
-                <!-- Satisfaction ratings Likert -->
-                <div class="eid_card">
-                    <div class="eid_card_tag">RATING SCALE · LIKERT 1–5</div>
-                    <div class="eid_card_title">Satisfaction ratings</div>
-                    <div class="eid_card_sub">Distribution + mean · 1 = very low, 5 = very high</div>
-                    <t t-if="state.likerts.length == 0">
-                        <div class="eid_empty mt12">No rating data available</div>
-                    </t>
-                    <div class="eid_likerts mt12">
-                        <t t-foreach="state.likerts" t-as="l" t-key="l.l">
-                            <div class="eid_lk_row" style="cursor: pointer;" t-att-data-question="l.l" t-on-click="onQuestionClick">
-                                <span class="eid_lk_lbl" t-att-title="l.l"><t t-esc="l.l"/></span>
-                                <div class="eid_lk_track">
-                                    <div class="eid_lk_seg" t-att-style="'width:' + l.vals[0] + '%;background:#b91c1c'"/>
-                                    <div class="eid_lk_seg" t-att-style="'width:' + l.vals[1] + '%;background:#ea580c'"/>
-                                    <div class="eid_lk_seg" t-att-style="'width:' + l.vals[2] + '%;background:#ca8a04'"/>
-                                    <div class="eid_lk_seg" t-att-style="'width:' + l.vals[3] + '%;background:#65a30d'"/>
-                                    <div class="eid_lk_seg" t-att-style="'width:' + l.vals[4] + '%;background:#15803d'"/>
+                            <!-- Yes / No -->
+                            <div t-if="card.kind == 'yes_no_card'"
+                                 class="eid_card eid_sec_card"
+                                 t-att-style="'grid-column: span ' + (card.span || 3)">
+                                <div class="eid_card_tag"><t t-esc="card.kicker"/></div>
+                                <div class="eid_card_title"><t t-esc="card.question"/></div>
+                                <div class="eid_card_sub"><t t-esc="card.subtitle"/></div>
+                                <div class="eid_yns mt12">
+                                    <t t-foreach="card.rows" t-as="yn" t-key="yn.id">
+                                        <div class="eid_yn_row eid_yn_row_cnt" style="cursor: pointer;" t-att-data-question="yn.question" t-on-click="onQuestionClick">
+                                            <span class="eid_yn_lbl" t-att-title="yn.question"><t t-esc="yn.question"/></span>
+                                            <div class="eid_yn_track">
+                                                <div class="eid_yn_yes" t-att-style="'width:' + yn.yes_pct + '%'"/>
+                                                <div class="eid_yn_no"  t-att-style="'width:' + yn.no_pct  + '%'"/>
+                                            </div>
+                                            <span class="eid_yn_cnt"><t t-esc="yn.summary"/></span>
+                                        </div>
+                                    </t>
                                 </div>
-                                <span class="eid_lk_mean"><t t-esc="l.m"/></span>
                             </div>
+
+                            <!-- Sentiment / Response Breakdown -->
+                            <div t-if="card.kind == 'sentiment_card'"
+                                 class="eid_card eid_sec_card"
+                                 t-att-style="'grid-column: span ' + (card.span || 4)">
+                                <div class="eid_card_tag"><t t-esc="card.kicker"/></div>
+                                <div class="eid_card_title"><t t-esc="card.question"/></div>
+                                <div class="eid_card_sub"><t t-esc="card.subtitle"/></div>
+                                <div class="eid_likerts mt12">
+                                    <t t-foreach="card.rows" t-as="sr" t-key="sr.id">
+                                        <div class="eid_lk_row_cnt" style="cursor: pointer;" t-att-data-question="sr.question" t-on-click="onQuestionClick">
+                                            <span class="eid_lk_lbl" t-att-title="sr.question"><t t-esc="sr.question"/></span>
+                                            <div class="eid_lk_track">
+                                                <div t-if="sr.neg_pct &gt; 0" class="eid_lk_seg" t-att-style="'width:' + sr.neg_pct + '%;background:#b91c1c'"/>
+                                                <div t-if="sr.neu_pct &gt; 0" class="eid_lk_seg" t-att-style="'width:' + sr.neu_pct + '%;background:#d97706'"/>
+                                                <div t-if="sr.pos_pct &gt; 0" class="eid_lk_seg" t-att-style="'width:' + sr.pos_pct + '%;background:#15803d'"/>
+                                            </div>
+                                            <span class="eid_lk_sum"><t t-esc="sr.summary"/></span>
+                                        </div>
+                                    </t>
+                                </div>
+                            </div>
+
+                            <!-- Open-Ended Text Card -->
+                            <div t-if="card.kind == 'text_card'"
+                                 class="eid_card eid_sec_card eid_text_card"
+                                 t-att-style="'grid-column: span ' + (card.span || 2)">
+                                <div class="eid_text_q"><t t-esc="card.question"/></div>
+                                <i class="fa fa-pencil-square-o eid_text_ico"/>
+                                <div class="eid_text_num"><t t-esc="card.count"/></div>
+                                <div class="eid_text_lbl">text responses</div>
+                                <button type="button" class="eid_btn_sm eid_text_btn" t-on-click="() => this.openListView('question', card.question)">[ View Responses &#8594; ]</button>
+                            </div>
+
                         </t>
                     </div>
                 </div>
-
-                <!-- Yes/No -->
-                <div class="eid_card">
-                    <div class="eid_card_tag">YES / NO</div>
-                    <div class="eid_card_title">Would you…</div>
-                    <div class="eid_card_sub">Green = Yes</div>
-                    <t t-if="state.yes_no.length == 0">
-                        <div class="eid_empty mt12">No Yes/No data available</div>
-                    </t>
-                    <div class="eid_yns mt12">
-                        <t t-foreach="state.yes_no" t-as="yn" t-key="yn.l">
-                            <div class="eid_yn_row" style="cursor: pointer;" t-att-data-question="yn.l" t-on-click="onQuestionClick">
-                                <span class="eid_yn_lbl" t-att-title="yn.l"><t t-esc="yn.l"/></span>
-                                <div class="eid_yn_track">
-                                    <div class="eid_yn_yes" t-att-style="'width:' + yn.yes + '%'"/>
-                                    <div class="eid_yn_no"  t-att-style="'width:' + yn.no  + '%'"/>
-                                </div>
-                                <span class="eid_yn_pct"><t t-esc="yn.yes"/>%</span>
-                            </div>
-                        </t>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ── Row 3: Text Questions ── -->
-            <div t-if="state.text_qs.length > 0" class="eid_row3" style="grid-template-columns: repeat(4, 1fr);">
-                <t t-foreach="state.text_qs" t-as="tq" t-key="tq.id">
-                    <div class="eid_card" style="text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; border: 1px solid var(--line);">
-                        <div class="eid_card_title" style="min-height: 44px; margin-bottom: 12px; font-size: 14px;"><t t-esc="tq.l"/></div>
-                        <i class="fa fa-pencil-square-o" style="font-size: 20px; color: var(--ink); margin-bottom: 8px;"/>
-                        <div style="font-size: 36px; font-weight: 800; color: var(--ink); line-height: 1;"><t t-esc="tq.count"/></div>
-                        <div style="font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 16px; margin-top: 4px;">text responses</div>
-                        <button class="eid_btn_sm" style="font-weight: 600; color: var(--mut);" t-on-click="() => this.openListView('question', tq.l)">[ View Responses → ]</button>
-                    </div>
-                </t>
-            </div>
+            </t>
 
         </t><!-- /!loading -->
     </div><!-- /dash -->
@@ -267,16 +317,19 @@
         <div class="eid_rep_top" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
             <div style="display: flex; align-items: center; gap: 15px;">
                 
-                <select class="eid_sel eid_sel_emp" t-on-change="onChangeReportEmployee" style="padding: 6px 12px; border: 1px solid #ccc; border-radius: 4px; min-width: 250px;">
-                    <option value="">Select Employee...</option>
+                <select class="eid_sel eid_sel_emp"
+                        t-att-value="state.cur_interview and state.cur_interview.id ? state.cur_interview.id : ''"
+                        t-on-change="onChangeReportEmployee"
+                        style="padding: 6px 12px; border: 1px solid #ccc; border-radius: 4px; min-width: 250px;">
+                    <option value="" t-att-selected="!(state.cur_interview and state.cur_interview.id)">Select Employee...</option>
                     <t t-foreach="state.interviews" t-as="inv" t-key="inv.id">
-                        <option t-att-value="inv.id" t-att-selected="state.cur_interview and state.cur_interview.emp_id == inv.emp_id">
+                        <option t-att-value="inv.id" t-att-selected="state.cur_interview and state.cur_interview.id == inv.id">
                             <t t-esc="inv.name"/>
                         </option>
                     </t>
                 </select>
             </div>
-            <button class="btn btn-teal" style="background-color: #6d382d; color: white;" t-on-click="onPrintReport" t-if="state.cur_interview">
+            <button class="btn btn-teal" style="background-color: #6d382d; color: white;" t-on-click="onPrintReport" t-if="state.cur_interview and state.cur_interview.id">
                 <i class="fa fa-print"/> Print / Save PDF
             </button>
         </div>
@@ -320,12 +373,20 @@
                                 </t>
                             </div>
                         </t>
-                        <t t-if="q.type == 'dropdown'">
+                        <t t-if="(q.type == 'boolean' or q.type == 'boolean_agree') and q.answer">
+                            <div class="eid_options_inline" style="display: flex; flex-wrap: wrap; gap: 15px;">
+                                <label style="color: #6d382d; font-weight: bold; display: flex; align-items: center; gap: 5px;">
+                                    <i class="fa fa-dot-circle-o"/>
+                                    <t t-esc="q.answer"/>
+                                </label>
+                            </div>
+                        </t>
+                        <t t-if="q.type == 'dropdown' and q.answer">
                             <div class="eid_ans_box" style="padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 4px; display: inline-block; min-width: 200px; color: #1e293b;">
                                 <t t-esc="q.answer"/> <i class="fa fa-caret-down" style="float: right; color: #64748b; margin-top: 3px;"/>
                             </div>
                         </t>
-                        <t t-if="q.type == 'text'"><div class="eid_ans_box" style="padding: 10px; background: #f8fafc; border-left: 3px solid #6d382d; color: #334155;"><t t-esc="q.answer"/></div></t>
+                        <t t-if="q.type == 'text'"><div class="eid_ans_box" style="padding: 10px; background: #f8fafc; border-left: 3px solid #6d382d; color: #334155; min-height: 36px;"><t t-esc="q.answer"/></div></t>
                     </div>
                 </div>
             </t>

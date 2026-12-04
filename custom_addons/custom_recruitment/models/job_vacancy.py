@@ -348,9 +348,36 @@ class JobVacancy(models.Model):
 
     no_of_vacancies = fields.Integer(string="Number of Vacancies", default=1)
     operating_unit_id = fields.Many2one(
-        "operating.unit", string="Place Of Assignment", required=True, readonly=True,
-        default=lambda self: self.env.user.employee_id.default_operating_unit_id if self.env.user.employee_id else False
+        "operating.unit", string="Place Of Assignment", required=False, readonly=True
     )
+    hiring_operating_unit_ids = fields.Many2many(
+        "operating.unit",
+        "job_vacancy_operating_unit_rel",
+        "vacancy_id",
+        "operating_unit_id",
+        string="Hiring Work Units",
+        help="Select multiple hiring work units/branches under this vacancy reference."
+    )
+    hiring_operating_unit_count = fields.Integer(
+        string="Hiring Work Units Count",
+        compute="_compute_hiring_operating_unit_count",
+        store=True,
+    )
+
+    @api.depends('hiring_operating_unit_ids', 'hiring_details.work_unit', 'operating_unit_id')
+    def _compute_hiring_operating_unit_count(self):
+        for rec in self:
+            ous = rec.hiring_operating_unit_ids | rec.hiring_details.mapped('work_unit')
+            if not ous and rec.operating_unit_id:
+                ous = rec.operating_unit_id
+            rec.hiring_operating_unit_count = len(ous)
+
+    def get_hiring_operating_units(self):
+        self.ensure_one()
+        ous = self.hiring_operating_unit_ids | self.hiring_details.mapped('work_unit')
+        if not ous and self.operating_unit_id:
+            ous = self.operating_unit_id
+        return ous
     type_of_employment = fields.Selection(
         [('Permanent', 'Permanent'), ('Contractual', 'Contractual'), ("internship", "Internship")],
         string='Type of Employment', default='Permanent')
@@ -396,109 +423,198 @@ class JobVacancy(models.Model):
     description = fields.Text(string="Description", compute="_compute_website_vacancy_fields")
     deadline_date = fields.Date(string="Deadline Date", compute="_compute_website_vacancy_fields")
 
-    @api.depends('job_position', 'vacant_job_position', 'operating_unit_id', 'vacancy_description',
-                 'last_date_to_apply')
+    @api.depends('job_position', 'vacant_job_position', 'operating_unit_id',
+                 'hiring_operating_unit_ids', 'hiring_details.work_unit',
+                 'vacancy_description', 'last_date_to_apply')
     def _compute_website_vacancy_fields(self):
         for rec in self:
             rec.job_title = rec.job_position.name if rec.job_position else (
                     rec.vacant_job_position or rec.reference or '')
-            rec.job_location = rec.operating_unit_id.name if rec.operating_unit_id else ''
+            ous = rec.get_hiring_operating_units()
+            rec.job_location = ', '.join(ous.mapped('name')) if ous else ''
             rec.description = rec.vacancy_description or ''
             rec.deadline_date = rec.last_date_to_apply or False
 
-    def get_social_share_urls(self):
-        """Build rich social media sharing URLs containing Title, Reference, Location, Job Description, Vacancy Description, Requirements, and Link."""
+    def _get_external_announcement_data(self):
+        """Retrieve normalized external vacancy announcement details from existing vacancy and position configs."""
         self.ensure_one()
-        title = self.job_title or (self.job_position.name if self.job_position else 'Career Opportunity')
-        ref = self.reference or ''
-        location = self.job_location or (self.operating_unit_id.name if self.operating_unit_id else 'Addis Ababa')
+        rec = self.sudo()
+        job = rec.job_position
+        req = getattr(rec, 'recruitment_request_id', False)
 
-        # 1. Experience Requirements
+        def _fmt_years(val):
+            v = float(val)
+            return int(v) if v.is_integer() else round(v, 2)
+
+        def _fmt_cgpa(val):
+            s = f"{float(val):.2f}".rstrip('0')
+            return f"{s}0" if s.endswith('.') else s
+
+        title = rec.job_title or (job.name if job else 'Career Opportunity')
+        ref = rec.reference or ''
+        ous = rec.get_hiring_operating_units()
+        location = ', '.join(ous.mapped('name')) if ous else (rec.job_location or 'Addis Ababa')
+
+        # 1. Experience Requirements (vacancy fields + hr.job.experiance_id)
         exp_list = []
-        if self.minimum_experience_years and self.minimum_experience_years > 0:
-            exp_val = int(
-                self.minimum_experience_years) if self.minimum_experience_years.is_integer() else self.minimum_experience_years
+        if rec.minimum_experience_years and rec.minimum_experience_years > 0:
+            exp_val = _fmt_years(rec.minimum_experience_years)
             exp_txt = f"{exp_val} Year{'s' if exp_val != 1 else ''}"
-            if self.banking_experience_required and self.banking_experience_required > 0:
-                bank_val = int(
-                    self.banking_experience_required) if self.banking_experience_required.is_integer() else self.banking_experience_required
+            if rec.banking_experience_required and rec.banking_experience_required > 0:
+                bank_val = _fmt_years(rec.banking_experience_required)
                 exp_txt += f" (min. {bank_val} Year{'s' if bank_val != 1 else ''} in Banking)"
             exp_list.append(exp_txt)
+        elif rec.banking_experience_required and rec.banking_experience_required > 0:
+            bank_val = _fmt_years(rec.banking_experience_required)
+            exp_list.append(f"Minimum {bank_val} Year{'s' if bank_val != 1 else ''} in Banking")
 
-        if self.job_position and getattr(self.job_position, 'experiance_id', False):
-            for exp in self.job_position.experiance_id:
-                exp_name = (exp.experience.display_name or getattr(exp.experience, 'experience',
-                                                                   '') or '') if exp.experience else ''
-                yrs = getattr(exp, 'requirement', 0.0)
+        if job and getattr(job, 'experiance_id', False):
+            for exp in job.experiance_id:
+                exp_name = (
+                    exp.experience.display_name
+                    or getattr(exp.experience, 'experience', '')
+                    or ''
+                ).strip() if exp.experience else ''
+                yrs = getattr(exp, 'requirement', 0.0) or 0.0
+                val = ''
                 if exp_name:
-                    yr_txt = f" ({int(yrs) if yrs == int(yrs) else yrs} yrs)" if yrs else ""
-                    val = f"{exp_name}{yr_txt}"
-                    if val not in exp_list:
-                        exp_list.append(val)
+                    if yrs > 0 and 'year' not in exp_name.lower() and 'yr' not in exp_name.lower():
+                        yrs_fmt = _fmt_years(yrs)
+                        val = f"{exp_name} ({yrs_fmt} yr{'s' if yrs_fmt != 1 else ''})"
+                    else:
+                        val = exp_name
+                elif yrs > 0:
+                    yrs_fmt = _fmt_years(yrs)
+                    val = f"{yrs_fmt} Year{'s' if yrs_fmt != 1 else ''} relevant experience"
+                if val and val not in exp_list:
+                    exp_list.append(val)
 
-        # 2. Qualification Requirements
+        # 2. Qualification Requirements (hr.job.qualification_id + vacancy minimum_education/CGPA + recruitment request fallback)
         qual_list = []
-        if self.minimum_education:
+        if rec.minimum_education:
             edu_dict = dict(self._fields['minimum_education'].selection or [])
-            edu_label = edu_dict.get(self.minimum_education, self.minimum_education.title())
-            if self.minimum_cgpa and self.minimum_cgpa > 0:
-                edu_label += f" (Min. CGPA: {self.minimum_cgpa})"
+            edu_label = edu_dict.get(rec.minimum_education, rec.minimum_education.title())
+            if rec.minimum_cgpa and rec.minimum_cgpa > 0:
+                edu_label += f" (Min. CGPA: {_fmt_cgpa(rec.minimum_cgpa)})"
             qual_list.append(edu_label)
 
-        if self.job_position and getattr(self.job_position, 'qualification_id', False):
-            for q in self.job_position.qualification_id:
-                q_name = (q.qualification.display_name or getattr(q.qualification, 'qualification',
-                                                                  '') or '') if q.qualification else ''
-                req_cgpa = getattr(q, 'requirement', 0.0)
+        if job and getattr(job, 'qualification_id', False):
+            for q in job.qualification_id:
+                q_name = (
+                    q.qualification.display_name
+                    or getattr(q.qualification, 'qualification', '')
+                    or ''
+                ).strip() if q.qualification else ''
+                req_cgpa = getattr(q, 'requirement', 0.0) or 0.0
                 if q_name:
-                    cgpa_txt = f" (CGPA: {req_cgpa})" if req_cgpa else ""
+                    cgpa_txt = f" (Min. CGPA: {_fmt_cgpa(req_cgpa)})" if req_cgpa > 0 else ""
                     val = f"{q_name}{cgpa_txt}"
                     if val not in qual_list:
                         qual_list.append(val)
 
-        # 3. Job Description (from hr.job - second image)
-        job_desc = ''
-        if self.job_position and getattr(self.job_position, 'job_description',
-                                         False) and self.job_position.job_description:
-            job_desc = tools.html2plaintext(self.job_position.job_description).strip()
-            job_desc = ' '.join(job_desc.split())
+        if not qual_list and req:
+            req_qual = getattr(req, 'qualification_id', False)
+            if req_qual:
+                q_txt = (req_qual.display_name or getattr(req_qual, 'qualification', '') or '').strip()
+                if q_txt:
+                    qual_list.append(q_txt)
+            elif getattr(req, 'required_qualifications', False):
+                req_q_notes = tools.html2plaintext(req.required_qualifications).strip()
+                req_q_notes = ' '.join(req_q_notes.split())
+                if req_q_notes:
+                    qual_list.append(req_q_notes)
 
-        # 4. Vacancy Description (from job.vacancy - first image)
+        if rec.minimum_cgpa and rec.minimum_cgpa > 0:
+            cgpa_str = _fmt_cgpa(rec.minimum_cgpa)
+            has_cgpa = any('cgpa' in item.lower() for item in qual_list)
+            if not has_cgpa:
+                if qual_list:
+                    qual_list[0] = f"{qual_list[0]} (Min. CGPA: {cgpa_str})"
+                else:
+                    qual_list.append(f"Minimum CGPA: {cgpa_str}")
+
+        # 3. Vacancy Description (from job.vacancy)
         vac_desc = ''
-        raw_vac = self.vacancy_description or self.description or ''
+        raw_vac = rec.vacancy_description or rec.description or ''
         if raw_vac:
             vac_desc = tools.html2plaintext(raw_vac).strip()
             vac_desc = ' '.join(vac_desc.split())
 
-        company = "Bunna Bank Share Company"
-        base_url = (self.get_base_url() or self.env['ir.config_parameter'].sudo().get_param('web.base.url') or '').rstrip('/')
+        # 4. Job Description (from hr.job.job_description -> recruitment_request.job_description -> distinct hr.job.description)
+        job_desc = ''
+        raw_job_desc = (
+            (job and getattr(job, 'job_description', False) and job.job_description)
+            or (req and getattr(req, 'job_description', False) and req.job_description)
+            or ''
+        )
+        if not raw_job_desc and job and getattr(job, 'description', False) and job.description:
+            candidate_desc = ' '.join(tools.html2plaintext(job.description).strip().split())
+            if candidate_desc and candidate_desc.lower() != vac_desc.lower():
+                raw_job_desc = job.description
+
+        if raw_job_desc:
+            job_desc = tools.html2plaintext(raw_job_desc).strip()
+            job_desc = ' '.join(job_desc.split())
+
+        # Avoid repeating vacancy description if it is identical to job description
+        if vac_desc and job_desc:
+            j_clean = job_desc.strip().lower()[:60]
+            v_clean = vac_desc.strip().lower()[:60]
+            if j_clean and v_clean and (
+                j_clean == v_clean or j_clean in vac_desc.lower() or v_clean in job_desc.lower()
+            ):
+                vac_desc = ''
+
+        base_url = (
+            self.get_base_url()
+            or self.env['ir.config_parameter'].sudo().get_param('web.base.url')
+            or ''
+        ).rstrip('/')
         portal_url = f"{base_url}/jobs" if base_url else "/jobs"
 
-        full_text = f"🔥 Vacancy Announcement - {company}\n📌 Position: {title}"
-        if job_desc:
-            full_text += f"\n📖 Job Description: {job_desc}"
-        if qual_list:
-            full_text += f"\n🎓 Qualification: {', '.join(qual_list)}"
-        if exp_list:
-            full_text += f"\n⏳ Experience: {', '.join(exp_list)}"
-        if vac_desc:
-            # Do not display vacancy description if it is identical to or copied from job description
-            is_dup = False
-            if job_desc:
-                j_clean = job_desc.strip().lower()[:60]
-                v_clean = vac_desc.strip().lower()[:60]
-                if j_clean and v_clean and (
-                        j_clean == v_clean or j_clean in vac_desc.lower() or v_clean in job_desc.lower()):
-                    is_dup = True
-            if not is_dup:
-                full_text += f"\n📝 Vacancy Description: {vac_desc}"
-        full_text += f"\n📋 Reference: {ref}\n📍 Location: {location}"
-        full_text += f"\n👉 Apply Online: {portal_url}"
+        return {
+            'company': 'Bunna Bank Share Company',
+            'title': title,
+            'vac_desc': vac_desc,
+            'ref': ref,
+            'location': location,
+            'qualifications': qual_list,
+            'qualification_text': ', '.join(qual_list),
+            'experiences': exp_list,
+            'experience_text': ', '.join(exp_list),
+            'job_desc': job_desc,
+            'portal_url': portal_url,
+        }
+
+    def get_social_share_urls(self):
+        """Build rich social media sharing URLs containing full Vacancy Announcement details and portal link."""
+        self.ensure_one()
+        data = self._get_external_announcement_data()
+
+        sections = [
+            f"🔥 Vacancy Announcement – {data['company']}",
+            f"📌 Position: {data['title']}",
+        ]
+        if data['vac_desc']:
+            sections.append(f"📝 Vacancy Description: {data['vac_desc']}")
+        if data['ref']:
+            sections.append(f"📋 Reference: {data['ref']}")
+        if data['location']:
+            sections.append(f"📍 Location: {data['location']}")
+        if data['qualification_text']:
+            sections.append(f"🎓 Required Qualification: {data['qualification_text']}")
+        if data['experience_text']:
+            sections.append(f"💼 Required Experience: {data['experience_text']}")
+        if data['job_desc']:
+            sections.append(f"📄 Job Description: {data['job_desc']}")
+        sections.append(f"👉 Apply Online: {data['portal_url']}")
+
+        full_text = "\n\n".join(sections)
 
         import urllib.parse
         encoded_text = urllib.parse.quote(full_text)
-        encoded_url = urllib.parse.quote(portal_url)
-        encoded_title = urllib.parse.quote(f"{company} - {title} (Ref: {ref})")
+        encoded_url = urllib.parse.quote(data['portal_url'])
+        encoded_title = urllib.parse.quote(f"{data['company']} - {data['title']} (Ref: {data['ref']})")
 
         return {
             'telegram': f"https://t.me/share/url?url={encoded_url}&text={encoded_text}",
@@ -629,16 +745,31 @@ class JobVacancy(models.Model):
                 }))
         return lines
 
+    def _get_exceptional_approved_count(self, ou_id, job_id):
+        """Return total headcount from approved PBMS Exceptional Workforce Requests for (ou_id, job_id)."""
+        if not ou_id or not job_id or 'pbms.exceptional.workforce.request' not in self.env:
+            return 0
+        exc_reqs = self.env['pbms.exceptional.workforce.request'].sudo().search([
+            ('operating_unit_id', '=', ou_id),
+            ('job_id', '=', job_id),
+            ('state', '=', 'approved'),
+        ])
+        return int(sum((e.headcount or 0) for e in exc_reqs))
+
     def _get_workunit_approved_plan_count(self, work_unit, job_position):
-        """Helper to compute approved plan count for a specific work unit and job position."""
+        """Helper to compute approved plan + approved exceptional count for a specific work unit and job position."""
         if not work_unit or not job_position:
+            return 0
+        ou_id = work_unit._origin.id if getattr(work_unit, '_origin', False) else work_unit.id
+        job_id = job_position._origin.id if getattr(job_position, '_origin', False) else job_position.id
+        if not isinstance(ou_id, int) or not isinstance(job_id, int) or not ou_id or not job_id:
             return 0
         plan_cnt = 0
         OUJobPos = self.env['operating.unit.job.position'].sudo() if 'operating.unit.job.position' in self.env else None
         if OUJobPos is not None:
             ou_pos = OUJobPos.search([
-                ('operating_unit_id', '=', work_unit.id),
-                ('job_position_id', '=', job_position.id),
+                ('operating_unit_id', '=', ou_id),
+                ('job_position_id', '=', job_id),
             ], limit=1)
             if ou_pos:
                 plan_cnt = ou_pos.approved_plan_count or 0
@@ -646,33 +777,36 @@ class JobVacancy(models.Model):
             PBMSPlan = self.env['pbms.planning.category'].sudo()
             pbms_plans = PBMSPlan.search([
                 ('category', '=', 'manpower'),
-                ('org_unit_id', '=', work_unit.id),
+                ('org_unit_id', '=', ou_id),
                 ('state', '=', 'approved'),
                 ('active', '=', True),
             ])
             matching_lines = pbms_plans.mapped('line_ids').filtered(
-                lambda l: l.line_type == 'manpower' and l.job_id == job_position
+                lambda l: l.line_type == 'manpower' and l.job_id.id == job_id
             )
-            plan_cnt = int(sum(matching_lines.mapped('quantity')))
+            plan_cnt = int(sum((l.approved_annual_total or l.quantity or 0) for l in matching_lines))
+        plan_cnt += self._get_exceptional_approved_count(ou_id, job_id)
         return plan_cnt
 
-    @api.depends('operating_unit_id')
+    @api.depends('hiring_operating_unit_ids', 'operating_unit_id')
     def _compute_allowed_job_ids(self):
         OUJob = self.env['operating.unit.job.position'].sudo()
         HrJob = self.env['hr.job'].sudo()
         for rec in self:
-            ou = rec.operating_unit_id
-            if ou:
+            target_ous = rec.hiring_operating_unit_ids | rec.operating_unit_id
+            if target_ous:
                 lines = OUJob.search([
-                    ('operating_unit_id', '=', ou.id),
+                    ('operating_unit_id', 'in', target_ous.ids),
                     ('active', '=', True)
                 ])
                 job_ids = lines.mapped('job_position_id').filtered(lambda j: j.active).ids
+                if not job_ids:
+                    job_ids = HrJob.search([('active', '=', True)]).ids
                 rec.allowed_job_ids = [(6, 0, job_ids)]
             else:
                 rec.allowed_job_ids = [(6, 0, HrJob.search([('active', '=', True)]).ids)]
 
-    @api.onchange('operating_unit_id')
+    @api.onchange('hiring_operating_unit_ids', 'operating_unit_id')
     def _onchange_operating_unit_filter_jobs(self):
         domain = {'job_position': []}
         origin_id = self._origin.id if self._origin else False
@@ -686,53 +820,73 @@ class JobVacancy(models.Model):
         if used_requests:
             rr_domain.append(('id', 'not in', used_requests.ids))
 
-        if self.operating_unit_id:
-            is_hr_it = self._is_hr_it_workunit(self.operating_unit_id)
+        target_ous = self.hiring_operating_unit_ids | self.operating_unit_id
+        if target_ous:
+            primary_ou = target_ous[0]
+            is_hr_it = self._is_hr_it_workunit(primary_ou)
             self.full_non_banking_credit = is_hr_it
             self.non_banking_exp_weight = 1.0 if is_hr_it else 0.5
             lines = self.env['operating.unit.job.position'].sudo().search([
-                ('operating_unit_id', '=', self.operating_unit_id.id),
+                ('operating_unit_id', 'in', target_ous.ids),
                 ('active', '=', True)
             ])
             job_ids = lines.mapped('job_position_id').filtered(lambda j: j.active).ids
+            if not job_ids:
+                job_ids = self.env['hr.job'].sudo().search([('active', '=', True)]).ids
+            self.allowed_job_ids = [(6, 0, job_ids)]
             if self.job_position and self.job_position.id not in job_ids:
                 self.job_position = False
             domain['job_position'] = [('id', 'in', job_ids)]
-            rr_domain.append(('operating_unit_id', '=', self.operating_unit_id.id))
-            if self.recruitment_request_id and self.recruitment_request_id.operating_unit_id != self.operating_unit_id:
+            rr_domain.append(('operating_unit_id', 'in', target_ous.ids))
+            if self.recruitment_request_id and self.recruitment_request_id.operating_unit_id not in target_ous:
                 self.recruitment_request_id = False
+        else:
+            all_jobs = self.env['hr.job'].sudo().search([('active', '=', True)]).ids
+            self.allowed_job_ids = [(6, 0, all_jobs)]
+            domain['job_position'] = [('id', 'in', all_jobs)]
+
         domain['recruitment_request_id'] = rr_domain
         return {'domain': domain}
 
-    @api.onchange('operating_unit_id', 'responsible', 'no_of_vacancies', 'job_position')
+    @api.onchange('hiring_operating_unit_ids', 'responsible', 'no_of_vacancies', 'job_position')
     def _onchange_sync_hiring_details(self):
         for rec in self:
-            if rec.operating_unit_id:
-                resp_emp = rec.responsible.id if rec.responsible else (
-                    self.env.user.employee_id.id if self.env.user.employee_id else False)
-                openings = rec.no_of_vacancies or 1
-                planned_pos = rec._get_workunit_approved_plan_count(rec.operating_unit_id,
-                                                                    rec.job_position) if rec.job_position else (
-                        rec.approved_plan_count or 0)
-                if not rec.hiring_details:
-                    rec.hiring_details = [(0, 0, {
-                        'work_unit': rec.operating_unit_id.id,
+            resp_emp = rec.responsible.id if rec.responsible else (
+                self.env.user.employee_id.id if self.env.user.employee_id else False)
+            target_ous = rec.hiring_operating_unit_ids
+
+            if not target_ous:
+                rec.operating_unit_id = False
+                rec.hiring_details = [(5, 0, 0)]
+                continue
+
+            rec.operating_unit_id = target_ous[0]
+            existing_by_ou = {line.work_unit.id: line for line in rec.hiring_details if line.work_unit}
+            new_lines = []
+            for ou in target_ous:
+                if ou.id in existing_by_ou:
+                    line = existing_by_ou[ou.id]
+                    new_lines.append((0, 0, {
+                        'work_unit': ou.id,
+                        'responsible_employee': line.responsible_employee.id or resp_emp,
+                        'number_of_openings': line.number_of_openings or 1,
+                        'planned_positions': line.planned_positions or 0,
+                        'status': line.status or 'In Progress',
+                    }))
+                else:
+                    planned_pos = rec._get_workunit_approved_plan_count(ou, rec.job_position) if rec.job_position and hasattr(rec, '_get_workunit_approved_plan_count') else (rec.approved_plan_count or 0)
+                    new_lines.append((0, 0, {
+                        'work_unit': ou.id,
                         'responsible_employee': resp_emp,
-                        'number_of_openings': openings,
+                        'number_of_openings': 1,
                         'planned_positions': planned_pos,
                         'status': 'In Progress',
-                    })]
-                else:
-                    first = rec.hiring_details[0]
-                    first.work_unit = rec.operating_unit_id
-                    if resp_emp:
-                        first.responsible_employee = resp_emp
-                    if len(rec.hiring_details) == 1:
-                        first.number_of_openings = openings
-                    elif sum(rec.hiring_details.mapped('number_of_openings')) != openings:
-                        diff = openings - sum(rec.hiring_details.mapped('number_of_openings'))
-                        first.number_of_openings = max(1, first.number_of_openings + diff)
-                    first.planned_positions = planned_pos
+                    }))
+            rec.hiring_details = [(5, 0, 0)] + new_lines
+            total_openings = sum(line[2]['number_of_openings'] for line in new_lines)
+            if total_openings > 0 and rec.no_of_vacancies != total_openings:
+                rec.no_of_vacancies = total_openings
+        return self._onchange_operating_unit_filter_jobs()
 
     eligible_employee_ids = fields.One2many(
         'internal.recruitment.eligible.employees',
@@ -1533,17 +1687,20 @@ class JobVacancy(models.Model):
                         q_name = (q.qualification.display_name or getattr(q.qualification, 'qualification',
                                                                           '') or '') if getattr(q, 'qualification',
                                                                                                 False) else ''
-                        lvl = getattr(q, 'required_level', '') or ''
+                        req_cgpa = getattr(q, 'requirement', 0.0) or 0.0
                         if q_name:
-                            qual_lines.append(f"• {q_name}" + (f" ({lvl})" if lvl else ""))
-                if getattr(job, 'experience_id', False) and job.experience_id:
-                    for exp in job.experience_id:
+                            qual_lines.append(f"• {q_name}" + (f" (Min. CGPA: {req_cgpa:g})" if req_cgpa else ""))
+                exp_rel = getattr(job, 'experiance_id', False) or getattr(job, 'experience_id', False)
+                if exp_rel:
+                    for exp in exp_rel:
                         e_name = (exp.experience.display_name or getattr(exp.experience, 'experience',
                                                                          '') or '') if getattr(exp, 'experience',
                                                                                                False) else ''
-                        e_yrs = getattr(exp, 'years_of_experience', '') or ''
+                        e_yrs = getattr(exp, 'requirement', 0.0) or getattr(exp, 'years_of_experience', 0.0) or 0.0
                         if e_name:
-                            exp_lines.append(f"• {e_name}" + (f" ({e_yrs} yrs)" if e_yrs else ""))
+                            exp_lines.append(f"• {e_name}" + (f" ({e_yrs:g} yrs)" if e_yrs else ""))
+                        elif e_yrs:
+                            exp_lines.append(f"• {e_yrs:g} yrs relevant experience")
             rec.position_qualifications = "\n".join(qual_lines) if qual_lines else ""
             rec.position_experiences = "\n".join(exp_lines) if exp_lines else ""
 
@@ -1598,7 +1755,7 @@ class JobVacancy(models.Model):
     total_candidates_count = fields.Integer(compute="_compute_candidate_counts", string="Applicants")
     selected_candidates_count = fields.Integer(compute="_compute_candidate_counts", string="Selected")
     reserve_candidates_count = fields.Integer(compute="_compute_candidate_counts", string="Reserve Pool")
-    disqualified_candidates_count = fields.Integer(compute="_compute_candidate_counts", string="Disqualified")
+    disqualified_candidates_count = fields.Integer(compute="_compute_candidate_counts", string="Failed Exam")
     exam_candidate_summary = fields.Text(
         string="Committee Summary",
         help="Summary regarding the written/interview exam results and selected candidates for the Recruitment Approval Committee review."
@@ -2069,6 +2226,18 @@ class JobVacancy(models.Model):
 
         is_internal = rec.sourcing_type in ('internal', 'both') or 'INT' in (rec.reference or '').upper() or 'LAT' in (
                 rec.reference or '').upper()
+        hiring_ous = rec.get_hiring_operating_units() if hasattr(rec, 'get_hiring_operating_units') else False
+        if hiring_ous:
+            loc_names = [ou.name for ou in hiring_ous if ou.name]
+            if len(loc_names) == 1:
+                hiring_loc_str = loc_names[0]
+            elif len(loc_names) == 2:
+                hiring_loc_str = f"{loc_names[0]} እና {loc_names[1]}"
+            else:
+                hiring_loc_str = ", ".join(loc_names[:-1]) + f" እና {loc_names[-1]}"
+        else:
+            hiring_loc_str = rec.operating_unit_id.name if rec.operating_unit_id else (rec.job_location or False)
+
         if is_internal:
             domain_int = [('vacancy_id', '=', rec.id)]
             if rec.reference and rec.reference not in (False, 'New', _('New')):
@@ -2079,8 +2248,7 @@ class JobVacancy(models.Model):
                     'vacancy_id': rec.id,
                     'vacancy_reference': rec.reference,
                     'job_position': rec.job_position.id if rec.job_position else False,
-                    'job_location': rec.operating_unit_id.name if rec.operating_unit_id else (
-                            rec.job_location or False),
+                    'job_location': hiring_loc_str,
                     'job_grade': rec.job_grade.grade_name if rec.job_grade and getattr(rec.job_grade, 'grade_name',
                                                                                        False) else False,
                     'job_category': rec.employee_category,
@@ -2097,8 +2265,7 @@ class JobVacancy(models.Model):
                     'job_position': rec.job_position.id if rec.job_position else False,
                     'job_grade': rec.job_grade.grade_name if rec.job_grade and getattr(rec.job_grade, 'grade_name',
                                                                                        False) else False,
-                    'job_location': rec.operating_unit_id.name if rec.operating_unit_id else (
-                            rec.job_location or False),
+                    'job_location': hiring_loc_str,
                     'written_exam_date': rec.written_exam_date or False,
                     'exam_location': rec.exam_location or False,
                     'interview_date': rec.interview_date or False,
@@ -2137,8 +2304,7 @@ class JobVacancy(models.Model):
                     'vacancy_id': rec.id,
                     'vacancy_reference': rec.reference,
                     'job_position': rec.job_position.id if rec.job_position else False,
-                    'job_location': rec.operating_unit_id.name if rec.operating_unit_id else (
-                            rec.job_location or 'Main Branch'),
+                    'job_location': hiring_loc_str,
                     'job_grade': rec.job_grade.grade_name if rec.job_grade and getattr(rec.job_grade, 'grade_name',
                                                                                        False) else False,
                     'job_category': rec.employee_category,
@@ -2163,8 +2329,7 @@ class JobVacancy(models.Model):
                     'job_position': rec.job_position.id if rec.job_position else False,
                     'job_grade': rec.job_grade.grade_name if rec.job_grade and getattr(rec.job_grade, 'grade_name',
                                                                                        False) else False,
-                    'job_location': rec.operating_unit_id.name if rec.operating_unit_id else (
-                            rec.job_location or 'Main Branch'),
+                    'job_location': hiring_loc_str,
                     'written_exam_date': rec.written_exam_date or False,
                     'exam_location': rec.exam_location or False,
                     'interview_date': rec.interview_date or False,
@@ -2564,24 +2729,22 @@ class JobVacancy(models.Model):
                                                                          order='id desc', limit=1)
             if minute_rec:
                 return self.env.ref('custom_recruitment.action_report_selection_minute').report_action(minute_rec)
-
-        if self.is_lateral_transfer:
-            minute_rec = self.env['recruitment.selection.minute'].search([('vacancy_id', '=', self.id)],
-                                                                         order='id desc', limit=1)
-            if minute_rec:
-                return self.env.ref('custom_recruitment.action_report_selection_minute').report_action(minute_rec)
             sel = self._get_selected_recruitment_record()
             if sel and hasattr(sel, 'action_generate_minute'):
                 return sel.action_generate_minute()
 
+        # For Internal Recruitment (Promotion & Transfer): Delegate to the official internal minute generator (Template 2)
         sel = self._get_selected_recruitment_record()
+        if sel and hasattr(sel, 'action_generate_minute'):
+            return sel.action_generate_minute()
+
+        if sel:
+            return self.env.ref('custom_recruitment.action_report_internal_recruitment_minute').report_action(sel)
+
         minute_rec = self.env['recruitment.selection.minute'].search([('vacancy_id', '=', self.id)], order='id desc',
                                                                      limit=1)
         if minute_rec:
             return self.env.ref('custom_recruitment.action_report_selection_minute').report_action(minute_rec)
-
-        if sel and hasattr(sel, 'action_generate_minute'):
-            return sel.action_generate_minute()
 
         raise UserError(_("No recruitment selection minute record found for this vacancy."))
 
@@ -2628,6 +2791,13 @@ class JobVacancy(models.Model):
         if not sel:
             raise UserError(_("No recruitment selection record found for this vacancy."))
 
+        # Re-compute and rank candidates so latest scores, ranks, and work unit assignments are fresh
+        if sel and hasattr(sel, 'action_compute_and_rank'):
+            try:
+                sel.action_compute_and_rank()
+            except Exception as e:
+                _logger.warning("Could not auto-compute and rank candidate scores before committee notification: %s", e)
+
         # Validate that at least one candidate passed both exam & interview (>= 50%) and is selected
         selected_candidates = False
         if hasattr(sel, 'ext_rec_sel') and sel.ext_rec_sel:
@@ -2640,6 +2810,18 @@ class JobVacancy(models.Model):
         if not selected_candidates:
             raise UserError(
                 _("No candidates have passed the examination and interview assessments (minimum 50% required in each stage). Cannot proceed to notify the approval committee."))
+
+        # Validate that every selected candidate has an assigned hiring work unit
+        for cand in selected_candidates:
+            if not getattr(cand, 'assigned_work_unit_id', False):
+                if hasattr(cand, '_compute_assigned_work_unit_id'):
+                    cand._compute_assigned_work_unit_id()
+                if not getattr(cand, 'assigned_work_unit_id', False):
+                    cand_name = cand.emp_name.name if getattr(cand, 'emp_name', False) else (cand.name if hasattr(cand, 'name') else 'Selected Candidate')
+                    raise ValidationError(_(
+                        "Candidate '%s' does not have an assigned Hiring Work Unit. "
+                        "Please select a specific hiring work unit for every selected candidate before notifying the committee."
+                    ) % cand_name)
 
         members = False
         if sel:
@@ -2695,7 +2877,7 @@ class JobVacancy(models.Model):
                     minute_rec.action_load_from_vacancy()
 
         if minute_rec:
-            if not minute_rec.ranking_line_ids and hasattr(minute_rec, 'action_load_from_vacancy'):
+            if hasattr(minute_rec, 'action_load_from_vacancy'):
                 minute_rec.action_load_from_vacancy()
             if minute_rec.ranking_line_ids:
                 has_passed_in_minute = minute_rec.ranking_line_ids.filtered(
@@ -2713,8 +2895,9 @@ class JobVacancy(models.Model):
             self.selected_recruitment_id.committee_notified = True
         notified_users = []
         pos_title = self.job_position.name if self.job_position else (self.job_title or _('Job Position'))
-        work_unit_str = self.operating_unit_id.name if self.operating_unit_id else (
-                self.job_location or _('Head Office'))
+        hiring_ous = self.get_hiring_operating_units()
+        work_unit_str = ", ".join(hiring_ous.mapped('name')) if hiring_ous else (
+            self.operating_unit_id.name if self.operating_unit_id else (self.job_location or _('Head Office')))
         ref_str = self.reference or _('TBD')
 
         summary_text = ""
@@ -3403,6 +3586,12 @@ class JobVacancy(models.Model):
                                               'vac_ou': target_ou.name,
                                           })
 
+    @api.constrains('hiring_operating_unit_ids', 'operating_unit_id')
+    def _check_hiring_operating_units_required(self):
+        for rec in self:
+            if not rec.hiring_operating_unit_ids and not rec.operating_unit_id:
+                raise ValidationError(_("Please select at least one Hiring Work Unit."))
+
     @api.constrains('no_of_vacancies', 'hiring_details')
     def _check_hiring_details_openings_total(self):
         for rec in self:
@@ -3420,7 +3609,7 @@ class JobVacancy(models.Model):
     def _onchange_no_of_vacancies_sync_openings(self):
         for rec in self:
             if rec.no_of_vacancies:
-                if not rec.hiring_details and rec.operating_unit_id:
+                if not rec.hiring_details and rec.hiring_operating_unit_ids:
                     rec._onchange_sync_hiring_details()
                 elif len(rec.hiring_details) == 1:
                     rec.hiring_details[0].number_of_openings = rec.no_of_vacancies
@@ -3438,111 +3627,175 @@ class JobVacancy(models.Model):
                 total_openings = sum(rec.hiring_details.mapped('number_of_openings'))
                 if total_openings > 0 and total_openings != rec.no_of_vacancies:
                     rec.no_of_vacancies = total_openings
+                ous = rec.hiring_details.mapped('work_unit')
+                if ous and set(ous.ids) != set(rec.hiring_operating_unit_ids.ids):
+                    rec.hiring_operating_unit_ids = ous
 
-    def _get_available_plan_and_vacant_count(self, operating_unit, job_position):
-        """Helper to retrieve approved manpower plan count and vacant position count
-        for a given operating unit and job position.
-        Uses .sudo() to prevent security rule restrictions.
-        If stored vacant_position_count is <= 0, dynamically computes live vacancy
-        from Total Headcount - Active Employees, and considers turnover (resignations/replacements).
+    def _get_vacancy_availability_counts(self, operating_unit, job_position):
+        """Return (approved_plan, vacant_count, pending_outgoing) for (operating_unit, job_position).
+
+        Uses .sudo() and real integer IDs (_origin.id) so onchange calls with NewId records resolve cleanly. Checks:
+        1. Approved manpower plan count (operating.unit.job.position + PBMS fallback).
+        2. Vacant position count (stored or live total_headcount - active_employees + turnover).
+        3. Pending outgoing count (employees in pending_release leaving this (unit, job)).
         """
         if not operating_unit or not job_position:
-            return 0, 0
+            return 0, 0, 0
+
+        ou_id = operating_unit._origin.id if getattr(operating_unit, '_origin', False) else operating_unit.id
+        job_id = job_position._origin.id if getattr(job_position, '_origin', False) else job_position.id
+        if not isinstance(ou_id, int) or not isinstance(job_id, int) or not ou_id or not job_id:
+            return 0, 0, 0
 
         OUJobPos = self.env['operating.unit.job.position'].sudo() if 'operating.unit.job.position' in self.env else None
         ou_pos = OUJobPos.search([
-            ('operating_unit_id', '=', operating_unit.id),
-            ('job_position_id', '=', job_position.id),
+            ('operating_unit_id', '=', ou_id),
+            ('job_position_id', '=', job_id),
         ], limit=1) if OUJobPos is not None else False
 
-        plan_count = ou_pos.approved_plan_count if ou_pos else 0
-        vacant_count = ou_pos.vacant_position_count if ou_pos else 0
+        plan_count = (ou_pos.approved_plan_count or 0) if ou_pos else 0
+        vacant_count = (ou_pos.vacant_position_count or 0) if ou_pos else 0
 
-        # Dynamic / live vacant calculation if stored vacant_count is 0 or uncomputed
+        # Live pending_outgoing check combined with stored/computed ou_pos.pending_outgoing_count
+        pending_outgoing = (getattr(ou_pos, 'pending_outgoing_count', 0) or 0) if ou_pos else 0
+        if 'hr.employee' in self.env:
+            Emp = self.env['hr.employee'].sudo()
+            if 'movement_status' in Emp._fields and 'preliminary_operating_unit_id' in Emp._fields and 'preliminary_job_position_id' in Emp._fields:
+                live_pending = Emp.search_count([
+                    ('active', '=', True),
+                    ('movement_status', '=', 'pending_release'),
+                    '|',
+                    ('job_position', '=', job_id),
+                    '&',
+                    ('job_position', '=', False),
+                    ('job_id', '=', job_id),
+                    '|',
+                    ('default_operating_unit_id', '=', ou_id),
+                    '&',
+                    ('default_operating_unit_id', '=', False),
+                    ('operating_unit_ids', 'in', [ou_id]),
+                    '|',
+                    ('preliminary_operating_unit_id', '!=', ou_id),
+                    ('preliminary_job_position_id', '!=', job_id),
+                ])
+                pending_outgoing = max(pending_outgoing, live_pending)
+
+        # Dynamic/live vacant calculation when stored vacant_count <= 0
         if ou_pos and vacant_count <= 0:
             total_headcount = ou_pos.total_headcount or (
-                    (ou_pos.baseline_count or 0) + (ou_pos.approved_plan_count or 0))
+                (ou_pos.baseline_count or 0) + (ou_pos.approved_plan_count or 0)
+            )
             active_emp = ou_pos.active_employee_count
             if not active_emp and 'hr.employee' in self.env:
                 active_emp = self.env['hr.employee'].sudo().search_count([
                     ('active', '=', True),
-                    ('job_position', '=', job_position.id),
                     '|',
-                    ('default_operating_unit_id', '=', operating_unit.id),
-                    ('operating_unit_ids', 'in', operating_unit.id),
+                    ('job_position', '=', job_id),
+                    '&',
+                    ('job_position', '=', False),
+                    ('job_id', '=', job_id),
+                    '|',
+                    ('default_operating_unit_id', '=', ou_id),
+                    '&',
+                    ('default_operating_unit_id', '=', False),
+                    ('operating_unit_ids', 'in', [ou_id]),
                 ])
             live_vacant = max(0, (total_headcount or 0) - (active_emp or 0))
-            # Also factor turnover/replacement vacancies (resignations, replacements, promotions)
             turnover_vacant = max(0, (ou_pos.resignation_count or 0) + (ou_pos.replacement_count or 0) + (
-                    ou_pos.promotion_count or 0))
+                ou_pos.promotion_count or 0
+            ))
             vacant_count = max(vacant_count, live_vacant, turnover_vacant)
 
         # Fallback to PBMS manpower plan if operating.unit.job.position has no plan count
-        if plan_count <= 0 and vacant_count <= 0:
+        if plan_count <= 0:
             PBMSPlan = self.env['pbms.planning.category'].sudo() if 'pbms.planning.category' in self.env else None
             if PBMSPlan is not None:
                 pbms_plans = PBMSPlan.search([
                     ('category', '=', 'manpower'),
-                    ('org_unit_id', '=', operating_unit.id),
+                    ('org_unit_id', '=', ou_id),
                     ('state', '=', 'approved'),
                     ('active', '=', True),
                 ])
                 matching_lines = pbms_plans.mapped('line_ids').filtered(
-                    lambda l: l.line_type == 'manpower' and l.job_id == job_position
+                    lambda l: l.line_type == 'manpower' and l.job_id.id == job_id
                 )
-                pbms_qty = sum(matching_lines.mapped('quantity'))
+                pbms_qty = sum((l.approved_annual_total or l.quantity or 0) for l in matching_lines)
                 if pbms_qty > 0:
-                    plan_count = pbms_qty
+                    plan_count = int(pbms_qty)
 
-        return plan_count, vacant_count
+        plan_count += self._get_exceptional_approved_count(ou_id, job_id)
+        return plan_count, vacant_count, pending_outgoing
 
-    @api.onchange('job_position', 'operating_unit_id', 'no_of_vacancies', 'recruitment_request_id')
+    def _get_available_plan_and_vacant_count(self, operating_unit, job_position):
+        """Compatibility wrapper returning (approved_plan, effective_vacant_count)."""
+        plan_count, vacant_count, pending_outgoing = self._get_vacancy_availability_counts(operating_unit, job_position)
+        return plan_count, max(vacant_count, vacant_count + pending_outgoing)
+
+    def _validate_direct_unit_availability(self, operating_unit, job_position, requested_count):
+        """Return (warning_title, message) if direct vacancy creation violates availability, else (False, False)."""
+        approved_plan, vacant_count, pending_outgoing = self._get_vacancy_availability_counts(operating_unit, job_position)
+        if approved_plan <= 0 and vacant_count <= 0 and pending_outgoing <= 0:
+            return (
+                _("No Approved Plan, Vacant Post, or Pending Outgoing"),
+                _(
+                    "Cannot create vacancy: The approved manpower plan count, vacant position count, and pending outgoing count "
+                    "for '%(job)s' at '%(unit)s' are all 0. "
+                    "At least one vacant position, approved manpower plan, or pending outgoing employee is required."
+                ) % {
+                    'job': job_position.name,
+                    'unit': operating_unit.name,
+                },
+            )
+        max_available = max(approved_plan, vacant_count + pending_outgoing)
+        if requested_count and requested_count > max_available:
+            return (
+                _("Headcount Exceeds Available Vacancies"),
+                _(
+                    "Requested number of vacancies (%(req)s) exceeds the available approved plan, vacant positions, "
+                    "or pending outgoing count (%(avail)s) for '%(job)s' at '%(unit)s'."
+                ) % {
+                    'req': requested_count,
+                    'avail': max_available,
+                    'job': job_position.name,
+                    'unit': operating_unit.name,
+                },
+            )
+        return False, False
+
+    def _get_unit_openings_targets(self):
+        """Return list of (operating_unit, requested_count) pairs for direct vacancy availability checks."""
+        if self.hiring_details and any(l.work_unit for l in self.hiring_details):
+            per_unit = {}
+            for line in self.hiring_details:
+                if line.work_unit:
+                    wu = line.work_unit._origin if getattr(line.work_unit, '_origin', False) and line.work_unit._origin.id else line.work_unit
+                    per_unit[wu] = per_unit.get(wu, 0) + (line.number_of_openings or 0)
+            return list(per_unit.items())
+        ou = self.operating_unit_id or (self.hiring_operating_unit_ids[:1] if self.hiring_operating_unit_ids else False)
+        if ou:
+            ou = ou._origin if getattr(ou, '_origin', False) and ou._origin.id else ou
+            return [(ou, self.no_of_vacancies)]
+        return []
+
+    @api.onchange('job_position', 'operating_unit_id', 'hiring_operating_unit_ids', 'hiring_details', 'no_of_vacancies', 'recruitment_request_id')
     def _onchange_check_vacant_posts_warning(self):
-        if not self.job_position or not self.operating_unit_id:
+        if not self.job_position or self.recruitment_request_id:
             return
-        if self.recruitment_request_id:
-            return
+        for unit, req_count in self._get_unit_openings_targets():
+            title, message = self._validate_direct_unit_availability(unit, self.job_position, req_count)
+            if title and message:
+                return {'warning': {'title': title, 'message': message}}
 
-        plan_count, vacant_count = self._get_available_plan_and_vacant_count(self.operating_unit_id, self.job_position)
-
-        if plan_count <= 0 and vacant_count <= 0:
-            return {
-                'warning': {
-                    'title': _("No Approved Plan or Vacant Post"),
-                    'message': _(
-                        "Cannot create vacancy: The approved manpower plan count and vacant position count for '%(job)s' at '%(unit)s' are both 0. "
-                        "The number of opening vacancies cannot exceed the available vacant positions or approved plan count."
-                    ) % {
-                                   'job': self.job_position.name,
-                                   'unit': self.operating_unit_id.name,
-                               }
-                }
-            }
-        max_available = max(plan_count, vacant_count)
-        if self.no_of_vacancies and self.no_of_vacancies > max_available:
-            return {
-                'warning': {
-                    'title': _("Headcount Exceeds Available Vacancies"),
-                    'message': _(
-                        "Requested number of vacancies (%(req)s) exceeds the available approved plan or vacant positions (%(avail)s) for '%(job)s' at '%(unit)s'."
-                    ) % {
-                                   'req': self.no_of_vacancies,
-                                   'avail': max_available,
-                                   'job': self.job_position.name,
-                                   'unit': self.operating_unit_id.name,
-                               }
-                }
-            }
-
-    @api.constrains('job_position', 'operating_unit_id', 'no_of_vacancies', 'recruitment_request_id', 'state',
-                    'vacancy_status')
+    @api.constrains('job_position', 'operating_unit_id', 'hiring_operating_unit_ids', 'hiring_details',
+                    'no_of_vacancies', 'recruitment_request_id', 'state', 'vacancy_status')
     def _check_vacant_post_and_approved_plan(self):
         for rec in self:
             if self.env.context.get('skip_vacancy_plan_check'):
                 continue
             if rec.state == 'cancel' or rec.vacancy_status == 'closed':
                 continue
-            if not rec.job_position or not rec.operating_unit_id:
+            targets = rec._get_unit_openings_targets()
+            if not rec.job_position or not targets:
                 continue
 
             # Minimum number of vacancies
@@ -3562,53 +3815,35 @@ class JobVacancy(models.Model):
                     raise ValidationError(_(
                         "The Job Position '%(vac_job)s' does not match the Job Position '%(req_job)s' in Recruitment Request '%(ref)s'."
                     ) % {
-                                              'vac_job': rec.job_position.name,
-                                              'req_job': req.job_position_id.name,
-                                              'ref': req.reference,
-                                          })
+                        'vac_job': rec.job_position.name,
+                        'req_job': req.job_position_id.name,
+                        'ref': req.reference,
+                    })
 
                 if req.operating_unit_id and rec.operating_unit_id and req.operating_unit_id != rec.operating_unit_id:
                     raise ValidationError(_(
                         "The Work Unit '%(vac_ou)s' does not match the Work Unit '%(req_ou)s' in Recruitment Request '%(ref)s'."
                     ) % {
-                                              'vac_ou': rec.operating_unit_id.name,
-                                              'req_ou': req.operating_unit_id.name,
-                                              'ref': req.reference,
-                                          })
+                        'vac_ou': rec.operating_unit_id.name,
+                        'req_ou': req.operating_unit_id.name,
+                        'ref': req.reference,
+                    })
 
                 if rec.no_of_vacancies and req.required_headcount and rec.no_of_vacancies > req.required_headcount:
                     raise ValidationError(_(
                         "Number of Vacancies (%(req)s) exceeds the authorized headcount (%(auth)s) in Recruitment Request '%(ref)s'."
                     ) % {
-                                              'req': rec.no_of_vacancies,
-                                              'auth': req.required_headcount,
-                                              'ref': req.reference,
-                                          })
+                        'req': rec.no_of_vacancies,
+                        'auth': req.required_headcount,
+                        'ref': req.reference,
+                    })
                 continue
 
             # 2. When Recruitment Request is NOT provided (Direct Vacancy Creation)
-            approved_plan, vacant_count = rec._get_available_plan_and_vacant_count(rec.operating_unit_id,
-                                                                                   rec.job_position)
-
-            if approved_plan <= 0 and vacant_count <= 0:
-                raise ValidationError(_(
-                    "Cannot create vacancy: The approved manpower plan count and vacant position count for '%(job)s' at '%(unit)s' are both 0. "
-                    "The number of opening vacancies cannot exceed the available vacant positions or approved plan count."
-                ) % {
-                                          'job': rec.job_position.name,
-                                          'unit': rec.operating_unit_id.name,
-                                      })
-
-            max_available = max(approved_plan, vacant_count)
-            if rec.no_of_vacancies and rec.no_of_vacancies > max_available:
-                raise ValidationError(_(
-                    "Requested number of vacancies (%(req)s) exceeds the available approved plan or vacant positions (%(avail)s) for '%(job)s' at '%(unit)s'."
-                ) % {
-                                          'req': rec.no_of_vacancies,
-                                          'avail': max_available,
-                                          'job': rec.job_position.name,
-                                          'unit': rec.operating_unit_id.name,
-                                      })
+            for unit, req_count in targets:
+                _title, message = rec._validate_direct_unit_availability(unit, rec.job_position, req_count)
+                if message:
+                    raise ValidationError(message)
 
     @api.constrains('job_position', 'operating_unit_id', 'vacancy_description',
                     'competency_line_ids',
@@ -3709,6 +3944,19 @@ class JobVacancy(models.Model):
             if 'exam_candidate_summary' in vals and isinstance(vals.get('exam_candidate_summary'), str):
                 cleaned = re.sub(r'<[^>]+>', '', vals['exam_candidate_summary']).strip()
                 vals['exam_candidate_summary'] = cleaned if cleaned else False
+
+            if not vals.get('operating_unit_id') and vals.get('hiring_operating_unit_ids'):
+                hou_cmds = vals.get('hiring_operating_unit_ids')
+                first_ou = False
+                for cmd in hou_cmds:
+                    if isinstance(cmd, (list, tuple)) and len(cmd) >= 3 and cmd[0] == 6 and cmd[2]:
+                        first_ou = cmd[2][0]
+                        break
+                    elif isinstance(cmd, (list, tuple)) and len(cmd) >= 2 and cmd[0] == 4:
+                        first_ou = cmd[1]
+                        break
+                if first_ou:
+                    vals['operating_unit_id'] = first_ou
 
             ou_id = vals.get('operating_unit_id')
             job_pos_id = vals.get('job_position')
@@ -3857,12 +4105,14 @@ class JobVacancy(models.Model):
                 'responsible': rec.responsible.id if rec.responsible else False,
             }
 
+            cleanup_domain = [('vacancy_id', '=', rec.id)]
+            if v_ref and v_ref not in ('New', _('New')):
+                cleanup_domain = ['|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', v_ref)]
+
             # 1. Internal Recruitment Process & Portal
             if is_internal:
                 IntRec = self.env['employee.recruitment.internal']
-                existing_int = IntRec.search([
-                    '|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', rec.reference)
-                ], limit=1)
+                existing_int = IntRec.search(cleanup_domain, limit=1)
 
                 int_vals = dict(vals_base, **{
                     'vacancy_id': rec.id,
@@ -3884,26 +4134,10 @@ class JobVacancy(models.Model):
                         'notification_date': rec.opening_date or fields.Date.context_today(self),
                     })
 
-                # Ensure total separation: remove external process record ONLY if not is_external
-                if not is_external:
-                    self.env['employee.recruitment.external'].with_context(active_test=False).search([
-                        '|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', rec.reference)
-                    ]).unlink()
-            elif not is_internal:
-                # Remove internal process records for external-only vacancies
-                self.env['employee.recruitment.internal'].with_context(active_test=False).search([
-                    '|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', rec.reference)
-                ]).unlink()
-                self.env['employee.recruitment.available'].with_context(active_test=False).search([
-                    '|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', rec.reference)
-                ]).unlink()
-
             # 2. External Recruitment Process
             if is_external:
                 ExtRec = self.env['employee.recruitment.external'].with_context(active_test=False)
-                existing_ext = ExtRec.search([
-                    '|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', rec.reference)
-                ], limit=1)
+                existing_ext = ExtRec.search(cleanup_domain, limit=1)
 
                 ext_vals = dict(vals_base, **{
                     'vacancy_id': rec.id,
@@ -3916,19 +4150,18 @@ class JobVacancy(models.Model):
                 else:
                     ExtRec.create(ext_vals)
 
-                # Ensure total separation: remove internal process records ONLY if not is_internal
-                if not is_internal:
-                    self.env['employee.recruitment.internal'].with_context(active_test=False).search([
-                        '|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', rec.reference)
-                    ]).unlink()
-                    self.env['employee.recruitment.available'].with_context(active_test=False).search([
-                        '|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', rec.reference)
-                    ]).unlink()
-            elif not is_external:
-                # Remove external process records for internal-only vacancies
-                self.env['employee.recruitment.external'].with_context(active_test=False).search([
-                    '|', ('vacancy_id', '=', rec.id), ('vacancy_reference', '=', rec.reference)
-                ]).unlink()
+            # 3. Ensure total separation once per opposite channel (active records only so
+            # audit_trail soft-delete never raises on already-archived records)
+            opposite_models = []
+            if not is_internal:
+                opposite_models.extend(('employee.recruitment.internal', 'employee.recruitment.available'))
+            if not is_external:
+                opposite_models.append('employee.recruitment.external')
+            for model_name in opposite_models:
+                Model = self.env[model_name].with_context(active_test=True)
+                stale = Model.search(cleanup_domain).filtered('active')
+                if stale:
+                    stale.unlink()
 
         # Scope cleanup strictly to this vacancy's records rather than global table wipe (Area 7)
         for rec in self:
@@ -4451,8 +4684,9 @@ class JobVacancy(models.Model):
         ref = self.reference or ''
         is_internal = self.sourcing_type in ('internal', 'both') or 'INT' in ref.upper() or 'LAT' in ref.upper()
         pos_title = self.job_position.name if self.job_position else (self.job_title or _('Job Position'))
-        work_unit_str = self.operating_unit_id.name if self.operating_unit_id else (
-                self.job_location or _('Head Office'))
+        hiring_ous = self.get_hiring_operating_units()
+        work_unit_str = ", ".join(hiring_ous.mapped('name')) if hiring_ous else (
+            self.operating_unit_id.name if self.operating_unit_id else (self.job_location or _('Head Office')))
 
         notified_count = 0
         if is_internal:
@@ -4550,18 +4784,29 @@ class JobVacancy(models.Model):
                 all_avail_records.extend(new_avails)
 
             # Sync hiring details lines in batch if defined
-            if self.hiring_details and all_avail_records:
-                existing_avails.mapped('employee_vacancy_ids').unlink()
+            hiring_ous = self.get_hiring_operating_units()
+            if hiring_ous and all_avail_records:
+                all_avail_rs = Available.browse([av.id for av in all_avail_records])
+                all_avail_rs.mapped('employee_vacancy_ids').unlink()
                 hiring_lines_batch = []
-                for av in all_avail_records:
-                    for h in self.hiring_details:
+                for av in all_avail_rs:
+                    pref_rank_map = {}
+                    for r_idx in range(1, 11):
+                        p_ou = getattr(av, f'preference_{r_idx}_work_unit_id', False)
+                        if p_ou:
+                            pref_rank_map[p_ou.id] = r_idx
+                    seen_ou_ids = set()
+                    for ou in hiring_ous:
+                        if ou.id in seen_ou_ids:
+                            continue
+                        seen_ou_ids.add(ou.id)
+                        h = self.hiring_details.filtered(lambda d: d.work_unit.id == ou.id)
+                        openings = h[0].number_of_openings if h else (self.no_of_vacancies or 1)
                         hiring_lines_batch.append({
                             'vacancy_id': av.id,
-                            'operating_unit': h.work_unit.name if h.work_unit else False,
-                            'number_of_vacancies': getattr(h, 'number_of_openings', 0) or getattr(h,
-                                                                                                  'planned_positions',
-                                                                                                  0) or self.no_of_vacancies or 1,
-                            'location_preference': 0,
+                            'operating_unit': ou.name,
+                            'number_of_vacancies': openings,
+                            'location_preference': pref_rank_map.get(ou.id, 0),
                         })
                 if hiring_lines_batch:
                     self.env['employee.vacancy.available'].with_context(
@@ -4929,8 +5174,9 @@ class JobVacancy(models.Model):
 
     def mail_channel_msgs(self, rec_id, ref, arg1, arg2):
         channel = self.env['discuss.channel'].sudo()._get_or_create_chat(partners_to=[rec_id])
-        work_unit_str = self.operating_unit_id.name if self.operating_unit_id else (
-                self.job_location or _('Head Office'))
+        hiring_ous = self.get_hiring_operating_units()
+        work_unit_str = ", ".join(hiring_ous.mapped('name')) if hiring_ous else (
+            self.operating_unit_id.name if self.operating_unit_id else (self.job_location or _('Head Office')))
         message = (
             f"Dear Committee Member,<br/><br/>"
             f"A new Job Vacancy has been submitted for your review and evaluation:<br/><br/>"

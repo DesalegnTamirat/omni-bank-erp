@@ -22,3 +22,4 @@ from . import resl_loan_extras
 from . import resl_loan_notify
 from . import resl_mail_message
 from . import resl_config_settings
+from . import resl_dashboard

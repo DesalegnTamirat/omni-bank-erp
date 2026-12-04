@@ -62,6 +62,29 @@ class HrAttendanceBatchRequest(models.Model):
 
     justification = fields.Text(string='Reason / Justification', required=True)
     attendance_reason_ids = fields.Many2many('hr.attendance.reason', string='Attendance Reasons')
+    attachment = fields.Binary(
+        string='Supporting Memo / Document',
+        attachment=False,
+        copy=False,
+        prefetch=False,
+        help='Supporting approval document or memo stored as Base64 in database'
+    )
+    attachment_name = fields.Char(string='Document Filename', index=True)
+    attachment_base64 = fields.Text(
+        string='Attachment Base64',
+        compute='_compute_attachment_base64',
+        help='Base64 (64-bit encoded) string of the uploaded document'
+    )
+
+    @api.depends('attachment')
+    def _compute_attachment_base64(self):
+        for record in self:
+            if not record.attachment:
+                record.attachment_base64 = False
+            elif isinstance(record.attachment, bytes):
+                record.attachment_base64 = record.attachment.decode('ascii', errors='ignore')
+            else:
+                record.attachment_base64 = str(record.attachment)
 
     state = fields.Selection([
         ('draft', 'Draft'),
@@ -105,7 +128,20 @@ class HrAttendanceBatchRequest(models.Model):
                 except Exception as e:
                     _logger.warning("Error fetching sequence for batch request: %s", e)
                 vals['name'] = seq_name or _('Batch Request')
-        return super(HrAttendanceBatchRequest, self).create(vals_list)
+        records = super(HrAttendanceBatchRequest, self).create(vals_list)
+        for rec in records:
+            coach_user = (rec.coach_id.user_id if rec.coach_id and rec.coach_id.user_id else False) or (rec.coach_id.attendance_manager_id if rec.coach_id else False)
+            if coach_user:
+                coach_name = (coach_user.employee_id.name if coach_user.employee_id else coach_user.name) or "Approver"
+                dm_body = (
+                    f"<p>Dear {coach_name},</p>"
+                    f"<p>A new <b>Batch Attendance Request ({rec.name})</b> has been submitted for approval:</p>"
+                    f"<p><b>Period:</b> {rec.start_date} to {rec.end_date} ({rec.duration_days} day(s))<br/>"
+                    f"<b>Justification:</b> {rec.justification or 'N/A'}</p>"
+                    f"<p><a href=\"/odoo/hr.attendance.batch.request/{rec.id}\">Open Batch Request</a></p>"
+                )
+                self.env['hr.attendance']._send_discuss_dm(coach_user, dm_body, sender_user=self.env.user)
+        return records
 
     @api.depends('start_date', 'end_date')
     def _compute_duration_days(self):
@@ -114,6 +150,20 @@ class HrAttendanceBatchRequest(models.Model):
                 rec.duration_days = (rec.end_date - rec.start_date).days + 1
             else:
                 rec.duration_days = 0
+
+    def _check_unlink_or_archive(self):
+        is_admin = self.env.user.has_group('hr_attendance.group_hr_attendance_manager') or self.env.is_superuser()
+        for rec in self:
+            if rec.state == 'approved' and not is_admin:
+                raise UserError(_("Approved batch attendance requests cannot be deleted or archived."))
+
+    def action_archive(self):
+        self._check_unlink_or_archive()
+        return super().action_archive()
+
+    def unlink(self):
+        self._check_unlink_or_archive()
+        return super().unlink()
 
     @api.constrains('start_date', 'end_date')
     def _check_dates(self):
@@ -138,6 +188,14 @@ class HrAttendanceBatchRequest(models.Model):
             })
             if hasattr(rec, 'message_post'):
                 rec.message_post(body=_('Batch Attendance Request approved by %s. Attendance records created.') % self.env.user.name)
+            if rec.create_uid:
+                approver_name = self.env.user.employee_id.name or self.env.user.name
+                dm_body = (
+                    f"<p>Dear {rec.create_uid.name},</p>"
+                    f"<p>Your <b>Batch Attendance Request ({rec.name})</b> for <b>{rec.start_date} to {rec.end_date}</b> has been <b>APPROVED</b> by {approver_name}.</p>"
+                    f"<p><a href=\"/odoo/hr.attendance.batch.request/{rec.id}\">View Batch Request</a></p>"
+                )
+                self.env['hr.attendance']._send_discuss_dm(rec.create_uid, dm_body, sender_user=self.env.user)
 
         return {
             'type': 'ir.actions.client',
@@ -159,6 +217,14 @@ class HrAttendanceBatchRequest(models.Model):
             rec.write({'state': 'rejected'})
             if hasattr(rec, 'message_post'):
                 rec.message_post(body=_('Batch Attendance Request rejected by %s.') % self.env.user.name)
+            if rec.create_uid:
+                rejecter_name = self.env.user.employee_id.name or self.env.user.name
+                dm_body = (
+                    f"<p>Dear {rec.create_uid.name},</p>"
+                    f"<p>Your <b>Batch Attendance Request ({rec.name})</b> for <b>{rec.start_date} to {rec.end_date}</b> has been <b style=\"color:red;\">REJECTED</b> by {rejecter_name}.</p>"
+                    f"<p><a href=\"/odoo/hr.attendance.batch.request/{rec.id}\">View Batch Request</a></p>"
+                )
+                self.env['hr.attendance']._send_discuss_dm(rec.create_uid, dm_body, sender_user=self.env.user)
 
         return {
             'type': 'ir.actions.client',

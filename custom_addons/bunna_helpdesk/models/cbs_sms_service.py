@@ -44,15 +44,20 @@ SMS_ENDPOINT_PARAM = "bunna_helpdesk.sms_endpoint"
 DEFAULT_COUNTRY_CODE = "251"
 COUNTRY_CODE_PARAM = "bunna_helpdesk.sms_country_code"
 
-SMS_TIMEOUT = (3.0, 6.0)  # (connect, read) seconds - optimized to prevent UI freezing
+SMS_TIMEOUT = (5.0, 15.0)  # (connect, read) seconds - resilient for production gateway hops
+SMS_SSL_VERIFY_PARAM = "bunna_helpdesk.sms_ssl_verify"
 _ACTIVE_VALUES = ("true", "t", "1", "yes", "y", "active")
 _FAILURE_WORDS = ("fail", "error", "reject", "invalid", "denied", "unauthor")
 
-# In-memory token cache: {"token": str, "expires_at": float}
-_SMS_TOKEN_CACHE = {
-    "token": None,
-    "expires_at": 0,
-}
+# In-memory caches keyed by (base_url, username) / environment
+_SMS_TOKEN_CACHE = {}
+_SMS_CONFIG_CACHE = {}
+
+
+def clear_sms_service_caches():
+    """Clear in-process SMS/Email configuration and JWT token caches."""
+    _SMS_TOKEN_CACHE.clear()
+    _SMS_CONFIG_CACHE.clear()
 
 
 def _safe_host(endpoint):
@@ -64,17 +69,18 @@ def _safe_host(endpoint):
         return "?"
 
 
-def get_sms_access_token(username, password, base_url, force_refresh=False):
-    """Authenticate against Bunna Bank SMS Gateway (JWT) and cache token."""
-    global _SMS_TOKEN_CACHE
-    now = time.time()
-    if not force_refresh and _SMS_TOKEN_CACHE.get("token") and _SMS_TOKEN_CACHE.get("expires_at", 0) > (now + 60):
-        return _SMS_TOKEN_CACHE["token"]
-
+def get_sms_access_token(username, password, base_url, force_refresh=False, verify=True):
+    """Authenticate against Bunna Bank SMS Gateway (JWT) and cache token per (endpoint, user)."""
     if not username or not password or not base_url:
         return None
 
     clean_base = str(base_url).strip().rstrip("/")
+    cache_key = (clean_base, str(username).strip())
+    now = time.time()
+    cached = _SMS_TOKEN_CACHE.get(cache_key)
+    if not force_refresh and cached and cached.get("token") and cached.get("expires_at", 0) > (now + 60):
+        return cached["token"]
+
     if clean_base.endswith("/sms"):
         login_url = f"{clean_base}/auth/login"
     else:
@@ -89,39 +95,42 @@ def get_sms_access_token(username, password, base_url, force_refresh=False):
                 "Accept": "application/json",
                 "User-Agent": "BunnaHelpdesk-SMSConnector/1.0",
             },
-            timeout=(4.0, 8.0),
+            timeout=(5.0, 10.0),
+            verify=verify,
         )
         if resp.status_code == 200:
             data = resp.json()
             token = data.get("accessToken") or data.get("token") or data.get("jwt")
             if token:
-                _SMS_TOKEN_CACHE["token"] = token
-                _SMS_TOKEN_CACHE["expires_at"] = now + 900  # cache for 15 minutes
-                _logger.info("Successfully authenticated with Bunna SMS Gateway.")
+                _SMS_TOKEN_CACHE[cache_key] = {
+                    "token": token,
+                    "expires_at": now + 900,  # cache for 15 minutes
+                }
+                _logger.info("Successfully authenticated with Bunna SMS Gateway (%s).", _safe_host(clean_base))
                 return token
-        _logger.warning("SMS Gateway login failed at %s with status %s", login_url, resp.status_code)
+        _logger.warning("SMS Gateway login failed at %s with status %s", _safe_host(clean_base), resp.status_code)
+    except requests.exceptions.SSLError:
+        _logger.error("SMS Gateway TLS/SSL verification error at %s.", _safe_host(clean_base))
     except Exception as exc:
-        _logger.warning("SMS Gateway login error: %s", exc.__class__.__name__)
+        _logger.warning("SMS Gateway login error at %s: %s", _safe_host(clean_base), exc.__class__.__name__)
     return None
 
-
-_SMS_CONFIG_CACHE = {}
 
 class CbsIntegrationConfig(models.AbstractModel):
     _name = "cbs.integration.config"
     _description = "CBS Integration Configuration Reader (cbs_integration table)"
 
     @api.model
-    def _table_columns(self):
+    def _table_columns(self, cr=None):
+        sql = """
+            SELECT column_name FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = 'cbs_integration'
+        """
+        cursor = cr or self.env.cr
         try:
-            with self.env.registry.cursor() as fresh_cr:
-                fresh_cr.execute(
-                    """
-                    SELECT column_name FROM information_schema.columns
-                    WHERE table_schema = current_schema() AND table_name = 'cbs_integration'
-                    """
-                )
-                return {row[0] for row in fresh_cr.fetchall()}
+            with cursor.savepoint():
+                cursor.execute(sql)
+                return {row[0] for row in cursor.fetchall()}
         except Exception as e:
             _logger.warning("Could not check cbs_integration columns: %s", e)
             return set()
@@ -132,91 +141,90 @@ class CbsIntegrationConfig(models.AbstractModel):
 
         Username / password always come from the ``cbs_integration`` row,
         transparently decrypted via PostgreSQL pgcrypto cbs_decode(). The
-        URL from the Settings screen overrides the row's ``endpoint`` when set.
+        URL from the Settings screen overrides the row's ``endpoint`` when set
+        and is read dynamically so multi-worker updates take effect immediately.
 
-        :return: dict(username, password, endpoint, environment) or ``None``.
+        :return: dict(username, password, endpoint, environment, verify_ssl) or ``None``.
         The password is returned to the caller in memory only; it is never
         logged nor stored anywhere else.
         """
-        global _SMS_CONFIG_CACHE
+        icp = self.env["ir.config_parameter"].sudo()
         if not environment:
-            environment = (
-                self.env["ir.config_parameter"].sudo().get_param(SMS_ENVIRONMENT_PARAM)
-                or DEFAULT_SMS_ENVIRONMENT
-            )
+            environment = icp.get_param(SMS_ENVIRONMENT_PARAM) or DEFAULT_SMS_ENVIRONMENT
         environment = str(environment).strip()
+        endpoint_setting = (icp.get_param(SMS_ENDPOINT_PARAM) or "").strip()
+        ssl_param = (icp.get_param(SMS_SSL_VERIFY_PARAM) or "true").strip().lower()
+        verify_ssl = ssl_param not in ("false", "0", "no", "off")
+
         now = time.time()
         cached = _SMS_CONFIG_CACHE.get(environment)
         if cached and cached.get("expires_at", 0) > now:
-            return dict(cached["config"])
+            cfg = dict(cached["config"])
+            if endpoint_setting:
+                cfg["endpoint"] = endpoint_setting
+            cfg["verify_ssl"] = verify_ssl
+            return cfg
 
         row = None
+        cr = self.env.cr
         try:
-            with self.env.registry.cursor() as fresh_cr:
-                columns = self._table_columns()
-                required = {"username", "password", "endpoint", "environment"}
-                if not columns:
-                    _logger.warning("cbs_integration table does not exist in this database.")
-                    return None
-                if not required <= columns:
-                    _logger.warning(
-                        "cbs_integration is missing column(s): %s",
-                        ", ".join(sorted(required - columns)),
-                    )
-                    return None
-                query = (
-                    "SELECT username, cbs_decode(password), endpoint, environment "
+            columns = self._table_columns(cr=cr)
+            required = {"username", "password", "endpoint", "environment"}
+            if not columns:
+                _logger.warning("cbs_integration table does not exist in this database.")
+                return None
+            if not required <= columns:
+                _logger.warning(
+                    "cbs_integration is missing column(s): %s",
+                    ", ".join(sorted(required - columns)),
+                )
+                return None
+            query = (
+                "SELECT username, cbs_decode(password), endpoint, environment "
+                "FROM cbs_integration WHERE UPPER(TRIM(environment)) = UPPER(%s)"
+            )
+            params = [environment]
+            if "status" in columns:
+                # status is stored as text ('true'/'false') or NULL (default active) in this project
+                query += " AND (status IS NULL OR LOWER(TRIM(status::text)) IN %s)"
+                params.append(_ACTIVE_VALUES)
+            query += " LIMIT 1"
+            try:
+                with cr.savepoint():
+                    cr.execute(query, params)
+                    row = cr.fetchone()
+            except Exception:
+                # Fallback query if cbs_decode is missing
+                fallback_query = (
+                    "SELECT username, password, endpoint, environment "
                     "FROM cbs_integration WHERE UPPER(TRIM(environment)) = UPPER(%s)"
                 )
-                params = [environment]
                 if "status" in columns:
-                    # status is stored as text ('true'/'false') or NULL (default active) in this project
-                    query += " AND (status IS NULL OR LOWER(TRIM(status::text)) IN %s)"
-                    params.append(_ACTIVE_VALUES)
-                query += " LIMIT 1"
-                try:
-                    fresh_cr.execute(query, params)
-                    row = fresh_cr.fetchone()
-                except Exception:
-                    fresh_cr.rollback()
-                    # Fallback query if cbs_decode is missing
-                    try:
-                        fallback_query = (
-                            "SELECT username, password, endpoint, environment "
-                            "FROM cbs_integration WHERE UPPER(TRIM(environment)) = UPPER(%s)"
-                        )
-                        if "status" in columns:
-                            fallback_query += " AND (status IS NULL OR LOWER(TRIM(status::text)) IN %s)"
-                        fallback_query += " LIMIT 1"
-                        fresh_cr.execute(fallback_query, params)
-                        row = fresh_cr.fetchone()
-                    except Exception:
-                        fresh_cr.rollback()
+                    fallback_query += " AND (status IS NULL OR LOWER(TRIM(status::text)) IN %s)"
+                fallback_query += " LIMIT 1"
+                with cr.savepoint():
+                    cr.execute(fallback_query, params)
+                    row = cr.fetchone()
         except Exception as exc:
             _logger.error("Could not read cbs_integration: %s", exc.__class__.__name__)
             return None
         if not row:
             return None
-        endpoint_setting = (
-            self.env["ir.config_parameter"].sudo().get_param(SMS_ENDPOINT_PARAM) or ""
-        ).strip()
-        cfg = {
+        base_cfg = {
             "username": str(row[0] or "").strip(),
             "password": str(row[1] or "").strip(),
-            "endpoint": endpoint_setting or str(row[2] or "").strip(),
+            "endpoint": str(row[2] or "").strip(),
             "environment": str(row[3] or environment).strip(),
         }
         _SMS_CONFIG_CACHE[environment] = {
-            "config": dict(cfg),
+            "config": dict(base_cfg),
             "expires_at": now + 300,
         }
+        cfg = dict(base_cfg)
+        if endpoint_setting:
+            cfg["endpoint"] = endpoint_setting
+        cfg["verify_ssl"] = verify_ssl
         return cfg
-        return {
-            "username": str(row[0] or "").strip(),
-            "password": str(row[1] or "").strip(),
-            "endpoint": endpoint_setting or str(row[2] or "").strip(),
-            "environment": str(row[3] or "").strip(),
-        }
 
 
 class BunnaSmsService(models.AbstractModel):
@@ -375,31 +383,45 @@ class BunnaSmsService(models.AbstractModel):
         masked = "*" * (len(normalized) - 4) + normalized[-4:]
         _logger.info("SMS request initiated to %s via %s.", masked, _safe_host(config["endpoint"]))
 
+        verify_ssl = config.get("verify_ssl", True)
+
         # Step 1: Obtain JWT access token from SMS Gateway
-        token = get_sms_access_token(config["username"], config["password"], config["endpoint"])
+        token = get_sms_access_token(
+            config["username"], config["password"], config["endpoint"], verify=verify_ssl
+        )
 
         try:
             request_kwargs = self._build_request(config, normalized, message, token=token)
-            resp = requests.post(timeout=SMS_TIMEOUT, **request_kwargs)
+            resp = requests.post(timeout=SMS_TIMEOUT, verify=verify_ssl, **request_kwargs)
 
-            # If token expired on gateway (401), force-refresh and retry once
+            # If token expired on gateway (401/403), force-refresh and retry once
             if resp.status_code in (401, 403) and token:
-                token = get_sms_access_token(config["username"], config["password"], config["endpoint"], force_refresh=True)
+                token = get_sms_access_token(
+                    config["username"],
+                    config["password"],
+                    config["endpoint"],
+                    force_refresh=True,
+                    verify=verify_ssl,
+                )
                 if token:
                     request_kwargs = self._build_request(config, normalized, message, token=token)
-                    resp = requests.post(timeout=SMS_TIMEOUT, **request_kwargs)
+                    resp = requests.post(timeout=SMS_TIMEOUT, verify=verify_ssl, **request_kwargs)
 
+        except requests.exceptions.SSLError:
+            detail = _("SSL certificate verification failed for the SMS gateway.")
+            _logger.error("SMS failed (%s): %s", _safe_host(config["endpoint"]), detail)
+            return {"success": False, "detail": detail, "mobile": normalized}
         except requests.exceptions.Timeout:
             detail = _("SMS gateway timed out.")
-            _logger.error("SMS failed: %s", detail)
+            _logger.error("SMS failed (%s): %s", _safe_host(config["endpoint"]), detail)
             return {"success": False, "detail": detail, "mobile": normalized}
         except requests.exceptions.ConnectionError:
-            detail = _("Cannot connect to the SMS gateway.")
+            detail = _("Cannot connect to the SMS gateway (%s).") % _safe_host(config["endpoint"])
             _logger.error("SMS failed: %s", detail)
             return {"success": False, "detail": detail, "mobile": normalized}
         except Exception as exc:  # never leak exception text: it may embed the URL/auth
             detail = _("Unexpected error while calling the SMS gateway (%s).") % exc.__class__.__name__
-            _logger.error("SMS failed: %s", detail)
+            _logger.error("SMS failed (%s): %s", _safe_host(config["endpoint"]), detail)
             return {"success": False, "detail": detail, "mobile": normalized}
 
         ok, detail = self._parse_response(resp)
@@ -429,6 +451,7 @@ class BunnaSmsService(models.AbstractModel):
             _logger.warning("Email configuration problem: %s", error)
             return {"success": False, "detail": error}
 
+        verify_ssl = config.get("verify_ssl", True)
         email_endpoint = (
             self.env["ir.config_parameter"].sudo().get_param("bunna_helpdesk.email_endpoint") or ""
         ).strip()
@@ -436,12 +459,19 @@ class BunnaSmsService(models.AbstractModel):
         clean_base = (email_endpoint or config["endpoint"]).rstrip("/")
         if clean_base.endswith("/sms"):
             send_url = f"{clean_base}/api/email/send"
+            auth_base = clean_base
         elif "/api/email/send" in clean_base:
             send_url = clean_base
+            auth_base = clean_base.split("/api/email/send", 1)[0]
         else:
             send_url = f"{clean_base}/sms/api/email/send"
+            auth_base = clean_base
 
-        token = get_sms_access_token(config["username"], config["password"], config["endpoint"])
+        token = get_sms_access_token(
+            config["username"], config["password"], auth_base, verify=verify_ssl
+        ) or get_sms_access_token(
+            config["username"], config["password"], config["endpoint"], verify=verify_ssl
+        )
         if not token:
             return {"success": False, "detail": _("Failed to authenticate with Notification Email Gateway.")}
 
@@ -459,23 +489,41 @@ class BunnaSmsService(models.AbstractModel):
         }
 
         try:
-            resp = requests.post(send_url, json=payload, headers=headers, timeout=(5.0, 30.0))
+            resp = requests.post(send_url, json=payload, headers=headers, timeout=(5.0, 30.0), verify=verify_ssl)
             if resp.status_code in (401, 403):
-                token = get_sms_access_token(config["username"], config["password"], config["endpoint"], force_refresh=True)
+                token = get_sms_access_token(
+                    config["username"],
+                    config["password"],
+                    auth_base,
+                    force_refresh=True,
+                    verify=verify_ssl,
+                ) or get_sms_access_token(
+                    config["username"],
+                    config["password"],
+                    config["endpoint"],
+                    force_refresh=True,
+                    verify=verify_ssl,
+                )
                 if token:
                     headers["Authorization"] = f"Bearer {token}"
-                    resp = requests.post(send_url, json=payload, headers=headers, timeout=(5.0, 30.0))
+                    resp = requests.post(
+                        send_url, json=payload, headers=headers, timeout=(5.0, 30.0), verify=verify_ssl
+                    )
+        except requests.exceptions.SSLError:
+            detail = _("SSL certificate verification failed for the Notification Email Gateway.")
+            _logger.error("Email API failed (%s): %s", _safe_host(send_url), detail)
+            return {"success": False, "detail": detail}
         except requests.exceptions.Timeout:
             detail = _("Notification Email Gateway timed out.")
-            _logger.error("Email API failed: %s", detail)
+            _logger.error("Email API failed (%s): %s", _safe_host(send_url), detail)
             return {"success": False, "detail": detail}
         except requests.exceptions.ConnectionError:
-            detail = _("Cannot connect to the Notification Email Gateway.")
+            detail = _("Cannot connect to the Notification Email Gateway (%s).") % _safe_host(send_url)
             _logger.error("Email API failed: %s", detail)
             return {"success": False, "detail": detail}
         except Exception as exc:
             detail = _("Unexpected error while calling Email Gateway (%s).") % exc.__class__.__name__
-            _logger.error("Email API failed: %s", detail)
+            _logger.error("Email API failed (%s): %s", _safe_host(send_url), detail)
             return {"success": False, "detail": detail}
 
         if 200 <= resp.status_code < 300:

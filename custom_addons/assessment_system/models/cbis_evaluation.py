@@ -178,7 +178,7 @@ class CBISInterviewerEvaluation(models.Model):
                 default_comps = self.env["competency.competency"].search([("status", "=", "active")], limit=4)
                 if not default_comps:
                     default_comps = self.env["competency.competency"].search([], limit=4)
-                weight_each = round(100.0 / len(default_comps), 2) if default_comps else 25.0
+                weight_each = round(100.0 / len(default_comps), 2) if default_comps else 0
                 for idx, comp in enumerate(default_comps, start=1):
                     suggested_q = comp.question_ids[0].name if hasattr(comp, 'question_ids') and comp.question_ids else ""
                     eval_method = getattr(comp, 'evaluation_method', False) or "star"
@@ -501,12 +501,12 @@ class CBISInterviewerEvaluationLine(models.Model):
             weight = line.weight_percentage or 0.0
 
 
-            s_rat = float(line.star_situation or "3")
-            t_rat = float(line.star_task or "3")
-            a_rat = float(line.star_action or "3")
-            r_rat = float(line.star_result or "3")
-            re_rat = float(line.starr_reflection or "3")
-            l_rat = float(line.likert_score or "3")
+            s_rat = float(line.star_situation or "0")
+            t_rat = float(line.star_task or "0")
+            a_rat = float(line.star_action or "0")
+            r_rat = float(line.star_result or "0")
+            re_rat = float(line.starr_reflection or "0")
+            l_rat = float(line.likert_score or "0")
 
             if method == "star":
                 comp_weight = weight / 4.0

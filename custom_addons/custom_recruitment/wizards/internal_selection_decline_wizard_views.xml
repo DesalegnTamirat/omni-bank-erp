@@ -4,19 +4,24 @@
         <field name="name">internal.selection.decline.wizard.form</field>
         <field name="model">internal.selection.decline.wizard</field>
         <field name="arch" type="xml">
-            <form string="Respond to Lateral Transfer Offer">
+            <form string="Respond to Offer">
                 <field name="candidate_id" invisible="1"/>
                 <field name="transfer_request_id" invisible="1"/>
                 <field name="transfer_letter_id" invisible="1"/>
+                <field name="is_lateral_transfer" invisible="1"/>
 
                 <div class="alert alert-info" role="alert" invisible="response_action != 'accept'">
-                    <strong>✓ Accepting Offer:</strong> You are accepting this lateral transfer offer. Once confirmed, the transfer will be finalized and the lateral transfer letter prepared for sending.
+                    <strong invisible="not is_lateral_transfer">✓ Accepting Lateral Transfer Offer:</strong>
+                    <strong invisible="is_lateral_transfer">✓ Accepting Promotion Offer:</strong>
+                    <span> You are accepting this offer. Once confirmed, HR and your releasing manager will be notified to proceed with the next steps.</span>
                 </div>
                 <div class="alert alert-warning" role="alert" invisible="response_action != 'decline'">
-                    <strong>⚠️ Declining Offer:</strong> You are declining this transfer offer. The opportunity will automatically be extended to the next eligible reserve candidate in ranking. Please state your reason below.
+                    <strong invisible="not is_lateral_transfer">⚠️ Declining Lateral Transfer Offer:</strong>
+                    <strong invisible="is_lateral_transfer">⚠️ Declining Promotion Offer:</strong>
+                    <span> You are declining this offer. The opportunity will automatically be extended to the next eligible reserve candidate in ranking. Please state your reason below.</span>
                 </div>
 
-                <group string="Offer Summary / የዝውውር ማጠቃለያ">
+                <group string="Offer Summary / የውሳኔ ማጠቃለያ">
                     <group>
                         <field name="employee_name" readonly="1" invisible="not employee_name"/>
                         <field name="current_operating_unit_name" readonly="1" invisible="not current_operating_unit_name"/>

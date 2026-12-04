@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
-import time
 import requests
 import logging
+import re
+import time
 from datetime import timedelta
 from dateutil.relativedelta import relativedelta
 
@@ -26,11 +27,13 @@ class HrResignationSettlementAuditLog(models.Model):
     line_type = fields.Selection([
         ('earning', 'Entitlement'),
         ('deduction', 'Deduction'),
-        ('tax', 'Tax')
+        ('tax', 'Tax'),
+        ('summary', 'Summary'),
     ], string='Type', required=True)
     action_type = fields.Selection([
         ('edit', 'Amount Adjusted'),
-        ('add', 'Custom Item Added')
+        ('add', 'Custom Item Added'),
+        ('delete', 'Custom Item Removed'),
     ], string='Action', default='edit', required=True)
     old_amount = fields.Float(string='Previous Amount (ETB)', digits=(16, 2))
     new_amount = fields.Float(string='New Amount (ETB)', digits=(16, 2), required=True)
@@ -48,7 +51,9 @@ class HrResignationSettlementAuditLog(models.Model):
 class HrResignationSettlementLine(models.Model):
     _name = 'hr.resignation.settlement.line'
     _description = 'Settlement Line'
+    _order = 'sequence asc, id asc'
 
+    sequence = fields.Integer(string='Sequence', default=900)
     settlement_id = fields.Many2one('hr.resignation.settlement', string='Settlement', ondelete='cascade', index=True)
     resignation_id = fields.Many2one('hr.resignation', string='Resignation', index=True, ondelete='cascade')
     settlement_state = fields.Selection(related='settlement_id.state', string='Settlement Status', readonly=True)
@@ -56,10 +61,13 @@ class HrResignationSettlementLine(models.Model):
     line_type = fields.Selection([
         ('earning', 'Entitlement'),
         ('deduction', 'Deduction'),
-        ('tax', 'Tax')
+        ('tax', 'Tax'),
+        ('summary', 'Summary'),
     ], string='Type', default='earning', required=True, index=True)
     is_taxable = fields.Boolean(string='Taxable?', default=False)
     amount = fields.Float(string='Amount', default=0.0, digits=(16, 2))
+    account = fields.Char(string='Account')
+    flag = fields.Char(string='Flag')
     notes = fields.Char(string='Notes')
 
     # Audit & Modification Tracking Fields
@@ -114,7 +122,7 @@ class HrResignationSettlementLine(models.Model):
 
     display_notes = fields.Html(string='Notes', compute='_compute_display_notes', store=True, sanitize=False)
 
-    @api.depends('notes', 'edited_by_id', 'edit_justification', 'is_manually_edited', 'is_manually_added', 'amount', 'original_amount', 'write_uid')
+    @api.depends('notes', 'line_type', 'edited_by_id', 'edit_justification', 'is_manually_edited', 'is_manually_added', 'amount', 'original_amount', 'write_uid')
     def _compute_display_notes(self):
         # Resolve active logged-in officer name (never system OdooBot)
         env_user = self.env.user
@@ -122,6 +130,9 @@ class HrResignationSettlementLine(models.Model):
 
         for line in self:
             base_note = (line.notes or '').strip()
+            if line.line_type == 'summary':
+                line.display_notes = base_note
+                continue
 
             # Prefer the actual human officer over system bot ID 1 (OdooBot)
             user_name = ''
@@ -153,8 +164,71 @@ class HrResignationSettlementLine(models.Model):
             else:
                 line.display_notes = base_note
 
+    def init(self):
+        super().init()
+        # One-time backfill of sequence on existing non-manual settlement lines so
+        # already-generated settlements match the standard Excel breakdown order.
+        self.env.cr.execute(
+            "SELECT 1 FROM hr_resignation_settlement_line "
+            "WHERE (sequence IS NULL OR sequence = 900) AND COALESCE(is_manually_added, FALSE) = FALSE LIMIT 1"
+        )
+        if self.env.cr.fetchone():
+            allowance_order = {label: 40 + idx for idx, (_col, label, _tax) in enumerate(HrResignationSettlement._ALLOWANCE_VIEW_COLUMNS)}
+            fixed_order = {
+                'Severance Pay': 10,
+                'Severance Income Tax': 20,
+                'Remaining Basic Salary': 30,
+                **allowance_order,
+                'Pension Deduction (7%)': 50,
+                'Income Tax (Salary & Allowances)': 60,
+                'Accrued Leave Pay': 70,
+                'Leave Income Tax': 80,
+                'Provident Fund': 90,
+            }
+            self.env.cr.execute(
+                "SELECT id, settlement_id, name, is_manually_added "
+                "FROM hr_resignation_settlement_line ORDER BY settlement_id, id"
+            )
+            rows = self.env.cr.fetchall()
+            tail_seq_by_settlement = {}
+            for line_id, s_id, line_name, is_manual in rows:
+                if not is_manual and line_name in fixed_order:
+                    seq = fixed_order[line_name]
+                else:
+                    next_seq = tail_seq_by_settlement.get(s_id, 100)
+                    seq = 900 if is_manual else next_seq
+                    if not is_manual:
+                        tail_seq_by_settlement[s_id] = next_seq + 10
+                self.env.cr.execute(
+                    "UPDATE hr_resignation_settlement_line SET sequence = %s WHERE id = %s",
+                    (seq, line_id),
+                )
+
+    def _check_draft_line_adjustment_access(self):
+        """Ensure only authorized officers can adjust non-summary lines while settlement is in draft."""
+        is_authorized = (
+            self.env.user.has_group('hr_resignation.group_pomd_officer')
+            or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
+            or self.env.user.has_group('hr_resignation.group_resignation_admin')
+            or self.env.user.has_group('base.group_system')
+        )
+        if not is_authorized:
+            raise UserError(_(
+                "Only POMD Officers, HR Managers, or System Administrators are authorized to adjust settlement items."
+            ))
+        for line in self:
+            if line.line_type == 'summary':
+                raise UserError(_(
+                    "'Gross Salary', 'Total Income Tax', 'Total Taxable Income', 'Net Pay', 'Total Entitlements', 'Total Deduction', and 'Net Payment' are system summary lines computed automatically. "
+                    "Please adjust the underlying salary, allowance, tax, or deduction lines instead."
+                ))
+            settlement = line.settlement_id or (line.resignation_id.settlement_id if line.resignation_id else False)
+            if settlement and settlement.state != 'draft':
+                raise UserError(_("Settlement items can only be modified while the settlement is in 'Draft' state."))
+
     def action_open_edit_wizard(self):
         self.ensure_one()
+        self._check_draft_line_adjustment_access()
         settlement = self.settlement_id
         return {
             'name': _('Edit Settlement Line'),
@@ -175,6 +249,38 @@ class HrResignationSettlementLine(models.Model):
             }
         }
 
+    def action_delete_manual_line(self):
+        """Allow removing an individual manually added settlement line while in Draft."""
+        self.ensure_one()
+        self._check_draft_line_adjustment_access()
+        if not self.is_manually_added:
+            raise UserError(_("Only manually added settlement lines can be removed directly."))
+        settlement = self.settlement_id or (self.resignation_id.settlement_id if self.resignation_id else False)
+        line_name = self.name
+        line_amt = self.amount
+        self.env['hr.resignation.settlement.audit.log'].sudo().search([('line_id', '=', self.id)]).unlink()
+        self.with_context(allow_settlement_adjustment=True).unlink()
+        if settlement:
+            settlement._sync_salary_summary_lines()
+            settlement._compute_total()
+            settlement.message_post(
+                body=_("Manually added settlement item <b>%s</b> (%.2f ETB) removed by <b>%s</b>.") % (
+                    line_name, line_amt, self.env.user.name
+                ),
+                message_type='notification',
+            )
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
+
+    @api.onchange('name', 'line_type')
+    def _onchange_name_line_type_sequence(self):
+        """Set canonical section sequence immediately when adding a line in the UI."""
+        Settlement = self.env['hr.resignation.settlement']
+        for line in self:
+            if line.line_type != 'summary' and (not line._origin.id or line.is_manually_added):
+                line.sequence = Settlement._get_default_line_sequence(
+                    line.name, line.line_type or 'earning'
+                )
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
@@ -189,6 +295,10 @@ class HrResignationSettlementLine(models.Model):
 
             # Manual line creation via UI (Add a line)
             if not self.env.context.get('allow_settlement_adjustment'):
+                if vals.get('line_type') == 'summary':
+                    raise UserError(_(
+                        "Summary lines ('Gross Salary', 'Total Income Tax', 'Total Taxable Income', 'Net Pay', 'Total Entitlements', 'Total Deduction', 'Net Payment') are calculated automatically by the system and cannot be added manually."
+                    ))
                 is_authorized = (
                     self.env.user.has_group('hr_resignation.group_pomd_officer')
                     or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
@@ -212,11 +322,29 @@ class HrResignationSettlementLine(models.Model):
                 vals['edited_by_id'] = self.env.user.id
                 vals['edited_date'] = fields.Datetime.now()
 
+            if vals.get('line_type') != 'summary' and vals.get('sequence') in (None, False, 900):
+                vals['sequence'] = self.env['hr.resignation.settlement']._get_default_line_sequence(
+                    vals.get('name'), vals.get('line_type', 'earning')
+                )
+
+            if (not vals.get('account') or not vals.get('flag')) and vals.get('settlement_id') and vals.get('name'):
+                settlement_rec = self.env['hr.resignation.settlement'].sudo().browse(vals['settlement_id'])
+                if settlement_rec.exists():
+                    acc_no, acc_flag = settlement_rec._resolve_payroll_account_and_flag(
+                        vals['name'],
+                        line_type=vals.get('line_type', 'earning'),
+                    )
+                    if not vals.get('account') and acc_no:
+                        vals['account'] = acc_no
+                    if not vals.get('flag') and acc_flag:
+                        vals['flag'] = acc_flag
+
         records = super().create(vals_list)
 
+        settlements_to_sync = self.env['hr.resignation.settlement']
         for rec in records:
             if not self.env.context.get('allow_settlement_adjustment'):
-                settlement = rec.settlement_id
+                settlement = rec.settlement_id or (rec.resignation_id.settlement_id if rec.resignation_id else False)
                 if settlement:
                     justification = rec.edit_justification or ''
                     self.env['hr.resignation.settlement.audit.log'].sudo().create({
@@ -256,7 +384,12 @@ class HrResignationSettlementLine(models.Model):
                     </div>
                     """
                     settlement.message_post(body=body, message_type='notification')
-                    settlement._compute_summary()
+                    settlements_to_sync |= settlement
+
+        if settlements_to_sync:
+            # Ensure newly created lines are visible in settlement.line_ids before syncing summary rows.
+            settlements_to_sync.invalidate_recordset(['line_ids'])
+            settlements_to_sync._sync_salary_summary_lines()
 
         return records
 
@@ -264,6 +397,11 @@ class HrResignationSettlementLine(models.Model):
         # Check if financial or structural fields are being modified
         tracked_fields = {'amount', 'name', 'line_type', 'is_taxable', 'notes', 'edit_justification'}
         if tracked_fields.intersection(vals.keys()) and not self.env.context.get('allow_settlement_adjustment'):
+            if vals.get('line_type') == 'summary' or any(l.line_type == 'summary' for l in self):
+                raise UserError(_(
+                    "'Gross Salary', 'Total Income Tax', 'Total Taxable Income', 'Net Pay', 'Total Entitlements', 'Total Deduction', and 'Net Payment' are system summary lines computed automatically. "
+                    "Please adjust the underlying salary, allowance, tax, or deduction lines instead."
+                ))
             is_authorized = (
                 self.env.user.has_group('hr_resignation.group_pomd_officer')
                 or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
@@ -383,17 +521,30 @@ class HrResignationSettlementLine(models.Model):
 
         res = super().write(vals)
 
-        # Trigger recomputation of settlement totals if amount, line_type, or is_taxable was updated
-        if any(f in vals for f in ('amount', 'line_type', 'is_taxable')):
-            for line in self:
-                if line.settlement_id:
-                    line.settlement_id._compute_summary()
-                    line.settlement_id._compute_total()
+        # Trigger recomputation of settlement totals (and keep summary lines synced on user edits)
+        if any(f in vals for f in ('amount', 'line_type', 'is_taxable', 'name')):
+            settlements = self.mapped('settlement_id')
+            if settlements:
+                settlements.invalidate_recordset(['line_ids'])
+                if not self.env.context.get('allow_settlement_adjustment'):
+                    settlements._sync_salary_summary_lines()
+                else:
+                    settlements._compute_summary()
+                settlements._compute_total()
 
         return res
 
     def unlink(self):
         if not self.env.context.get('allow_settlement_adjustment'):
+            if self and all(l.is_manually_added and l.line_type != 'summary' for l in self):
+                self._check_draft_line_adjustment_access()
+                settlements = self.mapped('settlement_id')
+                res = super().unlink()
+                if settlements:
+                    settlements.invalidate_recordset(['line_ids'])
+                    settlements._sync_salary_summary_lines()
+                    settlements._compute_total()
+                return res
             raise UserError(_(
                 "Direct deletion of settlement lines is restricted.\n\n"
                 "Please use 'Reset Lines' to regenerate from policy, or use the 'Edit' action "
@@ -406,6 +557,7 @@ class HrResignationSettlement(models.Model):
     _name = 'hr.resignation.settlement'
     _description = 'Resignation Final Settlement'
     _rec_name = 'employee_id'
+    _order = 'id desc'
     _inherit = ['mail.thread', 'mail.activity.mixin']
 
     resignation_id = fields.Many2one('hr.resignation', ondelete='cascade', index=True)
@@ -417,6 +569,33 @@ class HrResignationSettlement(models.Model):
             "CREATE INDEX IF NOT EXISTS hr_settlement_res_state_idx "
             "ON hr_resignation_settlement (resignation_id, state)"
         )
+        # Backfill missing Confirmed By/Date from Audited By/Date on existing settlements
+        self.env.cr.execute(
+            "UPDATE hr_resignation_settlement "
+            "SET confirmed_by_id = audited_by_id, confirmed_date = COALESCE(confirmed_date, audited_date) "
+            "WHERE audited_by_id IS NOT NULL AND confirmed_by_id IS NULL"
+        )
+        # Backfill missing Processed By/Date from submission chatter logs on existing processed settlements
+        self.env.cr.execute(
+            "SELECT s.id, u.id, m.date "
+            "FROM hr_resignation_settlement s "
+            "JOIN mail_message m ON m.model = 'hr.resignation.settlement' AND m.res_id = s.id "
+            "JOIN res_users u ON u.partner_id = m.author_id AND u.id != 1 "
+            "WHERE s.is_processed = TRUE AND s.processed_by_id IS NULL "
+            "AND m.body LIKE '%%submitted by the POMD Officer%%' "
+            "ORDER BY s.id, m.id DESC"
+        )
+        seen_ids = set()
+        for s_id, u_id, msg_dt in self.env.cr.fetchall():
+            if s_id in seen_ids:
+                continue
+            seen_ids.add(s_id)
+            self.env.cr.execute(
+                "UPDATE hr_resignation_settlement "
+                "SET processed_by_id = %s, processed_date = COALESCE(processed_date, %s) "
+                "WHERE id = %s AND processed_by_id IS NULL",
+                (u_id, msg_dt, s_id),
+            )
     
     employee_sudo_name = fields.Char(
         string='Employee',
@@ -434,9 +613,35 @@ class HrResignationSettlement(models.Model):
         resignation_id = self.env.context.get('default_resignation_id')
         if resignation_id:
             resignation = self.env['hr.resignation'].sudo().browse(resignation_id)
-            if resignation.release_date:
-                return resignation.release_date
+            if resignation.release_date or resignation.expected_last_day:
+                return resignation.release_date or resignation.expected_last_day
         return fields.Date.context_today(self)
+
+    def _get_effective_release_date(self):
+        """Return the authoritative release date for all settlement calculations."""
+        self.ensure_one()
+        res = self.resignation_id
+        if self.date_change_justification and self.settlement_date:
+            return self.settlement_date
+        return (
+            (res and res.release_date)
+            or self.settlement_date
+            or (res and res.expected_last_day)
+            or fields.Date.today()
+        )
+
+    def _get_effective_calculation_date(self):
+        """Return the calculation cutoff date (Release Date - 1 day, floored at joined_date)."""
+        self.ensure_one()
+        rel_date = self._get_effective_release_date()
+        if not rel_date:
+            return False
+        calc_date = rel_date - timedelta(days=1)
+        res = self.resignation_id
+        joined = (res and res.joined_date) or self.joined_date
+        if joined and calc_date < joined:
+            return rel_date
+        return calc_date
 
     settlement_date = fields.Date(
         string='Settlement Date',
@@ -454,7 +659,12 @@ class HrResignationSettlement(models.Model):
                 if not vals.get('cbs_start_date') and res.application_date:
                     vals['cbs_start_date'] = res.application_date
                 if not vals.get('cbs_end_date'):
-                    vals['cbs_end_date'] = res.release_date or vals.get('settlement_date')
+                    end_base = res.release_date or vals.get('settlement_date')
+                    if end_base:
+                        end_date = fields.Date.to_date(end_base) - timedelta(days=1)
+                        if res.application_date and end_date < res.application_date:
+                            end_date = fields.Date.to_date(end_base)
+                        vals['cbs_end_date'] = end_date
         records = super().create(vals_list)
         for rec in records:
             if rec.employee_id and rec.employee_id.employee_identification:
@@ -464,24 +674,59 @@ class HrResignationSettlement(models.Model):
                     pass
         return records
 
+    def _filter_onchange_summary_line_commands(self, commands):
+        """Strip client-submitted summary line commands so live onchange updates save cleanly."""
+        summary_ids = set(self.mapped('line_ids').filtered(lambda l: l.line_type == 'summary').ids)
+        Line = self.env['hr.resignation.settlement.line'].sudo()
+        filtered = []
+        for cmd in commands:
+            if not isinstance(cmd, (list, tuple)) or not cmd:
+                filtered.append(cmd)
+                continue
+            op = cmd[0]
+            if op == 0 and len(cmd) >= 3 and isinstance(cmd[2], dict) and cmd[2].get('line_type') == 'summary':
+                continue
+            if op in (1, 2, 3) and len(cmd) >= 2:
+                target_id = cmd[1]
+                is_summary = target_id in summary_ids
+                if not is_summary and isinstance(target_id, int):
+                    is_summary = Line.browse(target_id).line_type == 'summary'
+                if is_summary:
+                    continue
+            filtered.append(cmd)
+        return filtered
+
+    def write(self, vals):
+        if 'line_ids' in vals and not self.env.context.get('allow_settlement_adjustment'):
+            vals = dict(vals)
+            filtered_cmds = self._filter_onchange_summary_line_commands(vals['line_ids'])
+            if filtered_cmds:
+                vals['line_ids'] = filtered_cmds
+            else:
+                vals.pop('line_ids')
+        return super().write(vals)
+
     # CBS Integration Fields
     cbs_user_id = fields.Char(related='employee_id.employee_identification', string='CBS Employee ID', readonly=True, compute_sudo=True)
     cbs_start_date = fields.Date(string='Calculation Start Date', compute='_compute_cbs_dates', store=True, readonly=False)
     cbs_end_date = fields.Date(string='Calculation End Date', compute='_compute_cbs_dates', store=True, readonly=False)
     cbs_working_days = fields.Integer(string='Applicable Working Days', default=25)
 
-    @api.depends('resignation_id.application_date', 'resignation_id.release_date', 'settlement_date')
+    @api.depends('resignation_id.application_date', 'resignation_id.release_date', 'resignation_id.expected_last_day', 'settlement_date', 'date_change_justification')
     def _compute_cbs_dates(self):
         for rec in self:
             res = rec.resignation_id
             app_date = res.application_date if res and res.application_date else False
-            rel_date = rec.settlement_date or (res and res.release_date) or False
+            rel_date = rec._get_effective_release_date()
+            calc_date = rec._get_effective_calculation_date()
+            if app_date and calc_date and calc_date < app_date:
+                calc_date = rel_date
             if app_date:
                 rec.cbs_start_date = app_date
             elif not rec.cbs_start_date:
                 rec.cbs_start_date = fields.Date.today()
-            if rel_date:
-                rec.cbs_end_date = rel_date
+            if calc_date:
+                rec.cbs_end_date = calc_date
             elif not rec.cbs_end_date:
                 rec.cbs_end_date = fields.Date.today()
 
@@ -496,10 +741,12 @@ class HrResignationSettlement(models.Model):
         if self.resignation_id:
             if self.resignation_id.application_date:
                 self.cbs_start_date = self.resignation_id.application_date
-            if self.resignation_id.release_date:
-                self.cbs_end_date = self.resignation_id.release_date
-            elif self.settlement_date:
-                self.cbs_end_date = self.settlement_date
+            end_base = self.resignation_id.release_date or self.settlement_date
+            if end_base:
+                calc_date = end_base - timedelta(days=1)
+                if self.cbs_start_date and calc_date < self.cbs_start_date:
+                    calc_date = end_base
+                self.cbs_end_date = calc_date
     cbs_indemnity_amount = fields.Float(string='Calculated Indemnity Amount', readonly=True, copy=False)
     cbs_indemnity_balance = fields.Float(string='Cash Indemnity Balance', readonly=True, copy=False)
     cbs_sync_status = fields.Char(string='Verification Status', readonly=True, copy=False)
@@ -523,14 +770,34 @@ class HrResignationSettlement(models.Model):
         copy=False
     )
 
+    # CBS OD / RSSA Account
+    cbs_od_account = fields.Char(
+        string='OD/RSSA Account Number',
+        compute='_compute_default_cbs_accounts',
+        store=True,
+        readonly=False,
+        copy=False
+    )
+
     @api.depends('employee_id')
     def _compute_default_cbs_accounts(self):
         for rec in self:
-            ver = rec.employee_id.current_version_id if rec.employee_id else False
+            emp = rec.employee_id.sudo() if rec.employee_id else False
+            ver = (
+                (emp and emp.current_version_id)
+                or (rec.resignation_id and rec.resignation_id.current_version_id)
+                or False
+            )
             if not rec.cbs_pf_account:
                 rec.cbs_pf_account = ver.pf_account if ver else False
             if not rec.cbs_indemnity_account:
                 rec.cbs_indemnity_account = ver.indemnity_account if ver else False
+            if not rec.cbs_od_account:
+                rec.cbs_od_account = (
+                    (ver and getattr(ver, 'od_account', False))
+                    or (emp and getattr(emp, 'od_account', False))
+                    or False
+                )
 
     # Tracks whether the POMD Officer has explicitly clicked "Process Settlement"
     # Only when this is True does "Submit for Approval" become visible
@@ -556,6 +823,9 @@ class HrResignationSettlement(models.Model):
     # Service Period
     service_years = fields.Float(
         compute='_compute_service_years', store=True, digits=(16, 2),
+        string='Years of Service')
+    service_duration_display = fields.Char(
+        compute='_compute_service_years', store=True,
         string='Years of Service')
     joined_date = fields.Date(related='resignation_id.joined_date', string='Joined Date', readonly=True)
     application_date = fields.Date(related='resignation_id.application_date', string='Resignation Application Date', readonly=True)
@@ -617,6 +887,9 @@ class HrResignationSettlement(models.Model):
     taxable_gross = fields.Float(string='Taxable Gross', compute='_compute_summary', store=True, digits=(16, 2))
     total_earnings = fields.Float(string='Total Earnings', compute='_compute_summary', store=True, digits=(16, 2))
     total_deductions_taxes = fields.Float(string='Total Deductions & Taxes', compute='_compute_summary', store=True, digits=(16, 2))
+    gross_salary = fields.Float(string='Gross Salary', compute='_compute_summary', store=True, digits=(16, 2))
+    taxable_income = fields.Float(string='Total Taxable Income', compute='_compute_summary', store=True, digits=(16, 2))
+    net_pay = fields.Float(string='Net Pay', compute='_compute_summary', store=True, digits=(16, 2))
     
     # Deductions
     debt_mortgage_loan = fields.Float(string='Mortgage Loan Debt', default=0.0, digits=(16, 2), readonly=True)
@@ -703,10 +976,11 @@ class HrResignationSettlement(models.Model):
     )
     def _compute_audit_summary_html(self):
         for rec in self:
-            edited_lines = rec.line_ids.filtered(
+            detail_lines = rec.line_ids.filtered(lambda l: l.line_type != 'summary')
+            edited_lines = detail_lines.filtered(
                 lambda l: l.is_manually_edited or (l.edit_justification and not l.is_manually_added) or (l.original_amount and abs(l.amount - l.original_amount) >= 0.01 and not l.is_manually_added)
             )
-            added_lines = rec.line_ids.filtered(lambda l: l.is_manually_added)
+            added_lines = detail_lines.filtered(lambda l: l.is_manually_added)
 
             if not edited_lines and not added_lines:
                 rec.audit_summary_html = False
@@ -811,6 +1085,52 @@ class HrResignationSettlement(models.Model):
             }
         }
 
+    def action_open_bulk_edit_wizard(self):
+        """Open a single general editor modal for all editable lines in this settlement."""
+        self.ensure_one()
+        is_authorized = (
+            self.env.user.has_group('hr_resignation.group_pomd_officer')
+            or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
+            or self.env.user.has_group('hr_resignation.group_resignation_admin')
+            or self.env.user.has_group('base.group_system')
+        )
+        if not is_authorized:
+            raise UserError(_(
+                "Only POMD Officers, HR Managers, or System Administrators are authorized to edit settlement items."
+            ))
+        if self.state != 'draft':
+            raise UserError(_("Settlement items can only be modified while the settlement is in 'Draft' state."))
+
+        editable_lines = self.line_ids.filtered(lambda l: l.line_type != 'summary').sorted(
+            key=lambda l: (l.sequence, l.id)
+        )
+        wizard = self.env['hr.settlement.bulk.edit.wizard'].create({
+            'settlement_id': self.id,
+            'line_ids': [
+                fields.Command.create({
+                    'settlement_line_id': line.id,
+                    'sequence': line.sequence,
+                    'is_manually_added': line.is_manually_added,
+                    'item_name': line.name,
+                    'line_type': line.line_type,
+                    'is_taxable': line.is_taxable,
+                    'current_amount': line.amount,
+                    'new_amount': line.amount,
+                    'notes': line.notes or '',
+                    'mark_delete': False,
+                })
+                for line in editable_lines
+            ],
+        })
+        return {
+            'name': _('Edit Settlement Lines'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'hr.settlement.bulk.edit.wizard',
+            'res_id': wizard.id,
+            'view_mode': 'form',
+            'target': 'new',
+        }
+
     # Audit trail
     eligibility_notes = fields.Text(compute='_compute_eligibility_notes', store=True, string='Eligibility Assessment')
 
@@ -844,22 +1164,23 @@ class HrResignationSettlement(models.Model):
     # ==================================================================
 
     def _get_active_contract(self, employee):
-        return self.env['hr.version'].sudo().search([
+        return self.env['hr.version'].with_context(active_test=False).sudo().search([
             ('employee_id', '=', employee.id),
             ('state', 'in', ('open', 'probation', 'close')),
-        ], limit=1, order='contract_date_start desc')
+        ], limit=1, order='active desc, contract_date_start desc')
 
     # ==================================================================
     # COMPUTES
     # ==================================================================
 
-    @api.depends('settlement_date', 'resignation_id')
+    @api.depends('settlement_date', 'date_change_justification', 'resignation_id', 'resignation_id.release_date', 'resignation_id.expected_last_day', 'resignation_id.joined_date')
     def _compute_service_years(self):
         for rec in self:
             emp = rec.employee_id.sudo()
             if not emp:
                 rec.service_years = 0.0
                 rec.service_months_total = 0
+                rec.service_duration_display = '0 Days'
                 continue
                 
             start = rec.resignation_id.joined_date
@@ -873,28 +1194,80 @@ class HrResignationSettlement(models.Model):
                 else:
                     start = emp.create_date.date()
                     
-            end   = rec.settlement_date or fields.Date.today()
+            end = rec._get_effective_calculation_date()
             if start and end and end >= start:
-                d = relativedelta(end, start)
-                rec.service_years        = d.years + d.months / 12.0
+                d = relativedelta(end + timedelta(days=1), start)
+                rec.service_years = d.years + d.months / 12.0 + d.days / 365.0
                 rec.service_months_total = d.years * 12 + d.months
+                parts = []
+                if d.years:
+                    parts.append(f"{d.years} Year{'s' if d.years != 1 else ''}")
+                if d.months:
+                    parts.append(f"{d.months} Month{'s' if d.months != 1 else ''}")
+                if d.days or not parts:
+                    parts.append(f"{d.days} Day{'s' if d.days != 1 else ''}")
+                rec.service_duration_display = ', '.join(parts)
             else:
-                rec.service_years        = 0.0
+                rec.service_years = 0.0
                 rec.service_months_total = 0
+                rec.service_duration_display = '0 Days'
 
 
-    @api.depends('resignation_id.resignation_type_id', 'resignation_id.initiated_by', 'employee_id')
+    @api.depends(
+        'resignation_id.resignation_type_id', 'resignation_id.initiated_by',
+        'resignation_id.job_category',
+        'employee_id', 'employee_id.job_position', 'employee_id.job_id',
+        'employee_id.job_position.employee_category', 'employee_id.job_id.employee_category',
+    )
     def _compute_eligibility_context(self):
         for rec in self:
             sep = rec.resignation_id.resignation_type_id
             emp = rec.employee_id.sudo()
             rec.separation_reason       = sep.name if sep else ''
-            rec.job_category            = emp.job_position.employee_category if emp and 'job_position' in emp._fields and emp.job_position and 'employee_category' in emp.job_position._fields else 'N/A'
+            job_pos = (
+                emp.job_position
+                if emp and 'job_position' in emp._fields and emp.job_position
+                else (emp.job_id if emp and emp.job_id else False)
+            )
+            emp_cat = (
+                job_pos.employee_category
+                if job_pos and 'employee_category' in job_pos._fields and job_pos.employee_category
+                else False
+            )
+            rec.job_category = emp_cat or (rec.resignation_id.job_category if rec.resignation_id and rec.resignation_id.job_category else False)
             rec.is_company_terminated   = rec.resignation_id.initiated_by == 'company' or bool(sep and getattr(sep, 'is_company_terminated', False))
             rec.is_misconduct_dismissal = bool(sep and getattr(sep, 'is_misconduct_dismissal', False))
             rec.has_disciplinary_case   = False
             if emp and 'hr.disciplinary.action' in self.env:
                 rec.has_disciplinary_case = bool(self.env['hr.disciplinary.action'].sudo().search([('employee_name', '=', emp.id), ('state', 'not in', ('cancel', 'completed'))], limit=1))
+
+    def _resolve_job_category_info(self):
+        """
+        Return normalized category key ('managerial' | 'non managerial' | None)
+        and is_managerial boolean from the employee/settlement job category.
+        Returns (None, False) when no Managerial / Non Managerial category is configured.
+        """
+        self.ensure_one()
+        emp = self.employee_id.sudo() if self.employee_id else False
+        job_pos = (
+            emp.job_position
+            if emp and 'job_position' in emp._fields and emp.job_position
+            else (emp.job_id if emp and emp.job_id else False)
+        )
+        emp_cat = (
+            job_pos.employee_category
+            if job_pos and 'employee_category' in job_pos._fields and job_pos.employee_category
+            else ''
+        )
+        cat_name = (emp_cat or self.job_category or (self.resignation_id.job_category if self.resignation_id else '') or '').strip()
+        norm = re.sub(r'[-_\s]+', ' ', cat_name.lower()).strip()
+        if not norm or norm == 'n/a':
+            return None, False
+        if 'non managerial' in norm:
+            return 'non managerial', False
+        if 'manager' in norm:
+            return 'managerial', True
+        return None, False
 
     @api.onchange('pf_eligible')
     def _onchange_pf_eligible(self):
@@ -957,31 +1330,57 @@ class HrResignationSettlement(models.Model):
                 rec.debt_guaranteed_loan
             )
 
-    @api.depends('service_years', 'is_misconduct_dismissal', 'has_disciplinary_case', 'resignation_id.resignation_type_id', 'job_category', 'employee_id.job_position')
+    def _get_matching_severance_rule(self, sep_type, cat_key):
+        if not sep_type or not sep_type.pays_severance or not sep_type.severance_rule_ids or not cat_key:
+            return self.env['hr.separation.severance.rule']
+        return sep_type.severance_rule_ids.filtered(
+            lambda r: re.sub(r'[-_\s]+', ' ', (r.employee_category or '').strip().lower()) == cat_key
+        )[:1]
+
+    @api.depends(
+        'service_years', 'is_misconduct_dismissal', 'has_disciplinary_case',
+        'resignation_id.resignation_type_id',
+        'resignation_id.resignation_type_id.pays_severance',
+        'resignation_id.resignation_type_id.severance_rule_ids',
+        'resignation_id.resignation_type_id.severance_rule_ids.employee_category',
+        'resignation_id.resignation_type_id.severance_rule_ids.min_service_years',
+        'job_category', 'resignation_id.job_category',
+        'employee_id.job_position', 'employee_id.job_id',
+        'employee_id.job_position.employee_category', 'employee_id.job_id.employee_category',
+    )
     def _compute_severance_eligible(self):
         for rec in self:
             sep_type = rec.resignation_id.resignation_type_id
-            emp = rec.employee_id
-            min_years = 5.0  # Fallback default
-            
-            job_pos = getattr(emp, 'job_position', False) or getattr(emp, 'job_id', False)
-            cat_name = (rec.job_category or (getattr(job_pos, 'employee_category', '') if job_pos else '') or '').strip()
-            is_mgr = 'manager' in cat_name.lower() and 'non' not in cat_name.lower()
-            
-            if sep_type and sep_type.pays_severance and sep_type.severance_rule_ids:
-                matching_rules = sep_type.severance_rule_ids.filtered(
-                    lambda r: (r.employee_category or '').strip().lower() == ('managerial' if is_mgr else 'non managerial')
-                )
-                if matching_rules:
-                    min_years = matching_rules[0].min_service_years
-            
-            if sep_type and not sep_type.pays_severance:
+            if not sep_type or not sep_type.pays_severance:
                 rec.severance_eligible          = 'no'
-                rec.severance_ineligible_reason = 'Severance is disabled for this Separation Type.'
-            elif rec.service_years < min_years:
+                rec.severance_ineligible_reason = (
+                    'Severance is disabled for this Separation Type.'
+                    if sep_type else 'Separation Type is not set.'
+                )
+                continue
+
+            # 1. Determine employee category (Managerial vs Non Managerial) first
+            cat_key, is_mgr = rec._resolve_job_category_info()
+            if not cat_key:
+                rec.severance_eligible          = 'no'
+                rec.severance_ineligible_reason = 'Employee Job Category (Managerial / Non Managerial) is not set.'
+                continue
+
+            # 2. Match severance rule for that category and verify minimum service years
+            cat_label = 'Managerial' if is_mgr else 'Non-Managerial'
+            rule = rec._get_matching_severance_rule(sep_type, cat_key)
+            if not rule or not rule.min_service_years or rule.min_service_years <= 0:
+                rec.severance_eligible          = 'no'
+                rec.severance_ineligible_reason = (
+                    'Minimum service years rule is not configured for %s under %s.' % (cat_label, sep_type.name)
+                )
+                continue
+
+            min_years = rule.min_service_years
+            if rec.service_years < min_years:
                 rec.severance_eligible          = 'no'
                 rec.severance_ineligible_reason = 'Minimum %.1f years required (%s). Actual: %.2f years.' % (
-                    min_years, 'Managerial' if is_mgr else 'Non-Managerial', rec.service_years
+                    min_years, cat_label, rec.service_years
                 )
             elif rec.is_misconduct_dismissal:
                 rec.severance_eligible          = 'no'
@@ -996,7 +1395,14 @@ class HrResignationSettlement(models.Model):
     @api.depends(
         'severance_eligible', 'service_years', 'basic_salary', 'joined_date',
         'settlement_date', 'resignation_id.release_date', 'resignation_id.expected_last_day',
-        'resignation_id.resignation_type_id', 'job_category', 'employee_id.job_position', 'employee_id.job_id'
+        'resignation_id.resignation_type_id',
+        'resignation_id.resignation_type_id.pays_severance',
+        'resignation_id.resignation_type_id.severance_rule_ids',
+        'resignation_id.resignation_type_id.severance_rule_ids.employee_category',
+        'resignation_id.resignation_type_id.severance_rule_ids.max_severance_months',
+        'job_category', 'resignation_id.job_category',
+        'employee_id.job_position', 'employee_id.job_id',
+        'employee_id.job_position.employee_category', 'employee_id.job_id.employee_category',
     )
     def _compute_severance_amount(self):
         for rec in self:
@@ -1018,25 +1424,19 @@ class HrResignationSettlement(models.Model):
 
             emp = rec.employee_id
             sep_type = rec.resignation_id.resignation_type_id
-            job_pos = getattr(emp, 'job_position', False) or getattr(emp, 'job_id', False)
-            cat_name = (rec.job_category or (getattr(job_pos, 'employee_category', '') if job_pos else '') or '').strip()
-            is_manager = 'manager' in cat_name.lower() and 'non' not in cat_name.lower()
+            cat_key, is_manager = rec._resolve_job_category_info()
             category_label = 'Managerial Level' if is_manager else 'Non-Managerial Level'
 
             max_months = 12
-
-            if sep_type and sep_type.pays_severance and sep_type.severance_rule_ids:
-                matching_rules = sep_type.severance_rule_ids.filtered(
-                    lambda r: (r.employee_category or '').strip().lower() == ('managerial' if is_manager else 'non managerial')
-                )
-                if matching_rules:
-                    max_months = matching_rules[0].max_severance_months
+            matching_rule = rec._get_matching_severance_rule(sep_type, cat_key)
+            if matching_rule and matching_rule.max_severance_months:
+                max_months = matching_rule.max_severance_months
 
             # Determine start and release / settlement dates
             start_date = rec.joined_date
             if not start_date and emp:
                 start_date = getattr(emp, 'first_contract_date', False) or getattr(emp, 'start_date', False)
-            end_date = rec.settlement_date or (rec.resignation_id and rec.resignation_id.release_date) or (rec.resignation_id and rec.resignation_id.expected_last_day) or fields.Date.today()
+            end_date = rec._get_effective_calculation_date()
 
             if not start_date or not end_date or end_date < start_date:
                 rec.severance_amount = 0.0
@@ -1290,6 +1690,7 @@ class HrResignationSettlement(models.Model):
                 rec.accrued_leave_pay = 0.0
                 rec.income_tax_leave = 0.0
                 rec.net_accrued_leave_pay = 0.0
+                rec.accrued_leave_notes = f"Leave encashment disabled for {sep_type.name}."
                 rec.accrued_leave_breakdown_html = f"""
                 <div class="alert alert-secondary text-center p-3 my-2" role="alert">
                     <h6 class="mb-1"><i class="fa fa-info-circle me-1"></i> Leave Encashment Not Applicable</h6>
@@ -1302,6 +1703,7 @@ class HrResignationSettlement(models.Model):
                 rec.accrued_leave_pay = 0.0
                 rec.income_tax_leave = 0.0
                 rec.net_accrued_leave_pay = 0.0
+                rec.accrued_leave_notes = "Leave encashment not requested."
                 rec.accrued_leave_breakdown_html = """
                 <div class="alert alert-secondary text-center p-3 my-2" role="alert">
                     <h6 class="mb-1"><i class="fa fa-info-circle me-1"></i> Leave Encashment Disabled</h6>
@@ -1314,6 +1716,7 @@ class HrResignationSettlement(models.Model):
                 rec.accrued_leave_pay = 0.0
                 rec.income_tax_leave = 0.0
                 rec.net_accrued_leave_pay = 0.0
+                rec.accrued_leave_notes = "Basic salary is 0.00 ETB."
                 rec.accrued_leave_breakdown_html = """
                 <div class="alert alert-warning text-center p-3 my-2" role="alert">
                     <h6 class="mb-1"><i class="fa fa-exclamation-triangle me-1"></i> Basic Salary Required</h6>
@@ -1330,6 +1733,7 @@ class HrResignationSettlement(models.Model):
                 rec.accrued_leave_pay = 0.0
                 rec.income_tax_leave = 0.0
                 rec.net_accrued_leave_pay = 0.0
+                rec.accrued_leave_notes = "No accrued or scheduled leave days recorded."
                 rec.accrued_leave_breakdown_html = """
                 <div class="alert alert-info text-center p-3 my-2" role="alert">
                     <h6 class="mb-1"><i class="fa fa-info-circle me-1"></i> Zero Accrued Leave</h6>
@@ -1378,6 +1782,10 @@ class HrResignationSettlement(models.Model):
             rec.accrued_leave_pay = total_gross
             rec.income_tax_leave = total_tax
             rec.net_accrued_leave_pay = total_net
+            rec.accrued_leave_notes = (
+                f"{total_working_days:,.2f} working days ({accrued_w_days:,.2f} accrued + {scheduled_w_days:,.2f} sched) "
+                f"× 1.3273 = {total_calendar_days:,.2f} cal. days × ({rec.basic_salary:,.2f} ÷ 30) = {total_gross:,.2f}"
+            )
 
             # Render HTML breakdown table matching Severance styling
             rows_html = ""
@@ -1481,13 +1889,13 @@ class HrResignationSettlement(models.Model):
                 </div>
             </div>
             """
-    @api.depends('settlement_date', 'resignation_id.release_date', 'resignation_id.expected_last_day')
+    @api.depends('settlement_date', 'date_change_justification', 'resignation_id.release_date', 'resignation_id.expected_last_day')
     def _compute_worked_days_default(self):
-        """Auto-fill worked days from release date day or expected last day. POMD can override the stored value."""
+        """Auto-fill worked days from (Release Date - 1 day). POMD can override the stored value."""
         for rec in self:
-            release_date = rec.settlement_date or (rec.resignation_id and rec.resignation_id.release_date) or (rec.resignation_id and rec.resignation_id.expected_last_day) or fields.Date.today()
+            release_date = rec._get_effective_release_date()
             if release_date:
-                rec.worked_days_final_month = release_date.day
+                rec.worked_days_final_month = min(30, max(0, release_date.day - 1))
             else:
                 rec.worked_days_final_month = 30
 
@@ -1501,6 +1909,11 @@ class HrResignationSettlement(models.Model):
 
             worked_days = rec.worked_days_final_month
             basic = rec.basic_salary
+            if (not basic or basic <= 0) and rec.employee_id:
+                contract = rec.resignation_id.current_version_id if rec.resignation_id else False
+                view_data = rec._get_employee_allowance_view_data(rec.employee_id.sudo(), contract=contract)
+                if view_data and view_data.get('basic_salary', 0.0) > 0:
+                    basic = view_data['basic_salary']
 
             if not worked_days or basic <= 0:
                 rec.remaining_salary = 0.0
@@ -1533,21 +1946,22 @@ class HrResignationSettlement(models.Model):
                 rec.income_tax_deduction = 0.0
                 rec.pension_deduction = 0.0
 
-    def _calculate_tax_for_amount(self, amount):
+    def _get_tax_bracket_and_amount(self, amount):
+        """Return (tax_amount, matched_bracket) for a taxable ETB amount."""
         if amount <= 0:
-            return 0.0
-        tax = 0.0
+            return 0.0, False
         brackets = self.env['hr.resignation.tax.bracket'].sudo().search([])
         for bracket in brackets:
             if bracket.max_amount == 0.0:
                 if amount >= bracket.min_amount:
-                    tax = (amount * bracket.tax_rate) - bracket.deduction
-                    break
-            else:
-                if bracket.min_amount <= amount <= bracket.max_amount:
-                    tax = (amount * bracket.tax_rate) - bracket.deduction
-                    break
-        return max(0.0, tax)
+                    return max(0.0, (amount * bracket.tax_rate) - bracket.deduction), bracket
+            elif bracket.min_amount <= amount <= bracket.max_amount:
+                return max(0.0, (amount * bracket.tax_rate) - bracket.deduction), bracket
+        return 0.0, False
+
+    def _calculate_tax_for_amount(self, amount):
+        tax, _bracket = self._get_tax_bracket_and_amount(amount)
+        return tax
 
     def _compute_income_tax_severance(self):
         """Handled directly inside _compute_severance_amount for exact per-tranche tax audit."""
@@ -1555,25 +1969,397 @@ class HrResignationSettlement(models.Model):
             if not rec.income_tax_severance and rec.severance_amount > 0:
                 rec._compute_severance_amount()
 
-    @api.depends('line_ids.amount', 'line_ids.line_type', 'line_ids.is_taxable')
+    def _get_salary_tax_exemption_details(self, basic_amt, gross_sal, fuel_amt=0.0, trans_amt=0.0):
+        """Compute statutory salary tax exemptions aligned with Bunna Payroll TOTEXE rule."""
+        self.ensure_one()
+        if gross_sal <= 0:
+            return 0.0, ''
+
+        emp = self.employee_id.sudo() if self.employee_id else False
+        res = self.resignation_id.sudo() if self.resignation_id else False
+        ver = (
+            (res and res.current_version_id)
+            or (emp and emp.current_version_id)
+            or (self._get_active_contract(emp) if emp else False)
+        )
+        ou = (
+            (ver and getattr(ver, 'operating_unit_id', False))
+            or (emp and getattr(emp, 'default_operating_unit_id', False))
+            or (res and getattr(res, 'operating_unit_id', False))
+            or (emp and getattr(emp, 'operating_unit_id', False))
+            or (emp and emp.department_id and getattr(emp.department_id, 'operating_unit_id', False))
+        )
+
+        ou_exempt_rate = 0.0
+        if ou:
+            raw_ex = float(getattr(ou, 'tax_exempt', 0.0) or 0.0)
+            if raw_ex == 0.0 and 'tax_exempt' not in ou._fields:
+                try:
+                    self.env.cr.execute("SELECT tax_exempt FROM operating_unit WHERE id = %s", (ou.id,))
+                    row = self.env.cr.fetchone()
+                    if row and row[0]:
+                        raw_ex = float(row[0])
+                except Exception:
+                    raw_ex = 0.0
+            ou_exempt_rate = raw_ex if raw_ex <= 1.0 else (raw_ex / 100.0)
+
+        hardship_exempt = round(basic_amt * ou_exempt_rate, 2) if basic_amt > 0 else 0.0
+        special_car = float(getattr(ver, 'special_car_allowance', 0.0) or 0.0) if ver else 0.0
+        fuel_exempted_1 = int(getattr(ver, 'fuel_exempted_1', 0) or 0) if ver else 0
+
+        fuel_exempt = round(min(fuel_amt, 600.0), 2) if (fuel_amt > 0 and special_car == 0 and fuel_exempted_1 != 1) else 0.0
+        trans_exempt = round(min(trans_amt, 2200.0), 2) if (trans_amt > 0 and special_car == 0) else 0.0
+        other_exempt = round(float(getattr(ver, 'total_tax_exemption', 0.0) or 0.0), 2) if ver else 0.0
+
+        total_exemption = round(min(gross_sal, hardship_exempt + fuel_exempt + trans_exempt + other_exempt), 2)
+        parts = []
+        if fuel_exempt > 0:
+            parts.append(f"Fuel {fuel_exempt:,.2f}")
+        if trans_exempt > 0:
+            parts.append(f"Transport {trans_exempt:,.2f}")
+        if hardship_exempt > 0:
+            parts.append(f"OU {hardship_exempt:,.2f}")
+        if other_exempt > 0:
+            parts.append(f"Other {other_exempt:,.2f}")
+        return total_exemption, ', '.join(parts)
+
+    @api.model
+    def _build_salary_summary_specs(self, totals, basic_account=False, basic_flag=False):
+        """Return (name, sequence, amount, notes, account, flag) specs for settlement summary rows."""
+        basic_amt = totals['basic_amt']
+        allowance_amt = totals['allowance_amt']
+        gross_sal = round(totals['gross_sal'], 2)
+        tax_exemption = round(totals['tax_exemption'], 2)
+        exempt_detail = totals['exempt_detail']
+        taxable_income = round(totals['taxable_income'], 2)
+        salary_tax = round(totals['salary_tax'], 2)
+        salary_pension = round(totals['salary_pension'], 2)
+        pf_2_amt = round(totals.get('pf_2_amt', 0.0), 2)
+        net_pay = round(totals['net_pay'], 2)
+        earnings = round(totals['earnings'], 2)
+        total_deduction = round(totals['deductions'], 2)
+        net_payment = round(earnings - total_deduction, 2)
+        net_components = totals.get('net_component_parts') or []
+        non_tax_ded_parts = totals.get('non_tax_ded_parts') or []
+
+        gross_note = (
+            f"Remaining Basic Salary ({basic_amt:,.2f}) + Allowances ({allowance_amt:,.2f}) = {gross_sal:,.2f}"
+        )
+        if tax_exemption > 0 and exempt_detail:
+            taxable_note = (
+                f"Gross Salary ({gross_sal:,.2f}) - Tax Exemption ({tax_exemption:,.2f}: {exempt_detail}) = {taxable_income:,.2f}"
+            )
+        else:
+            taxable_note = (
+                f"Gross Salary ({gross_sal:,.2f}) - Tax Exemption ({tax_exemption:,.2f}) = {taxable_income:,.2f}"
+            )
+        if pf_2_amt > 0:
+            net_note = (
+                f"Gross Salary ({gross_sal:,.2f}) - Income Tax ({salary_tax:,.2f}) "
+                f"- Pension 7% ({salary_pension:,.2f}) + Provident Fund 2% ({pf_2_amt:,.2f}) = {net_pay:,.2f}"
+            )
+        else:
+            net_note = (
+                f"Gross Salary ({gross_sal:,.2f}) - Income Tax ({salary_tax:,.2f}) - Pension 7% ({salary_pension:,.2f}) = {net_pay:,.2f}"
+            )
+
+        pos_terms = []
+        if net_pay or gross_sal:
+            pos_terms.append(f"Net Pay ({net_pay:,.2f})")
+        pos_terms.extend(net_components)
+        pos_expr = ' + '.join(pos_terms) if pos_terms else "0.00"
+        if non_tax_ded_parts:
+            neg_expr = ' - '.join(non_tax_ded_parts)
+            net_payment_note = f"{pos_expr} - {neg_expr} = {net_payment:,.2f}"
+        else:
+            net_payment_note = f"{pos_expr} = {net_payment:,.2f}"
+
+        return [
+            ('Gross Salary', self._SETTLEMENT_LINE_SEQUENCES.get('gross salary', 180), gross_sal, gross_note, False, False),
+            ('Total Taxable Income', self._SETTLEMENT_LINE_SEQUENCES.get('total taxable income', 185), taxable_income, taxable_note, False, False),
+            ('Net Pay', self._SETTLEMENT_LINE_SEQUENCES.get('net pay', 200), net_pay, net_note, False, False),
+            ('Net Payment', self._SETTLEMENT_LINE_SEQUENCES.get('net payment', 500), net_payment, net_payment_note, basic_account or False, basic_flag or False),
+        ]
+
+    def _compute_breakdown_totals(self):
+        """Compute settlement totals and summary figures from non-summary lines."""
+        self.ensure_one()
+        allowance_names = {label.strip().lower() for _col, label, _tax in self._ALLOWANCE_VIEW_COLUMNS}
+        taxable = 0.0
+        earnings = 0.0
+        deductions = 0.0
+        basic_amt = 0.0
+        allowance_amt = 0.0
+        fuel_amt = 0.0
+        trans_amt = 0.0
+        pf_amt = 0.0
+        pf_2_amt = 0.0
+        leave_net = 0.0
+        leave_tax = 0.0
+        has_net_leave = False
+        sev_net = 0.0
+        sev_tax = 0.0
+        has_net_sev = False
+        net_component_parts = []
+        salary_tax = 0.0
+        total_tax = 0.0
+        non_tax_ded_parts = []
+        salary_pension = 0.0
+        basic_account = False
+        basic_flag = False
+        for line in self.line_ids.sorted(key=lambda l: (l.sequence, l.id)):
+            if line.line_type == 'summary':
+                continue
+            lname = (line.name or '').strip().lower()
+            if line.line_type == 'earning':
+                earnings += line.amount
+                if line.is_taxable:
+                    taxable += line.amount
+                if lname == 'remaining basic salary':
+                    basic_amt += line.amount
+                    if line.account:
+                        basic_account = line.account
+                    if line.flag:
+                        basic_flag = line.flag
+                elif lname in allowance_names:
+                    allowance_amt += line.amount
+                    if lname == 'fuel allowance':
+                        fuel_amt += line.amount
+                    elif lname == 'transportation allowance':
+                        trans_amt += line.amount
+                elif lname == 'provident fund 2%':
+                    pf_2_amt += line.amount
+                else:
+                    if lname == 'provident fund':
+                        pf_amt += line.amount
+                    elif lname == 'net accrued leave':
+                        has_net_leave = True
+                        leave_net += line.amount
+                    elif lname == 'net severance':
+                        has_net_sev = True
+                        sev_net += line.amount
+                    if line.amount:
+                        net_component_parts.append(f"{line.name} ({line.amount:,.2f})")
+            elif line.line_type == 'tax':
+                deductions += line.amount
+                total_tax += line.amount
+                if lname == 'income tax (salary & allowances)':
+                    salary_tax += line.amount
+                elif lname == 'leave income tax':
+                    leave_tax += line.amount
+                elif lname == 'severance income tax':
+                    sev_tax += line.amount
+                else:
+                    # Any custom/other non-salary tax not already netted out of Leave/Severance
+                    if line.amount:
+                        non_tax_ded_parts.append(f"{line.name} ({line.amount:,.2f})")
+            elif line.line_type == 'deduction':
+                deductions += line.amount
+                if lname == 'pension deduction (7%)':
+                    salary_pension += line.amount
+                elif line.amount:
+                    non_tax_ded_parts.append(f"{line.name} ({line.amount:,.2f})")
+
+        # When Leave/Severance rows already store NET amounts, add their taxes back to
+        # Gross Entitlements and Taxable Gross so Final Settlement Summary & Net Payment stay exact.
+        gross_tax_addback = 0.0
+        if has_net_leave and (leave_net > 0 or leave_tax > 0):
+            gross_tax_addback += leave_tax
+            taxable += leave_net + leave_tax
+        if has_net_sev and (sev_net > 0 or sev_tax > 0):
+            gross_tax_addback += sev_tax
+            taxable += sev_net + sev_tax
+        earnings = round(earnings + gross_tax_addback, 2)
+
+        basic_amt = round(basic_amt, 2)
+        allowance_amt = round(allowance_amt, 2)
+        gross_sal = round(basic_amt + allowance_amt, 2)
+        tax_exemption, exempt_detail = self._get_salary_tax_exemption_details(
+            basic_amt, gross_sal, fuel_amt=round(fuel_amt, 2), trans_amt=round(trans_amt, 2)
+        )
+        taxable_income = max(0.0, round(gross_sal - tax_exemption, 2))
+        pf_2_amt = round(pf_2_amt, 2)
+        net_pay = round(gross_sal - salary_tax - salary_pension + pf_2_amt, 2)
+        return {
+            'taxable': round(taxable, 2),
+            'earnings': earnings,
+            'deductions': round(deductions, 2),
+            'basic_amt': basic_amt,
+            'allowance_amt': allowance_amt,
+            'gross_sal': gross_sal,
+            'pf_amt': round(pf_amt, 2),
+            'pf_2_amt': pf_2_amt,
+            'net_component_parts': net_component_parts,
+            'non_tax_ded_parts': non_tax_ded_parts,
+            'tax_exemption': tax_exemption,
+            'exempt_detail': exempt_detail,
+            'taxable_income': taxable_income,
+            'salary_tax': round(salary_tax, 2),
+            'total_tax': round(total_tax, 2),
+            'salary_pension': round(salary_pension, 2),
+            'net_pay': net_pay,
+            'basic_account': basic_account,
+            'basic_flag': basic_flag,
+        }
+
+    def _get_salary_summary_rows(self):
+        """Return (totals_dict, summary_line_specs) for this settlement."""
+        self.ensure_one()
+        totals = self._compute_breakdown_totals()
+        basic_account = totals['basic_account']
+        basic_flag = totals['basic_flag']
+        if not basic_account or not basic_flag:
+            res_acc, res_flag = self._resolve_payroll_account_and_flag('Remaining Basic Salary', line_type='earning')
+            basic_account = basic_account or res_acc
+            basic_flag = basic_flag or res_flag
+        specs = self._build_salary_summary_specs(
+            totals, basic_account=basic_account, basic_flag=basic_flag
+        )
+        return totals, specs
+
+    def _apply_summary_totals(self, totals):
+        """Apply computed breakdown totals onto scalar summary fields."""
+        self.ensure_one()
+        self.taxable_gross = totals['taxable']
+        self.total_earnings = totals['earnings']
+        self.total_deductions_taxes = totals['deductions']
+        self.net_payment = totals['earnings'] - totals['deductions']
+        self.total_payment = totals['earnings']
+        self.gross_salary = totals['gross_sal']
+        self.taxable_income = totals['taxable_income']
+        self.net_pay = totals['net_pay']
+
+    @api.onchange('line_ids')
+    def _onchange_line_ids_update_summary(self):
+        """Recalculate in-table Summary rows and totals live in Draft before Save."""
+        Line = self.env['hr.resignation.settlement.line']
+        for rec in self:
+            if rec.state != 'draft':
+                continue
+            detail_lines = rec.line_ids.filtered(lambda l: l.line_type != 'summary')
+            if not detail_lines and not rec.line_ids:
+                continue
+
+            totals, specs = rec._get_salary_summary_rows()
+            rec._apply_summary_totals(totals)
+
+            if not detail_lines:
+                for line in rec.line_ids.filtered(lambda l: l.line_type == 'summary'):
+                    line.amount = 0.0
+                    line.original_amount = 0.0
+                    line.notes = False
+                    line.display_notes = False
+                continue
+
+            resignation_id = rec.resignation_id.id if rec.resignation_id else False
+            spec_names = {name.lower() for name, _s, _a, _n, _acc, _flg in specs}
+            stale_dynamic = rec.line_ids.filtered(
+                lambda l: l.line_type == 'summary'
+                and (l.name or '').strip().lower() in (
+                    'total income tax', 'total entitlements', 'total deduction',
+                    'net accrued leave', 'net severance',
+                )
+                and (l.name or '').strip().lower() not in spec_names
+            )
+            if stale_dynamic:
+                rec.line_ids -= stale_dynamic
+            for name, seq, amt, note, acc_no, acc_flag in specs:
+                targets = {name.lower()}
+                if name == 'Total Taxable Income':
+                    targets.add('taxable income')
+                existing = rec.line_ids.filtered(
+                    lambda l, t=targets: l.line_type == 'summary' and (l.name or '').strip().lower() in t
+                )
+                if existing:
+                    sline = existing[0]
+                    if sline.sequence != seq:
+                        sline.sequence = seq
+                    if abs((sline.amount or 0.0) - amt) >= 0.005:
+                        sline.amount = amt
+                    if abs((sline.original_amount or 0.0) - amt) >= 0.005:
+                        sline.original_amount = amt
+                    if (sline.notes or '') != (note or ''):
+                        sline.notes = note
+                        sline.display_notes = note
+                    if (sline.account or False) != (acc_no or False):
+                        sline.account = acc_no
+                    if (sline.flag or False) != (acc_flag or False):
+                        sline.flag = acc_flag
+                else:
+                    rec.line_ids |= Line.new({
+                        'resignation_id': resignation_id,
+                        'sequence': seq,
+                        'name': name,
+                        'line_type': 'summary',
+                        'is_taxable': False,
+                        'amount': amt,
+                        'original_amount': amt,
+                        'account': acc_no,
+                        'flag': acc_flag,
+                        'notes': note,
+                        'display_notes': note,
+                        'is_manually_added': False,
+                        'is_manually_edited': False,
+                    })
+
+    def _sync_salary_summary_lines(self):
+        """Keep Gross Salary, Total Income Tax, Total Taxable Income, Net Pay, Total Deduction, and Net Payment rows aligned."""
+        Line = self.env['hr.resignation.settlement.line'].with_context(allow_settlement_adjustment=True).sudo()
+        for rec in self:
+            if not rec.line_ids.filtered(lambda l: l.line_type != 'summary'):
+                rec._compute_summary()
+                continue
+            _totals, specs = rec._get_salary_summary_rows()
+            resignation_id = rec.resignation_id.id if rec.resignation_id else False
+            spec_names = {name.lower() for name, _s, _a, _n, _acc, _flg in specs}
+            stale_dynamic = rec.line_ids.filtered(
+                lambda l: l.line_type == 'summary'
+                and (l.name or '').strip().lower() in (
+                    'total income tax', 'total entitlements', 'total deduction',
+                    'net accrued leave', 'net severance',
+                )
+                and (l.name or '').strip().lower() not in spec_names
+            )
+            if stale_dynamic:
+                stale_dynamic.with_context(allow_settlement_adjustment=True).sudo().unlink()
+            for name, seq, amt, note, acc_no, acc_flag in specs:
+                targets = {name.lower()}
+                if name == 'Total Taxable Income':
+                    targets.add('taxable income')
+                existing = rec.line_ids.filtered(
+                    lambda l, t=targets: (l.line_type == 'summary' or (not l.is_manually_added and not l.is_manually_edited)) and (l.name or '').strip().lower() in t
+                )
+                vals = {
+                    'sequence': seq,
+                    'name': name,
+                    'line_type': 'summary',
+                    'is_taxable': False,
+                    'amount': amt,
+                    'original_amount': amt,
+                    'account': acc_no,
+                    'flag': acc_flag,
+                    'notes': note,
+                    'is_manually_added': False,
+                    'is_manually_edited': False,
+                }
+                if existing:
+                    existing[0].with_context(allow_settlement_adjustment=True).sudo().write(vals)
+                    if len(existing) > 1:
+                        existing[1:].with_context(allow_settlement_adjustment=True).sudo().unlink()
+                else:
+                    Line.create({
+                        **vals,
+                        'settlement_id': rec.id,
+                        'resignation_id': resignation_id,
+                    })
+            rec.invalidate_recordset(['line_ids'])
+            rec._compute_summary()
+
+    @api.depends('line_ids.amount', 'line_ids.line_type', 'line_ids.is_taxable', 'line_ids.name')
     def _compute_summary(self):
         for rec in self:
-            taxable = 0.0
-            earnings = 0.0
-            deductions = 0.0
-            for line in rec.line_ids:
-                if line.line_type == 'earning':
-                    earnings += line.amount
-                    if line.is_taxable:
-                        taxable += line.amount
-                else:
-                    deductions += line.amount
-            
-            rec.taxable_gross = taxable
-            rec.total_earnings = earnings
-            rec.total_deductions_taxes = deductions
-            rec.net_payment = earnings - deductions
-            rec.total_payment = earnings
+            totals = rec._compute_breakdown_totals()
+            rec._apply_summary_totals(totals)
 
 
 
@@ -1581,11 +2367,250 @@ class HrResignationSettlement(models.Model):
         """Maintained for backwards-compatibility; delegates to _compute_summary."""
         self._compute_summary()
 
+    _ALLOWANCE_VIEW_COLUMNS = (
+        ('representation_allowance', 'Representation Allowance', True),
+        ('housing_allowance', 'Housing Allowance', True),
+        ('fuel_allowance', 'Fuel Allowance', True),
+        ('transport_allowance', 'Transportation Allowance', False),
+        ('hardship_allowance', 'Hardship Allowance', True),
+        ('cash_indemnity_allowance', 'Cash Indemnity Allowance', True),
+        ('mobile_allowance', 'Mobile Allowance', True),
+        ('acting_allowance', 'Acting Allowance', True),
+        ('disturbance_allowance', 'Disturbance Allowance', True),
+    )
+
+    # Sequence order aligned to Excel Salary -> Leave -> Severance -> Grand Summaries
+    _SETTLEMENT_LINE_SEQUENCES = {
+        'remaining basic salary': 50,
+        'representation allowance': 60,
+        'housing allowance': 70,
+        'fuel allowance': 90,
+        'transportation allowance': 100,
+        'hardship allowance': 110,
+        'cash indemnity allowance': 115,
+        'cash indemnity': 115,
+        'mobile allowance': 140,
+        'acting allowance': 160,
+        'disturbance allowance': 170,
+        'gross salary': 180,
+        'total taxable income': 185,
+        'taxable income': 185,
+        'income tax (salary & allowances)': 190,
+        'pension deduction (11%)': 192,
+        'provident fund 2%': 194,
+        'pension deduction (7%)': 196,
+        'net pay': 200,
+        'provident fund': 210,
+        'net accrued leave': 220,
+        'accrued leave pay': 220,
+        'leave income tax': 225,
+        'net severance': 240,
+        'severance pay': 240,
+        'severance income tax': 245,
+        'rssa payment': 260,
+        'other benefits': 270,
+        'personal rssa overdraft loan': 310,
+        'notice period liability (1 month salary)': 315,
+        'personal loan debt': 320,
+        'mortgage loan debt': 325,
+        'other outstanding debts': 330,
+        'guaranteed loan deduction (separated staff)': 335,
+        'total income tax': 415,
+        'total entitlements': 485,
+        'total deduction': 490,
+        'net payment': 500,
+    }
+
+    @api.model
+    def _get_default_line_sequence(self, name, line_type='earning'):
+        """Return the canonical section sequence for a settlement line by name and type."""
+        key = (name or '').strip().lower()
+        if key in self._SETTLEMENT_LINE_SEQUENCES:
+            return self._SETTLEMENT_LINE_SEQUENCES[key]
+        if line_type == 'deduction':
+            return 426
+        if line_type == 'tax':
+            return 412
+        if line_type == 'summary':
+            return 500
+        return 235
+
+    @api.model
+    def _resolve_employee_pos_and_grade(self, emp, contract=False):
+        """Resolve (job_position, employee_grade) recordsets for an employee."""
+        if not emp:
+            return False, False
+        emp_pos = getattr(emp, 'job_position', False) or getattr(emp, 'job_id', False)
+        if not emp_pos and contract and hasattr(contract, 'job_id'):
+            emp_pos = contract.job_id
+
+        emp_grade = getattr(emp, 'grade_id', False) or getattr(emp, 'job_grade', False)
+        if not emp_grade and contract:
+            emp_grade = getattr(contract, 'grade_id', False) or getattr(contract, 'job_grade', False)
+        if not emp_grade and emp_pos and hasattr(emp_pos, 'grade'):
+            emp_grade = emp_pos.grade
+        return emp_pos, emp_grade
+
+    @api.model
+    def _fetch_allowance_view_row(self, table_name, where_clause, params, salary_col, source_key, source_label, order_clause=''):
+        """Safely fetch one row from view_employee_allowances or view_position_allowances."""
+        col_names = [col for col, _label, _tax in self._ALLOWANCE_VIEW_COLUMNS]
+        select_cols = ', '.join([salary_col, *col_names, 'job_position_id', 'grade_id', 'grade_code', 'grade_name'])
+        query = f"SELECT {select_cols} FROM {table_name} WHERE {where_clause} {order_clause} LIMIT 1"
+
+        try:
+            with self.env.cr.savepoint():
+                self.env.cr.execute("SELECT to_regclass(%s)", (f"public.{table_name}",))
+                exists = self.env.cr.fetchone()
+                if not exists or not exists[0]:
+                    return None
+                self.env.cr.execute(query, params)
+                row = self.env.cr.fetchone()
+        except Exception as exc:
+            _logger.warning("Failed querying %s: %s", table_name, exc)
+            return None
+
+        if not row:
+            return None
+
+        allowances = {
+            col: float(row[idx + 1] or 0.0)
+            for idx, col in enumerate(col_names)
+        }
+        offset = 1 + len(col_names)
+        return {
+            'source': source_key,
+            'source_label': source_label,
+            'basic_salary': float(row[0] or 0.0),
+            'allowances': allowances,
+            'job_position_id': row[offset],
+            'grade_id': row[offset + 1],
+            'grade_code': row[offset + 2] or '',
+            'grade_name': row[offset + 3] or '',
+        }
+
+    @api.model
+    def _get_employee_allowance_view_data(self, emp, contract=False, job_pos=False, emp_grade=False):
+        """
+        Resolve salary & allowance breakdown for an employee from:
+          1. view_employee_allowances (matched by employee_id)
+          2. view_position_allowances (matched by job_position_id, preferring grade_id)
+        Returns normalized dict or None when no matching record exists.
+        """
+        if not emp:
+            return None
+
+        emp_id = emp._origin.id if hasattr(emp, '_origin') and emp._origin else emp.id
+        emp_su = emp.sudo()
+        resolved_pos, resolved_grade = self._resolve_employee_pos_and_grade(emp_su, contract=contract)
+        pos_rec = job_pos or resolved_pos
+        grade_rec = emp_grade or resolved_grade
+
+        emp_data = None
+        if emp_id:
+            emp_data = self._fetch_allowance_view_row(
+                table_name='view_employee_allowances',
+                where_clause='employee_id = %s',
+                params=(emp_id,),
+                salary_col='basic_salary',
+                source_key='employee',
+                source_label='Employee Allowance Table',
+            )
+
+        pos_id = pos_rec.id if pos_rec else (emp_data.get('job_position_id') if emp_data else False)
+        grade_id = grade_rec.id if grade_rec else (emp_data.get('grade_id') if emp_data else False)
+
+        emp_has_alw = bool(emp_data and any((v or 0.0) > 0 for v in emp_data['allowances'].values()))
+
+        pos_data = None
+        if pos_id and (not emp_data or emp_data['basic_salary'] <= 0 or not emp_has_alw):
+            if grade_id:
+                pos_data = self._fetch_allowance_view_row(
+                    table_name='view_position_allowances',
+                    where_clause='job_position_id = %s',
+                    params=(pos_id, grade_id),
+                    salary_col='base_salary',
+                    source_key='position',
+                    source_label='Position Allowance Table',
+                    order_clause='ORDER BY CASE WHEN grade_id = %s THEN 0 ELSE 1 END, base_salary DESC',
+                )
+            else:
+                pos_data = self._fetch_allowance_view_row(
+                    table_name='view_position_allowances',
+                    where_clause='job_position_id = %s',
+                    params=(pos_id,),
+                    salary_col='base_salary',
+                    source_key='position',
+                    source_label='Position Allowance Table',
+                    order_clause='ORDER BY base_salary DESC',
+                )
+
+        target_contract = contract or self._get_active_contract(emp_su)
+        c_basic = float(getattr(target_contract, 'wage', 0.0) or 0.0) if target_contract else 0.0
+
+        if emp_data:
+            if emp_data['basic_salary'] <= 0:
+                if c_basic > 0:
+                    emp_data['basic_salary'] = c_basic
+                elif pos_data and pos_data['basic_salary'] > 0:
+                    emp_data['basic_salary'] = pos_data['basic_salary']
+            if not emp_has_alw and pos_data and any((v or 0.0) > 0 for v in pos_data['allowances'].values()):
+                emp_data['allowances'] = dict(pos_data['allowances'])
+                emp_data['source'] = pos_data['source']
+                emp_data['source_label'] = pos_data['source_label']
+                emp_data['grade_id'] = emp_data.get('grade_id') or pos_data.get('grade_id')
+                emp_data['grade_code'] = emp_data.get('grade_code') or pos_data.get('grade_code') or ''
+                emp_data['grade_name'] = emp_data.get('grade_name') or pos_data.get('grade_name') or ''
+                return emp_data
+            if emp_has_alw:
+                return emp_data
+
+        if pos_data and any((v or 0.0) > 0 for v in pos_data['allowances'].values()):
+            if c_basic > 0 and pos_data['basic_salary'] <= 0:
+                pos_data['basic_salary'] = c_basic
+            return pos_data
+
+        # 3. Fallback to employee contract (hr.version) allowance fields when view tables have no non-zero allowances
+        if target_contract:
+            contract_col_map = {
+                'transport_allowance': 'transportation_allowance',
+                'cash_indemnity_allowance': 'cash_indemnity',
+            }
+            contract_allowances = {}
+            for col_name, _label, _tax in self._ALLOWANCE_VIEW_COLUMNS:
+                attr_name = contract_col_map.get(col_name, col_name)
+                contract_allowances[col_name] = float(getattr(target_contract, attr_name, 0.0) or 0.0)
+            if c_basic > 0 or any(v > 0 for v in contract_allowances.values()):
+                return {
+                    'source': 'contract',
+                    'source_label': 'Employee Contract',
+                    'basic_salary': (
+                        emp_data['basic_salary']
+                        if emp_data and emp_data['basic_salary'] > 0
+                        else (c_basic or (pos_data['basic_salary'] if pos_data else 0.0))
+                    ),
+                    'allowances': contract_allowances,
+                    'job_position_id': pos_id or False,
+                    'grade_id': grade_id or (pos_data.get('grade_id') if pos_data else False),
+                    'grade_code': (
+                        (getattr(grade_rec, 'grade_code', '') or getattr(grade_rec, 'name', '') if grade_rec else '')
+                        or (pos_data.get('grade_code') if pos_data else '')
+                    ),
+                    'grade_name': (
+                        (getattr(grade_rec, 'name', '') if grade_rec else '')
+                        or (pos_data.get('grade_name') if pos_data else '')
+                    ),
+                }
+
+        return emp_data or pos_data
+
     def _get_payroll_allowances(self):
         """
-        Dynamically calculate allowances based on employee's Grade, Position,
-        and configured Salary Rules (grade_rules and position_rules in bunna_hr_payroll).
+        Calculate allowances strictly from the database allowance view tables:
+          1. view_employee_allowances (matched by employee_id)
+          2. view_position_allowances (matched by job_position_id / grade_id)
         Returns a list of dicts: [{'name': ..., 'amount': ..., 'is_taxable': ..., 'notes': ...}]
+        Returns [] when no matching record exists in either table.
         """
         self.ensure_one()
         emp = self.employee_id
@@ -1598,158 +2623,209 @@ class HrResignationSettlement(models.Model):
         proportion = worked_days / 30.0
 
         contract = self.resignation_id.current_version_id if self.resignation_id else False
-        emp_grade = getattr(emp, 'grade_id', False) or getattr(emp, 'job_grade', False)
-        if not emp_grade and contract and hasattr(contract, 'grade_id'):
-            emp_grade = contract.grade_id
+        emp_pos, emp_grade = self._resolve_employee_pos_and_grade(emp.sudo(), contract=contract)
 
-        emp_pos = getattr(emp, 'job_position', False) or getattr(emp, 'job_id', False)
-        if not emp_pos and contract and hasattr(contract, 'job_id'):
-            emp_pos = contract.job_id
-
-        grade_code = ''
-        if emp_grade:
-            grade_code = (getattr(emp_grade, 'grade_code', '') or getattr(emp_grade, 'name', '') or '').strip().upper().replace('GRADE', '').strip()
-
-        allowance_lines = []
-        handled_rule_ids = set()
-
-        SalaryRule = self.env['hr.salary.rule'].sudo()
-        alw_rules = SalaryRule.search([
-            '|', ('category_id.code', '=', 'ALW'),
-            '|', ('grade_rules', '!=', False),
-            ('position_rules', '!=', False)
-        ])
-
-        # Standard Bunna Bank grade-based maps
-        housing_map = {
-            'I': 500.0, 'II': 500.0, 'III': 500.0, 'IV': 500.0, 'V': 500.0, 'VI': 500.0,
-            'VII': 1000.0, 'VIII': 1000.0, 'IX': 1000.0, 'X': 1000.0,
-            'XI': 1500.0, 'XII': 1500.0,
-            'XIII': 3000.0, 'XIII/T': 3000.0, 'XIV': 3000.0,
-            'XV': 5000.0, 'XVI': 6000.0, 'XVII': 12000.0, 'XVIII': 12000.0,
-            '1': 500.0, '2': 500.0, '3': 500.0, '4': 500.0, '5': 500.0, '6': 500.0,
-            '7': 1000.0, '8': 1000.0, '9': 1000.0, '10': 1000.0,
-            '11': 1500.0, '12': 1500.0, '13': 3000.0, '14': 3000.0,
-            '15': 5000.0, '16': 6000.0, '17': 12000.0, '18': 12000.0,
-        }
-        liters_map = {
-            'I': 40, 'II': 40, 'III': 40, 'IV': 40, 'V': 40,
-            'VI': 60, 'VII': 60,
-            'VIII': 80, 'IX': 80, 'X': 80,
-            'XI': 100, 'XII': 100, 'XIII': 100, 'XIV': 100, 'XV': 100, 'XVI': 100,
-            'XVII': 100, 'XVIII': 100, 'XIX': 100, 'XX': 100,
-            '1': 40, '2': 40, '3': 40, '4': 40, '5': 40,
-            '6': 60, '7': 60, '8': 80, '9': 80, '10': 80,
-            '11': 100, '12': 100, '13': 100, '14': 100, '15': 100, '16': 100,
-            '17': 100, '18': 100,
-        }
-        rep_map = {
-            'XIII': 4342.0, 'XIV': 5052.0, 'XV': 6273.0, 'XVI': 8790.0, 'XVII': 14359.0, 'XVIII': 32717.0,
-            '13': 4342.0, '14': 5052.0, '15': 6273.0, '16': 8790.0, '17': 14359.0, '18': 32717.0,
-        }
-
-        for rule in alw_rules:
-            if rule.id in handled_rule_ids:
-                continue
-            rule_code = (rule.code or '').strip().upper()
-            monthly_val = 0.0
-            source_note = ''
-
-            # 1. Match Grade Rules tab on the salary rule
-            if emp_grade and hasattr(rule, 'grade_rules') and rule.grade_rules:
-                matching_grade = rule.grade_rules.filtered(
-                    lambda r: r.grade2 == emp_grade or (
-                        r.grade2 and (r.grade2.grade_code or '').strip().upper() == (emp_grade.grade_code or '').strip().upper()
-                    )
-                )
-                if matching_grade:
-                    monthly_val = matching_grade[0].value or matching_grade[0].base_salary or 0.0
-                    source_note = f"Grade Rule ({emp_grade.name or emp_grade.grade_code})"
-
-            # 2. Match Position Rules tab on the salary rule
-            if not monthly_val and emp_pos and hasattr(rule, 'position_rules') and rule.position_rules:
-                matching_pos = rule.position_rules.filtered(lambda r: r.position == emp_pos)
-                if matching_pos:
-                    monthly_val = matching_pos[0].value or 0.0
-                    source_note = f"Position Rule ({emp_pos.name})"
-
-            # 3. Fallback to standard payroll scale logic if not directly set on tabs
-            if not monthly_val:
-                if rule_code == 'HOUSERENT' or 'HOUSING' in (rule.name or '').upper():
-                    monthly_val = housing_map.get(grade_code, 0.0)
-                    if monthly_val:
-                        source_note = f"Housing Scale (Grade {grade_code})"
-                elif rule_code == 'FUEL' or 'FUEL' in (rule.name or '').upper():
-                    liters = liters_map.get(grade_code, 0)
-                    monthly_val = liters * 86.0  # Standard fuel rate in payroll rules
-                    if monthly_val:
-                        source_note = f"Fuel Scale ({liters}L @ 86.00)"
-                elif rule_code in ('RA', 'REPRESENTATION') or 'REPRESENTATION' in (rule.name or '').upper():
-                    monthly_val = rep_map.get(grade_code, 0.0)
-                    if monthly_val:
-                        source_note = f"Representation Scale (Grade {grade_code})"
-                elif rule_code in ('CIA-ALL', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in (rule.name or '').upper():
-                    if self.cbs_indemnity_amount > 0:
-                        continue  # Handled via CBS calculation
-                    if emp_pos and hasattr(rule, 'position_rules') and rule.position_rules:
-                        m_pos = rule.position_rules.filtered(lambda r: r.position == emp_pos)
-                        if m_pos:
-                            monthly_val = m_pos[0].value or 0.0
-                            source_note = f"Position Scale ({emp_pos.name})"
-
-            if monthly_val > 0:
-                prorated = round(monthly_val * proportion, 2)
-                is_taxable = True
-                if 'TRANSPORT' in rule_code or 'TRANSPORT' in (rule.name or '').upper():
-                    is_taxable = False  # Exempt up to standard allowance threshold
-
-                allowance_lines.append({
-                    'name': rule.name,
-                    'amount': prorated,
-                    'is_taxable': is_taxable,
-                    'notes': f"{source_note}: {worked_days}/30 days × {monthly_val:,.2f} = {prorated:,.2f}"
-                })
-                handled_rule_ids.add(rule.id)
-
-        return allowance_lines
-
-    def _get_payroll_adjustment_deductions(self):
-        """
-        Dynamically fetch active payroll adjustment deductions for the employee
-        (e.g., Cost Sharing, Labour Union, ASBEZA, OD, Court Deductions).
-        """
-        self.ensure_one()
-        emp = self.employee_id
-        if not emp or 'hr.payroll.adjustment.line' not in self.env:
+        view_data = self._get_employee_allowance_view_data(
+            emp, contract=contract, job_pos=emp_pos, emp_grade=emp_grade
+        )
+        if not view_data:
             return []
 
-        adj_lines = self.env['hr.payroll.adjustment.line'].sudo().search([
-            ('employee_id', '=', emp.id),
-            ('active', '=', True),
-            ('adjustment_id.active', '=', True),
-        ])
+        allowance_lines = []
+        grade_lbl = view_data.get('grade_code') or view_data.get('grade_name') or (
+            getattr(emp_grade, 'grade_code', '') or getattr(emp_grade, 'name', '') if emp_grade else ''
+        )
+        source_note = view_data['source_label']
+        if grade_lbl:
+            source_note = f"{source_note} (Grade {grade_lbl})"
 
-        deduction_lines = []
-        for adj in adj_lines:
-            amt = adj.amount or 0.0
-            if amt <= 0:
+        for col_name, label, is_taxable in self._ALLOWANCE_VIEW_COLUMNS:
+            if col_name == 'cash_indemnity_allowance' and self.cbs_indemnity_amount > 0:
+                continue  # Handled via CBS calculation
+            monthly_val = view_data['allowances'].get(col_name, 0.0)
+            if monthly_val > 0:
+                prorated = round(monthly_val * proportion, 2)
+                allowance_lines.append({
+                    'name': label,
+                    'amount': prorated,
+                    'is_taxable': is_taxable,
+                    'notes': f"{source_note}: {worked_days}/30 days × {monthly_val:,.2f} = {prorated:,.2f}",
+                })
+        return allowance_lines
+
+    # Settlement item -> (candidate hr.salary.rule codes, candidate hr.payroll.account keywords, preferred side, prepend_sol_id)
+    _PAYROLL_SETTLEMENT_MAP = {
+        'net severance': (('SEVERANCE', 'SEV'), ('severance',), 'debit', False),
+        'severance pay': (('SEVERANCE', 'SEV'), ('severance',), 'debit', False),
+        'severance income tax': (('IT',), ('income tax payable', 'income tax'), 'credit', True),
+        'remaining basic salary': (('BASIC',), ('salary-clerical', 'basic salary'), 'debit', True),
+        'housing allowance': (('HOUSERENT', 'HOUSING'), ('housing allowance',), 'debit', True),
+        'fuel allowance': (('FUEL',), ('fuel allowance',), 'debit', True),
+        'transportation allowance': (('TRANSPORT',), ('transportaion allowance', 'transportation allowance'), 'debit', True),
+        'mobile allowance': (('MOBILE',), ('mobile allowance',), 'debit', True),
+        'representation allowance': (('RA',), ('representaion allowance', 'representation allowance'), 'debit', True),
+        'hardship allowance': (('HARDSHIP',), ('hardship allowance',), 'debit', True),
+        'cash indemnity allowance': (('CIA',), ('cash indeminty allownace', 'cash indemnity allowance'), 'debit', True),
+        'acting allowance': (('ACTING',), ('acting allowance',), 'debit', True),
+        'disturbance allowance': (('DISTURB',), ('disturbance allowance',), 'debit', True),
+        'cash indemnity': (('CIAB', 'CIA'), ('cash indemnity allowance payable', 'cash indeminty'), 'debit', True),
+        'pension deduction (11%)': (('PENSION_BNK',), ('pension fund payable', 'pension'), 'debit', True),
+        'provident fund 2%': (('PF',), ('provident fund',), 'debit', True),
+        'pension deduction (7%)': (('PENSION',), ('pension fund payable',), 'credit', True),
+        'income tax (salary & allowances)': (('IT',), ('income tax payable', 'income tax'), 'credit', True),
+        'net accrued leave': (('LEAVE', 'ACCRUED_LEAVE', 'ANNUAL_LEAVE', 'LEAVE_PAY', 'BASIC'), ('accrued leave', 'leave pay', 'leave', 'salary-clerical'), 'debit', True),
+        'accrued leave pay': (('LEAVE', 'ACCRUED_LEAVE', 'ANNUAL_LEAVE', 'LEAVE_PAY', 'BASIC'), ('accrued leave', 'leave pay', 'leave', 'salary-clerical'), 'debit', True),
+        'leave income tax': (('IT',), ('income tax payable', 'income tax'), 'credit', True),
+        'provident fund': (('PF',), ('provident fund',), 'debit', True),
+        'notice period liability (1 month salary)': (('NOTICE', 'NOTICE_LIABILITY'), ('notice period', 'notice liability'), 'credit', True),
+        'personal rssa overdraft loan': (('OD',), ('staff revolving', 'overdraft'), 'credit', True),
+        'guaranteed loan deduction (separated staff)': (('GUARANTEED_LOAN', 'OD'), ('guaranteed loan', 'staff revolving'), 'credit', True),
+        'personal loan debt': (('PERSONAL_LOAN',), ('personal loan',), 'credit', True),
+        'mortgage loan debt': (('MORTGAGE_LOAN', 'MORTGAGE'), ('mortgage loan',), 'credit', True),
+        'other outstanding debts': (('OTHER_DEBT',), ('other debt',), 'credit', True),
+        'rssa payment': (('RSSA_PAYMENT',), ('rssa payment',), 'debit', True),
+        'other benefits': (('OTHER_BENEFIT',), ('other benefit',), 'debit', True),
+    }
+
+    def _get_employee_sol_and_ifb(self):
+        """Resolve the employee's Operating Unit SOL ID string and IFB flag."""
+        self.ensure_one()
+        emp = self.employee_id.sudo() if self.employee_id else False
+        res = self.resignation_id.sudo() if self.resignation_id else False
+        ver = res.current_version_id if (res and res.current_version_id) else (emp.current_version_id if emp else False)
+        ou = (
+            (emp and getattr(emp, 'default_operating_unit_id', False))
+            or (res and getattr(res, 'operating_unit_id', False))
+            or (emp and getattr(emp, 'operating_unit_id', False))
+            or (emp and emp.department_id and getattr(emp.department_id, 'operating_unit_id', False))
+            or (ver and getattr(ver, 'operating_unit_id', False))
+        )
+        sol_id = str(ou.sol_id).strip() if (ou and hasattr(ou, 'sol_id') and ou.sol_id) else ''
+        is_ifb = bool(ou and getattr(ou, 'is_ifb', False))
+        return sol_id, is_ifb
+
+    @api.model
+    def _build_payroll_lookup_cache(self):
+        """Preload active Payroll salary rules and GL accounts for fast batch resolution."""
+        rules_by_code = {}
+        if 'hr.salary.rule' in self.env:
+            for rule in self.env['hr.salary.rule'].sudo().search([('active', '=', True)], order='sequence asc, id asc'):
+                code_key = (rule.code or '').strip().upper()
+                if code_key and code_key not in rules_by_code:
+                    rules_by_code[code_key] = rule
+        accounts = self.env['hr.payroll.account'].sudo().search([('active', '=', True)], order='id asc') if 'hr.payroll.account' in self.env else False
+        return {'rules_by_code': rules_by_code, 'accounts': accounts}
+
+    @api.model
+    def _extract_payroll_account_code(self, payroll_account):
+        """Return the numeric GL code from an hr.payroll.account (handles code/name swapped entries such as Severance)."""
+        if not payroll_account:
+            return False
+        code_val = (payroll_account.code or '').strip()
+        name_val = (payroll_account.name or '').strip()
+        if re.fullmatch(r'\d+', code_val):
+            return code_val
+        if re.fullmatch(r'\d+', name_val):
+            return name_val
+        match = re.search(r'\d{6,}', code_val) or re.search(r'\d{6,}', name_val)
+        return match.group(0) if match else (code_val or name_val or False)
+
+    @api.model
+    def _format_payroll_account_flag(self, payroll_account):
+        """Return the Payroll Account Type label used as Flag (e.g. 'Debit / Expense')."""
+        if not payroll_account or not payroll_account.account_type:
+            return False
+        selection = dict(payroll_account._fields['account_type'].selection)
+        return selection.get(payroll_account.account_type, payroll_account.account_type)
+
+    @api.model
+    def _select_best_payroll_account(self, candidates, prefer_side='debit', is_ifb=False):
+        """Rank matching hr.payroll.account records by banking_type (IFB/Conventional) and account_type."""
+        if not candidates:
+            return False
+        allowed_bank = ('ifb', 'both', False) if is_ifb else ('conventional', 'both', False)
+        bank_filtered = candidates.filtered(lambda a: a.banking_type in allowed_bank) or candidates
+        if prefer_side == 'credit':
+            side_order = {'credit': 0, 'both': 1, 'debit': 2}
+        else:
+            side_order = {'debit': 0, 'both': 1, 'credit': 2}
+        bank_order = {'ifb': 0, 'both': 1, False: 1, 'conventional': 2} if is_ifb else {'conventional': 0, 'both': 1, False: 1, 'ifb': 2}
+        return sorted(
+            bank_filtered,
+            key=lambda a: (bank_order.get(a.banking_type, 9), side_order.get(a.account_type, 9), a.id),
+        )[0]
+
+    def _resolve_payroll_account_and_flag(self, item_name, line_type='earning', sol_id=None, is_ifb=None, cache=None):
+        """Resolve (concatenated account number, Payroll Account Type flag) for a settlement line."""
+        self.ensure_one()
+        if line_type == 'summary' or not item_name or 'hr.payroll.account' not in self.env:
+            return False, False
+
+        if sol_id is None or is_ifb is None:
+            sol_resolved, ifb_resolved = self._get_employee_sol_and_ifb()
+            if sol_id is None:
+                sol_id = sol_resolved
+            if is_ifb is None:
+                is_ifb = ifb_resolved
+
+        if cache is None:
+            cache = self._build_payroll_lookup_cache()
+
+        key = (item_name or '').strip().lower()
+        default_side = 'debit' if line_type == 'earning' else 'credit'
+        is_severance_item = 'severance' in key and 'tax' not in key
+
+        if key in self._PAYROLL_SETTLEMENT_MAP:
+            rule_codes, account_keywords, prefer_side, prepend_sol_id = self._PAYROLL_SETTLEMENT_MAP[key]
+        else:
+            rule_codes = ()
+            account_keywords = (key,)
+            prefer_side = default_side
+            prepend_sol_id = not is_severance_item
+
+        # Never concatenate sol_id onto Severance
+        if is_severance_item:
+            prepend_sol_id = False
+
+        payroll_acc = False
+        rules_by_code = cache.get('rules_by_code', {})
+        for code in rule_codes:
+            rule = rules_by_code.get(code.upper())
+            if not rule:
                 continue
+            if prefer_side == 'credit':
+                payroll_acc = rule.get_rule_account_credit(is_ifb=is_ifb) or rule.get_rule_account_debit(is_ifb=is_ifb)
+            else:
+                payroll_acc = rule.get_rule_account_debit(is_ifb=is_ifb) or rule.get_rule_account_credit(is_ifb=is_ifb)
+            if payroll_acc:
+                break
 
-            code = (adj.code or (adj.adjustment_id and adj.adjustment_id.code) or '').strip().upper()
-            adj_name = adj.adjustment_id.name if adj.adjustment_id else (adj.comments or 'Deduction')
-            if code in ('CIA-ALL', 'CIAB', 'CASH_INDEMNITY') or 'CASH INDEMNITY' in adj_name.upper():
-                continue
+        # Fallback: direct lookup in hr.payroll.account (e.g. Severance or newly added Payroll accounts)
+        if not payroll_acc and cache.get('accounts'):
+            all_accounts = cache['accounts']
+            for kw in account_keywords:
+                kw_low = kw.lower()
+                matches = all_accounts.filtered(
+                    lambda a, k=kw_low: k in (a.code or '').lower() or k in (a.name or '').lower()
+                )
+                if matches:
+                    payroll_acc = self._select_best_payroll_account(matches, prefer_side=prefer_side, is_ifb=is_ifb)
+                    if payroll_acc:
+                        break
 
-            deduction_lines.append({
-                'name': adj_name,
-                'amount': round(amt, 2),
-                'is_taxable': False,
-                'notes': adj.comments or f"Payroll Adjustment ({code or 'DED'})"
-            })
+        if not payroll_acc:
+            return False, False
 
-        return deduction_lines
+        raw_code = self._extract_payroll_account_code(payroll_acc)
+        if not raw_code:
+            return False, self._format_payroll_account_flag(payroll_acc)
+
+        full_account = f"{sol_id}{raw_code}" if (prepend_sol_id and sol_id) else raw_code
+        flag_label = self._format_payroll_account_flag(payroll_acc)
+        return full_account, flag_label
 
     def action_generate_lines(self):
+        payroll_cache = self._build_payroll_lookup_cache()
         for rec in self:
             if rec.resignation_id and not rec.resignation_id.settlement_id:
                 rec.resignation_id.sudo().write({'settlement_id': rec.id})
@@ -1759,11 +2835,21 @@ class HrResignationSettlement(models.Model):
             line_vals_list = []
             settlement_id = rec.id
             resignation_id = rec.resignation_id.id if rec.resignation_id else False
+            sol_id, is_ifb = rec._get_employee_sol_and_ifb()
 
             # Helper for adding lines
             def add_line(name, amount, line_type='earning', is_taxable=True, notes='', allow_zero=False):
                 if amount > 0 or allow_zero:
+                    seq = rec._get_default_line_sequence(name, line_type)
+                    acc_no, acc_flag = rec._resolve_payroll_account_and_flag(
+                        name,
+                        line_type=line_type,
+                        sol_id=sol_id,
+                        is_ifb=is_ifb,
+                        cache=payroll_cache,
+                    )
                     line_vals_list.append({
+                        'sequence': seq,
                         'settlement_id': settlement_id,
                         'resignation_id': resignation_id,
                         'name': name,
@@ -1771,100 +2857,195 @@ class HrResignationSettlement(models.Model):
                         'is_taxable': is_taxable,
                         'amount': round(amount, 2),
                         'original_amount': round(amount, 2),
+                        'account': acc_no,
+                        'flag': acc_flag,
                         'is_manually_added': False,
                         'is_manually_edited': False,
                         'notes': notes or False,
                     })
 
-            # --- 1. SEVERANCE PAY & TAX ---
-            if rec.severance_eligible == 'yes' and rec.severance_amount > 0:
-                add_line('Severance Pay', rec.severance_amount, line_type='earning', is_taxable=True)
-                if rec.income_tax_severance > 0:
-                    add_line('Severance Income Tax', rec.income_tax_severance, line_type='tax', is_taxable=False)
-            else:
-                reason = rec.severance_ineligible_reason or 'Not Eligible for Severance'
-                add_line('Severance Pay', 0.0, line_type='earning', is_taxable=True, notes=f"Not Eligible: {reason}", allow_zero=True)
-            
-            # --- 2. FINAL MONTH BASIC SALARY (PRORATED) ---
+            # --- 1. FINAL MONTH BASIC SALARY (Payslip seq 5) ---
             if rec.remaining_salary > 0:
                 add_line('Remaining Basic Salary', rec.remaining_salary, line_type='earning', is_taxable=True, notes=rec.remaining_salary_notes)
             else:
                 add_line('Remaining Basic Salary', 0.0, line_type='earning', is_taxable=True, notes=rec.remaining_salary_notes or 'Not Eligible: 0 worked days or disabled by policy', allow_zero=True)
 
-            # --- 3. DYNAMIC ALLOWANCES FROM SALARY RULES (GRADE & POSITION) ---
+            # --- 2. ALLOWANCES IN PAYSLIP SEQUENCE (seq 6..17) ---
             allowances = rec._get_payroll_allowances()
             for alw in allowances:
                 add_line(alw['name'], alw['amount'], line_type='earning', is_taxable=alw.get('is_taxable', True), notes=alw.get('notes', ''))
 
-            # --- 4. ACCRUED LEAVE PAY & TAX ---
+            # CBS Cash Indemnity sits at seq 11 alongside Cash Indemnity Allowance
+            if rec.cbs_indemnity_amount > 0:
+                add_line(
+                    'Cash Indemnity',
+                    rec.cbs_indemnity_amount,
+                    line_type='earning',
+                    is_taxable=True,
+                    notes=f"Calculated from CBS ({rec.cash_indemnity_working_days} working days)",
+                )
+
+            # --- 3. PROVIDENT FUND, ACCRUED LEAVE, SEVERANCE & OTHER ENTITLEMENTS (after Allowances) ---
+            if rec.pf_eligible == 'yes' and rec.pf_amount > 0:
+                pf_note = (
+                    f"CBS Staged PF Account ({rec.cbs_pf_account}): {rec.pf_amount:,.2f}"
+                    if rec.cbs_pf_account
+                    else f"CBS Staged Provident Fund ({rec.service_duration_display or f'{rec.service_years:.2f} yrs'} service): {rec.pf_amount:,.2f}"
+                )
+                add_line('Provident Fund', rec.pf_amount, line_type='earning', is_taxable=False, notes=pf_note)
+            else:
+                reason = rec.pf_ineligible_reason or 'Not Eligible for Provident Fund'
+                add_line('Provident Fund', 0.0, line_type='earning', is_taxable=False, notes=f"Not Eligible: {reason}", allow_zero=True)
+
+            accrued_w = (rec.resignation_id.total_accrued_leave or 0.0) if rec.resignation_id else 0.0
+            sched_w = (rec.resignation_id.total_scheduled_leave or 0.0) if rec.resignation_id else 0.0
+            tot_w = accrued_w + sched_w
+            cal_d = tot_w * 1.3273
             if rec.accrued_leave_pay > 0:
-                add_line('Accrued Leave Pay', rec.accrued_leave_pay, line_type='earning', is_taxable=True, notes=rec.accrued_leave_notes)
-                if rec.income_tax_leave > 0:
-                    add_line('Leave Income Tax', rec.income_tax_leave, line_type='tax', is_taxable=False)
+                base_leave_note = rec.accrued_leave_notes or (
+                    f"{tot_w:,.2f} working days ({accrued_w:,.2f} accrued + {sched_w:,.2f} sched) "
+                    f"× 1.3273 = {cal_d:,.2f} cal. days × ({rec.basic_salary:,.2f} ÷ 30) = {rec.accrued_leave_pay:,.2f}"
+                )
+                leave_net_note = (
+                    f"{base_leave_note} (Gross {rec.accrued_leave_pay:,.2f} - Tax {rec.income_tax_leave:,.2f} = {rec.net_accrued_leave_pay:,.2f})"
+                )
+                add_line('Net Accrued Leave', rec.net_accrued_leave_pay, line_type='earning', is_taxable=False, notes=leave_net_note, allow_zero=True)
             else:
                 leave_reason = 'Not Eligible: No accrued leave days or encashment disabled'
                 if rec.resignation_id and rec.resignation_id.resignation_type_id and not rec.resignation_id.resignation_type_id.allow_leave_encashment:
                     leave_reason = 'Not Eligible: Leave encashment disabled by Separation Type'
-                add_line('Accrued Leave Pay', 0.0, line_type='earning', is_taxable=True, notes=leave_reason, allow_zero=True)
+                add_line('Net Accrued Leave', 0.0, line_type='earning', is_taxable=False, notes=leave_reason, allow_zero=True)
 
-            # --- 5. PROVIDENT FUND ---
-            if rec.pf_eligible == 'yes' and rec.pf_amount > 0:
-                add_line('Provident Fund', rec.pf_amount, line_type='earning', is_taxable=False)
+            if rec.severance_eligible == 'yes' and rec.severance_amount > 0:
+                sev_net_note = (
+                    f"{rec.years_for_severance:.2f} yrs service × Basic {rec.basic_salary:,.2f} "
+                    f"(Gross {rec.severance_amount:,.2f} - Tax {rec.income_tax_severance:,.2f} = {rec.net_severance_amount:,.2f})"
+                )
+                add_line('Net Severance', rec.net_severance_amount, line_type='earning', is_taxable=False, notes=sev_net_note, allow_zero=True)
             else:
-                reason = rec.pf_ineligible_reason or 'Not Eligible for Provident Fund'
-                add_line('Provident Fund', 0.0, line_type='earning', is_taxable=False, notes=f"Not Eligible: {reason}", allow_zero=True)
-            
-            # --- 6. STATUTORY DEDUCTIONS & TAXES ---
-            # Compute progressive income tax on total taxable salary + allowances
-            taxable_salary_earnings = rec.remaining_salary + sum(alw['amount'] for alw in allowances if alw.get('is_taxable'))
-            rec.income_tax_deduction = round(rec._calculate_tax_for_amount(taxable_salary_earnings), 2)
-            rec.pension_deduction = round(rec.remaining_salary * 0.07, 2)
+                reason = rec.severance_ineligible_reason or 'Not Eligible for Severance'
+                add_line('Net Severance', 0.0, line_type='earning', is_taxable=False, notes=f"Not Eligible: {reason}", allow_zero=True)
 
-            if rec.income_tax_deduction > 0:
-                add_line('Income Tax (Salary & Allowances)', rec.income_tax_deduction, line_type='tax', is_taxable=False)
+            if rec.rssa_payment:
+                add_line('RSSA Payment', rec.rssa_payment, line_type='earning', is_taxable=True, notes='Additional RSSA payment entitlement')
+            if rec.other_benefits:
+                add_line('Other Benefits', rec.other_benefits, line_type='earning', is_taxable=True, notes='Additional separation benefit')
+
+            # --- 4. INCOME TAXES (Payslip seq 40 — before Pension seq 42) ---
+            basic_amt = round(rec.remaining_salary or 0.0, 2)
+            allowance_amt = round(sum(round(alw['amount'], 2) for alw in allowances), 2)
+            fuel_amt = round(
+                sum(round(alw['amount'], 2) for alw in allowances if (alw.get('name') or '').strip().lower() == 'fuel allowance'),
+                2,
+            )
+            trans_amt = round(
+                sum(round(alw['amount'], 2) for alw in allowances if (alw.get('name') or '').strip().lower() == 'transportation allowance'),
+                2,
+            )
+            gross_sal = round(basic_amt + allowance_amt, 2)
+            tax_exemption, exempt_detail = rec._get_salary_tax_exemption_details(
+                basic_amt, gross_sal, fuel_amt=fuel_amt, trans_amt=trans_amt
+            )
+            taxable_salary_earnings = max(0.0, round(gross_sal - tax_exemption, 2))
+            salary_tax_raw, matched_bracket = rec._get_tax_bracket_and_amount(taxable_salary_earnings)
+            rec.income_tax_deduction = round(salary_tax_raw, 2)
+            rec.pension_deduction = round(basic_amt * 0.07, 2)
+
+            if matched_bracket:
+                rate_pct = matched_bracket.tax_rate * 100.0
+                tax_note = (
+                    f"({taxable_salary_earnings:,.2f} × {rate_pct:g}%) - "
+                    f"{matched_bracket.deduction:,.2f} = {rec.income_tax_deduction:,.2f}"
+                )
+            elif taxable_salary_earnings > 0:
+                tax_note = f"Tax-exempt bracket (Taxable Income {taxable_salary_earnings:,.2f}) = {rec.income_tax_deduction:,.2f}"
+            else:
+                tax_note = "No taxable salary/allowance income (Taxable Income = 0.00)"
+            add_line('Income Tax (Salary & Allowances)', rec.income_tax_deduction, line_type='tax', is_taxable=False, notes=tax_note, allow_zero=True)
+
+            if rec.accrued_leave_pay > 0 and rec.income_tax_leave > 0:
+                tranche_count = max(1, int(-(-cal_d // 30.0))) if cal_d > 0 else 1
+                leave_tax_note = (
+                    f"Progressive tax across {tranche_count} × 30-day tranche(s) "
+                    f"on {rec.accrued_leave_pay:,.2f} = {rec.income_tax_leave:,.2f}"
+                )
+                add_line('Leave Income Tax', rec.income_tax_leave, line_type='tax', is_taxable=False, notes=leave_tax_note)
+
+            if rec.severance_eligible == 'yes' and rec.severance_amount > 0 and rec.income_tax_severance > 0:
+                sev_tax_note = (
+                    f"Progressive tax per tranche on Severance Pay "
+                    f"({rec.severance_amount:,.2f}) = {rec.income_tax_severance:,.2f}"
+                )
+                add_line('Severance Income Tax', rec.income_tax_severance, line_type='tax', is_taxable=False, notes=sev_tax_note)
+
+            # --- 5. PENSION 11%, PROVIDENT FUND 2%, AND PENSION DEDUCTION 7% ---
+            contract = (
+                (rec.resignation_id and rec.resignation_id.current_version_id)
+                or rec._get_active_contract(rec.employee_id)
+            )
+            on_probation = bool(contract and contract.state == 'probation')
+            pension_11_amt = 0.0 if on_probation else round(basic_amt * 0.11, 2)
+            pf_2_amt = 0.0 if on_probation else round(basic_amt * 0.02, 2)
+            if pension_11_amt > 0:
+                add_line(
+                    'Pension Deduction (11%)',
+                    pension_11_amt,
+                    line_type='summary',
+                    is_taxable=False,
+                    notes=f"11% × {basic_amt:,.2f} (Remaining Basic Salary, Employer Contribution) = {pension_11_amt:,.2f}",
+                )
+            if pf_2_amt > 0:
+                add_line(
+                    'Provident Fund 2%',
+                    pf_2_amt,
+                    line_type='earning',
+                    is_taxable=False,
+                    notes=f"2% × {basic_amt:,.2f} (Remaining Basic Salary) = {pf_2_amt:,.2f}",
+                )
             if rec.pension_deduction > 0:
-                add_line('Pension Deduction (7%)', rec.pension_deduction, line_type='deduction', is_taxable=False)
-                
-            # --- 7. DYNAMIC PAYROLL ADJUSTMENTS (Cost Sharing, Union, ASBEZA, OD, etc.) ---
-            adj_deductions = rec._get_payroll_adjustment_deductions()
-            for ded in adj_deductions:
-                add_line(ded['name'], ded['amount'], line_type='deduction', is_taxable=False, notes=ded.get('notes', ''))
+                pension_note = f"7% × {rec.remaining_salary:,.2f} (Remaining Basic Salary) = {rec.pension_deduction:,.2f}"
+                add_line('Pension Deduction (7%)', rec.pension_deduction, line_type='deduction', is_taxable=False, notes=pension_note)
 
-            # --- 8. SEPARATION LIABILITIES ---
+            # --- 6. OTHER DEDUCTIONS & OD/RSSA LIABILITIES (Payslip seq 47..48) ---
             liability_amount = rec.resignation_id.liability or 0.0
             if liability_amount > 0:
-                add_line('Notice Period Liability (1 Month Salary)', liability_amount, line_type='deduction', is_taxable=False)
+                add_line(
+                    'Notice Period Liability (1 Month Salary)',
+                    liability_amount,
+                    line_type='deduction',
+                    is_taxable=False,
+                    notes=f"1 month basic salary ({rec.basic_salary:,.2f}) — notice period not accepted",
+                )
 
             if (rec.settlement_authorized or rec.is_debt_offsetting) and rec.outstanding_debt_deduction > 0:
-                if rec.debt_rssa_loan > 0:
-                    add_line('Personal RSSA Overdraft Loan', rec.debt_rssa_loan, line_type='deduction', is_taxable=False, notes='CBS Live Overdraft')
-                if rec.debt_guaranteed_loan > 0:
-                    add_line('Guaranteed Loan Deduction (Separated Staff)', rec.debt_guaranteed_loan, line_type='deduction', is_taxable=False, notes=rec.debt_guaranteed_notes or 'Transferred liability for separated borrower')
                 if rec.debt_personal_loan > 0:
-                    add_line('Personal Loan Debt', rec.debt_personal_loan, line_type='deduction', is_taxable=False)
+                    add_line('Personal Loan Debt', rec.debt_personal_loan, line_type='deduction', is_taxable=False, notes='Outstanding personal loan balance')
                 if rec.debt_mortgage_loan > 0:
-                    add_line('Mortgage Loan Debt', rec.debt_mortgage_loan, line_type='deduction', is_taxable=False)
+                    add_line('Mortgage Loan Debt', rec.debt_mortgage_loan, line_type='deduction', is_taxable=False, notes='Outstanding mortgage loan balance')
                 other_debt = rec.outstanding_debt_deduction - (rec.debt_rssa_loan + rec.debt_guaranteed_loan + rec.debt_personal_loan + rec.debt_mortgage_loan)
                 if other_debt > 0.01:
-                    add_line('Other Outstanding Debts', other_debt, line_type='deduction', is_taxable=False)
-                
-            if rec.rssa_payment:
-                add_line('RSSA Payment', rec.rssa_payment, line_type='earning', is_taxable=True)
-            if rec.other_benefits:
-                add_line('Other Benefits', rec.other_benefits, line_type='earning', is_taxable=True)
+                    add_line('Other Outstanding Debts', other_debt, line_type='deduction', is_taxable=False, notes='Additional outstanding separation debts')
+                if rec.debt_rssa_loan > 0:
+                    od_acc_display = rec.cbs_od_account or (
+                        rec.employee_id and rec.employee_id.sudo().current_version_id and getattr(rec.employee_id.sudo().current_version_id, 'od_account', False)
+                    )
+                    od_note = f"CBS Live Overdraft (A/C: {od_acc_display})" if od_acc_display else 'CBS Live Overdraft'
+                    add_line('Personal RSSA Overdraft Loan', rec.debt_rssa_loan, line_type='deduction', is_taxable=False, notes=od_note)
+                if rec.debt_guaranteed_loan > 0:
+                    add_line('Guaranteed Loan Deduction (Separated Staff)', rec.debt_guaranteed_loan, line_type='deduction', is_taxable=False, notes=rec.debt_guaranteed_notes or 'Transferred liability for separated borrower')
 
-            # --- 8. CASH INDEMNITY (IF ALREADY COMPUTED) ---
-            if rec.cbs_indemnity_amount > 0:
-                add_line('Cash Indemnity', rec.cbs_indemnity_amount, line_type='earning', is_taxable=True)
-                
+            line_vals_list.sort(key=lambda v: v['sequence'])
+
             if line_vals_list:
                 self.env['hr.resignation.settlement.line'].with_context(allow_settlement_adjustment=True).sudo().create(line_vals_list)
             rec.invalidate_recordset(['line_ids'])
-            rec._compute_summary()
+            # --- 7. SUMMARY LINES: Total Entitlements (250), Total Taxable Income (390),
+            #        Total Income Tax (415), Total Deduction (490), Net Payment (500) ---
+            rec._sync_salary_summary_lines()
             rec.is_processed = True
 
     @api.depends('pf_eligible', 'pf_ineligible_reason', 'severance_eligible', 'severance_ineligible_reason',
-                 'service_years', 'has_disciplinary_case', 'job_category', 'joined_date', 'separation_reason', 'settlement_authorized')
+                 'service_years', 'service_duration_display', 'has_disciplinary_case', 'job_category', 'joined_date', 'separation_reason', 'settlement_authorized')
     def _compute_eligibility_notes(self):
         for rec in self:
             rec.eligibility_notes = '\n'.join([
@@ -1872,7 +3053,7 @@ class HrResignationSettlement(models.Model):
                 'Separation Reason : %s' % (rec.separation_reason or 'N/A'),
                 'Job Category      : %s' % (rec.job_category or 'N/A'),
                 'Joined Date       : %s' % (rec.joined_date or 'N/A'),
-                'Years of Service  : %.2f' % rec.service_years,
+                'Years of Service  : %s' % (rec.service_duration_display or f'{rec.service_years:.2f}'),
                 'Disciplinary Case : %s' % ('Yes' if rec.has_disciplinary_case else 'No'),
                 'Misconduct Dismiss: %s' % ('Yes' if rec.is_misconduct_dismissal else 'No'),
                 'Company Terminated: %s' % ('Yes' if rec.is_company_terminated else 'No'),
@@ -1904,30 +3085,35 @@ class HrResignationSettlement(models.Model):
 
     def action_recalculate(self):
         for rec in self:
-            # 0. Force refresh of basic salary, contract & accrued leave from resignation record
+            # 0. Force refresh of basic salary, contract & accrued leave (as of release date) from resignation record
             if rec.resignation_id:
                 rec.resignation_id._compute_employee_info()
                 rec.resignation_id._compute_joined_date()
+                rec.resignation_id._compute_leave_balances()
                 if not rec.resignation_id.settlement_id:
                     rec.resignation_id.sudo().write({'settlement_id': rec.id})
 
             # 0.1 Synchronize settlement_date with official Release Date
-            if rec.resignation_id and rec.resignation_id.release_date and not rec.settlement_date:
+            if rec.resignation_id and rec.resignation_id.release_date and not rec.date_change_justification:
                 rec.settlement_date = rec.resignation_id.release_date
 
-            rel_date = rec.settlement_date or (rec.resignation_id and rec.resignation_id.release_date) or fields.Date.today()
+            rel_date = rec._get_effective_release_date()
+            calc_date = rec._get_effective_calculation_date()
 
             # 0.2 Auto-populate Cash Indemnity calculation date range:
-            # startdate = resignation applied date, end date = release date
+            # startdate = resignation applied date, end date = Release Date - 1 day
             if rec.resignation_id:
                 if rec.resignation_id.application_date:
                     rec.cbs_start_date = rec.resignation_id.application_date
-                if rec.resignation_id.release_date:
-                    rec.cbs_end_date = rec.resignation_id.release_date
+                if calc_date:
+                    if rec.resignation_id.application_date and calc_date < rec.resignation_id.application_date:
+                        rec.cbs_end_date = rel_date
+                    else:
+                        rec.cbs_end_date = calc_date
             if not rec.cbs_end_date:
-                rec.cbs_end_date = rel_date
+                rec.cbs_end_date = calc_date or rel_date
             if not rec.cbs_start_date:
-                rec.cbs_start_date = (rec.resignation_id and rec.resignation_id.application_date) or rel_date
+                rec.cbs_start_date = (rec.resignation_id and rec.resignation_id.application_date) or calc_date or rel_date
             rec._compute_cash_indemnity_days()
 
             # 1. Fetch live CBS accounts and balances (PF, Cash Indemnity, Personal OD, Guaranteed Loans)
@@ -1953,25 +3139,29 @@ class HrResignationSettlement(models.Model):
             rec.action_generate_lines()
             
             # 3. Sum up the summary and totals
-            rec._compute_summary()
+            rec._sync_salary_summary_lines()
             rec._compute_total()
             rec.is_processed = True
+            rec.processed_by_id = self.env.user.id
+            rec.processed_date = fields.Datetime.now()
             
         return self._show_success_message(_("Standard settlement lines calculated successfully!"))
 
     def action_set_draft(self):
         is_hr = (
-            self.env.user.has_group('hr.group_hr_user')
-            or self.env.user.has_group('hr_resignation.group_pomd_officer')
+            self.env.user.has_group('hr_resignation.group_pomd_officer')
             or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
+            or self.env.user.has_group('hr_resignation.group_resignation_admin')
             or self.env.user.has_group('base.group_system')
         )
         if not is_hr:
-            raise UserError(_('Only an HR Officer or HR Manager can reset a settlement to draft.'))
+            raise UserError(_('Only a POMD Officer, HR Manager, or Administrator can reset a settlement to draft.'))
         for rec in self:
             rec.state = 'draft'
             rec.processed_by_id = False
             rec.processed_date = False
+            rec.audited_by_id = False
+            rec.audited_date = False
             rec.confirmed_by_id = False
             rec.confirmed_date = False
             rec.paid_by_id = False
@@ -2002,6 +3192,8 @@ class HrResignationSettlement(models.Model):
             rec.last_edit_justification = False
             rec.invalidate_recordset(['line_ids', 'audit_log_ids'])
             rec.is_processed = False
+            rec.processed_by_id = False
+            rec.processed_date = False
             rec.paid_date = False
             rec.cbs_indemnity_amount = 0.0
             rec.cbs_indemnity_balance = 0.0
@@ -2016,7 +3208,7 @@ class HrResignationSettlement(models.Model):
             rec.income_tax_leave = 0.0
             rec.net_accrued_leave_pay = 0.0
             rec.accrued_leave_breakdown_html = False
-            rec._compute_summary()
+            rec._sync_salary_summary_lines()
             rec._compute_total()
         return self._show_success_message(_("Settlement lines successfully reset."))
 
@@ -2096,91 +3288,15 @@ class HrResignationSettlement(models.Model):
             raise Exception(f"Unable to connect to the external CBS system: {str(e)}")
 
     def _sync_guaranteed_loan_liability(self):
-        """Scan for accepted loan guarantees and check borrower OD/RSSA balance in CBS directly.
+        """Scan for accepted/separated loan guarantees and check borrower OD/RSSA balance in CBS directly.
         Apportions liability dynamically across active/unseparated guarantors (e.g. 50/50 for 2 guarantors).
         """
         Resignation = self.env['hr.resignation']
         for rec in self:
-            guaranteed_debt = 0.0
-            guarantee_notes = []
-            guaranteed_lines = self.env['resl.loan.guarantee'].sudo().search([
-                ('guarantor_id', '=', rec.employee_id.id),
-                ('state', 'in', ['accepted', 'separated']),
-            ])
-            for g_line in guaranteed_lines:
-                loan = g_line.loan_id
-                if not loan:
-                    continue
-                b_emp = loan.employee_id
-                if not b_emp or b_emp.id == rec.employee_id.id:
-                    continue
-
-                if not Resignation._is_borrower_separated(b_emp):
-                    # Active borrowers are responsible for their own loans;
-                    # replacement guarantor flow in RESL applies instead of settlement deduction.
-                    continue
-
-                b_cbs_id = getattr(b_emp, 'employee_identification', False) or getattr(b_emp, 'identification_id', False) or ''
-                b_cbs_id = str(b_cbs_id).strip() if b_cbs_id else ''
-                b_unpaid = 0.0
-                if b_cbs_id:
-                    try:
-                        base_url, token = self._get_cbs_api_token("Accounts")
-                        b_url = f"{base_url.rstrip('/')}/api/cbs/employee-accounts/{b_cbs_id}"
-                        headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
-                        b_resp = requests.get(b_url, headers=headers, timeout=(1.5, 3.5))
-                        if b_resp.status_code == 200:
-                            b_data = b_resp.json() or {}
-                            if isinstance(b_data, dict):
-                                # If borrower not mapped in CBS or loan already settled, no liability
-                                if b_data.get('status') == 'not_found':
-                                    b_unpaid = 0.0
-                                else:
-                                    b_od = b_data.get('od_account') or {}
-                                    b_status = str(b_od.get('status', '')).lower()
-                                    if b_status == 'closed':
-                                        b_unpaid = 0.0
-                                    else:
-                                        b_clr = b_od.get('CLR_BAL_AMT')
-                                        if b_clr is not None:
-                                            b_val = float(b_clr)
-                                            # Only negative overdraft balance represents an active loan debt
-                                            if b_val < 0:
-                                                b_unpaid = abs(b_val)
-                                            else:
-                                                b_unpaid = 0.0
-                        elif b_resp.status_code == 404:
-                            b_unpaid = 0.0
-                    except Exception as e:
-                        _logger.warning("Failed to fetch borrower CBS OD loan for %s: %s", b_cbs_id, e)
-                        b_unpaid = 0.0
-
-                if b_unpaid > 0:
-                    # Calculate this guarantor's fair share dynamically
-                    live_guarantors = loan.guarantor_line_ids.filtered(
-                        lambda l: l.guarantor_id and l.state in ('accepted', 'separated')
-                    )
-                    # Check guarantor status from hr_employee and res_users:
-                    # Resigned only when BOTH employee is archived and user account disabled.
-                    unseparated_guarantors = live_guarantors.filtered(
-                        lambda l: l.guarantor_id.id == rec.employee_id.id
-                        or not Resignation._is_employee_separated(l.guarantor_id)
-                    )
-                    guarantor_count = len(unseparated_guarantors) or 1
-                    g_share = round(b_unpaid / guarantor_count, 2)
-
-                    guaranteed_debt += g_share
-                    if guarantor_count > 1:
-                        pct = round(100.0 / guarantor_count)
-                        guarantee_notes.append(
-                            f"{b_emp.name} ({loan.name or 'OD Loan'}): {g_share:,.2f} ETB "
-                            f"({pct}% share of live CBS balance {b_unpaid:,.2f} ETB split among {guarantor_count} guarantors)"
-                        )
-                    else:
-                        guarantee_notes.append(
-                            f"{b_emp.name} ({loan.name or 'OD Loan'}): {g_share:,.2f} ETB (100% of live CBS balance)"
-                        )
-
+            guaranteed_debt, guarantee_notes = Resignation._get_transferred_guarantee_debt_info(
+                rec.employee_id,
+                timeout=(1.5, 3.5),
+            )
             rec.debt_guaranteed_loan = guaranteed_debt
             rec.debt_guaranteed_notes = "; ".join(guarantee_notes) if guarantee_notes else False
 
@@ -2306,15 +3422,23 @@ class HrResignationSettlement(models.Model):
                     # 3. OD / RSSA Loan Balance (Only deduct if negative debt < 0; 0 or positive is NOT a loan debt)
                     od_data = data.get('od_account') or {}
                     if isinstance(od_data, dict) and od_data.get('status') == 'not_assigned':
+                        rec.cbs_od_account = False
                         rec.debt_rssa_loan = 0.0
-                    elif isinstance(od_data, dict) and od_data.get('CLR_BAL_AMT') is not None:
-                        try:
-                            bal_od = float(od_data.get('CLR_BAL_AMT'))
-                            if bal_od < 0:
-                                rec.debt_rssa_loan = abs(bal_od)
-                            else:
+                    elif isinstance(od_data, dict):
+                        if od_data.get('ACCOUNT_NUMBER'):
+                            rec.cbs_od_account = str(od_data.get('ACCOUNT_NUMBER')).strip()
+                        if od_data.get('CLR_BAL_AMT') is not None:
+                            try:
+                                bal_od = float(od_data.get('CLR_BAL_AMT'))
+                                if bal_od < 0:
+                                    rec.debt_rssa_loan = abs(bal_od)
+                                else:
+                                    rec.debt_rssa_loan = 0.0
+                            except (ValueError, TypeError):
                                 rec.debt_rssa_loan = 0.0
-                        except (ValueError, TypeError):
+                        elif rec.resignation_id and rec.resignation_id.rssa:
+                            rec.debt_rssa_loan = rec.resignation_id.rssa
+                        else:
                             rec.debt_rssa_loan = 0.0
                     elif rec.resignation_id and rec.resignation_id.rssa:
                         rec.debt_rssa_loan = rec.resignation_id.rssa
@@ -2331,6 +3455,8 @@ class HrResignationSettlement(models.Model):
                         vals_to_update['pf_account'] = rec.cbs_pf_account
                     if rec.cbs_indemnity_account:
                         vals_to_update['indemnity_account'] = rec.cbs_indemnity_account
+                    if rec.cbs_od_account:
+                        vals_to_update['od_account'] = rec.cbs_od_account
 
                     if vals_to_update and rec.employee_id.current_version_id:
                         try:
@@ -2381,9 +3507,12 @@ class HrResignationSettlement(models.Model):
             elif not rec.cbs_start_date:
                 rec.cbs_start_date = fields.Date.today()
 
-            rel_date = rec.settlement_date or (rec.resignation_id and rec.resignation_id.release_date) or fields.Date.today()
-            if rec.resignation_id and rec.resignation_id.release_date:
-                rec.cbs_end_date = rec.resignation_id.release_date
+            rel_date = rec._get_effective_release_date()
+            calc_date = rec._get_effective_calculation_date()
+            if rec.cbs_start_date and calc_date and calc_date < rec.cbs_start_date:
+                calc_date = rel_date
+            if calc_date:
+                rec.cbs_end_date = calc_date
             elif not rec.cbs_end_date:
                 rec.cbs_end_date = rel_date
             rec._compute_cash_indemnity_days()
@@ -2504,22 +3633,30 @@ class HrResignationSettlement(models.Model):
             # 4. Insert or Update the Line in the Settlement Breakdown
             existing_line = rec.line_ids.filtered(lambda l: l.name == 'Cash Indemnity')
             if rec.cbs_indemnity_amount > 0:
+                acc_no, acc_flag = rec._resolve_payroll_account_and_flag('Cash Indemnity', line_type='earning')
                 if existing_line:
-                    existing_line.with_context(allow_settlement_adjustment=True).write({'amount': rec.cbs_indemnity_amount})
+                    existing_line.with_context(allow_settlement_adjustment=True).write({
+                        'amount': rec.cbs_indemnity_amount,
+                        'account': acc_no,
+                        'flag': acc_flag,
+                    })
                 else:
                     self.env['hr.resignation.settlement.line'].with_context(allow_settlement_adjustment=True).sudo().create({
+                        'sequence': self._SETTLEMENT_LINE_SEQUENCES.get('cash indemnity', 115),
                         'settlement_id': rec.id,
                         'resignation_id': rec.resignation_id.id if rec.resignation_id else False,
                         'name': 'Cash Indemnity',
                         'line_type': 'earning',
                         'is_taxable': True,
                         'amount': rec.cbs_indemnity_amount,
+                        'account': acc_no,
+                        'flag': acc_flag,
                         'notes': f"Calculated from CBS ({rec.cash_indemnity_working_days} working days)"
                     })
             elif existing_line and rec.cbs_indemnity_amount == 0:
                 existing_line.with_context(allow_settlement_adjustment=True).unlink()
 
-            rec._compute_summary()
+            rec._sync_salary_summary_lines()
             rec._compute_total()
 
     def action_confirm_settlement(self):
@@ -2533,6 +3670,10 @@ class HrResignationSettlement(models.Model):
                 raise UserError(_('Cannot submit: Outstanding debts must be settled first.'))
 
             rec.state = 'waiting_audit'
+            if not rec.processed_by_id:
+                rec.processed_by_id = self.env.user.id
+            if not rec.processed_date:
+                rec.processed_date = fields.Datetime.now()
 
             # Notify Auditor and HR Manager
             partners = []
@@ -2563,9 +3704,12 @@ class HrResignationSettlement(models.Model):
         for rec in self:
             if rec.state != 'waiting_audit':
                 raise UserError(_('Only settlements in Waiting Audit state can be audit-confirmed.'))
-            rec.state = 'waiting_payment'  
+            now = fields.Datetime.now()
+            rec.state = 'waiting_payment'
             rec.audited_by_id = self.env.user.id
-            rec.audited_date = fields.Datetime.now()
+            rec.audited_date = now
+            rec.confirmed_by_id = self.env.user.id
+            rec.confirmed_date = now
             
             # Send notification to HR Manager group for payment execution
             manager_group = self.env.ref('hr_resignation.group_resignation_hr_manager', raise_if_not_found=False)
@@ -2604,6 +3748,8 @@ class HrResignationSettlement(models.Model):
             rec.processed_date = False
             rec.audited_by_id = False
             rec.audited_date = False
+            rec.confirmed_by_id = False
+            rec.confirmed_date = False
             if rec.resignation_id and rec.resignation_id.state in ('settled', 'completed'):
                 rec.resignation_id.state = 'cleared'
             

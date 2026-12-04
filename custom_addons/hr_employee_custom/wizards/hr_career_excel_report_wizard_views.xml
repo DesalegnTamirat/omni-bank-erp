@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hr_career_excel_report_wizard_form" model="ir.ui.view">
+        <field name="name">hr.career.excel.report.wizard.form</field>
+        <field name="model">hr.career.excel.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Generate Career Path Excel Report">
+                <sheet>
+                    <div class="mb-3">
+                        <h4 class="text-primary fw-bold">Bunna Bank Career Management - Excel Report Generator</h4>
+                        <p class="text-muted small">Select your report criteria, date range, and statuses below to generate a corporate formatted Excel (.xlsx) report.</p>
+                    </div>
+                    <group>
+                        <group string="Report Configuration">
+                            <field name="report_type" widget="radio"/>
+                        </group>
+                        <group string="Target Filters">
+                            <field name="department_id" options="{'no_create': True}"/>
+                            <field name="employee_id" options="{'no_create': True}"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Date Range">
+                            <field name="date_from" string="Date From"/>
+                            <field name="date_to" string="Date To"/>
+                        </group>
+                        <group string="Status Filter">
+                            <field name="aspiration_state" invisible="report_type != 'aspiration'"/>
+                            <field name="idp_state" invisible="report_type != 'idp'"/>
+                        </group>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_export_excel" string="Generate &amp; Download Excel" type="object" class="btn-primary" icon="fa-file-excel-o"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_hr_career_excel_report_wizard" model="ir.actions.act_window">
+        <field name="name">Career Reports (Excel)</field>
+        <field name="res_model">hr.career.excel.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

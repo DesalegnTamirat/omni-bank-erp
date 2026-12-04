@@ -101,16 +101,16 @@
                         <group>
                             <field name="salary_figure" placeholder="e.g. 28500.00" required="1" readonly="state != 'draft'"/>
                             <field name="salary_words" readonly="state != 'draft'"/>
-                            <field name="housing_allowance" placeholder="e.g. 5000.00" readonly="state != 'draft'"/>
+                            <field name="housing_allowance" placeholder="Auto-computed (ETB)" readonly="state != 'draft'"/>
                         </group>
                         <group>
-                            <field name="fuel_allowance_liters" placeholder="e.g. 120" readonly="state != 'draft'"/>
+                            <field name="fuel_allowance_liters" placeholder="Auto-computed (ETB)" readonly="state != 'draft'"/>
                             <field name="representation_allowance" readonly="not is_managerial or state != 'draft'"/>
                             <div colspan="2" class="text-muted small" invisible="not is_managerial">
-                                <i class="fa fa-info-circle text-info"/> Managerial role: 10% Representation Allowance is automatically calculated.
+                                <i class="fa fa-info-circle text-info"/> Managerial role: Housing, Fuel, and Representation Allowances are automatically computed from Position Allowances.
                             </div>
                             <div colspan="2" class="text-muted small" invisible="is_managerial">
-                                <i class="fa fa-info-circle text-muted"/> Non-Managerial role: Representation allowance is set to 0 and excluded from the official letter.
+                                <i class="fa fa-info-circle text-muted"/> Non-Managerial role: Housing and Fuel Allowances are computed from Position Allowances; Representation Allowance is 0.
                             </div>
                         </group>
                     </group>

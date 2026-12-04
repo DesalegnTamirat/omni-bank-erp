@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="bunna_succession_management.LimitedBinaryField" t-inherit="web.BinaryField" t-inherit-mode="primary">
+        <xpath expr="//div/FileUploader" position="attributes">
+            <attribute name="maxFileSize">props.maxFileSize</attribute>
+        </xpath>
+        <xpath expr="//label[hasclass('o_select_file_button')]/FileUploader" position="attributes">
+            <attribute name="maxFileSize">props.maxFileSize</attribute>
+        </xpath>
+    </t>
+</templates>

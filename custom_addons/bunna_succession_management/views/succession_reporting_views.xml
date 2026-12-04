@@ -13,7 +13,7 @@
 
         <!-- ================================================================
              1. BY JOB POSITION REPORT (PIVOT, GRAPH & LIST)
-             Analysis of critical positions coverage and bench strength
+             Analysis of critical positions coverage and talent pool strength
         ================================================================ -->
         <record id="view_succession_report_job_position_pivot" model="ir.ui.view">
             <field name="name">succession.critical.position.report.job.pivot</field>
@@ -34,7 +34,7 @@
             <field name="name">succession.critical.position.report.job.graph</field>
             <field name="model">succession.critical.position</field>
             <field name="arch" type="xml">
-                <graph string="Succession Bench Strength by Job Position" type="bar" sample="1">
+                <graph string="Succession Talent Pool Strength by Job Position" type="bar" sample="1">
                     <field name="job_id"/>
                     <field name="ready_now_count" type="measure"/>
                     <field name="ready_soon_count" type="measure"/>
@@ -58,7 +58,7 @@
                     No critical positions data available for reporting.
                 </p>
                 <p>
-                    Analyze leadership bench strength and readiness distributions across all critical job positions.
+                    Analyze leadership talent pool strength and readiness distributions across all critical job positions.
                 </p>
             </field>
         </record>
@@ -144,7 +144,7 @@
 
         <!-- ================================================================
              3. READINESS REPORT (PIVOT, GRAPH & LIST)
-             Talent pipeline bench timeline & deployment horizons
+             Talent pipeline pool timeline & deployment horizons
         ================================================================ -->
         <record id="view_succession_report_readiness_pivot" model="ir.ui.view">
             <field name="name">succession.candidate.report.readiness.pivot</field>
@@ -162,7 +162,7 @@
             <field name="name">succession.candidate.report.readiness.graph</field>
             <field name="model">succession.candidate</field>
             <field name="arch" type="xml">
-                <graph string="Talent Bench Readiness by Critical Position" type="bar" sample="1">
+                <graph string="Talent Pool Readiness by Critical Position" type="bar" sample="1">
                     <field name="critical_position_id"/>
                     <field name="readiness_level_id"/>
                 </graph>
@@ -193,7 +193,7 @@
             <field name="res_model">succession.candidate</field>
             <field name="view_mode">list,graph,pivot</field>
             <field name="search_view_id" ref="view_succession_candidate_search"/>
-            <field name="domain">[('state', 'in', ['assessed', 'approved', 'placed'])]</field>
+            <field name="domain">[('assessment_result', '=', 'pass'), ('state', '=', 'approved')]</field>
             <field name="context">{'search_default_group_position': 1, 'search_default_group_readiness': 1}</field>
             <field name="view_ids" eval="[(5, 0, 0),
                 (0, 0, {'view_mode': 'list', 'view_id': ref('view_succession_report_readiness_list')}),
@@ -206,6 +206,147 @@
                 </p>
                 <p>
                     Track Ready Now, Ready in 1-2 Years, and long-term successor pipelines across departments and critical leadership roles.
+                </p>
+            </field>
+        </record>
+
+        <!-- ================================================================
+             4. SUCCESSOR DEVELOPMENT PLANS REPORT (PIVOT, GRAPH & LIST)
+             Full visibility across all statuses and execution timelines
+        ================================================================ -->
+        <record id="view_succession_report_dev_plan_pivot" model="ir.ui.view">
+            <field name="name">succession.development.plan.report.pivot</field>
+            <field name="model">succession.development.plan</field>
+            <field name="arch" type="xml">
+                <pivot string="Successor Development Plans Report" sample="1">
+                    <field name="department_id" type="row"/>
+                    <field name="critical_position_id" type="row"/>
+                    <field name="state" type="col"/>
+                    <field name="overall_progress" type="measure" string="Avg Progress %"/>
+                    <field name="activity_count" type="measure" string="Total Activities"/>
+                    <field name="days_ahead" type="measure" string="Avg Days Ahead"/>
+                </pivot>
+            </field>
+        </record>
+
+        <record id="view_succession_report_dev_plan_graph" model="ir.ui.view">
+            <field name="name">succession.development.plan.report.graph</field>
+            <field name="model">succession.development.plan</field>
+            <field name="arch" type="xml">
+                <graph string="Development Plans by Status &amp; Position" type="bar" sample="1">
+                    <field name="critical_position_id"/>
+                    <field name="state"/>
+                </graph>
+            </field>
+        </record>
+
+        <record id="view_succession_report_dev_plan_list" model="ir.ui.view">
+            <field name="name">succession.development.plan.report.list</field>
+            <field name="model">succession.development.plan</field>
+            <field name="arch" type="xml">
+                <list string="Successor Development Plans Report" default_order="create_date desc, id desc" create="false" delete="false">
+                    <field name="name" string="Plan Ref" class="fw-bold"/>
+                    <field name="employee_id" string="Employee" class="fw-bold"/>
+                    <field name="critical_position_id" string="Target Critical Position"/>
+                    <field name="department_id" string="Department" optional="show"/>
+                    <field name="evaluating_manager_id" string="Assigned Mentor" optional="show"/>
+                    <field name="start_date" string="Start Date"/>
+                    <field name="end_date" string="End Date"/>
+                    <field name="actual_completion_date" string="Completion Date" optional="show"/>
+                    <field name="urgency_level_id" string="Urgency" widget="badge" optional="show"/>
+                    <field name="target_readiness_level_id" string="Target Readiness" widget="badge"/>
+                    <field name="overall_progress" string="Progress" widget="progressbar"/>
+                    <field name="activity_count" string="Activities" optional="show"/>
+                    <field name="state" string="Status" widget="badge"
+                           decoration-info="state in ('draft', 'submitted')"
+                           decoration-primary="state == 'active'"
+                           decoration-warning="state in ('extended', 'extension_pending')"
+                           decoration-success="state in ('completed', 'completed_ahead')"
+                           decoration-muted="state == 'cancelled'"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="view_succession_report_dev_plan_search" model="ir.ui.view">
+            <field name="name">succession.development.plan.report.search</field>
+            <field name="model">succession.development.plan</field>
+            <field name="arch" type="xml">
+                <search string="Search Development Plans Report">
+                    <field name="name" string="Plan Reference"/>
+                    <field name="employee_id" string="Employee"/>
+                    <field name="candidate_id" string="Candidate"/>
+                    <field name="critical_position_id" string="Critical Position"/>
+                    <field name="department_id" string="Department"/>
+                    <field name="evaluating_manager_id" string="Assigned Mentor"/>
+
+                    <!-- All Development Plan Statuses -->
+                    <filter string="Draft" name="status_draft" domain="[('state', '=', 'draft')]"/>
+                    <filter string="Submitted for Review" name="status_submitted" domain="[('state', '=', 'submitted')]"/>
+                    <filter string="In Progress" name="status_active" domain="[('state', '=', 'active')]"/>
+                    <filter string="Extended" name="status_extended" domain="[('state', '=', 'extended')]"/>
+                    <filter string="Extension Pending" name="status_extension_pending" domain="[('state', '=', 'extension_pending')]"/>
+                    <filter string="Completed" name="status_completed" domain="[('state', '=', 'completed')]"/>
+                    <filter string="Completed Ahead of Schedule" name="status_completed_ahead" domain="[('state', '=', 'completed_ahead')]"/>
+                    <filter string="Cancelled" name="status_cancelled" domain="[('state', '=', 'cancelled')]"/>
+                    <separator/>
+                    <filter string="All Ongoing (In Progress &amp; Extended)" name="status_all_ongoing" domain="[('state', 'in', ('active', 'extended', 'extension_pending'))]"/>
+                    <filter string="All Completed Plans" name="status_all_completed" domain="[('state', 'in', ('completed', 'completed_ahead'))]"/>
+
+                    <!-- Date Range Filtering (Native Odoo Date Picker Popups) -->
+                    <separator/>
+                    <filter name="filter_start_date" string="Plan Start Date" date="start_date"/>
+                    <filter name="filter_end_date" string="Plan End Date" date="end_date"/>
+                    <filter name="filter_completion_date" string="Actual Completion Date" date="actual_completion_date"/>
+                    <filter name="filter_create_date" string="Created On" date="create_date"/>
+
+                    <!-- Quick Date Range Filters: Start Date -->
+                    <separator/>
+                    <filter string="Start: This Week" name="start_this_week"
+                            domain="[('start_date', '&gt;=', (context_today() - datetime.timedelta(days=context_today().weekday())).strftime('%Y-%m-%d')), ('start_date', '&lt;=', (context_today() + datetime.timedelta(days=6-context_today().weekday())).strftime('%Y-%m-%d'))]"/>
+                    <filter string="Start: This Month" name="start_this_month"
+                            domain="[('start_date', '&gt;=', context_today().strftime('%Y-%m-01')), ('start_date', '&lt;=', (context_today().replace(day=1) + relativedelta(months=1, days=-1)).strftime('%Y-%m-%d'))]"/>
+                    <filter string="Start: This Year" name="start_this_year"
+                            domain="[('start_date', '&gt;=', context_today().strftime('%Y-01-01')), ('start_date', '&lt;=', context_today().strftime('%Y-12-31'))]"/>
+
+                    <!-- Quick Date Range Filters: Created Date -->
+                    <separator/>
+                    <filter string="Created: This Week" name="created_this_week"
+                            domain="[('create_date', '&gt;=', (datetime.datetime.combine(context_today() - datetime.timedelta(days=context_today().weekday()), datetime.time(0,0,0)).to_utc()).strftime('%Y-%m-%d %H:%M:%S')), ('create_date', '&lt;=', (datetime.datetime.combine(context_today() + datetime.timedelta(days=6-context_today().weekday()), datetime.time(23,59,59)).to_utc()).strftime('%Y-%m-%d %H:%M:%S'))]"/>
+                    <filter string="Created: This Month" name="created_this_month"
+                            domain="[('create_date', '&gt;=', (datetime.datetime.combine(context_today().replace(day=1), datetime.time(0,0,0)).to_utc()).strftime('%Y-%m-%d %H:%M:%S'))]"/>
+                    <filter string="Created: This Year" name="created_this_year"
+                            domain="[('create_date', '&gt;=', context_today().strftime('%Y-01-01 00:00:00'))]"/>
+
+                    <group>
+                        <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
+                        <filter string="Critical Position" name="group_pos" context="{'group_by': 'critical_position_id'}"/>
+                        <filter string="Department" name="group_dept" context="{'group_by': 'department_id'}"/>
+                        <filter string="Assigned Mentor" name="group_mentor" context="{'group_by': 'evaluating_manager_id'}"/>
+                        <filter string="Target Readiness Level" name="group_readiness" context="{'group_by': 'target_readiness_level_id'}"/>
+                        <filter string="Start Month" name="group_start_month" context="{'group_by': 'start_date:month'}"/>
+                        <filter string="End Month" name="group_end_month" context="{'group_by': 'end_date:month'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+        <record id="action_succession_report_dev_plan" model="ir.actions.act_window">
+            <field name="name">Development Plans Report</field>
+            <field name="res_model">succession.development.plan</field>
+            <field name="view_mode">list,graph,pivot,form</field>
+            <field name="search_view_id" ref="view_succession_report_dev_plan_search"/>
+            <field name="context">{'search_default_group_state': 1}</field>
+            <field name="view_ids" eval="[(5, 0, 0),
+                (0, 0, {'view_mode': 'list', 'view_id': ref('view_succession_report_dev_plan_list')}),
+                (0, 0, {'view_mode': 'graph', 'view_id': ref('view_succession_report_dev_plan_graph')}),
+                (0, 0, {'view_mode': 'pivot', 'view_id': ref('view_succession_report_dev_plan_pivot')}),
+            ]"/>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    No development plans data available.
+                </p>
+                <p>
+                    Track successor development plans across all statuses (Draft, Submitted, In Progress, Extended, Completed, Completed Ahead, Cancelled) and analyze timelines and progress.
                 </p>
             </field>
         </record>

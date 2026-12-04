@@ -47,10 +47,15 @@ class HrClearanceRejectWizard(models.TransientModel):
         if manager_user and manager_user.active:
             notify_partners.add(manager_user.partner_id.id)
 
-        hr_group = self.env.ref('hr.group_hr_user', raise_if_not_found=False)
-        if hr_group:
-            for u in hr_group.sudo().all_user_ids.filtered(lambda u: u.active):
-                notify_partners.add(u.partner_id.id)
+        for group_xmlid in (
+            'hr_resignation.group_pomd_officer',
+            'hr_resignation.group_resignation_hr_manager',
+            'hr_resignation.group_resignation_admin',
+        ):
+            hr_group = self.env.ref(group_xmlid, raise_if_not_found=False)
+            if hr_group:
+                for u in hr_group.sudo().user_ids.filtered(lambda u: u.active):
+                    notify_partners.add(u.partner_id.id)
 
         if notify_partners:
             resignation.message_notify(

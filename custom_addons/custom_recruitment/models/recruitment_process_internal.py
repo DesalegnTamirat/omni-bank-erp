@@ -116,12 +116,16 @@ class RecruitmentProcessInternal(models.Model):
         except Exception:
             _logger.warning("Database stored procedure internal_applicant failed or does not exist. Bypassed since Python sync ran successfully.")
 
-        work_units = []
-        if vac:
-            for rec in vac.hiring_details:
-                if rec.work_unit:
-                    work_units.append(rec.work_unit.name)
-        work_units_str = ", ".join(work_units)
+        hiring_ous = vac.get_hiring_operating_units() if vac else self.env['operating.unit']
+        if hiring_ous:
+            work_units_str = ", ".join(hiring_ous.mapped('name'))
+        else:
+            work_units = []
+            if vac:
+                for rec in vac.hiring_details:
+                    if rec.work_unit:
+                        work_units.append(rec.work_unit.name)
+            work_units_str = ", ".join(work_units) if work_units else (self.job_location or '')
 
         Available = self.env['employee.recruitment.available']
 
@@ -170,12 +174,20 @@ class RecruitmentProcessInternal(models.Model):
 
                 if vac and vac.hiring_details:
                     avail_rec.employee_vacancy_ids.unlink()
-                    vac_lines = [(0, 0, {
-                        'operating_unit': h.work_unit.name if h.work_unit else False,
-                        'number_of_vacancies': h.number_of_openings or 0,
-                        'location_preference': 0,
-                    }) for h in vac.hiring_details]
-                    avail_rec.write({'employee_vacancy_ids': vac_lines})
+                    vac_lines = []
+                    seen_unit_names = set()
+                    for h in vac.hiring_details:
+                        if h.work_unit and h.work_unit.name:
+                            u_key = h.work_unit.name.strip().lower()
+                            if u_key not in seen_unit_names:
+                                seen_unit_names.add(u_key)
+                                vac_lines.append((0, 0, {
+                                    'operating_unit': h.work_unit.name,
+                                    'number_of_vacancies': h.number_of_openings or 0,
+                                    'location_preference': 0,
+                                }))
+                    if vac_lines:
+                        avail_rec.write({'employee_vacancy_ids': vac_lines})
 
                 if emp_user and emp_user.partner_id:
                     self.mail_channel_msgs(

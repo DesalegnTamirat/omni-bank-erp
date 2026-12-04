@@ -1023,11 +1023,26 @@ export class HelpdeskDashboard extends Component {
                 title = "New Tickets";
                 break;
             case "review":
+                domain.push("|");
+                domain.push(["is_under_review", "=", true]);
                 domain.push(["stage_id.name", "in", ["Review", "Under Review"]]);
-                title = "Tickets Under Review";
+                title = "Tickets Under Audit Review";
+                break;
+            case "reviewed":
+                domain.push(["reviewed_by_id", "!=", false]);
+                title = "Audited & Reviewed Tickets";
                 break;
             case "resolved":
-                domain.push(["stage_id.name", "in", ["Done", "Resolved", "Solved", "Resolve"]]);
+                if (this.state.data.is_front_line || this.state.data.active_role === "front_line") {
+                    domain.push("|");
+                    domain.push(["stage_id.name", "in", ["Done", "Resolved", "Solved", "Resolve"]]);
+                    domain.push(["reviewed_by_id", "!=", false]);
+                } else if (this.state.data.is_back_line || this.state.data.active_role === "back_line") {
+                    domain.push(["stage_id.name", "in", ["Done", "Resolved", "Solved", "Resolve"]]);
+                    domain.push(["reviewed_by_id", "=", false]);
+                } else {
+                    domain.push(["stage_id.name", "in", ["Done", "Resolved", "Solved", "Resolve"]]);
+                }
                 title = "Resolved Tickets";
                 break;
             case "closed":
@@ -1197,13 +1212,14 @@ export class HelpdeskDashboard extends Component {
 
     openTicketsByAgent(userId, userName) {
         let domain = [
-            "|",
+            "|", "|",
             ["create_uid", "=", userId],
             ["user_id", "=", userId],
+            ["reviewed_by_id", "=", userId],
         ];
         this.action.doAction({
             type: "ir.actions.act_window",
-            name: `Tickets Handled by ${userName}`,
+            name: `Tickets Handled / Reviewed by ${userName}`,
             res_model: "helpdesk.ticket",
             views: [
                 [false, "list"],

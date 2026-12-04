@@ -13,12 +13,34 @@
             <field name="interval_type">days</field>
             <field name="active" eval="True"/>
         </record>
+        <!-- FR-SWP-004: Critical Position Periodic Review Reminder — fires daily -->
+        <record id="ir_cron_critical_position_reviews" model="ir.cron">
+            <field name="name">Succession: Critical Position Periodic Review Reminder</field>
+            <field name="model_id" ref="model_succession_critical_position"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_check_critical_position_reviews()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="active" eval="True"/>
+        </record>
+
         <!-- Daily Cron Job: Automatically expire overdue succession candidate invitations -->
         <record id="ir_cron_expire_succession_invitations" model="ir.cron">
             <field name="name">Succession: Expire Overdue Candidate Invitations</field>
             <field name="model_id" ref="model_succession_candidate_invitation"/>
             <field name="state">code</field>
             <field name="code">model._cron_expire_pending_invitations()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="active" eval="True"/>
+        </record>
+
+        <!-- Daily Cron Job: Automatically alert when Development Plan activities are overdue -->
+        <record id="ir_cron_alert_overdue_idp_activities" model="ir.cron">
+            <field name="name">Succession: Alert Overdue Development Plan Activities</field>
+            <field name="model_id" ref="model_succession_development_plan"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_check_overdue_development_activities()</field>
             <field name="interval_number">1</field>
             <field name="interval_type">days</field>
             <field name="active" eval="True"/>

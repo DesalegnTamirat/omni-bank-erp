@@ -13,7 +13,7 @@
                     <div class="alert alert-info d-flex align-items-center mb-3" role="alert">
                         <i class="fa fa-calendar-plus-o fa-lg me-2 text-primary"/>
                         <div>
-                            Submit a revised target completion date and justification. Once submitted, your reviewing manager will evaluate and approve the extension.
+                            Submit a revised target completion date and justification. Once submitted, your reviewing manager will evaluate and endorse the request before forwarding it to PPDD for final approval.
                         </div>
                     </div>
                     <group>
@@ -41,7 +41,7 @@
         </record>
 
         <!-- =========================================================
-             2. IDP DATE EXTENSION REJECTION WIZARD (MANAGER)
+             2. IDP DATE EXTENSION DECLINE WIZARD (MANAGER / PPDD)
              ========================================================= -->
         <record id="view_hr_career_idp_extension_reject_wizard_form" model="ir.ui.view">
             <field name="name">hr.career.idp.extension.reject.wizard.form</field>
@@ -56,7 +56,7 @@
                     </div>
                     <group>
                         <field name="idp_id" invisible="1"/>
-                        <field name="rejection_reason" string="Manager Feedback / Reason" required="1"
+                        <field name="rejection_reason" string="Decline Feedback / Reason" required="1"
                                placeholder="State the reason why the extension cannot be granted and developmental guidance for the employee..."
                                nolabel="1"/>
                     </group>

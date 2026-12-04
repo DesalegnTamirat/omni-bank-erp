@@ -380,7 +380,7 @@ class TransferCommitteeMinutes(models.Model):
                 )
                 if chat_channel:
                     base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '')
-                    req_url = f"{base_url.rstrip('/')}/web#id={transfer_req.id}&model=transfer.request&view_type=form" if base_url else f"/web#id={transfer_req.id}&model=transfer.request&view_type=form"
+                    req_url = f"{base_url.rstrip('/')}/web#id={transfer_req.id}&model=employee.transfer.request&view_type=form" if base_url else f"/web#id={transfer_req.id}&model=employee.transfer.request&view_type=form"
                     dm_msg = chat_channel.sudo().message_post(
                         body=Markup(
                             f"<p>Dear <b>{escape(emp.user_id.partner_id.name)}</b>, Congratulations!</p>"
@@ -1069,25 +1069,33 @@ class TransferCommitteeMinutes(models.Model):
         self.secretary_id = role_to_user.get("secretary", False)
         self.observer_id = role_to_user.get("observer", False)
     @api.model_create_multi
-
     def create(self, vals_list):
+        for vals in vals_list:
+            if not vals.get("name") or vals.get("name") == _("New"):
+                vals["name"] = self.env["ir.sequence"].next_by_code("transfer.committee.minutes") or _("New")
+            if "target_vacancy_id" not in vals:
+                vals["target_vacancy_id"] = False
+            # Clean virtual signature_line_ids commands that lack a valid user_id
+            if "signature_line_ids" in vals and isinstance(vals["signature_line_ids"], list):
+                clean_lines = []
+                for cmd in vals["signature_line_ids"]:
+                    if isinstance(cmd, (tuple, list)) and len(cmd) == 3 and isinstance(cmd[2], dict):
+                        if cmd[2].get("user_id"):
+                            clean_lines.append(cmd)
+                    else:
+                        clean_lines.append(cmd)
+                vals["signature_line_ids"] = clean_lines
 
         records = super().create(vals_list)
 
         for rec in records:
-
             if not rec.signature_line_ids and (rec.chairperson_id or rec.panel_member_id or rec.secretary_id):
-
                 rec.action_generate_signature_lines()
 
             if not rec.transfer_request_ids and rec.target_operating_unit_id and rec.target_job_position_id:
-
                 try:
-
                     rec.action_refresh_eligible_requests()
-
                 except Exception:
-
                     pass
 
         return records
@@ -1108,17 +1116,32 @@ class TransferCommitteeMinutes(models.Model):
 
         )
 
+        LOCKED_ON_SIGNATURE_FIELDS = {
+            'target_operating_unit_id',
+            'target_job_position_id',
+            'target_job_grade_id',
+            'target_vacancy_id',
+            'available_slots',
+            'meeting_date',
+            'meeting_start_time',
+            'meeting_end_time',
+            'approval_hierarchy_type',
+            'chairperson_id',
+            'panel_member_id',
+            'secretary_id',
+            'observer_id',
+            'transfer_request_ids',
+            'ranking_line_ids',
+        }
+
         for rec in self:
 
             if rec.state in ('waiting_signature', 'approved') and not self.env.su:
 
-                # Once submitted to digital committee, all fields are locked except committee signatures and committee summary/notes
+                # Once submitted to digital committee, all settings and committee roles are locked
+                locked_fields_modified = set(vals.keys()).intersection(LOCKED_ON_SIGNATURE_FIELDS)
 
-                allowed_fields = {'signature_line_ids', 'selection_decision', 'message_follower_ids'}
-
-                modified_fields = set(vals.keys())
-
-                if not modified_fields.issubset(allowed_fields) and not (is_recruitment_user and set(vals.keys()).issubset({'state'})):
+                if locked_fields_modified:
 
                     raise UserError(_(
 
@@ -1132,15 +1155,24 @@ class TransferCommitteeMinutes(models.Model):
 
         if not is_recruitment_user and not self.env.su:
 
-            # Committee members are strictly allowed to modify only signature lines and committee notes
-
-            forbidden_fields = set(vals.keys()) - {'signature_line_ids', 'selection_decision'}
+            # Committee members are strictly prevented from changing transfer settings and committee roles
+            forbidden_fields = set(vals.keys()).intersection(LOCKED_ON_SIGNATURE_FIELDS)
 
             if forbidden_fields:
 
                 raise UserError(_("You are only authorized to provide your digital signature and committee notes on this record."))
 
 
+
+        if "signature_line_ids" in vals and isinstance(vals["signature_line_ids"], list):
+            clean_lines = []
+            for cmd in vals["signature_line_ids"]:
+                if isinstance(cmd, (tuple, list)) and len(cmd) == 3 and isinstance(cmd[2], dict):
+                    if cmd[2].get("user_id"):
+                        clean_lines.append(cmd)
+                else:
+                    clean_lines.append(cmd)
+            vals["signature_line_ids"] = clean_lines
 
         res = super(TransferCommitteeMinutes, self.sudo() if not self.env.is_admin() else self).write(vals)
 
@@ -1192,7 +1224,7 @@ class TransferCommitteeMinutes(models.Model):
 
         for rec in self:
 
-            rec.signature_line_ids.unlink()
+            rec.signature_line_ids.with_context(line_unlink=True).unlink()
 
             htype = rec.approval_hierarchy_type or "ho_district_grade2_plus"
 
@@ -1705,6 +1737,24 @@ class TransferCommitteeMinutes(models.Model):
 
 
 
+    def _get_already_linked_transfer_request_ids(self):
+
+        """Returns IDs of transfer requests already attached to another active committee minute."""
+
+        self_ids = self.ids
+
+        domain = [('state', '!=', 'cancelled')]
+
+        if self_ids:
+
+            domain.append(('id', 'not in', self_ids))
+
+        other_minutes = self.search(domain)
+
+        return other_minutes.mapped('transfer_request_ids').ids
+
+
+
     @api.depends("target_operating_unit_id", "target_job_position_id")
 
     def _compute_allowed_target_units_and_positions(self):
@@ -1715,9 +1765,11 @@ class TransferCommitteeMinutes(models.Model):
 
         TransferRequest = self.env["employee.transfer.request"]
 
+        used_ids = self._get_already_linked_transfer_request_ids()
+
         base_domain = [
 
-            ("state", "in", ["under_review", "approved"]),
+            ("state", "in", ["submitted", "under_review", "approved"]),
 
             ("status_group", "=", "active"),
 
@@ -1726,6 +1778,10 @@ class TransferCommitteeMinutes(models.Model):
             ("is_committee_selected", "=", False),
 
         ]
+
+        if used_ids:
+
+            base_domain.append(("id", "not in", used_ids))
 
         all_requests = TransferRequest.search(base_domain)
 
@@ -1740,32 +1796,39 @@ class TransferCommitteeMinutes(models.Model):
                 pos_reqs = all_requests.filtered(
 
                     lambda r: r.target_job_position_id.id == rec.target_job_position_id.id
+                    or r.current_job_position_id.id == rec.target_job_position_id.id
 
                 )
 
-                rec.allowed_target_operating_unit_ids = pos_reqs.mapped("requested_operating_unit_id")
+                rec.allowed_target_operating_unit_ids = (pos_reqs.mapped("requested_operating_unit_id") | pos_reqs.mapped("target_operating_unit_id"))
 
             else:
 
-                rec.allowed_target_operating_unit_ids = all_requests.mapped("requested_operating_unit_id")
+                rec.allowed_target_operating_unit_ids = (all_requests.mapped("requested_operating_unit_id") | all_requests.mapped("target_operating_unit_id"))
 
 
 
             # 2. Allowed Target Job Positions
-
             if rec.target_operating_unit_id:
-
                 ou_reqs = all_requests.filtered(
-
                     lambda r: r.requested_operating_unit_id.id == rec.target_operating_unit_id.id
-
+                    or r.target_operating_unit_id.id == rec.target_operating_unit_id.id
                 )
-
-                rec.allowed_target_job_position_ids = ou_reqs.mapped("target_job_position_id")
-
+                req_pos = ou_reqs.mapped("target_job_position_id") | ou_reqs.mapped("current_job_position_id")
+                if "operating.unit.job.position" in self.env:
+                    req_pos |= self.env["operating.unit.job.position"].sudo().search([
+                        ("operating_unit_id", "=", rec.target_operating_unit_id.id)
+                    ]).mapped("job_position_id")
+                emp_jobs = self.env["hr.employee"].sudo().search([
+                    ("default_operating_unit_id", "=", rec.target_operating_unit_id.id),
+                    ("active", "=", True)
+                ]).mapped("job_position")
+                req_pos |= emp_jobs
+                rec.allowed_target_job_position_ids = req_pos.filtered(lambda j: j.active)
             else:
-
-                rec.allowed_target_job_position_ids = all_requests.mapped("target_job_position_id")
+                rec.allowed_target_job_position_ids = (
+                    all_requests.mapped("target_job_position_id") | all_requests.mapped("current_job_position_id")
+                ).filtered(lambda j: j.active)
 
 
 
@@ -1777,9 +1840,11 @@ class TransferCommitteeMinutes(models.Model):
 
         between Target Operating Unit and Target Job Position bidirectionally."""
 
+        used_ids = self._get_already_linked_transfer_request_ids()
+
         base_domain = [
 
-            ("state", "in", ["under_review", "approved"]),
+            ("state", "in", ["submitted", "under_review", "approved"]),
 
             ("status_group", "=", "active"),
 
@@ -1788,6 +1853,10 @@ class TransferCommitteeMinutes(models.Model):
             ("is_committee_selected", "=", False),
 
         ]
+
+        if used_ids:
+
+            base_domain.append(("id", "not in", used_ids))
 
         all_requests = self.env["employee.transfer.request"].search(base_domain)
 
@@ -1797,11 +1866,17 @@ class TransferCommitteeMinutes(models.Model):
 
         if self.target_job_position_id:
 
-            valid_ou_ids = all_requests.filtered(
+            valid_ou_ids = (all_requests.filtered(
 
                 lambda r: r.target_job_position_id.id == self.target_job_position_id.id
+                or r.current_job_position_id.id == self.target_job_position_id.id
 
-            ).mapped("requested_operating_unit_id").ids
+            ).mapped("requested_operating_unit_id") | all_requests.filtered(
+
+                lambda r: r.target_job_position_id.id == self.target_job_position_id.id
+                or r.current_job_position_id.id == self.target_job_position_id.id
+
+            ).mapped("target_operating_unit_id")).ids
 
             if self.target_operating_unit_id and self.target_operating_unit_id.id not in valid_ou_ids:
 
@@ -1809,64 +1884,74 @@ class TransferCommitteeMinutes(models.Model):
 
         else:
 
-            valid_ou_ids = all_requests.mapped("requested_operating_unit_id").ids
+            valid_ou_ids = (all_requests.mapped("requested_operating_unit_id") | all_requests.mapped("target_operating_unit_id")).ids
 
 
 
         if self.target_operating_unit_id:
-
-            valid_job_ids = all_requests.filtered(
-
+            ou_match_reqs = all_requests.filtered(
                 lambda r: r.requested_operating_unit_id.id == self.target_operating_unit_id.id
-
-            ).mapped("target_job_position_id").ids
+                or r.target_operating_unit_id.id == self.target_operating_unit_id.id
+            )
+            valid_jobs = ou_match_reqs.mapped("target_job_position_id") | ou_match_reqs.mapped("current_job_position_id")
+            if "operating.unit.job.position" in self.env:
+                valid_jobs |= self.env["operating.unit.job.position"].sudo().search([
+                    ("operating_unit_id", "=", self.target_operating_unit_id.id)
+                ]).mapped("job_position_id")
+            unit_emp_jobs = self.env["hr.employee"].sudo().search([
+                ("default_operating_unit_id", "=", self.target_operating_unit_id.id),
+                ("active", "=", True)
+            ]).mapped("job_position")
+            valid_jobs |= unit_emp_jobs
+            valid_job_ids = valid_jobs.filtered(lambda j: j.active).ids
 
             if self.target_job_position_id and self.target_job_position_id.id not in valid_job_ids:
-
                 self.target_job_position_id = False
-
         else:
-
-            valid_job_ids = all_requests.mapped("target_job_position_id").ids
-
-
+            valid_job_ids = (
+                all_requests.mapped("target_job_position_id") | all_requests.mapped("current_job_position_id")
+            ).filtered(lambda j: j.active).ids
 
         # Re-evaluate allowed fields
-
         self.allowed_target_operating_unit_ids = self.env["operating.unit"].browse(valid_ou_ids)
-
         self.allowed_target_job_position_ids = self.env["hr.job"].browse(valid_job_ids)
 
-
-
         # Auto-populate transfer_request_ids when both OU and Job are selected
-
         req_domain = [
-
-            ("state", "in", ["under_review", "approved"]),
-
+            ("state", "in", ["submitted", "under_review", "approved"]),
             ("status_group", "=", "active"),
-
             ("eligibility_status", "=", "eligible"),
-
             ("is_committee_selected", "=", False),
-
         ]
+        if used_ids:
+            req_domain.append(("id", "not in", used_ids))
 
         if self.target_operating_unit_id and self.target_job_position_id:
+            target_grade = getattr(self.target_job_position_id, 'grade', False) or getattr(self.target_job_position_id, 'job_grade_id', False)
+            if target_grade:
+                pos_cond = [
+                    "|", "|",
+                    ("target_job_position_id", "=", self.target_job_position_id.id),
+                    ("current_job_position_id", "=", self.target_job_position_id.id),
+                    "&",
+                    ("target_job_position_id", "=", False),
+                    ("current_job_grade_id", "=", target_grade.id),
+                ]
+            else:
+                pos_cond = [
+                    "|",
+                    ("target_job_position_id", "=", self.target_job_position_id.id),
+                    ("current_job_position_id", "=", self.target_job_position_id.id),
+                ]
 
             req_domain.extend([
-
+                "|",
                 ("requested_operating_unit_id", "=", self.target_operating_unit_id.id),
-
-                ("target_job_position_id", "=", self.target_job_position_id.id),
-
+                ("target_operating_unit_id", "=", self.target_operating_unit_id.id),
             ])
-
+            req_domain.extend(pos_cond)
             self.transfer_request_ids = self.env["employee.transfer.request"].search(req_domain)
-
         else:
-
             self.transfer_request_ids = self.env["employee.transfer.request"].browse()
 
 
@@ -1884,24 +1969,6 @@ class TransferCommitteeMinutes(models.Model):
             }
 
         }
-
-
-
-    @api.model_create_multi
-
-    def create(self, vals_list):
-
-        for vals in vals_list:
-
-            if not vals.get("name") or vals.get("name") == _("New"):
-
-                vals["name"] = self.env["ir.sequence"].next_by_code("transfer.committee.minutes") or _("New")
-
-            if 'target_vacancy_id' not in vals:
-
-                vals['target_vacancy_id'] = False
-
-        return super().create(vals_list)
 
 
 
@@ -1945,9 +2012,11 @@ class TransferCommitteeMinutes(models.Model):
 
                 raise UserError(_("Please select both Target Operating Unit and Target Job Position first."))
 
+            used_ids = rec._get_already_linked_transfer_request_ids()
+
             domain = [
 
-                ('state', 'in', ['under_review', 'approved']),
+                ('state', 'in', ['submitted', 'under_review']),
 
                 ('status_group', '=', 'active'),
 
@@ -1955,11 +2024,36 @@ class TransferCommitteeMinutes(models.Model):
 
                 ('is_committee_selected', '=', False),
 
+                '|',
+
                 ('requested_operating_unit_id', '=', rec.target_operating_unit_id.id),
 
-                ('target_job_position_id', '=', rec.target_job_position_id.id),
+                ('target_operating_unit_id', '=', rec.target_operating_unit_id.id),
 
             ]
+
+            if used_ids:
+
+                domain.append(('id', 'not in', used_ids))
+
+            if rec.target_job_position_id:
+                target_grade = getattr(rec.target_job_position_id, 'grade', False) or getattr(rec.target_job_position_id, 'job_grade_id', False)
+                if target_grade:
+                    pos_cond = [
+                        '|', '|',
+                        ('target_job_position_id', '=', rec.target_job_position_id.id),
+                        ('current_job_position_id', '=', rec.target_job_position_id.id),
+                        '&',
+                        ('target_job_position_id', '=', False),
+                        ('current_job_grade_id', '=', target_grade.id),
+                    ]
+                else:
+                    pos_cond = [
+                        '|',
+                        ('target_job_position_id', '=', rec.target_job_position_id.id),
+                        ('current_job_position_id', '=', rec.target_job_position_id.id),
+                    ]
+                domain.extend(pos_cond)
 
             matching_requests = self.env['employee.transfer.request'].search(domain)
 
@@ -2045,13 +2139,22 @@ class TransferCommitteeMinutes(models.Model):
 
         for rec in self:
 
+            used_ids = rec._get_already_linked_transfer_request_ids()
+
+            # Prune any requests already attached to another minute or already committee selected / completed
+            invalid_reqs = rec.transfer_request_ids.filtered(
+                lambda r: r.id in used_ids or r.is_committee_selected or r.status_group != "active" or r.state in ("transferred", "pending_release", "rejected", "cancelled")
+            )
+            if invalid_reqs:
+                rec.transfer_request_ids = rec.transfer_request_ids - invalid_reqs
+
             if not rec.transfer_request_ids:
 
                 if rec.target_operating_unit_id and rec.target_job_position_id:
 
                     domain = [
 
-                        ('state', 'in', ['under_review', 'approved']),
+                        ('state', 'in', ['submitted', 'under_review', 'approved']),
 
                         ('status_group', '=', 'active'),
 
@@ -2059,11 +2162,29 @@ class TransferCommitteeMinutes(models.Model):
 
                         ('is_committee_selected', '=', False),
 
+                        '|',
+
                         ('requested_operating_unit_id', '=', rec.target_operating_unit_id.id),
 
-                        ('target_job_position_id', '=', rec.target_job_position_id.id),
+                        ('target_operating_unit_id', '=', rec.target_operating_unit_id.id),
 
                     ]
+
+                    if used_ids:
+
+                        domain.append(('id', 'not in', used_ids))
+
+                    if rec.target_job_position_id:
+
+                        domain.extend([
+
+                            '|',
+
+                            ('target_job_position_id', '=', rec.target_job_position_id.id),
+
+                            ('current_job_position_id', '=', rec.target_job_position_id.id),
+
+                        ])
 
                     matching_requests = self.env['employee.transfer.request'].search(domain)
 
@@ -2089,6 +2210,13 @@ class TransferCommitteeMinutes(models.Model):
 
 
 
+            # Auto-advance submitted eligible requests to under_review
+            submitted_reqs = rec.transfer_request_ids.filtered(
+                lambda r: r.eligibility_status == "eligible" and r.state == "submitted"
+            )
+            if submitted_reqs:
+                submitted_reqs.write({"state": "under_review", "reviewed_by_user_id": self.env.user.id})
+
             # Filter eligible requests that have been reviewed (in 'under_review' or 'approved' state)
 
             eligible_requests = rec.transfer_request_ids.filtered(
@@ -2098,6 +2226,8 @@ class TransferCommitteeMinutes(models.Model):
                 and r.state in ("under_review", "approved")
 
                 and not r.is_committee_selected
+
+                and r.id not in used_ids
 
             )
 
@@ -2129,7 +2259,7 @@ class TransferCommitteeMinutes(models.Model):
 
 
 
-            rec.ranking_line_ids.unlink()
+            rec.ranking_line_ids.with_context(line_unlink=True).unlink()
 
 
 
@@ -2161,9 +2291,13 @@ class TransferCommitteeMinutes(models.Model):
 
             for req in eligible_requests:
 
-                days_from_earliest = (req.request_date - min_date).days
+                if rec.target_vacancy_id:
+                    # During a transfer vacancy, every candidate receives 100% for application date regardless of registration day.
+                    application_score = 100.0
+                else:
+                    days_from_earliest = (req.request_date - min_date).days
 
-                application_score = 100.0 * (1 - (days_from_earliest / date_span))
+                    application_score = 100.0 * (1 - (days_from_earliest / date_span))
 
 
 
@@ -2243,7 +2377,7 @@ class TransferCommitteeMinutes(models.Model):
 
                     1 if getattr(t[0].employee_id, "gender", "") == "female" else 0,
 
-                    -((t[0].request_date - min_date).days),
+                    0 if rec.target_vacancy_id else -((t[0].request_date - min_date).days),
 
                     t[0].total_experience_years or 0.0,
 
@@ -2425,27 +2559,18 @@ class TransferCommitteeMinutes(models.Model):
 
                     continue
 
+                req_vals = {
+                    "acceptance_status": "pending",
+                    "is_committee_selected": True,
+                }
                 if transfer_req.state in ("draft", "submitted", "under_review"):
+                    req_vals["state"] = "approved"
+                if rec.target_job_position_id and (not transfer_req.target_job_position_id or transfer_req.target_job_position_id != rec.target_job_position_id):
+                    req_vals["target_job_position_id"] = rec.target_job_position_id.id
+                if rec.target_operating_unit_id and (not transfer_req.target_operating_unit_id or transfer_req.target_operating_unit_id != rec.target_operating_unit_id):
+                    req_vals["target_operating_unit_id"] = rec.target_operating_unit_id.id
 
-                    transfer_req.sudo().write({
-
-                        "state": "approved",
-
-                        "acceptance_status": "pending",
-
-                        "is_committee_selected": True,
-
-                    })
-
-                elif transfer_req.state == "approved":
-
-                    transfer_req.sudo().write({
-
-                        "acceptance_status": "pending",
-
-                        "is_committee_selected": True,
-
-                    })
+                transfer_req.sudo().write(req_vals)
 
 
 
@@ -2598,9 +2723,13 @@ class TransferCommitteeSignature(models.Model):
         elif hasattr(user, 'employee_ids') and user.employee_ids:
             emp = user.employee_ids[0]
         gender = (getattr(emp, 'gender', '') or '').lower() if emp else ''
-        sal = "ወ/ት" if gender in ('female', 'f') else "አቶ"
-        name = (user.name or "").strip()
-        for p in ("አቶ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "Ato", "W/t", "W/ro", "W/rit", "Mr.", "Mrs.", "Ms."):
+        sal = "ወ/ይ" if gender in ('female', 'f', 'woman', 'w') else "አቶ"
+        name = ""
+        if emp:
+            name = (getattr(emp, 'name_amharic', False) or emp.name or "").strip()
+        if not name:
+            name = (user.name or "").strip()
+        for p in ("አቶ", "ወ/ይ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "ዶ/ር", "Ato", "W/o", "W/t", "W/ro", "W/rit", "Mr.", "Mrs.", "Ms.", "Dr."):
             if name.startswith(p + " ") or name.startswith(p + "."):
                 name = name[len(p):].lstrip(". ")
                 break
@@ -2699,6 +2828,25 @@ class TransferCommitteeSignature(models.Model):
         ("signed", "Signed"),
 
     ], string="Status", default="pending", required=True, copy=False)
+
+    can_current_user_sign = fields.Boolean(
+        string="Can Current User Sign",
+        compute="_compute_can_current_user_sign",
+    )
+
+    @api.depends_context("uid")
+    def _compute_can_current_user_sign(self):
+        current_uid = self.env.user.id
+        is_su = self.env.su
+        for line in self:
+            line.can_current_user_sign = bool(is_su or (line.user_id and line.user_id.id == current_uid))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        valid_vals = [v for v in vals_list if v.get("user_id")]
+        if not valid_vals:
+            return self.browse()
+        return super().create(valid_vals)
 
     comments = fields.Text(string="Remarks / Comments")
 
@@ -2930,10 +3078,10 @@ class TransferCommitteeMinutesLine(models.Model):
         emp = self.employee_id or (self.transfer_request_id and self.transfer_request_id.employee_id)
         if not emp:
             return ""
-        name = (emp.name or "").strip()
+        name = (getattr(emp, 'name_amharic', False) or emp.name or "").strip()
         gender = (getattr(emp, 'gender', '') or '').lower()
-        sal = "ወ/ት" if gender in ('female', 'f') else "አቶ"
-        for p in ("አቶ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "Ato", "W/t", "W/ro", "W/rit", "Mr.", "Mrs.", "Ms."):
+        sal = "ወ/ይ" if gender in ('female', 'f', 'woman', 'w') else "አቶ"
+        for p in ("አቶ", "ወ/ይ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "ዶ/ር", "Ato", "W/o", "W/t", "W/ro", "W/rit", "Mr.", "Mrs.", "Ms.", "Dr."):
             if name.startswith(p + " ") or name.startswith(p + "."):
                 name = name[len(p):].lstrip(". ")
                 break

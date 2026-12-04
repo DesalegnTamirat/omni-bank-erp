@@ -22,19 +22,16 @@ class MailMessageReslProtect(models.Model):
             if msg.model == 'resl.loan' and msg.res_id:
                 user = self.env.user
                 try:
-                    allowed = (
-                        user.has_group('base.group_system')
-                        or user._resl_has_group('resl.group_resl_hr')
-                        or user._resl_has_group('resl.group_resl_manager')
-                        or user._resl_has_group('resl.group_resl_admin')
-                    )
+                    # Only the Odoo Administrator may delete a log. Code that
+                    # runs as sudo (workflow housekeeping) is not a user action.
+                    allowed = self.env.su or user.has_group('base.group_system')
                 except Exception:
-                    allowed = user.has_group('base.group_system')
+                    allowed = self.env.su
                 if not allowed:
                     raise UserError(_(
-                        "You are not allowed to delete loan records or activity logs.\n\n"
+                        "Only the Administrator can delete loan logs.\n\n"
                         "Loan agreement logs are legally binding records and cannot be "
-                        "removed by requesters or guarantors."
+                        "removed by anyone else."
                     ))
         return super().unlink()
 
@@ -48,16 +45,14 @@ class MailActivityReslProtect(models.Model):
                 user = self.env.user
                 try:
                     allowed = (
-                        user.has_group('base.group_system')
-                        or user._resl_has_group('resl.group_resl_hr')
-                        or user._resl_has_group('resl.group_resl_manager')
-                        or user._resl_has_group('resl.group_resl_admin')
+                        self.env.su
+                        or user.has_group('base.group_system')
                         # The user whose activity it is may mark it done (the
                         # activity system calls unlink internally when done)
                         or act.user_id.id == user.id
                     )
                 except Exception:
-                    allowed = user.has_group('base.group_system')
+                    allowed = self.env.su
                 if not allowed:
                     raise UserError(_(
                         "You are not allowed to delete loan activity logs."

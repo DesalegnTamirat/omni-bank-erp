@@ -20,7 +20,7 @@
               name="Dashboard"
               parent="menu_assessment_root"
               action="action_assessment_dashboard"
-              groups="group_assessment_workunit_manager,group_assessment_officer,group_assessment_manager,group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator"
+              groups="group_assessment_officer,group_assessment_manager,group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator"
               sequence="1"/>
 
     <!-- ============================================ -->
@@ -87,6 +87,13 @@
               action="action_exam_pdf_import_wizard"
               groups="group_assessment_administrator"
               sequence="1"/>
+
+    <menuitem id="menu_exam_interruptions"
+              name="Interrupted Examinations"
+              parent="menu_exm_root"
+              action="action_exam_interruption_logs"
+              groups="group_assessment_officer,group_assessment_manager,group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator,hr.group_hr_user,hr.group_hr_manager"
+              sequence="8"/>
 
     <menuitem id="menu_exam_disqualifications"
               name="Disqualification Logs &amp; Appeals"
@@ -163,7 +170,7 @@
               sequence="30"/>
 
     <!-- ============================================ -->
-    <!-- 4. RESULT PUBLICATIONS                       -->
+    <!-- 4. RESULT PUBLICATIONS & ASSESSMENT PORTAL   -->
     <!-- ============================================ -->
     <menuitem id="menu_assessment_publications"
               name="Result Publications (Portal)"
@@ -171,6 +178,21 @@
               action="action_assessment_result_publications"
               groups="base.group_user"
               sequence="40"/>
+
+<!--    <menuitem id="menu_assessment_candidate_results_comparison"-->
+<!--              name="Candidate Assessment Results"-->
+<!--              parent="menu_assessment_root"-->
+<!--              action="action_assessment_portal_candidate_results"-->
+<!--              groups="base.group_user"-->
+<!--              groups="base.group_user"-->
+<!--              sequence="41"/>-->
+
+    <menuitem id="menu_assessment_web_portal"
+              name="Assessment Portal"
+              parent="menu_assessment_root"
+              action="action_open_web_assessment_portal"
+              groups="base.group_user"
+              sequence="42"/>
 
     <!-- ============================================ -->
     <!-- 5. CONFIGURATION & RULES ENGINE              -->

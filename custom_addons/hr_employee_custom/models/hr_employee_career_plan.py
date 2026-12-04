@@ -56,13 +56,17 @@ class HrEmployeeCareerPlan(models.Model):
             # We would normally calculate the exact tenure from contracts. For now, mock calculation.
             tenure_weight = 40.0
             actual_tenure = 2.0 # Mock data. Real data requires contract/employee history logic.
-            min_tenure = plan.target_step_id.min_tenure_years or 1.0
-            tenure_score = min(actual_tenure / min_tenure, 1.0) * tenure_weight
-            score += tenure_score
-            if actual_tenure < min_tenure:
-                gaps.append(f"<li><b>Experience:</b> Needs {min_tenure} years, currently has {actual_tenure} years.</li>")
+            min_tenure = plan.target_step_id.min_tenure_years or 0.0
+            if min_tenure > 0:
+                tenure_score = min(actual_tenure / min_tenure, 1.0) * tenure_weight
+                score += tenure_score
+                if actual_tenure < min_tenure:
+                    gaps.append(f"<li><b>Experience:</b> Needs {min_tenure} years, currently has {actual_tenure} years.</li>")
+                else:
+                    gaps.append(f"<li><b>Experience:</b> Meets requirements ({actual_tenure} years).</li>")
             else:
-                gaps.append(f"<li><b>Experience:</b> Meets requirements ({actual_tenure} years).</li>")
+                score += tenure_weight
+                gaps.append("<li><b>Experience:</b> No minimum experience required.</li>")
                 
             # 2. PMS (Weight: 60%)
             pms_weight = 60.0
@@ -85,15 +89,59 @@ class HrEmployeeCareerPlan(models.Model):
                 
     def action_activate(self):
         self.write({'state': 'active'})
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Plan Activated'),
+                'message': _('Career Plan has been activated.'),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
         
     def action_mark_ready(self):
         self.write({'state': 'ready'})
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Marked Ready'),
+                'message': _('Employee is marked as ready for career succession.'),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
         
     def action_promote(self):
         self.write({'state': 'promoted'})
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Promoted'),
+                'message': _('Employee career plan marked as Promoted.'),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
         
     def action_cancel(self):
         self.write({'state': 'cancelled'})
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Cancelled'),
+                'message': _('Career plan has been cancelled.'),
+                'type': 'warning',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
 
     # =========================================================================
     # SUDO OVERRIDES — allow all employees to read Career Plan records

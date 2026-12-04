@@ -166,9 +166,31 @@ class EmployeeTransferRequest(models.Model):
     )
 
     is_exchange_transfer = fields.Boolean(string="Exchange Transfer")
+    allowed_exchange_partner_employee_ids = fields.Many2many(
+        "hr.employee",
+        compute="_compute_allowed_exchange_partner_employees",
+        string="Allowed Exchange Partners",
+    )
     exchange_partner_employee_id = fields.Many2one("hr.employee", string="Exchange Partner Employee")
     exchange_partner_request_id = fields.Many2one(
         "employee.transfer.request", string="Matched Exchange Request",
+    )
+    exchange_partner_job_grade_id = fields.Many2one(
+        "employee.grade", string="Exchange Partner Grade",
+        related="exchange_partner_employee_id.job_grade", readonly=True, store=True,
+    )
+    exchange_partner_operating_unit_id = fields.Many2one(
+        "operating.unit", string="Exchange Partner Work Unit",
+        related="exchange_partner_employee_id.default_operating_unit_id", readonly=True, store=True,
+    )
+    exchange_partner_service_years_location = fields.Float(
+        string="Partner Years in Location", compute="_compute_exchange_partner_service_info", readonly=True, store=True,
+    )
+    exchange_partner_service_years_position = fields.Float(
+        string="Partner Years in Position", compute="_compute_exchange_partner_service_info", readonly=True, store=True,
+    )
+    exchange_grade_match_ok = fields.Boolean(
+        string="Same Grade Match", compute="_compute_exchange_grade_match", readonly=True, store=True,
     )
     exchange_partner_disciplinary_status = fields.Selection(
         DISCIPLINE_SELECTION, string="Exchange Partner Disciplinary Status",
@@ -200,8 +222,33 @@ class EmployeeTransferRequest(models.Model):
     )
     supervisor_recommendation_score = fields.Float(
         string="Supervisor Recommendation Score (0-100)",
-        default=0,
+        default=0.0,
+        readonly=True,
     )
+    supervisor_remarks = fields.Text(
+        string="Supervisor Remarks",
+        readonly=True,
+        copy=False,
+    )
+    supervisor_evaluation_date = fields.Date(
+        string="Supervisor Evaluation Date",
+        readonly=True,
+        copy=False,
+    )
+    is_supervisor_evaluated = fields.Boolean(
+        string="Supervisor Evaluated",
+        compute="_compute_is_supervisor_evaluated",
+        store=True,
+        readonly=True,
+        copy=False,
+    )
+
+    @api.depends("supervisor_recommendation_score", "supervisor_evaluation_date")
+    def _compute_is_supervisor_evaluated(self):
+        for rec in self:
+            rec.is_supervisor_evaluated = bool(
+                rec.supervisor_evaluation_date or (rec.supervisor_recommendation_score and rec.supervisor_recommendation_score > 0.0)
+            )
     transfer_suitability_score = fields.Float(
         string="Transfer Suitability Score", readonly=True, copy=False,
     )
@@ -260,6 +307,15 @@ class EmployeeTransferRequest(models.Model):
     transfer_letter_id = fields.Many2one("transfer.letter", string="Transfer Letter", copy=False)
     refusal_reason = fields.Text(string="Refusal Reason")
     hr_notified_on_refusal = fields.Datetime(string="HR Notified On", readonly=True, copy=False)
+    rejection_reason = fields.Text(
+        string="Rejection Reason",
+        readonly=True,
+        tracking=True,
+        copy=False,
+        help="Reason provided by HR when rejecting this transfer request. Visible to the requesting employee.",
+    )
+    rejected_date = fields.Date(string="Rejected Date", readonly=True, copy=False)
+    rejected_by_user_id = fields.Many2one("res.users", string="Rejected By User", readonly=True, copy=False, tracking=True)
 
     submitted_by_user_id = fields.Many2one("res.users", string="Submitted By User", readonly=True, copy=False)
     reviewed_by_user_id = fields.Many2one("res.users", string="Reviewer User (Started Review)", readonly=True, copy=False, tracking=True)
@@ -273,6 +329,83 @@ class EmployeeTransferRequest(models.Model):
         string="Is HR User",
         compute="_compute_user_roles",
     )
+    is_supervisor = fields.Boolean(
+        string="Is Direct Supervisor",
+        compute="_compute_user_roles",
+    )
+    can_respond_to_offer = fields.Boolean(
+        string="Can Respond to Offer",
+        compute="_compute_can_respond_to_offer",
+    )
+    can_release_employee = fields.Boolean(
+        string="Can Release Employee",
+        compute="_compute_can_release_employee",
+    )
+    is_respective_coach_or_supervisor = fields.Boolean(
+        string="Is Respective Coach or Supervisor",
+        compute="_compute_is_respective_coach_or_supervisor",
+    )
+
+    @api.depends_context("uid")
+    @api.depends("is_committee_selected", "acceptance_status", "employee_id")
+    def _compute_can_respond_to_offer(self):
+        user = self.env.user
+        is_hr = (
+            user.has_group("custom_recruitment.group_recruitment_administrator")
+            or user.has_group("hr.group_hr_manager")
+            or self.env.is_admin()
+        )
+        for rec in self:
+            is_emp = bool(rec.employee_id and rec.employee_id.user_id and rec.employee_id.user_id.id == user.id)
+            rec.can_respond_to_offer = bool(rec.is_committee_selected and rec.acceptance_status == 'pending' and (is_emp or is_hr))
+
+    @api.depends_context("uid")
+    @api.depends("employee_id", "employee_id.coach_id", "employee_id.parent_id", "releasing_manager_id")
+    def _compute_is_respective_coach_or_supervisor(self):
+        user = self.env.user
+        user_emp = user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
+        is_admin = (
+            user.has_group("custom_recruitment.group_recruitment_administrator")
+            or user.has_group("base.group_system")
+            or self.env.is_admin()
+        )
+        for rec in self:
+            if is_admin:
+                rec.is_respective_coach_or_supervisor = True
+                continue
+            emp = rec.sudo().employee_id
+            is_coach_or_sup = False
+            # Requesting employee themselves cannot be their own releasing coach/supervisor
+            is_req_emp = bool(emp and emp.user_id and emp.user_id.id == user.id)
+            if emp and not is_req_emp:
+                coach = emp.sudo().coach_id
+                supervisor = emp.sudo().parent_id
+                rel_mgr = rec.sudo().releasing_manager_id
+                ou_mgr = (rec.sudo().current_operating_unit_id.manager_id if rec.sudo().current_operating_unit_id else False) or (emp.sudo().default_operating_unit_id.manager_id if emp else False)
+                dept_mgr = (rec.sudo().department_id.manager_id if rec.sudo().department_id else False) or (emp.sudo().department_id.manager_id if emp else False)
+
+                if (coach and coach.user_id and coach.user_id.id == user.id) or \
+                   (supervisor and supervisor.user_id and supervisor.user_id.id == user.id) or \
+                   (rel_mgr and rel_mgr.user_id and rel_mgr.user_id.id == user.id) or \
+                   (ou_mgr and ou_mgr.user_id and ou_mgr.user_id.id == user.id) or \
+                   (dept_mgr and dept_mgr.user_id and dept_mgr.user_id.id == user.id):
+                    is_coach_or_sup = True
+                elif user_emp and (
+                    (coach and coach.id == user_emp.id) or \
+                    (supervisor and supervisor.id == user_emp.id) or \
+                    (rel_mgr and rel_mgr.id == user_emp.id) or \
+                    (ou_mgr and ou_mgr.id == user_emp.id) or \
+                    (dept_mgr and dept_mgr.id == user_emp.id)
+                ):
+                    is_coach_or_sup = True
+
+            rec.is_respective_coach_or_supervisor = is_coach_or_sup
+
+    @api.depends_context("uid")
+    @api.depends("state", "is_respective_coach_or_supervisor")
+    def _compute_can_release_employee(self):
+        for rec in self:
+            rec.can_release_employee = bool(rec.state == 'pending_release' and rec.is_respective_coach_or_supervisor)
 
     @api.depends_context("uid")
     @api.depends("employee_id")
@@ -284,10 +417,27 @@ class EmployeeTransferRequest(models.Model):
             or user.has_group("custom_recruitment.group_recruitment_administrator")
             or user.has_group("hr.group_hr_user")
             or user.has_group("hr.group_hr_manager")
+            or self.env.is_admin()
         )
+        user_emp = user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
         for rec in self:
             rec.is_hr_user = is_hr
-            rec.is_requesting_employee = bool(rec.employee_id and rec.employee_id.user_id and rec.employee_id.user_id.id == user.id)
+            emp = rec.sudo().employee_id
+            is_req_emp = bool(emp and emp.user_id and emp.user_id.id == user.id)
+            rec.is_requesting_employee = is_req_emp
+            is_sup = False
+            if emp and not is_req_emp:
+                coach = emp.sudo().coach_id
+                parent = emp.sudo().parent_id
+                coach_user = coach.user_id if coach else False
+                parent_user = parent.user_id if parent else False
+                ou_mgr = (rec.sudo().current_operating_unit_id.manager_id if rec.sudo().current_operating_unit_id else False) or (emp.sudo().default_operating_unit_id.manager_id if emp else False)
+                ou_mgr_user = ou_mgr.user_id if ou_mgr else False
+                if (coach_user and coach_user.id == user.id) or (parent_user and parent_user.id == user.id) or (ou_mgr_user and ou_mgr_user.id == user.id):
+                    is_sup = True
+                elif user_emp and ((coach and coach.id == user_emp.id) or (parent and parent.id == user_emp.id) or (ou_mgr and ou_mgr.id == user_emp.id)):
+                    is_sup = True
+            rec.is_supervisor = is_sup or is_hr
 
     def _get_employee_active_discipline_cases(self, employee):
         case_names = []
@@ -387,17 +537,50 @@ class EmployeeTransferRequest(models.Model):
             "message_ids", "message_follower_ids", "activity_ids", "active",
             "target_vacancy_id", "target_job_grade_id", "target_job_position_id",
             "target_job_level", "target_operating_unit_id",
-            "supervisor_recommendation_score",
+            "supervisor_recommendation_score", "supervisor_remarks",
+            "supervisor_evaluation_date", "is_supervisor_evaluated",
             "reporting_manager_id", "effective_transfer_date",
             "submitted_by_user_id", "reviewed_by_user_id", "approved_by_user_id",
+            "releasing_manager_id", "release_date", "handover_status", "release_remarks",
+            "transfer_letter_id", "acceptance_status", "acceptance_date", "is_committee_selected",
+            "rejection_reason", "rejected_date", "rejected_by_user_id",
+            "is_exchange_transfer", "exchange_partner_employee_id",
         }
         computed_fields = {
             fname for fname, field in self._fields.items() if field.compute
         }
         protected_fields = set(vals.keys()) - ALLOWED_POST_SUBMIT_FIELDS - computed_fields
+        is_hr_or_su = (
+            self.env.su
+            or self.env.context.get("bypass_submit_lock")
+            or self.env.context.get("skip_lock_check")
+            or self.env.user.has_group("hr.group_hr_user")
+            or self.env.user.has_group("hr.group_hr_manager")
+            or self.env.user.has_group("hr_recruitment.group_hr_recruitment_user")
+            or self.env.user.has_group("hr_recruitment.group_hr_recruitment_manager")
+            or self.env.user.has_group("custom_recruitment.group_recruitment_user")
+            or self.env.user.has_group("custom_recruitment.group_recruitment_officer")
+            or self.env.user.has_group("custom_recruitment.group_recruitment_manager")
+            or self.env.user.has_group("custom_recruitment.group_recruitment_administrator")
+            or self.env.user.has_group("custom_recruitment.group_recruitment_approval_committee")
+            or self.env.user.has_group("base.group_erp_manager")
+            or self.env.user.has_group("base.group_system")
+            or self.env.is_admin()
+        )
         for rec in self:
-            if rec.state != "draft" and not self.env.su and protected_fields:
+            if rec.state != "draft" and not is_hr_or_su and protected_fields:
                 raise UserError(_("Transfer request fields cannot be modified once submitted."))
+        if "supervisor_recommendation_score" in vals and not self.env.su:
+            for rec in self:
+                if rec.is_requesting_employee:
+                    raise UserError(_("You are not allowed to edit the Supervisor Recommendation Score on your own transfer request."))
+                if not rec.is_supervisor:
+                    raise UserError(_("Only the direct supervisor (coach/manager) or HR can provide the Supervisor Recommendation Score."))
+        RELEASE_FIELDS = {"releasing_manager_id", "release_date", "handover_status", "release_remarks"}
+        if (RELEASE_FIELDS & set(vals.keys())) and not self.env.su:
+            for rec in self:
+                if not rec.is_respective_coach_or_supervisor:
+                    raise UserError(_("Only the respective coach or direct supervisor can modify the release and handover details."))
         return super().write(vals)
 
     @api.model
@@ -592,6 +775,9 @@ class EmployeeTransferRequest(models.Model):
         "target_job_grade_id", "target_job_position_id",
         "service_years_current_position", "service_years_current_location",
         "pms_score", "ineligible_until_date",
+        "exchange_partner_employee_id", "exchange_partner_employee_id.job_grade",
+        "exchange_partner_employee_id.default_operating_unit_id",
+        "exchange_partner_request_id",
     )
     def _compute_eligibility(self):
         today = date.today()
@@ -670,14 +856,69 @@ class EmployeeTransferRequest(models.Model):
                 )
 
             if rec.is_exchange_transfer:
-                rec.exchange_transfer_ok = (
-                        rec.disciplinary_status == "none"
-                        and rec.exchange_partner_disciplinary_status == "none"
-                )
-                if not rec.exchange_transfer_ok:
-                    reasons.append(
-                        _("Exchange Transfer requires both employees to have zero active disciplinary records.")
-                    )
+                exchange_ok = True
+                if not rec.exchange_partner_employee_id:
+                    reasons.append(_("Please select an Exchange Partner Employee from the requested branch."))
+                    exchange_ok = False
+                else:
+                    partner = rec.exchange_partner_employee_id
+                    partner_grade = getattr(partner, 'job_grade', False)
+
+                    # 1. Exact same grade constraint
+                    if rec.current_job_grade_id and partner_grade and rec.current_job_grade_id != partner_grade:
+                        reasons.append(
+                            _("Exchange Transfer is strictly limited to employees of the same job grade. "
+                              "Your grade is '%s', but exchange partner '%s' has grade '%s'.")
+                            % (
+                                rec.current_job_grade_id.grade_name if rec.current_job_grade_id else _("Not Set"),
+                                partner.name,
+                                partner_grade.grade_name if partner_grade else _("Not Set"),
+                            )
+                        )
+                        exchange_ok = False
+
+                    # 2. Partner must belong to requested operating unit
+                    partner_ou = getattr(partner, 'default_operating_unit_id', False) or getattr(partner, 'operating_unit_id', False)
+                    if rec.requested_operating_unit_id and partner_ou and partner_ou != rec.requested_operating_unit_id:
+                        reasons.append(
+                            _("Exchange partner '%s' is in branch '%s', which does not match requested branch '%s'.")
+                            % (partner.name, partner_ou.name, rec.requested_operating_unit_id.name)
+                        )
+                        exchange_ok = False
+
+                    # 3. Disciplinary status check for both employees
+                    if rec.disciplinary_status != "none" or rec.exchange_partner_disciplinary_status != "none":
+                        reasons.append(
+                            _("Exchange Transfer requires zero active disciplinary records for both employees.")
+                        )
+                        exchange_ok = False
+
+                    # 4. Same baseline service criteria for partner (at least 1 year in location & position)
+                    if rec.exchange_partner_request_id:
+                        p_pos_s = rec.exchange_partner_request_id.service_years_current_position
+                        p_loc_s = rec.exchange_partner_request_id.service_years_current_location
+                    else:
+                        p_pos_d, p_loc_d = rec._get_employee_movement_dates(partner)
+                        p_pos_s = ((today - p_pos_d).days / 365.25) if p_pos_d else 0.0
+                        p_loc_s = ((today - p_loc_d).days / 365.25) if p_loc_d else 0.0
+
+                    if p_pos_s < min_service or p_loc_s < min_service:
+                        reasons.append(
+                            _("Exchange partner '%s' has less than %.2f years of service in current position "
+                              "(%.2f yr) and/or location (%.2f yr). Minimum %.2f years required in both.")
+                            % (partner.name, min_service, p_pos_s, p_loc_s, min_service)
+                        )
+                        exchange_ok = False
+
+                    # 5. Cooling period check for exchange partner
+                    if rec.exchange_partner_request_id and rec.exchange_partner_request_id.ineligible_until_date and rec.exchange_partner_request_id.ineligible_until_date >= today:
+                        reasons.append(
+                            _("Exchange partner '%s' is ineligible for transfers until %s due to a previous transfer refusal.")
+                            % (partner.name, rec.exchange_partner_request_id.ineligible_until_date)
+                        )
+                        exchange_ok = False
+
+                rec.exchange_transfer_ok = exchange_ok
             else:
                 rec.exchange_transfer_ok = True
 
@@ -732,6 +973,74 @@ class EmployeeTransferRequest(models.Model):
             else:
                 rec.exchange_partner_disciplinary_status = 'none'
 
+    @api.depends("is_exchange_transfer", "current_job_grade_id", "exchange_partner_employee_id", "exchange_partner_employee_id.job_grade")
+    def _compute_exchange_grade_match(self):
+        for rec in self:
+            if rec.is_exchange_transfer and rec.exchange_partner_employee_id and rec.current_job_grade_id:
+                partner_grade = getattr(rec.exchange_partner_employee_id, 'job_grade', False)
+                rec.exchange_grade_match_ok = bool(partner_grade and partner_grade == rec.current_job_grade_id)
+            else:
+                rec.exchange_grade_match_ok = False
+
+    @api.depends("is_exchange_transfer", "exchange_partner_employee_id", "exchange_partner_request_id")
+    def _compute_exchange_partner_service_info(self):
+        today = date.today()
+        for rec in self:
+            if rec.is_exchange_transfer and rec.exchange_partner_employee_id:
+                if rec.exchange_partner_request_id:
+                    rec.exchange_partner_service_years_location = rec.exchange_partner_request_id.service_years_current_location
+                    rec.exchange_partner_service_years_position = rec.exchange_partner_request_id.service_years_current_position
+                else:
+                    p_pos_d, p_loc_d = rec._get_employee_movement_dates(rec.exchange_partner_employee_id)
+                    rec.exchange_partner_service_years_position = round((today - p_pos_d).days / 365.25, 2) if p_pos_d else 0.0
+                    rec.exchange_partner_service_years_location = round((today - p_loc_d).days / 365.25, 2) if p_loc_d else 0.0
+            else:
+                rec.exchange_partner_service_years_location = 0.0
+                rec.exchange_partner_service_years_position = 0.0
+
+    @api.depends("is_exchange_transfer", "requested_operating_unit_id", "target_operating_unit_id", "current_operating_unit_id", "current_job_grade_id", "employee_id")
+    def _compute_allowed_exchange_partner_employees(self):
+        for rec in self:
+            if not rec.is_exchange_transfer:
+                rec.allowed_exchange_partner_employee_ids = self.env["hr.employee"].browse()
+                continue
+            curr_ou = rec.current_operating_unit_id
+            req_ou = rec.requested_operating_unit_id or rec.target_operating_unit_id
+            if not req_ou:
+                rec.allowed_exchange_partner_employee_ids = self.env["hr.employee"].browse()
+                continue
+
+            emp_domain = [
+                ("default_operating_unit_id", "=", req_ou.id),
+                ("active", "=", True),
+            ]
+            if rec.current_job_grade_id:
+                emp_domain.append(("job_grade", "=", rec.current_job_grade_id.id))
+            if rec.employee_id:
+                emp_domain.append(("id", "!=", rec.employee_id.id))
+
+            allowed_emps = self.env["hr.employee"].search(emp_domain)
+
+            if curr_ou:
+                req_domain = [
+                    ("state", "in", ("draft", "submitted", "under_review", "approved")),
+                    ("current_operating_unit_id", "=", req_ou.id),
+                    "|",
+                    ("requested_operating_unit_id", "=", curr_ou.id),
+                    ("target_operating_unit_id", "=", curr_ou.id),
+                ]
+                if rec.current_job_grade_id:
+                    req_domain.append(("current_job_grade_id", "=", rec.current_job_grade_id.id))
+                if rec.employee_id:
+                    req_domain.append(("employee_id", "!=", rec.employee_id.id))
+                if rec._origin.id:
+                    req_domain.append(("id", "!=", rec._origin.id))
+
+                partner_reqs = self.env["employee.transfer.request"].search(req_domain)
+                allowed_emps |= partner_reqs.mapped("employee_id")
+
+            rec.allowed_exchange_partner_employee_ids = allowed_emps
+
     @api.depends("disciplinary_status")
     def _compute_discipline_deduction(self):
         for rec in self:
@@ -750,12 +1059,13 @@ class EmployeeTransferRequest(models.Model):
                 rec.target_job_position_id = rec.target_vacancy_id.job_position
                 rec.target_operating_unit_id = rec.target_vacancy_id.operating_unit_id
             else:
-                if not rec.target_job_position_id:
-                    rec.target_job_position_id = rec.current_job_position_id
-                job_grade = getattr(rec.target_job_position_id, "grade", False) or getattr(rec.target_job_position_id, "job_grade_id", False)
-                if job_grade:
-                    rec.target_job_grade_id = job_grade
-                elif not rec.target_job_grade_id:
+                if rec.target_job_position_id:
+                    job_grade = getattr(rec.target_job_position_id, "grade", False) or getattr(rec.target_job_position_id, "job_grade_id", False)
+                    if job_grade:
+                        rec.target_job_grade_id = job_grade
+                    elif not rec.target_job_grade_id:
+                        rec.target_job_grade_id = rec.current_job_grade_id
+                else:
                     rec.target_job_grade_id = rec.current_job_grade_id
                 rec.target_operating_unit_id = rec.requested_operating_unit_id
 
@@ -805,6 +1115,8 @@ class EmployeeTransferRequest(models.Model):
                 p3 = ou_vacs.mapped("job_position")
 
                 allowed = (p1 | p2 | p3).filtered(lambda j: j.active)
+                if rec.current_job_position_id and getattr(rec.current_job_position_id, "grade", False) == grade:
+                    allowed |= rec.current_job_position_id
                 rec.allowed_target_job_position_ids = allowed
             else:
                 # No OU selected yet: filter all active jobs holding this grade
@@ -818,9 +1130,9 @@ class EmployeeTransferRequest(models.Model):
     @api.onchange("requested_operating_unit_id", "current_job_grade_id")
     def _onchange_requested_ou_filter_positions(self):
         self._compute_allowed_target_job_positions()
-        if self.target_job_position_id and self.allowed_target_job_position_ids:
-            if self.target_job_position_id not in self.allowed_target_job_position_ids:
-                self.target_job_position_id = False
+        # During transfer request creation, target job position is optional and determined during committee minutes.
+        if self.target_job_position_id and self.allowed_target_job_position_ids and self.target_job_position_id not in self.allowed_target_job_position_ids:
+            self.target_job_position_id = False
         return {
             "domain": {
                 "target_job_position_id": [("id", "in", self.allowed_target_job_position_ids.ids)]
@@ -837,6 +1149,119 @@ class EmployeeTransferRequest(models.Model):
             elif rec.current_job_grade_id:
                 rec.target_job_grade_id = rec.current_job_grade_id
 
+    @api.onchange("is_exchange_transfer", "requested_operating_unit_id", "target_operating_unit_id", "current_operating_unit_id", "current_job_grade_id")
+    def _onchange_exchange_transfer_filter(self):
+        if not self.is_exchange_transfer:
+            self.exchange_partner_employee_id = False
+            self.exchange_partner_request_id = False
+            return {"domain": {"exchange_partner_employee_id": []}}
+
+        curr_ou = self.current_operating_unit_id
+        req_ou = self.requested_operating_unit_id or self.target_operating_unit_id
+        if not req_ou:
+            return {"domain": {"exchange_partner_employee_id": [("id", "=", False)]}}
+
+        emp_domain = [
+            ("default_operating_unit_id", "=", req_ou.id),
+            ("active", "=", True),
+        ]
+        if self.current_job_grade_id:
+            emp_domain.append(("job_grade", "=", self.current_job_grade_id.id))
+        if self.employee_id:
+            emp_domain.append(("id", "!=", self.employee_id.id))
+
+        allowed_emps = self.env["hr.employee"].search(emp_domain)
+
+        if curr_ou:
+            req_domain = [
+                ("state", "in", ("draft", "submitted", "under_review", "approved")),
+                ("current_operating_unit_id", "=", req_ou.id),
+                "|",
+                ("requested_operating_unit_id", "=", curr_ou.id),
+                ("target_operating_unit_id", "=", curr_ou.id),
+            ]
+            if self.current_job_grade_id:
+                req_domain.append(("current_job_grade_id", "=", self.current_job_grade_id.id))
+            if self.employee_id:
+                req_domain.append(("employee_id", "!=", self.employee_id.id))
+            if self._origin.id:
+                req_domain.append(("id", "!=", self._origin.id))
+
+            partner_reqs = self.env["employee.transfer.request"].search(req_domain)
+            allowed_emps |= partner_reqs.mapped("employee_id")
+
+        partner_emp_ids = allowed_emps.ids
+
+        if self.exchange_partner_employee_id and self.exchange_partner_employee_id.id not in partner_emp_ids:
+            self.exchange_partner_employee_id = False
+            self.exchange_partner_request_id = False
+
+        return {
+            "domain": {
+                "exchange_partner_employee_id": [("id", "in", partner_emp_ids)]
+            }
+        }
+
+    @api.onchange("exchange_partner_employee_id")
+    def _onchange_exchange_partner_employee_id_auto_link(self):
+        if not self.exchange_partner_employee_id:
+            self.exchange_partner_request_id = False
+            return
+
+        curr_ou = self.current_operating_unit_id
+        req_ou = self.requested_operating_unit_id or self.target_operating_unit_id
+
+        domain = [
+            ("employee_id", "=", self.exchange_partner_employee_id.id),
+            ("state", "in", ("draft", "submitted", "under_review", "approved")),
+        ]
+        if curr_ou and req_ou:
+            domain.extend([
+                ("current_operating_unit_id", "=", req_ou.id),
+                "|",
+                ("requested_operating_unit_id", "=", curr_ou.id),
+                ("target_operating_unit_id", "=", curr_ou.id),
+            ])
+        if self._origin.id:
+            domain.append(("id", "!=", self._origin.id))
+
+        match_req = self.env["employee.transfer.request"].search(domain, order="request_date asc", limit=1)
+        if match_req:
+            self.exchange_partner_request_id = match_req.id
+            self.exchange_partner_disciplinary_status = match_req.disciplinary_status
+
+    @api.constrains("is_exchange_transfer", "exchange_partner_employee_id", "current_job_grade_id")
+    def _check_exchange_transfer_grade_match(self):
+        for rec in self:
+            if rec.is_exchange_transfer and rec.exchange_partner_employee_id:
+                partner_grade = getattr(rec.exchange_partner_employee_id, 'job_grade', False)
+                if rec.current_job_grade_id and partner_grade and rec.current_job_grade_id != partner_grade:
+                    raise ValidationError(_(
+                        "Exchange Transfer is strictly limited to employees of the same job grade.\n"
+                        "• Requesting Employee (%s): Grade %s\n"
+                        "• Exchange Partner (%s): Grade %s\n"
+                        "Direct swap is not permitted between different job grades."
+                    ) % (
+                        rec.employee_id.name,
+                        rec.current_job_grade_id.grade_name if rec.current_job_grade_id else _("Not Set"),
+                        rec.exchange_partner_employee_id.name,
+                        partner_grade.grade_name if partner_grade else _("Not Set"),
+                    ))
+
+    @api.depends(
+        "requested_operating_unit_id",
+        "target_operating_unit_id",
+        "target_job_position_id",
+        "current_job_position_id",
+        "state",
+        "eligibility_status",
+        "request_date",
+        "total_experience_years",
+        "service_years_current_location",
+        "pms_score",
+        "supervisor_recommendation_score",
+        "discipline_deduction_percent"
+    )
     def _compute_final_assessment_score(self):
         ICPSudo = self.env["ir.config_parameter"].sudo()
 
@@ -854,39 +1279,70 @@ class EmployeeTransferRequest(models.Model):
 
         pools = {}
         for rec in self:
-            key = (rec.requested_operating_unit_id.id or rec.target_operating_unit_id.id or False,
-                   rec.current_job_grade_id.id or rec.target_job_grade_id.id or False)
+            ou_id = rec.requested_operating_unit_id.id or rec.target_operating_unit_id.id or False
+            pos_id = rec.target_job_position_id.id or rec.current_job_position_id.id or False
+            key = (ou_id, pos_id)
             pools.setdefault(key, self.env["employee.transfer.request"])
             pools[key] |= rec
 
-        for (ou_id, grade_id), batch in pools.items():
-            domain = [
-                ("state", "in", ("submitted", "under_review")),
-                ("eligibility_status", "=", "eligible"),
-            ]
-            if ou_id:
-                domain.append(("requested_operating_unit_id", "=", ou_id))
-            if grade_id:
-                domain.append(("current_job_grade_id", "=", grade_id))
-            pool_requests = self.env["employee.transfer.request"].search(domain) | batch
-
-            eligible_pool = pool_requests.filtered(lambda r: r.eligibility_status == "eligible")
-            if not eligible_pool:
+        for (ou_id, pos_id), batch in pools.items():
+            if not ou_id:
                 for rec in batch:
                     rec.final_assessment_score = 0.0
+                    rec.transfer_suitability_score = 0.0
                     rec.current_ranking = 0
                 continue
 
-            dates = eligible_pool.mapped("request_date")
-            min_date = min(dates)
-            date_span = (max(dates) - min_date).days or 1
+            domain = [
+                ("state", "in", ("submitted", "under_review", "approved")),
+                ("eligibility_status", "=", "eligible"),
+                "|",
+                ("requested_operating_unit_id", "=", ou_id),
+                ("target_operating_unit_id", "=", ou_id),
+            ]
+            if pos_id:
+                domain.extend([
+                    "|",
+                    ("target_job_position_id", "=", pos_id),
+                    ("current_job_position_id", "=", pos_id),
+                ])
+            pool_requests = self.env["employee.transfer.request"].sudo().search(domain) | batch.sudo()
+
+            def _matches_pool(r):
+                if r.eligibility_status != "eligible":
+                    return False
+                r_ou = r.requested_operating_unit_id.id or r.target_operating_unit_id.id
+                r_pos = r.target_job_position_id.id or r.current_job_position_id.id
+                if r_ou != ou_id:
+                    return False
+                if pos_id and r_pos != pos_id:
+                    return False
+                return True
+
+            eligible_pool = pool_requests.filtered(_matches_pool)
+            if not eligible_pool:
+                for rec in batch:
+                    rec.final_assessment_score = 0.0
+                    rec.transfer_suitability_score = 0.0
+                    rec.current_ranking = 0
+                continue
+
+            dates = [d for d in eligible_pool.mapped("request_date") if d]
+            min_date = min(dates) if dates else fields.Date.today()
+            max_date = max(dates) if dates else min_date
+            date_span = (max_date - min_date).days or 1
             max_experience = max(eligible_pool.mapped("total_experience_years")) or 1.0
             max_location_years = max(eligible_pool.mapped("service_years_current_location")) or 1.0
 
             scored = []
             for req in eligible_pool:
-                days_from_earliest = (req.request_date - min_date).days
-                application_score = 100.0 * (1 - (days_from_earliest / date_span))
+                if req.target_vacancy_id:
+                    # Transfer vacancy applicants receive 100% application date mark regardless of registration day.
+                    application_score = 100.0
+                else:
+                    req_d = req.request_date or min_date
+                    days_from_earliest = (req_d - min_date).days
+                    application_score = 100.0 * (1 - (days_from_earliest / date_span)) if date_span else 100.0
                 experience_score = (
                     100.0 * (req.total_experience_years / max_experience) if max_experience else 0.0
                 )
@@ -895,7 +1351,7 @@ class EmployeeTransferRequest(models.Model):
                     if max_location_years else 0.0
                 )
                 pms_score = req.pms_score or 0.0
-                recommendation_score = req.supervisor_recommendation_score if req.supervisor_recommendation_score is not False and req.supervisor_recommendation_score > 0 else 100.0
+                recommendation_score = req.supervisor_recommendation_score or 0.0
                 deduction = req.discipline_deduction_percent or 0.0
                 weighted_total = (
                         application_score * w_app
@@ -907,13 +1363,24 @@ class EmployeeTransferRequest(models.Model):
                 final_score = max(0.0, weighted_total - deduction)
                 scored.append((req, final_score))
 
-            scored.sort(key=lambda t: round(t[1], 4), reverse=True)
+            # BRD Tie-breaking: Final score DESC, Female candidates higher, PMS score DESC, earlier request date
+            scored.sort(
+                key=lambda t: (
+                    round(t[1], 4),
+                    1 if (t[0].employee_id.gender or t[0].gender) == 'female' else 0,
+                    t[0].pms_score or 0.0,
+                    -(t[0].request_date.toordinal() if t[0].request_date else 0)
+                ),
+                reverse=True
+            )
 
+            batch_map = {r.id: r for r in batch}
             for idx, (req, score) in enumerate(scored, start=1):
-                if req in batch:
-                    req.final_assessment_score = round(score, 2)
-                    req.transfer_suitability_score = round(score, 2)
-                    req.current_ranking = idx
+                if req.id in batch_map:
+                    target_rec = batch_map[req.id]
+                    target_rec.final_assessment_score = round(score, 2)
+                    target_rec.transfer_suitability_score = round(score, 2)
+                    target_rec.current_ranking = idx
             for rec in batch:
                 if rec.eligibility_status != "eligible":
                     rec.final_assessment_score = 0.0
@@ -967,6 +1434,46 @@ class EmployeeTransferRequest(models.Model):
             rec.message_post(body=_("Transfer request submitted by %s.") % self.env.user.name)
             self._notify_hr_of_submission(rec)
 
+            ou = rec.requested_operating_unit_id or rec.target_operating_unit_id
+            pos = rec.target_job_position_id or rec.current_job_position_id
+            if ou:
+                domain = [
+                    ("state", "in", ("submitted", "under_review", "approved")),
+                    ("eligibility_status", "=", "eligible"),
+                    "|",
+                    ("requested_operating_unit_id", "=", ou.id),
+                    ("target_operating_unit_id", "=", ou.id),
+                ]
+                if pos:
+                    domain.extend([
+                        "|",
+                        ("target_job_position_id", "=", pos.id),
+                        ("current_job_position_id", "=", pos.id),
+                    ])
+                competing_pool = self.env["employee.transfer.request"].search(domain)
+                if competing_pool:
+                    competing_pool._compute_final_assessment_score()
+
+            if rec.is_exchange_transfer and rec.exchange_partner_employee_id:
+                if not rec.exchange_partner_request_id and ou and rec.current_operating_unit_id:
+                    p_req = self.env["employee.transfer.request"].search([
+                        ("employee_id", "=", rec.exchange_partner_employee_id.id),
+                        ("state", "in", ("draft", "submitted", "under_review", "approved")),
+                        ("current_operating_unit_id", "=", ou.id),
+                        "|",
+                        ("requested_operating_unit_id", "=", rec.current_operating_unit_id.id),
+                        ("target_operating_unit_id", "=", rec.current_operating_unit_id.id),
+                    ], order="request_date asc", limit=1)
+                    if p_req:
+                        rec.exchange_partner_request_id = p_req.id
+                if rec.exchange_partner_request_id:
+                    rec.exchange_partner_request_id.write({
+                        "is_exchange_transfer": True,
+                        "exchange_partner_employee_id": rec.employee_id.id,
+                        "exchange_partner_request_id": rec.id,
+                        "exchange_partner_disciplinary_status": rec.disciplinary_status,
+                    })
+
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -1000,13 +1507,13 @@ class EmployeeTransferRequest(models.Model):
             return
 
         base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '')
-        req_url = f"{base_url.rstrip('/')}/web#id={rec.id}&model=employee.transfer&view_type=form" if base_url else f"/web#id={rec.id}&model=employee.transfer&view_type=form"
+        req_url = f"{base_url.rstrip('/')}/recruitment/transfer_recommendation/{rec.id}" if base_url else f"/recruitment/transfer_recommendation/{rec.id}"
         body = Markup(
             f"<p>Transfer request <b>{escape(rec.name or '')}</b> for employee <b>{escape(rec.employee_id.name or '')}</b> is now <b>Under Review</b>.</p>"
-            f"<p>As the direct manager/supervisor (coach), please open the request and provide the <b>Supervisor Recommendation Score (0-100%)</b>.</p>"
+            f"<p>As the direct manager/supervisor (coach), please click below to open the recommendation form and provide the <b>Supervisor Recommendation Score (0-100%)</b>.</p>"
             f"<div style='margin-top: 10px; margin-bottom: 12px;'>"
             f"<a href='{req_url}' target='_blank' style='display: inline-block; padding: 8px 16px; background-color: #541718; color: #ffffff !important; text-decoration: none; border-radius: 4px; font-weight: bold; font-size: 13px;'>"
-            f"👉 Open Transfer Request ({escape(rec.name or '')})"
+            f"👉 Provide Recommendation Score ({escape(rec.name or '')})"
             f"</a>"
             f"</div>"
         )
@@ -1014,19 +1521,35 @@ class EmployeeTransferRequest(models.Model):
         # 1. Post to Chatter & In-App Discuss / Inbox Notification
         if manager.user_id and manager.user_id.partner_id:
             partner = manager.user_id.partner_id
-            rec.message_post(
+            msg = rec.message_post(
                 body=body,
                 partner_ids=[partner.id],
                 message_type="notification",
                 subtype_xmlid="mail.mt_comment",
             )
+            # Ensure in-app notification in Odoo Discuss Inbox & Notification badge
+            # regardless of whether the user's notification preference is email or inbox
+            notif = self.env['mail.notification'].sudo().search([
+                ('mail_message_id', '=', msg.id),
+                ('res_partner_id', '=', partner.id),
+            ], limit=1)
+            if notif:
+                notif.sudo().write({'notification_type': 'inbox', 'is_read': False})
+            else:
+                self.env['mail.notification'].sudo().create({
+                    'mail_message_id': msg.id,
+                    'res_partner_id': partner.id,
+                    'notification_type': 'inbox',
+                    'is_read': False,
+                })
             try:
-                channel = self.env["discuss.channel"]._get_or_create_chat(partners_to=[partner.id])
-                channel.message_post(body=body, message_type="comment", subtype_xmlid="mail.mt_comment")
+                channel = self.env["discuss.channel"].sudo()._get_or_create_chat(partners_to=[partner.id])
+                if channel:
+                    channel.message_post(body=body, message_type="comment", subtype_xmlid="mail.mt_comment")
             except Exception:
                 pass
             try:
-                self.env['bus.bus']._sendone(
+                self.env['bus.bus'].sudo()._sendone(
                     partner,
                     'notification',
                     {
@@ -1088,6 +1611,98 @@ class EmployeeTransferRequest(models.Model):
             'params': {
                 'title': _('Under Review'),
                 'message': _('Transfer request is now under review and notification sent to manager/coach.'),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
+        }
+
+    def action_open_recommendation_wizard(self):
+        self.ensure_one()
+        if not self.is_supervisor:
+            raise UserError(_("Only the direct supervisor (coach/manager) or HR may provide recommendation marks."))
+        sup = self.employee_id.coach_id or self.employee_id.parent_id
+        wiz = self.env['transfer.recommendation.wizard'].sudo().create({
+            'transfer_request_id': self.id,
+            'employee_id': self.employee_id.id,
+            'current_position': self.current_job_position_id.name if self.current_job_position_id else (self.employee_id.job_id.name if self.employee_id.job_id else ''),
+            'current_grade': self.current_job_grade_id.grade_name if self.current_job_grade_id else '',
+            'current_work_unit': self.current_operating_unit_id.name if self.current_operating_unit_id else '',
+            'current_department': self.department_id.name if self.department_id else '',
+            'service_in_current_position': self.service_years_current_position or 0.0,
+            'service_in_current_location': self.service_years_current_location or 0.0,
+            'service_in_company': getattr(self, 'company_experience_years', False) or self.total_experience_years or 0.0,
+            'total_experience': self.total_experience_years or 0.0,
+            'pms_score': self.pms_score or 0.0,
+            'requested_operating_unit': self.requested_operating_unit_id.name if self.requested_operating_unit_id else '',
+            'alternate_location': self.alternate_location_preference_id.name if self.alternate_location_preference_id else '',
+            'reason_for_transfer': self.reason_for_transfer or '',
+            'supervisor_id': sup.id if sup else False,
+            'evaluator_user_id': self.env.user.id,
+            'recommendation_score': self.supervisor_recommendation_score or 0.0,
+            'recommendation_remarks': getattr(self, 'supervisor_remarks', '') or '',
+        })
+        return {
+            'name': _('Provide Supervisor Recommendation Score'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'transfer.recommendation.wizard',
+            'res_id': wiz.id,
+            'view_mode': 'form',
+            'target': 'new',
+        }
+
+    def action_bulk_start_review(self):
+        """Bulk action to move multiple submitted transfer requests to under review."""
+        if not self:
+            return False
+
+        user = self.env.user
+        is_hr = (
+            user.has_group("custom_recruitment.group_recruitment_officer")
+            or user.has_group("custom_recruitment.group_recruitment_manager")
+            or user.has_group("custom_recruitment.group_recruitment_administrator")
+            or user.has_group("hr.group_hr_user")
+            or user.has_group("hr.group_hr_manager")
+            or self.env.is_admin()
+        )
+        if not is_hr:
+            raise UserError(_("Only HR personnel can perform this action."))
+
+        submitted_records = self.filtered(lambda r: r.state == "submitted")
+        if not submitted_records:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('No Action Needed'),
+                    'message': _('The selected request(s) are already Under Review or not in Submitted state.'),
+                    'type': 'warning',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                },
+            }
+
+        valid_records = submitted_records.filtered(
+            lambda r: not (r.employee_id.user_id and r.employee_id.user_id.id == user.id)
+        )
+        if not valid_records:
+            raise ValidationError(_(
+                "Segregation of Duties Violation: You cannot start review on your own transfer requests."
+            ))
+
+        valid_records.action_start_review()
+
+        count = len(valid_records)
+        msg = _("%d transfer request(s) moved to 'Under Review'. Notification sent to direct managers/coaches.") % count
+        if len(submitted_records) > count:
+            msg += _(" (Some requests were skipped because you are the requesting employee.)")
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Bulk Review Started'),
+                'message': msg,
                 'type': 'success',
                 'sticky': False,
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
@@ -1334,15 +1949,238 @@ class EmployeeTransferRequest(models.Model):
             },
         }
 
+    def action_bulk_approve(self):
+        """Bulk action to approve multiple transfer requests using the exact individual approval logic."""
+        if not self:
+            return False
+
+        user = self.env.user
+        is_hr = (
+            user.has_group("custom_recruitment.group_recruitment_officer")
+            or user.has_group("custom_recruitment.group_recruitment_manager")
+            or user.has_group("custom_recruitment.group_recruitment_administrator")
+            or user.has_group("hr.group_hr_user")
+            or user.has_group("hr.group_hr_manager")
+            or self.env.is_admin()
+        )
+        if not is_hr:
+            raise UserError(_("Only HR personnel can perform this action."))
+
+        under_review_records = self.filtered(lambda r: r.state == "under_review")
+        if not under_review_records:
+            if any(r.state in ("draft", "submitted") for r in self):
+                raise ValidationError(_(
+                    "Cannot approve transfer requests in 'Draft' or 'Submitted' status. "
+                    "They must be moved to 'Under Review' first."
+                ))
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('No Action Needed'),
+                    'message': _('The selected transfer request(s) are already Approved or not ready for approval.'),
+                    'type': 'warning',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                },
+            }
+
+        # Call existing action_approve() method to execute identical checks and approval logic
+        under_review_records.action_approve()
+
+        count = len(under_review_records)
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Requests Approved'),
+                'message': _('%d transfer request(s) approved successfully.') % count,
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
+        }
+
+    def action_execute_exchange_swap(self):
+        """Directly executes the mutual exchange swap between the two employees:
+        swaps their default_operating_unit_id on hr.employee and operating_unit_id on contract,
+        creates transfer history records for both, logs chatter notes, and marks
+        both requests as 'transferred' (Transfer Completed)."""
+        self.ensure_one()
+        if not self.is_exchange_transfer:
+            raise UserError(_("This action is only applicable to Exchange Transfers."))
+
+        if self.state not in ("submitted", "under_review", "approved"):
+            raise UserError(_("Cannot execute exchange transfer in status '%s'.") % self.state)
+
+        if self.eligibility_status != "eligible":
+            raise ValidationError(
+                _("Cannot execute exchange transfer because the eligibility criteria are not met:\n%s")
+                % (self.ineligibility_reason or _("Eligibility check failed."))
+            )
+
+        if not self.exchange_partner_employee_id:
+            raise ValidationError(_("No exchange partner employee selected."))
+
+        emp_a = self.employee_id
+        emp_b = self.exchange_partner_employee_id
+        ou_a = self.current_operating_unit_id or emp_a.default_operating_unit_id
+        ou_b = self.requested_operating_unit_id or emp_b.default_operating_unit_id
+
+        if not ou_a or not ou_b:
+            raise ValidationError(_("Both employees must have an assigned work unit to execute exchange."))
+
+        # 1. Update Employee A to OU_B
+        emp_a_vals = {"default_operating_unit_id": ou_b.id}
+        if "operating_unit_id" in emp_a._fields:
+            emp_a_vals["operating_unit_id"] = ou_b.id
+        emp_a.with_context(
+            job_history_reason='transfer',
+            reason_for_movement='transfer',
+            reason_for_change='transfer'
+        ).sudo().write(emp_a_vals)
+        if getattr(emp_a, "contract_id", False) and "operating_unit_id" in emp_a.contract_id._fields:
+            emp_a.contract_id.sudo().write({"operating_unit_id": ou_b.id})
+        if "hr.version" in self.env:
+            ver_a = getattr(emp_a, "version_id", False) or self.env["hr.version"].sudo().search([
+                ("employee_id", "=", emp_a.id), ("state", "in", ["open", "probation", "draft"])
+            ], order="id desc", limit=1)
+            if ver_a and "operating_unit_id" in ver_a._fields and (not getattr(emp_a, "contract_id", False) or ver_a.id != emp_a.contract_id.id):
+                ver_a.sudo().write({"operating_unit_id": ou_b.id})
+
+        # 2. Update Employee B to OU_A
+        emp_b_vals = {"default_operating_unit_id": ou_a.id}
+        if "operating_unit_id" in emp_b._fields:
+            emp_b_vals["operating_unit_id"] = ou_a.id
+        emp_b.with_context(
+            job_history_reason='transfer',
+            reason_for_movement='transfer',
+            reason_for_change='transfer'
+        ).sudo().write(emp_b_vals)
+        if getattr(emp_b, "contract_id", False) and "operating_unit_id" in emp_b.contract_id._fields:
+            emp_b.contract_id.sudo().write({"operating_unit_id": ou_a.id})
+        if "hr.version" in self.env:
+            ver_b = getattr(emp_b, "version_id", False) or self.env["hr.version"].sudo().search([
+                ("employee_id", "=", emp_b.id), ("state", "in", ["open", "probation", "draft"])
+            ], order="id desc", limit=1)
+            if ver_b and "operating_unit_id" in ver_b._fields and (not getattr(emp_b, "contract_id", False) or ver_b.id != emp_b.contract_id.id):
+                ver_b.sudo().write({"operating_unit_id": ou_a.id})
+
+        today = fields.Date.today()
+
+        # 3. Create Transfer History for Employee A
+        self.env["hr.employee.transfer.history"].sudo().create({
+            "employee_id": emp_a.id,
+            "date": today,
+            "transfer_reason": _("Mutual Exchange Transfer with %s") % emp_b.name,
+            "from_operating_unit_id": ou_a.id,
+            "from_department_id": emp_a.department_id.id if emp_a.department_id else False,
+            "from_job_id": emp_a.job_position.id if emp_a.job_position else False,
+            "from_grade_id": emp_a.job_grade.id if emp_a.job_grade else False,
+            "to_operating_unit_id": ou_b.id,
+            "to_department_id": emp_a.department_id.id if emp_a.department_id else False,
+            "to_job_id": emp_a.job_position.id if emp_a.job_position else False,
+            "to_grade_id": emp_a.job_grade.id if emp_a.job_grade else False,
+        })
+
+        # 4. Create Transfer History for Employee B
+        self.env["hr.employee.transfer.history"].sudo().create({
+            "employee_id": emp_b.id,
+            "date": today,
+            "transfer_reason": _("Mutual Exchange Transfer with %s") % emp_a.name,
+            "from_operating_unit_id": ou_b.id,
+            "from_department_id": emp_b.department_id.id if emp_b.department_id else False,
+            "from_job_id": emp_b.job_position.id if emp_b.job_position else False,
+            "from_grade_id": emp_b.job_grade.id if emp_b.job_grade else False,
+            "to_operating_unit_id": ou_a.id,
+            "to_department_id": emp_b.department_id.id if emp_b.department_id else False,
+            "to_job_id": emp_b.job_position.id if emp_b.job_position else False,
+            "to_grade_id": emp_b.job_grade.id if emp_b.job_grade else False,
+        })
+
+        # 5. Mark Request A as Transferred
+        self.sudo().write({"state": "transferred"})
+        self.message_post(body=_(
+            "<b>Mutual Exchange Transfer Completed</b><br/>"
+            "• Direct swap executed between <b>%s</b> and <b>%s</b>.<br/>"
+            "• New Work Unit for %s: <b>%s</b><br/>"
+            "• New Work Unit for %s: <b>%s</b>"
+        ) % (emp_a.name, emp_b.name, emp_a.name, ou_b.name, emp_b.name, ou_a.name))
+
+        # 6. Mark Paired Request B as Transferred if it exists
+        partner_req = self.exchange_partner_request_id
+        if partner_req and partner_req.state not in ("transferred", "rejected", "withdrawn"):
+            partner_req.sudo().write({"state": "transferred"})
+            partner_req.message_post(body=_(
+                "<b>Mutual Exchange Transfer Completed</b><br/>"
+                "• Direct swap executed with reciprocal request <b>%s</b>.<br/>"
+                "• New Work Unit for %s: <b>%s</b>"
+            ) % (self.name, emp_b.name, ou_a.name))
+
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Exchange Transfer Completed"),
+                "message": _("Successfully swapped work units between %s and %s.") % (emp_a.name, emp_b.name),
+                "type": "success",
+                "sticky": False,
+                "next": {"type": "ir.actions.client", "tag": "reload"},
+            },
+        }
+
+    def _apply_preliminary_assignment(self):
+        """Prepare the employee's preliminary organizational assignment (Operating Unit,
+        Position, Job Grade) while waiting for Release Form completion without altering
+        official assignment, salary, or job/transfer history."""
+        for rec in self:
+            emp = rec.employee_id
+            if not emp or not hasattr(emp, "_set_preliminary_assignment"):
+                continue
+            target_ou = rec.target_operating_unit_id or rec.requested_operating_unit_id
+            old_pos = (emp.job_position if hasattr(emp, "job_position") and emp.job_position else False) or emp.job_id
+            target_pos = rec.target_job_position_id or old_pos
+            target_grade = rec.target_job_grade_id or rec.current_job_grade_id or (target_pos.grade if target_pos and getattr(target_pos, "grade", False) else False) or emp.job_grade
+
+            old_grade_id = emp.job_grade.id if emp.job_grade else False
+            new_grade_id = target_grade.id if target_grade else old_grade_id
+            old_pos_id = old_pos.id if old_pos else False
+            new_pos_id = target_pos.id if target_pos else old_pos_id
+            if old_grade_id and new_grade_id and old_grade_id != new_grade_id:
+                m_type = "promotion"
+            elif old_pos_id != new_pos_id:
+                m_type = "lateral_transfer"
+            else:
+                m_type = "transfer"
+
+            emp._set_preliminary_assignment(
+                operating_unit=target_ou,
+                job_position=target_pos,
+                job_grade=target_grade,
+                movement_type=m_type,
+                selection_date=fields.Date.context_today(rec),
+                source_model=rec._name,
+                source_ref=rec.name,
+            )
+        return True
+
+    def _clear_preliminary_assignment_on_emp(self):
+        for rec in self:
+            if rec.employee_id and hasattr(rec.employee_id, "_clear_preliminary_assignment"):
+                rec.employee_id._clear_preliminary_assignment(
+                    source_model=rec._name,
+                    source_ref=rec.name,
+                )
+
     def action_complete_transfer(self):
         """Executes the actual transfer: updates the employee's job
         position/grade/operating unit, updates the contract, logs job
         history and transfer history, and sends the selection
-        notification. Called ONLY from
-        TransferCommitteeMinutes.action_approve_minutes() for requests
-        marked 'Selected' in the ranking — never from the request form
-        directly."""
+        notification. Called from same-unit offer acceptance or
+        TransferRequestReleaseWizard.action_confirm_release()."""
         for rec in self:
+            if rec.state == "transferred":
+                continue
             if rec.state not in ("approved", "pending_release"):
                 raise UserError(_(
                     "Only requests already Approved by HR can be "
@@ -1350,10 +2188,28 @@ class EmployeeTransferRequest(models.Model):
                 ) % rec.state)
 
             emp = rec.employee_id
-            target_ou = rec.target_operating_unit_id
-            target_pos = rec.target_job_position_id
+            old_ou = emp.default_operating_unit_id if emp else False
+            old_pos = ((emp.job_position if hasattr(emp, "job_position") and emp.job_position else False) or emp.job_id) if emp else False
+            target_ou = rec.target_operating_unit_id or rec.requested_operating_unit_id
+            target_pos = rec.target_job_position_id or old_pos
             target_grade = rec.target_job_grade_id
             target_level = rec.current_job_level
+            eff_date = rec.release_date or rec.effective_transfer_date or fields.Date.context_today(rec)
+
+            old_grade_id = emp.job_grade.id if emp and emp.job_grade else False
+            new_grade_id = target_grade.id if target_grade else old_grade_id
+            old_pos_id = old_pos.id if old_pos else False
+            new_pos_id = target_pos.id if target_pos else old_pos_id
+            old_ou_id = old_ou.id if old_ou else False
+            new_ou_id = target_ou.id if target_ou else old_ou_id
+
+            grade_changed = bool(old_grade_id and new_grade_id and old_grade_id != new_grade_id)
+            pos_changed = bool(old_pos_id != new_pos_id)
+            ou_changed = bool(old_ou_id != new_ou_id)
+            determined_movement = (
+                "promotion" if grade_changed
+                else ("lateral_transfer" if pos_changed else "transfer")
+            )
 
             try:
                 if emp:
@@ -1371,38 +2227,94 @@ class EmployeeTransferRequest(models.Model):
                         emp_vals["job_grade"] = target_grade.id
                     if target_level and "job_level" in emp._fields:
                         emp_vals["job_level"] = target_level
+                    if hasattr(emp, "movement_status") and emp.movement_status == "pending_release":
+                        emp_vals.update({
+                            "movement_status": "none",
+                            "preliminary_operating_unit_id": False,
+                            "preliminary_job_position_id": False,
+                            "preliminary_job_grade_id": False,
+                            "preliminary_movement_type": False,
+                            "preliminary_selection_date": False,
+                            "preliminary_source_model": False,
+                            "preliminary_source_ref": False,
+                        })
                     if emp_vals:
                         emp.with_context(
-                            job_history_reason='transfer',
-                            reason_for_movement='transfer',
-                            reason_for_change='transfer'
+                            job_history_reason=determined_movement,
+                            reason_for_movement=determined_movement,
+                            reason_for_change="transfer" if determined_movement in ("transfer", "lateral_transfer") else determined_movement,
+                            movement_effective_date=eff_date,
+                            from_transfer_request=True,
                         ).write(emp_vals)
 
-                    contract = getattr(emp, "contract_id", False)
-                    if contract:
-                        contract_vals = {}
-                        if target_ou:
-                            contract_vals["operating_unit_id"] = target_ou.id
-                        if target_pos:
-                            contract_vals["job_id"] = target_pos.id
-                        if target_grade:
-                            contract_vals["job_grade"] = target_grade.id
-                        if contract_vals:
-                            contract.write(contract_vals)
+                    contract_vals = {}
+                    if target_ou:
+                        contract_vals["operating_unit_id"] = target_ou.id
+                    if target_pos:
+                        contract_vals["job_id"] = target_pos.id
+                    if target_grade:
+                        contract_vals["job_grade"] = target_grade.id
 
-                    self.env["hr.employee.transfer.history"].create({
-                        "employee_id": emp.id,
-                        "date": fields.Date.today(),
-                        "transfer_reason": rec.reason_for_transfer or False,
-                        "from_operating_unit_id": rec.current_operating_unit_id.id if rec.current_operating_unit_id else False,
-                        "from_department_id": rec.department_id.id if rec.department_id else False,
-                        "from_job_id": rec.current_job_position_id.id if rec.current_job_position_id else False,
-                        "from_grade_id": rec.current_job_grade_id.id if rec.current_job_grade_id else False,
-                        "to_operating_unit_id": target_ou.id if target_ou else False,
-                        "to_department_id": emp.department_id.id if emp.department_id else False,
-                        "to_job_id": target_pos.id if target_pos else False,
-                        "to_grade_id": target_grade.id if target_grade else False,
-                    })
+                    contract = getattr(emp, "contract_id", False)
+                    if contract and contract_vals:
+                        contract.sudo().write({
+                            k: v for k, v in contract_vals.items() if k in contract._fields
+                        })
+
+                    if contract_vals and "hr.version" in self.env:
+                        ver = getattr(emp, "version_id", False) or self.env["hr.version"].sudo().search([
+                            ("employee_id", "=", emp.id),
+                            ("state", "in", ["open", "probation", "draft"]),
+                        ], order="id desc", limit=1)
+                        if ver and (not contract or ver.id != contract.id):
+                            ver.sudo().write({
+                                k: v for k, v in contract_vals.items() if k in ver._fields
+                            })
+
+                    if "operating.unit.job.position" in self.env:
+                        OUJobPos = self.env["operating.unit.job.position"].sudo()
+                        recompute_pairs = set()
+                        if old_ou and old_pos:
+                            recompute_pairs.add((old_ou.id, old_pos.id))
+                        if target_ou and target_pos:
+                            recompute_pairs.add((target_ou.id, target_pos.id))
+                        for p_ou_id, p_job_id in recompute_pairs:
+                            ou_lines = OUJobPos.search([
+                                ("operating_unit_id", "=", p_ou_id),
+                                ("job_position_id", "=", p_job_id),
+                            ])
+                            if ou_lines:
+                                ou_lines._recompute_all_counts()
+
+                    if not grade_changed and not pos_changed and ou_changed:
+                        TransferHist = self.env["hr.employee.transfer.history"].sudo()
+                        existing_th = TransferHist.search([
+                            ("employee_id", "=", emp.id),
+                            ("start_date", "=", eff_date),
+                            ("to_operating_unit_id", "=", target_ou.id if target_ou else False),
+                        ], limit=1)
+                        if existing_th:
+                            if rec.reason_for_transfer and existing_th.transfer_reason != rec.reason_for_transfer:
+                                existing_th.with_context(skip_job_history_sync=True).write({
+                                    "transfer_reason": rec.reason_for_transfer,
+                                })
+                        else:
+                            TransferHist.with_context(skip_job_history_sync=True).create({
+                                "employee_id": emp.id,
+                                "date": eff_date,
+                                "start_date": eff_date,
+                                "transfer_reason": rec.reason_for_transfer or "Transfer",
+                                "reason_for_movement": "transfer",
+                                "transfer_initiation_type": "self_initiated",
+                                "from_operating_unit_id": rec.current_operating_unit_id.id if rec.current_operating_unit_id else False,
+                                "from_department_id": rec.department_id.id if rec.department_id else False,
+                                "from_job_id": rec.current_job_position_id.id if rec.current_job_position_id else False,
+                                "from_grade_id": rec.current_job_grade_id.id if rec.current_job_grade_id else False,
+                                "to_operating_unit_id": target_ou.id if target_ou else False,
+                                "to_department_id": emp.department_id.id if emp.department_id else False,
+                                "to_job_id": target_pos.id if target_pos else False,
+                                "to_grade_id": target_grade.id if target_grade else False,
+                            })
             except Exception as e:
                 rec.message_post(body=_("Master Data update notification: %s") % str(e))
 
@@ -1416,18 +2328,15 @@ class EmployeeTransferRequest(models.Model):
         return True
 
     def action_reject(self):
-        self.write({"state": "rejected"})
-        for rec in self:
-            rec.message_post(body=_("Transfer request rejected."))
+        self.ensure_one()
         return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Transfer Rejected'),
-                'message': _('Transfer request rejected.'),
-                'type': 'warning',
-                'sticky': False,
-                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            "name": _("Reject Transfer Request"),
+            "type": "ir.actions.act_window",
+            "res_model": "employee.transfer.reject.wizard",
+            "view_mode": "form",
+            "target": "new",
+            "context": {
+                "default_transfer_request_id": self.id,
             },
         }
 
@@ -1438,6 +2347,7 @@ class EmployeeTransferRequest(models.Model):
                     _("Only pending requests can be withdrawn.")
                 )
             rec.state = "withdrawn"
+            rec._clear_preliminary_assignment_on_emp()
             rec.message_post(body=_("Transfer request withdrawn by employee."))
         return {
             'type': 'ir.actions.client',
@@ -1488,6 +2398,7 @@ class EmployeeTransferRequest(models.Model):
             })
             if rec.employee_id:
                 rec.employee_id.sudo().write({'offer_rejection_ineligible_until': cooling_until})
+            rec._clear_preliminary_assignment_on_emp()
             rec._notify_hr_of_refusal()
         return {
             'type': 'ir.actions.client',
@@ -1721,32 +2632,228 @@ class EmployeeTransferRequest(models.Model):
         letter = self.env['transfer.letter'].sudo().search(domain, limit=1)
         if not letter:
             emp = self.employee_id
+            title = 'Ato'
+            gender = (getattr(emp, 'gender', '') or '').lower() if emp else ''
+            if gender in ['female', 'f']:
+                title = 'W/t'
+
             target_unit = self.requested_operating_unit_id or self.target_operating_unit_id
-            curr_unit = self.current_operating_unit_id
+            curr_unit = self.current_operating_unit_id or (getattr(emp, 'default_operating_unit_id', False) if emp else False)
             target_pos = self.target_job_position_id or self.current_job_position_id
-            curr_pos = self.current_job_position_id
+            curr_pos = self.current_job_position_id or (getattr(emp, 'job_id', False) if emp else False)
             target_grade = self.target_job_grade_id or self.current_job_grade_id
+
+            curr_unit_name = getattr(curr_unit, 'name', '') or _('Current Branch')
+            target_unit_name = getattr(target_unit, 'name', '') or _('Target Branch')
+            curr_pos_name = getattr(curr_pos, 'name', '') or (getattr(emp, 'job_title', '') if emp else _('Current Position'))
+            target_pos_name = getattr(target_pos, 'name', '') or curr_pos_name
+            grade_name = getattr(target_grade, 'grade_name', False) or getattr(target_grade, 'name', False) or 'Grade'
+            salary = emp.contract_id.wage if (emp and emp.contract_id and emp.contract_id.wage) else (getattr(emp, 'monthly_salary', 0.0) or 0.0)
+            id_num = getattr(emp, 'identification_id', False) or getattr(emp, 'employee_id_number', False) or getattr(emp, 'barcode', '') or ''
 
             letter_vals = {
                 'employee_id': emp.id if emp else False,
+                'employee_name': emp.name if emp else (self.employee_name or ''),
+                'employee_title': title,
+                'employee_email': (emp.work_email or emp.private_email or getattr(self, 'active_email_address', '') or '').strip() if emp else '',
+                'employee_id_number': id_num,
+                'employee_address': curr_unit_name,
                 'transfer_request_id': self.id,
-                'current_operating_unit_id': curr_unit.id if curr_unit else False,
-                'current_job_position_id': curr_pos.id if curr_pos else False,
-                'target_operating_unit_id': target_unit.id if target_unit else False,
-                'target_job_position_id': target_pos.id if target_pos else False,
-                'target_job_grade_id': target_grade.id if target_grade else False,
+                'current_work_unit_name': curr_unit_name,
+                'current_position_name': curr_pos_name,
+                'new_work_unit_name': target_unit_name,
+                'new_position_name': target_pos_name,
+                'job_grade_name': grade_name,
+                'monthly_salary': salary,
+                'letter_date': fields.Date.context_today(self),
+                'effective_date': fields.Date.context_today(self),
+                'signatory_title': 'People Operation Management Directorate',
+                'signatory_company': 'Bunna Bank S.C.',
                 'state': 'draft',
             }
             letter = self.env['transfer.letter'].sudo().create(letter_vals)
         self.sudo().write({'transfer_letter_id': letter.id})
         return letter
 
+    def action_open_offer_response_wizard(self):
+        """Opens the interactive Offer Response wizard (Accept or Decline) for the candidate."""
+        self.ensure_one()
+        return {
+            'name': _('Respond to Transfer Offer'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'internal.selection.decline.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_transfer_request_id': self.id,
+                'default_transfer_letter_id': self.transfer_letter_id.id if self.transfer_letter_id else False,
+                'default_response_action': 'accept',
+            }
+        }
+
+    def _notify_releasing_manager_to_release(self):
+        """
+        Send Discuss Inbox DM, chatter notification, work email, and scheduled activity
+        to the releasing manager / supervisor (coach_id / parent_id / releasing_manager_id)
+        instructing them that the employee accepted the transfer offer and requesting them
+        to complete the Release Form & Handover Clearance.
+        """
+        base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '').rstrip('/')
+        for rec in self:
+            emp = rec.employee_id
+            if not emp:
+                continue
+
+            manager = (
+                rec.sudo().releasing_manager_id
+                or emp.sudo().coach_id
+                or emp.sudo().parent_id
+                or (rec.sudo().current_operating_unit_id.manager_id if rec.sudo().current_operating_unit_id else False)
+                or (emp.sudo().default_operating_unit_id.manager_id if emp else False)
+                or (rec.sudo().department_id.manager_id if rec.sudo().department_id else False)
+                or (emp.sudo().department_id.manager_id if emp else False)
+            )
+            if not manager:
+                continue
+
+            target_unit = rec.target_operating_unit_id.name if rec.target_operating_unit_id else (rec.requested_operating_unit_id.name if rec.requested_operating_unit_id else "Target Work Unit")
+            target_pos = rec.target_job_position_id.name if rec.target_job_position_id else "Target Position"
+            req_url = f"{base_url}/web#id={rec.id}&model=employee.transfer.request&view_type=form" if base_url else f"/web#id={rec.id}&model=employee.transfer.request&view_type=form"
+
+            body = Markup(
+                f"<p>Dear <b>{escape(manager.name or 'Supervisor')}</b>,</p>"
+                f"<p>Your employee <b>{escape(emp.name or '')}</b> has officially <b>ACCEPTED</b> the lateral transfer offer "
+                f"to <b>{escape(target_unit)}</b> ({escape(target_pos)}).</p>"
+                f"<p>The transfer request <b>{escape(rec.name or '')}</b> is now in <b>Pending Manager Release</b> status.</p>"
+                f"<p>As the releasing supervisor/coach, please click below to open the transfer request and click <b>Release Employee &amp; Handover</b> "
+                f"to complete the handover clearance and finalize the employee's transfer:</p>"
+                f"<div style='margin-top: 10px; margin-bottom: 12px;'>"
+                f"<p style='margin-bottom: 5px;'><a href='{req_url}' target='_blank' style='color: #0d6efd; text-decoration: underline; font-weight: bold;'>{req_url}</a></p>"
+                f"<a href='{req_url}' target='_blank' style='display: inline-block; padding: 9px 18px; background-color: #541718; color: #ffffff !important; text-decoration: none; border-radius: 4px; font-weight: bold; font-size: 13px;'>"
+                f"👉 Open Transfer Request &amp; Release Employee ({escape(rec.name or '')})"
+                f"</a>"
+                f"</div>"
+                f"<p><i>Note: The employee's master profile, operating unit, and contract will be updated automatically upon completion of the release form.</i></p>"
+            )
+
+            # Determine sender: Approver of the transfer request (not the accepting employee)
+            approver_user = rec.approved_by_user_id or rec.reviewed_by_user_id or self.env.ref('base.user_admin', raise_if_not_found=False) or self.env.user
+            sender_partner = approver_user.partner_id if approver_user and approver_user.partner_id else self.env.company.partner_id
+
+            # 1. Post to Chatter with partner mention
+            partner = manager.user_id.partner_id if manager.user_id else False
+            if partner:
+                rec.sudo().message_post(
+                    body=body,
+                    author_id=sender_partner.id,
+                    email_from=sender_partner.email_formatted or (approver_user.email_formatted if approver_user else False),
+                    partner_ids=[partner.id],
+                    message_type="comment",
+                    subtype_xmlid="mail.mt_comment",
+                )
+                # Ensure in-app Discuss Inbox notification from Approver to Supervisor
+                try:
+                    dm_channel = self.env["discuss.channel"].with_user(approver_user).sudo()._get_or_create_chat(
+                        partners_to=[partner.id]
+                    )
+                    if dm_channel:
+                        dm_msg = dm_channel.with_user(approver_user).sudo().message_post(
+                            body=body,
+                            author_id=sender_partner.id,
+                            email_from=sender_partner.email_formatted or (approver_user.email_formatted if approver_user else False),
+                            message_type="comment",
+                            subtype_xmlid="mail.mt_comment",
+                        )
+                        dm_notifs = self.env['mail.notification'].sudo().search([
+                            ('mail_message_id', '=', dm_msg.id),
+                            ('res_partner_id', '=', partner.id),
+                        ])
+                        if dm_notifs:
+                            dm_notifs.sudo().write({
+                                'notification_type': 'inbox',
+                                'notification_status': 'sent',
+                                'is_read': False,
+                            })
+                except Exception as e:
+                    _logger.warning("Error sending DM notification to releasing manager: %s", e)
+
+                # 2. Activity Task for Supervisor
+                try:
+                    rec.with_user(approver_user).sudo().activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        summary=_('Authorize Transfer Release & Handover Clearance for %s') % emp.name,
+                        note=Markup(f"<p>Please review and authorize lateral transfer release for <b>{escape(emp.name)}</b> (Request: {escape(rec.name or '')}).</p>"),
+                        user_id=manager.user_id.id,
+                        date_deadline=fields.Date.today() + timedelta(days=3),
+                    )
+                except Exception as e:
+                    _logger.warning("Error scheduling activity for releasing manager: %s", e)
+
+            # 3. Email Notification to Supervisor
+            mgr_email = manager.work_email or (manager.user_id.email if manager.user_id else False)
+            if mgr_email:
+                email_from = sender_partner.email_formatted or self.env.company.email or "noreply@bunnabanksc.com"
+                try:
+                    mail_vals = {
+                        "subject": _("Action Required: Authorize Transfer Release & Handover - %s (%s)") % (rec.name, emp.name),
+                        "body_html": Markup("<div>%s</div>") % body,
+                        "email_to": mgr_email,
+                        "email_from": email_from,
+                        "author_id": sender_partner.id,
+                    }
+                    self.env["mail.mail"].sudo().create(mail_vals).send()
+                except Exception:
+                    pass
+
     def action_accept_transfer(self):
         for rec in self:
+            target_ou = rec.target_operating_unit_id or rec.requested_operating_unit_id
+            is_same_unit = (rec.current_operating_unit_id and target_ou and rec.current_operating_unit_id.id == target_ou.id)
+            new_state = "transferred" if is_same_unit else "pending_release"
             rec.write({
                 'acceptance_status': 'accepted',
                 'acceptance_date': fields.Date.context_today(rec),
+                'state': new_state,
             })
+            if is_same_unit:
+                rec.action_complete_transfer()
+            else:
+                rec._apply_preliminary_assignment()
+                rec._notify_releasing_manager_to_release()
+            if rec.transfer_letter_id and rec.transfer_letter_id.acceptance_status != 'accepted':
+                try:
+                    rec.transfer_letter_id.sudo().write({
+                        'acceptance_status': 'accepted',
+                        'acceptance_date': fields.Datetime.now(),
+                    })
+                except Exception:
+                    pass
+            # Close pending activities for offer acceptance on this transfer request
+            activities = self.env['mail.activity'].sudo().search([
+                ('res_model', '=', 'employee.transfer.request'),
+                ('res_id', '=', rec.id),
+            ])
+            for act in activities:
+                try:
+                    act.sudo().action_feedback(feedback=_("Transfer offer accepted by employee."))
+                except Exception:
+                    pass
+            rec.message_post(
+                body=_("🎉 Transfer Selection Offer has been <b>ACCEPTED</b> by %s.") % (rec.employee_id.name if rec.employee_id else 'Employee'),
+                message_type='comment',
+                subtype_xmlid='mail.mt_comment',
+            )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Transfer Offer Accepted'),
+                'message': _('You have successfully accepted the lateral transfer offer.'),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
 
     def confirm_decline_transfer(self, reason=''):
         ICPSudo = self.env["ir.config_parameter"].sudo()
@@ -1768,13 +2875,77 @@ class EmployeeTransferRequest(models.Model):
             })
             if rec.employee_id:
                 rec.employee_id.sudo().write({'offer_rejection_ineligible_until': cooling_until})
+            rec._clear_preliminary_assignment_on_emp()
+            if rec.transfer_letter_id and rec.transfer_letter_id.acceptance_status != 'rejected':
+                try:
+                    rec.transfer_letter_id.sudo().write({
+                        'acceptance_status': 'rejected',
+                        'acceptance_date': fields.Datetime.now(),
+                        'rejection_reason': reason,
+                    })
+                except Exception:
+                    pass
+            # Close pending activities
+            activities = self.env['mail.activity'].sudo().search([
+                ('res_model', '=', 'employee.transfer.request'),
+                ('res_id', '=', rec.id),
+            ])
+            for act in activities:
+                try:
+                    act.sudo().action_feedback(feedback=_("Transfer offer declined: %s") % (reason or 'No reason provided'))
+                except Exception:
+                    pass
+            rec.message_post(
+                body=_("Transfer Selection Offer <b>DECLINED / REFUSED</b>. Reason: %s") % (reason or 'None provided'),
+                message_type='comment',
+                subtype_xmlid='mail.mt_comment',
+            )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Transfer Offer Declined'),
+                'message': _('The transfer offer has been declined.'),
+                'type': 'warning',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
+    def action_open_release_wizard(self):
+        self.ensure_one()
+        if self.employee_id and self.state == 'pending_release' and getattr(self.employee_id, 'movement_status', 'none') != 'pending_release':
+            self._apply_preliminary_assignment()
+        mgr = (self.releasing_manager_id or 
+               (self.employee_id.coach_id if self.employee_id else False) or 
+               (self.employee_id.parent_id if self.employee_id else False))
+        tgt_grade = self.target_job_grade_id or self.current_job_grade_id
+        return {
+            'name': _('Release Employee & Handover Clearance'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'transfer.request.release.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_transfer_request_id': self.id,
+                'default_employee_id': self.employee_id.id if self.employee_id else False,
+                'default_current_position': self.current_job_position_id.name if self.current_job_position_id else False,
+                'default_current_work_unit': self.current_operating_unit_id.name if self.current_operating_unit_id else False,
+                'default_target_work_unit': (self.target_operating_unit_id.name if self.target_operating_unit_id else self.requested_operating_unit_id.name if self.requested_operating_unit_id else False),
+                'default_target_position': self.target_job_position_id.name if self.target_job_position_id else False,
+                'default_target_grade': (getattr(tgt_grade, 'grade_name', False) or getattr(tgt_grade, 'grade_code', False) or False),
+                'default_releasing_manager_id': mgr.id if mgr else False,
+            }
+        }
 
     def _check_current_user_is_releasing_manager(self):
         user = self.env.user
-        if user.has_group('custom_recruitment.group_recruitment_administrator') or user.has_group('base.group_system'):
+        if user.has_group('custom_recruitment.group_recruitment_administrator') or user.has_group('base.group_system') or self.env.is_admin():
             return True
+        user_emp = user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
         for rec in self:
             rel_mgr = rec.releasing_manager_id or (rec.employee_id.coach_id if rec.employee_id else False) or (rec.employee_id.parent_id if rec.employee_id else False)
-            if rel_mgr and rel_mgr.user_id and rel_mgr.user_id.id == user.id:
-                return True
+            if (rel_mgr and rel_mgr.user_id and rel_mgr.user_id.id == user.id) or (user_emp and rel_mgr and rel_mgr.id == user_emp.id):
+                continue
+            raise UserError(_("Unauthorized: Only the respective releasing coach or direct supervisor (%s) can authorize release.") % (rel_mgr.name if rel_mgr else "Supervisor"))
         return True

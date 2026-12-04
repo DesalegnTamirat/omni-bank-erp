@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import re
 from odoo import fields, models, api
 
 
@@ -10,11 +11,38 @@ class HrSeparationType(models.Model):
 
     name     = fields.Char(required=True)
     code     = fields.Char(
-        required=True,
+        copy=False,
         help='Stable technical key used internally by business logic '
              '(e.g. "termination", "voluntary"). Not shown to end users. '
+             'Auto-generated from Name on creation if left empty. '
              'Do not change this once in use — other configuration '
              '(e.g. Clearance Work Unit applicability) may reference it.')
+
+    @api.model
+    def _generate_unique_code(self, name, reserved=None):
+        base = re.sub(r'[^a-z0-9]+', '_', (name or '').strip().lower()).strip('_') or 'sep_type'
+        existing = set(
+            self.with_context(active_test=False).sudo().search([('code', '!=', False)]).mapped('code')
+        )
+        if reserved:
+            existing.update(reserved)
+        candidate = base
+        idx = 2
+        while candidate in existing:
+            candidate = f"{base}_{idx}"
+            idx += 1
+        return candidate
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        reserved = set()
+        for vals in vals_list:
+            code_val = (vals.get('code') or '').strip() if isinstance(vals.get('code'), str) else vals.get('code')
+            if not code_val:
+                code_val = self._generate_unique_code(vals.get('name'), reserved=reserved)
+                vals['code'] = code_val
+            reserved.add(code_val)
+        return super().create(vals_list)
     sequence = fields.Integer(default=10)
     active   = fields.Boolean(default=True)
 

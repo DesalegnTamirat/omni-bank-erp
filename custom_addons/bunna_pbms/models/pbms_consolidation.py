@@ -91,6 +91,14 @@ class PbmsConsolidationLine(models.Model):
 
     def init(self):
         tools.drop_view_if_exists(self.env.cr, self._table)
+        cr = self.env.cr
+        try:
+            cr.execute("SELECT to_regclass('pbms_planning_category') IS NOT NULL")
+            row = cr.fetchone()
+            if not row or not row[0]:
+                return
+        except Exception:
+            return
         self.env.cr.execute(f"""
             CREATE OR REPLACE VIEW {self._table} AS (
                 SELECT

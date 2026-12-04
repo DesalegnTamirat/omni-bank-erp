@@ -8,6 +8,8 @@
             <field name="arch" type="xml">
                 <list string="Employee Account Validation"
                       create="false"
+                      edit="false"
+                      delete="false"
                       decoration-danger="close_flg == 'Y' or freeze_flg == 'Y' or del_flg == 'Y'"
                       decoration-warning="account_exist == 'N'"
                       decoration-success="account_exist == 'Y' and close_flg != 'Y' and freeze_flg != 'Y'">
@@ -50,7 +52,7 @@
             <field name="name">payroll.acct.validation.form</field>
             <field name="model">payroll.acct.validation</field>
             <field name="arch" type="xml">
-                <form string="Employee Account Validation" create="false" edit="false">
+                <form string="Employee Account Validation" create="false" edit="false" delete="false">
                     <header>
                         <button name="action_call_pre_validate_api"
                                 string="Validate All (CBS)"

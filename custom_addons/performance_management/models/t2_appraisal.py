@@ -275,11 +275,24 @@ class T2Appraisal(models.Model):
             mgr_id = mgr_sudo.id if mgr_sudo else False
             coach_user = emp_sudo.coach_id.user_id.id if emp_sudo and emp_sudo.coach_id else False
             parent_user = emp_sudo.parent_id.user_id.id if emp_sudo and emp_sudo.parent_id else False
+
+            planning_parent = getattr(emp_sudo, 'planning_parent_id', False)
+            planning_parent_user = planning_parent.user_id.id if planning_parent else False
+            planning_parent_id = planning_parent.id if planning_parent else False
+
+            parent_ou_mgr = rec.operating_unit_id.parent_unit.manager_id if rec.operating_unit_id and rec.operating_unit_id.parent_unit else False
+            parent_ou_mgr_user = parent_ou_mgr.user_id.id if parent_ou_mgr else False
+            parent_ou_mgr_id = parent_ou_mgr.id if parent_ou_mgr else False
+
             rec.is_current_manager = bool(
                 (mgr_user and mgr_user == user.id) or
                 (mgr_id and mgr_id in user_emp_ids) or
                 (coach_user and coach_user == user.id) or
-                (parent_user and parent_user == user.id)
+                (parent_user and parent_user == user.id) or
+                (planning_parent_user and planning_parent_user == user.id) or
+                (planning_parent_id and planning_parent_id in user_emp_ids) or
+                (parent_ou_mgr_user and parent_ou_mgr_user == user.id) or
+                (parent_ou_mgr_id and parent_ou_mgr_id in user_emp_ids)
             )
 
     line_ids = fields.One2many(
@@ -563,7 +576,13 @@ class T2Appraisal(models.Model):
                 raise UserError('Only the assigned employee can accept this Tier 2 Appraisal.')
             rec.sudo().write({'state': 'accepted'})
             
-            manager = rec.manager_id or rec.employee_id.parent_id or rec.employee_id.coach_id
+            manager = (
+                rec.manager_id
+                or (rec.operating_unit_id.parent_unit.manager_id if rec.operating_unit_id and rec.operating_unit_id.parent_unit else False)
+                or getattr(rec.employee_id, 'planning_parent_id', False)
+                or rec.employee_id.parent_id
+                or rec.employee_id.coach_id
+            )
             mgr_user = manager.user_id if manager else False
             mgr_partner = mgr_user.partner_id if mgr_user else False
             partner_ids = [mgr_partner.id] if mgr_partner else []

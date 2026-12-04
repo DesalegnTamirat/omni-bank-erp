@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_supplementary_role_revoke_wizard_form" model="ir.ui.view">
+        <field name="name">supplementary.role.revoke.wizard.form</field>
+        <field name="model">supplementary.role.revoke.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Revoke Acting / Supplementary Role">
+                <field name="supplementary_role_id" invisible="1"/>
+                <div class="alert alert-warning py-2" role="alert">
+                    <strong><i class="fa fa-exclamation-triangle me-1"/> Revocation Notice:</strong>
+                    Revoking this acting role will terminate the assignment, revert the employee's profile to their substantive position, and immediately remove all acting allowances and benefits.
+                </div>
+                <group>
+                    <group>
+                        <field name="employee_id"/>
+                        <field name="acting_position_id"/>
+                    </group>
+                    <group>
+                        <field name="revoked_date"/>
+                    </group>
+                </group>
+                <group string="Revocation Justification">
+                    <field name="revocation_reason" nolabel="1" placeholder="Provide detailed justification/reason for revoking this acting role..."/>
+                </group>
+                <footer>
+                    <button name="action_confirm_revoke" string="Confirm Revocation" type="object" class="btn-danger" icon="fa-times-circle"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_supplementary_role_revoke_wizard" model="ir.actions.act_window">
+        <field name="name">Revoke Acting / Supplementary Role</field>
+        <field name="res_model">supplementary.role.revoke.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

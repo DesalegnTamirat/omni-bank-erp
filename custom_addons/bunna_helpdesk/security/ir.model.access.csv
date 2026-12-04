@@ -90,7 +90,5 @@ access_helpdesk_ticket_review_wizard_user,helpdesk.ticket.review.wizard.user,mod
 
 access_helpdesk_ticket_escalation_popup_manager,helpdesk.ticket.escalation.popup.manager,model_helpdesk_ticket_escalation_popup,group_helpdesk_manager,1,1,1,1
 access_helpdesk_ticket_escalation_popup_user,helpdesk.ticket.escalation.popup.user,model_helpdesk_ticket_escalation_popup,base.group_user,1,1,1,1
-access_helpdesk_user_hr_employee,helpdesk.user.hr.employee,hr.model_hr_employee,group_helpdesk_user,1,0,0,0
-access_helpdesk_base_user_hr_employee,helpdesk.base.user.hr.employee,hr.model_hr_employee,base.group_user,1,0,0,0
 access_helpdesk_manager_ir_cron,ir.cron.helpdesk.manager,base.model_ir_cron,group_helpdesk_manager,1,1,0,0
 access_helpdesk_manager_ir_actions_server,ir.actions.server.helpdesk.manager,base.model_ir_actions_server,group_helpdesk_manager,1,0,0,0

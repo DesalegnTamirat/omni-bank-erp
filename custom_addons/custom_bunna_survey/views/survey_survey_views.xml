@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="survey_survey_view_form_bunna" model="ir.ui.view">
+        <field name="name">survey.survey.form.bunna</field>
+        <field name="model">survey.survey</field>
+        <field name="inherit_id" ref="survey.survey_survey_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="bunna_state" invisible="1"/>
+                <field name="bunna_lifecycle_state" widget="statusbar"
+                       statusbar_visible="draft,published,active,closed,archived"/>
+                <button name="action_bunna_publish" type="object" string="Publish"
+                        class="btn-primary" invisible="bunna_lifecycle_state != 'draft'"
+                        groups="survey.group_survey_manager"/>
+                <button name="action_bunna_activate" type="object" string="Activate Now"
+                        invisible="bunna_lifecycle_state != 'published'"
+                        groups="survey.group_survey_manager"/>
+                <button name="action_bunna_assign" type="object" string="Assign to Audience"
+                        invisible="bunna_state == 'closed'" groups="survey.group_survey_manager"
+                        confirm="Create an invitation for every person in the target audience and notify them?"/>
+                <button name="action_bunna_open_question_bank" type="object" string="Add from Bank"
+                        invisible="bunna_state == 'closed'" groups="survey.group_survey_manager"/>
+                <button name="action_bunna_executive_report" type="object" string="Executive Report"
+                        invisible="bunna_state == 'closed'"
+                        groups="survey.group_survey_manager,custom_bunna_survey.group_bunna_senior_management"/>
+                <button name="action_bunna_close" type="object" string="Close Survey"
+                        invisible="bunna_state == 'closed'" groups="survey.group_survey_manager"
+                        confirm="Closing archives the survey and hides its progress and results. Continue?"/>
+                <button name="action_bunna_archive" type="object" string="Archive"
+                        invisible="bunna_lifecycle_state != 'closed'" groups="survey.group_survey_manager"/>
+                <button name="action_bunna_reopen" type="object" string="Reopen Survey"
+                        invisible="bunna_state != 'closed'"
+                        groups="custom_bunna_survey.group_bunna_survey_admin"/>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="Audience &amp; Assignment" name="bunna_audience">
+                    <group>
+                        <group string="Survey Configuration">
+                            <field name="bunna_survey_type"/>
+                            <field name="bunna_cycle_id"/>
+                            <field name="bunna_response_limit"/>
+                            <field name="bunna_min_group_size" invisible="bunna_survey_type != 'anonymous'"/>
+                            <field name="bunna_purpose"/>
+                        </group>
+                        <group string="Period &amp; Closure">
+                            <field name="bunna_start_date"/>
+                            <field name="bunna_deadline"/>
+                            <field name="bunna_reminder_days"/>
+                            <field name="bunna_auto_close"/>
+                            <field name="bunna_late_policy"/>
+                            <field name="bunna_state" readonly="1"/>
+                            <field name="bunna_closed_date"/>
+                            <field name="bunna_closed_by"/>
+                            <button name="action_bunna_view_assignments" type="object"
+                                    class="btn-link" icon="fa-list">
+                                <field name="bunna_assignment_count" widget="statinfo" string="Assignments"/>
+                            </button>
+                        </group>
+                    </group>
+                    <group string="Target Audience">
+                        <group>
+                            <field name="bunna_restrict_audience"/>
+                            <field name="bunna_target_all"/>
+                            <field name="bunna_target_department_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_job_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_company_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                        </group>
+                        <group>
+                            <field name="bunna_target_category_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_work_location_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_job_grade"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_employee_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_hide_identity"/>
+                        </group>
+                    </group>
+                    <group string="Audience Preview">
+                        <field name="bunna_target_count"/>
+                        <field name="bunna_target_user_ids" widget="many2many_tags" readonly="1"
+                               invisible="bunna_target_all"/>
+                    </group>
+                </page>
+                <page string="Executive Summary" name="bunna_executive_summary"
+                      groups="survey.group_survey_manager">
+                    <div class="mb-2">
+                        <button name="action_bunna_generate_summary" type="object"
+                                string="Auto-Generate Summary" class="btn-primary"/>
+                    </div>
+                    <field name="bunna_executive_summary"/>
+                </page>
+                <page string="Audit Log" name="bunna_audit_log"
+                      groups="survey.group_survey_manager">
+                    <field name="bunna_audit_log_ids" readonly="1">
+                        <list>
+                            <field name="timestamp"/>
+                            <field name="action" widget="badge"/>
+                            <field name="user_id"/>
+                            <field name="details"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Target Audience Configuration -->
+    <record id="view_bunna_target_audience_list" model="ir.ui.view">
+        <field name="name">survey.survey.target.audience.list</field>
+        <field name="model">survey.survey</field>
+        <field name="priority" eval="99"/>
+        <field name="arch" type="xml">
+            <list string="Target Audience Configuration"
+                  decoration-muted="bunna_state == 'closed'">
+                <field name="title"/>
+                <field name="bunna_restrict_audience"/>
+                <field name="bunna_target_all"/>
+                <field name="bunna_target_count" string="Target Users"/>
+                <field name="bunna_hide_identity"/>
+                <field name="bunna_deadline"/>
+                <field name="bunna_reminder_days"/>
+                <field name="bunna_auto_close"/>
+                <field name="bunna_assignment_count" string="Assignments"/>
+                <field name="bunna_state" widget="badge"
+                       decoration-success="bunna_state == 'open'"
+                       decoration-muted="bunna_state == 'closed'"/>
+                <button name="action_bunna_assign" type="object" string="Assign"
+                        icon="fa-paper-plane" invisible="bunna_state == 'closed'"
+                        confirm="Create an invitation for every person in the target audience and notify them?"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_bunna_target_audience_form" model="ir.ui.view">
+        <field name="name">survey.survey.target.audience.form</field>
+        <field name="model">survey.survey</field>
+        <field name="priority" eval="99"/>
+        <field name="arch" type="xml">
+            <form string="Target Audience Configuration">
+                <header>
+                    <button name="action_bunna_assign" type="object" string="Assign to Audience"
+                            class="btn-primary" invisible="bunna_state == 'closed'"
+                            confirm="Create an invitation for every person in the target audience and notify them?"/>
+                    <button name="action_bunna_close" type="object" string="Close Survey"
+                            invisible="bunna_state == 'closed'"
+                            confirm="Closing archives the survey and hides its progress and results. Continue?"/>
+                    <button name="action_bunna_reopen" type="object" string="Reopen Survey"
+                            invisible="bunna_state != 'closed'"
+                            groups="custom_bunna_survey.group_bunna_survey_admin"/>
+                    <field name="bunna_state" widget="statusbar" statusbar_visible="open,closed"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_bunna_view_assignments" type="object"
+                                class="oe_stat_button" icon="fa-list">
+                            <field name="bunna_assignment_count" widget="statinfo" string="Assignments"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="title" placeholder="Survey Title…"/></h1>
+                    </div>
+                    <group>
+                        <group string="Target Audience">
+                            <field name="bunna_survey_type"/>
+                            <field name="bunna_response_limit"/>
+                            <field name="bunna_min_group_size" invisible="bunna_survey_type != 'anonymous'"/>
+                            <field name="bunna_restrict_audience"/>
+                            <field name="bunna_target_all"/>
+                            <field name="bunna_target_department_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_job_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_company_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_category_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_work_location_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_job_grade"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_target_employee_ids" widget="many2many_tags"
+                                   invisible="bunna_target_all"/>
+                            <field name="bunna_hide_identity"/>
+                        </group>
+                        <group string="Assignment, Reminders &amp; Closure">
+                            <field name="bunna_start_date"/>
+                            <field name="bunna_deadline"/>
+                            <field name="bunna_reminder_days"/>
+                            <field name="bunna_auto_close"/>
+                            <field name="bunna_late_policy"/>
+                            <field name="bunna_closed_date"/>
+                            <field name="bunna_closed_by"/>
+                        </group>
+                    </group>
+                    <group string="Audience Preview">
+                        <field name="bunna_target_count"/>
+                        <field name="bunna_target_user_ids" widget="many2many_tags" readonly="1"
+                               invisible="bunna_target_all"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_bunna_target_audience_search" model="ir.ui.view">
+        <field name="name">survey.survey.target.audience.search</field>
+        <field name="model">survey.survey</field>
+        <field name="priority" eval="99"/>
+        <field name="arch" type="xml">
+            <search>
+                <field name="title"/>
+                <field name="bunna_target_department_ids"/>
+                <field name="bunna_target_job_ids"/>
+                <field name="bunna_target_company_ids"/>
+                <filter name="f_open" string="Open" domain="[('bunna_state', '=', 'open')]"/>
+                <filter name="f_closed" string="Closed" domain="[('bunna_state', '=', 'closed')]"/>
+                <filter name="f_restricted" string="Audience Restricted" domain="[('bunna_restrict_audience', '=', True)]"/>
+                <filter name="f_all_emp" string="All Employees" domain="[('bunna_target_all', '=', True)]"/>
+                <filter name="f_anonymous" string="Identity Hidden" domain="[('bunna_hide_identity', '=', True)]"/>
+                <group>
+                    <filter name="g_state" string="Closure Status" context="{'group_by': 'bunna_state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_bunna_target_audience_config" model="ir.actions.act_window">
+        <field name="name">Target Audience Configuration</field>
+        <field name="res_model">survey.survey</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_bunna_target_audience_search"/>
+        <field name="context">{'active_test': False}</field>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_bunna_target_audience_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('view_bunna_target_audience_form')})]"/>
+    </record>
+</odoo>

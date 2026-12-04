@@ -16,24 +16,22 @@ export class ExitInterviewDashboard extends Component {
             f_ou:       "all",
             f_pos:      "all",
             f_sep:      "all",
+            f_period:   "all",
+            dateFrom:   "",
+            dateTo:     "",
+            periodInfo: { key: "all", date_from: "", date_to: "", label: "All Time" },
             // filter options
             operating_units: [],
             positions:  [],
             sep_types:  [],
             // analytics data
-            kpis:       {},
-            bars:       [],
-            keeps:      [],
-            donuts:     [],
-            cg:         "#e5e7eb 0% 100%",
-            likerts:    [],
-            yes_no:     [],
-            text_qs:    [],
-            interviews: [],
+            kpis:          {},
+            sections:      [],
+            activeSection: "ALL",
+            expandedCards: {},
+            interviews:    [],
             // report view
             cur_interview: null,
-            // bars collapse
-            showAllBars: false,
         });
 
         onWillStart(async () => {
@@ -59,24 +57,22 @@ export class ExitInterviewDashboard extends Component {
 
         async openReportTab() {
             this.state.view = 'rep';
-            if (!this.state.cur_interview && this.state.interviews && this.state.interviews.length > 0) {
-                const first_id = this.state.interviews[0].id;
+            if (!this.state.cur_interview) {
                 this.state.loading = true;
-                this.state.cur_interview = await this.orm.call("hr.exit.interview.dashboard", "get_employee_report", [first_id]);
+                this.state.cur_interview = await this.orm.call("hr.exit.interview.dashboard", "get_employee_report", [false]);
                 this.state.loading = false;
             }
         }
 
         async onChangeReportEmployee(ev) {
-
         const id = parseInt(ev.target.value);
-        if (id) {
-            this.state.loading = true;
-            this.state.cur_interview = await this.orm.call("hr.exit.interview.dashboard", "get_employee_report", [id]);
-            this.state.loading = false;
-        } else {
-            this.state.cur_interview = null;
-        }
+        this.state.loading = true;
+        this.state.cur_interview = await this.orm.call(
+            "hr.exit.interview.dashboard",
+            "get_employee_report",
+            [id || false]
+        );
+        this.state.loading = false;
     }
     
     async onPrintReport() {
@@ -95,8 +91,23 @@ export class ExitInterviewDashboard extends Component {
             context: { active_ids: [id], active_model: 'hr.exit.interview' }
         });
     }
-    toggleShowAllBars() {
-        this.state.showAllBars = !this.state.showAllBars;
+    toggleCardExpand(cardId) {
+        this.state.expandedCards[cardId] = !this.state.expandedCards[cardId];
+    }
+
+    isCardExpanded(cardId) {
+        return Boolean(this.state.expandedCards[cardId]);
+    }
+
+    setSection(sectionKey) {
+        this.state.activeSection = sectionKey;
+    }
+
+    get visibleSections() {
+        if (this.state.activeSection === "ALL") {
+            return this.state.sections || [];
+        }
+        return (this.state.sections || []).filter(s => s.key === this.state.activeSection);
     }
 
     async _loadData() {
@@ -106,31 +117,30 @@ export class ExitInterviewDashboard extends Component {
                 operating_unit: this.state.f_ou,
                 position:       this.state.f_pos,
                 sep_type:       this.state.f_sep,
+                period:         this.state.f_period,
+                date_from:      this.state.dateFrom || false,
+                date_to:        this.state.dateTo || false,
             };
             const data = await this.orm.call(
                 "hr.exit.interview.dashboard", "get_analytics_data", [], { filters });
 
             this.state.kpis       = data.kpis       || {};
-            this.state.bars       = data.bars        || [];
-            this.state.keeps      = data.keeps       || [];
-            this.state.donuts     = data.donuts      || [];
-            this.state.cg         = data.cg          || "#e5e7eb 0% 100%";
-            this.state.likerts    = data.likerts     || [];
-            this.state.yes_no     = data.yes_no      || [];
-            this.state.text_qs    = data.text_qs     || [];
-            this.state.interviews = data.interviews  || [];
+            this.state.periodInfo = data.period     || { key: this.state.f_period, date_from: "", date_to: "", label: "" };
+            this.state.sections   = data.sections   || [];
+            this.state.interviews = data.interviews || [];
+            if (
+                this.state.activeSection !== "ALL" &&
+                !this.state.sections.some(s => s.key === this.state.activeSection)
+            ) {
+                this.state.activeSection = "ALL";
+            }
 
             // Keep selected interview in sync when filtering in report view
             if (this.state.view === 'rep') {
-                if (this.state.interviews && this.state.interviews.length > 0) {
-                    const currentId = this.state.cur_interview ? this.state.cur_interview.id : null;
-                    const exists = this.state.interviews.some(inv => inv.id === currentId);
-                    if (!exists) {
-                        const first_id = this.state.interviews[0].id;
-                        this.state.cur_interview = await this.orm.call("hr.exit.interview.dashboard", "get_employee_report", [first_id]);
-                    }
-                } else {
-                    this.state.cur_interview = null;
+                const currentId = this.state.cur_interview ? this.state.cur_interview.id : null;
+                const exists = currentId && this.state.interviews.some(inv => inv.id === currentId);
+                if (!exists) {
+                    this.state.cur_interview = await this.orm.call("hr.exit.interview.dashboard", "get_employee_report", [false]);
                 }
             }
         } catch (e) {
@@ -144,6 +154,37 @@ export class ExitInterviewDashboard extends Component {
     onFilterChange(field, ev) {
         this.state[field] = ev.target.value;
         this._loadData();
+    }
+
+    _getLocalTodayIso() {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = String(now.getMonth() + 1).padStart(2, "0");
+        const day = String(now.getDate()).padStart(2, "0");
+        return `${year}-${month}-${day}`;
+    }
+
+    async onPeriodChange(ev) {
+        const val = ev.target.value;
+        this.state.f_period = val;
+        if (val !== "custom") {
+            this.state.dateFrom = "";
+            this.state.dateTo = "";
+        } else if (!this.state.dateFrom && !this.state.dateTo) {
+            const today = this._getLocalTodayIso();
+            this.state.dateFrom = today;
+            this.state.dateTo = today;
+        }
+        await this._loadData();
+    }
+
+    async onCustomDateChange(field, ev) {
+        if (field && ev && ev.target) {
+            this.state[field] = ev.target.value || "";
+        }
+        if (this.state.f_period === "custom") {
+            await this._loadData();
+        }
     }
 
     // ── navigation ───────────────────────────────────────────────────────────
@@ -194,7 +235,18 @@ export class ExitInterviewDashboard extends Component {
         });
     }
 
-    openListView(type, answer=null) {
+    _appendPeriodDomain(domain, prefix) {
+        const dFrom = this.state.periodInfo && this.state.periodInfo.date_from;
+        const dTo = this.state.periodInfo && this.state.periodInfo.date_to;
+        if (dFrom) {
+            domain.push([prefix + 'interview_date', '>=', dFrom]);
+        }
+        if (dTo) {
+            domain.push([prefix + 'interview_date', '<=', dTo]);
+        }
+    }
+
+    openListView(type, answer=null, question=null) {
         let domain = [['state', '=', 'completed']];
         let res_model = 'hr.exit.interview';
         let name = "Exit Interviews";
@@ -202,11 +254,16 @@ export class ExitInterviewDashboard extends Component {
         if (['answer', 'text', 'question', 'rating', 'recommend'].includes(type)) {
             res_model = 'hr.exit.interview.line';
             domain = [['interview_id.state', '=', 'completed']];
-            if (type === 'answer' && answer) {
-                domain.push(['answer', 'ilike', answer]);
-                name = "Responses: " + answer;
+            if (type === 'answer') {
+                if (question) {
+                    domain.push(['question_name', '=', question]);
+                }
+                if (answer) {
+                    domain.push(['answer', 'ilike', answer]);
+                    name = "Responses: " + answer;
+                }
             } else if (type === 'question' && answer) {
-                domain.push(['question_name', 'ilike', answer]);
+                domain.push(['question_name', '=', answer]);
                 name = "Responses: " + answer;
             } else if (type === 'text') {
                 domain.push(['question_type', 'in', ['text', 'custom']]);
@@ -240,6 +297,7 @@ export class ExitInterviewDashboard extends Component {
             if (this.state.f_sep && this.state.f_sep !== 'all') {
                 domain.push(['interview_id.resignation_id.resignation_type_id.name', '=', this.state.f_sep]);
             }
+            this._appendPeriodDomain(domain, 'interview_id.');
         } else {
             if (type === 'regrettable') {
                 domain.push(['resignation_id.performance_rating', 'in', ['high', 'excellent']]);
@@ -272,6 +330,7 @@ export class ExitInterviewDashboard extends Component {
             if (this.state.f_sep && this.state.f_sep !== 'all') {
                 domain.push(['resignation_id.resignation_type_id.name', '=', this.state.f_sep]);
             }
+            this._appendPeriodDomain(domain, '');
         }
 
         this.action.doAction({
@@ -293,8 +352,9 @@ export class ExitInterviewDashboard extends Component {
     }
     onBarClick(ev) {
         const answer = ev.currentTarget.dataset.answer;
-        if (answer) {
-            this.openListView('answer', answer);
+        const question = ev.currentTarget.dataset.question || null;
+        if (answer || question) {
+            this.openListView('answer', answer, question);
         }
     }
 

@@ -27,6 +27,8 @@ class HrSettlementRejectWizard(models.TransientModel):
                 'is_processed': False,
                 'processed_by_id': False,
                 'processed_date': False,
+                'audited_by_id': False,
+                'audited_date': False,
                 'confirmed_by_id': False,
                 'confirmed_date': False
             })

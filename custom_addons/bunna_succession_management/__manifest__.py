@@ -28,7 +28,7 @@ Key Features:
 - Configurable assessment (exam / interview / PMS weights, waivers, manual result entry, final score & pass mark).
 - Successor Development Plans: targeted interventions to get candidates to 'Ready Now'.
 - Governance: PPDD and SPMC approval workflows with complete, immutable audit trail.
-- Reporting: Bench Strength, Succession Risk Matrix, and Pipeline Coverage reports.
+- Reporting: Talent Pool Strength, Succession Risk Matrix, and Pipeline Coverage reports.
 - RBAC: Employees have ZERO visibility into this module.
     """,
     'depends': [
@@ -90,6 +90,8 @@ Key Features:
             'bunna_succession_management/static/src/xml/succession_reports_hub.xml',
             'bunna_succession_management/static/src/js/group_selection.js',
             'bunna_succession_management/static/src/xml/group_selection.xml',
+            'bunna_succession_management/static/src/js/limited_binary_field.js',
+            'bunna_succession_management/static/src/xml/limited_binary_field.xml',
         ],
     },
     'demo': [],

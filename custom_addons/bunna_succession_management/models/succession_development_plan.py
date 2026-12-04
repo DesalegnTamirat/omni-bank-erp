@@ -22,7 +22,7 @@ class SuccessionDevelopmentPlan(models.Model):
 
     def web_read(self, specification: dict[str, dict]) -> list[dict]:
         self.check_access('read')
-        return super(SuccessionDevelopmentPlan, self.sudo()).web_read(specification)
+        return super(SuccessionDevelopmentPlan, self.sudo().with_context(bypass_plan_lock=True)).web_read(specification)
 
     @api.model
     def web_search_read(self, domain=None, specification=None, offset=0, limit=None, order=None, count_limit=None):
@@ -43,7 +43,7 @@ class SuccessionDevelopmentPlan(models.Model):
         emp = user.employee_id
         if emp:
             direct_cands = self.env['succession.candidate'].sudo().search([
-                '|', ('employee_id.parent_id', '=', emp.id), ('employee_id.coach_id', '=', emp.id),
+                ('employee_id.parent_id', '=', emp.id),
                 ('state', 'in', ['approved', 'placed']),
                 ('assessment_result', '=', 'pass'),
             ], order='id desc')
@@ -66,6 +66,146 @@ class SuccessionDevelopmentPlan(models.Model):
         compute='_compute_has_succession_assessment', store=True,
         help='True if candidate has recorded competency assessment ratings in the Succession Module.')
 
+    def _get_latest_rated_competency_assessment(self, emp):
+        """Return latest submitted competency.assessment for employee with rated lines."""
+        if not emp or 'competency.assessment' not in self.env:
+            return self.env['competency.assessment'].browse() if 'competency.assessment' in self.env else False
+        assessments = self.env['competency.assessment'].sudo().search([
+            ('employee_id', '=', emp.id),
+            ('state', 'in', ['submitted', 'approved', 'locked']),
+        ], order='id desc')
+        if not assessments:
+            return assessments
+        has_ratings = lambda a: any(
+            l.current_level or l.weighted_current_level or l.current_level_num
+            for l in a.line_ids
+        )
+        for atype in ('self', 'supervisor', 'team'):
+            for a in assessments:
+                if a.assessment_type == atype and has_ratings(a):
+                    return a
+        for a in assessments:
+            if has_ratings(a):
+                return a
+        return self.env['competency.assessment'].browse()
+
+    @api.model
+    def _extract_assessment_line_metrics(self, aline):
+        """Return (curr_score, req_lvl, status, gap_score) consistent with competency.assessment.line."""
+        req_lvl = float(
+            aline.required_level_num
+            or (int(aline.required_level) if aline.required_level and str(aline.required_level).isdigit() else 0)
+        )
+        curr_num = float(
+            aline.current_level_num
+            or (int(aline.current_level) if aline.current_level and str(aline.current_level).isdigit() else 0)
+        )
+        curr_score = float(aline.weighted_current_level or curr_num or 0.0)
+        if not curr_num and curr_score:
+            curr_num = float(round(curr_score))
+
+        if aline.tna_measure in ('below', 'meets', 'exceeds'):
+            status = aline.tna_measure
+        elif aline.gap is not False and aline.gap != 0:
+            status = 'below' if aline.gap < 0 else 'exceeds'
+        elif req_lvl:
+            status = 'below' if curr_num < req_lvl else ('exceeds' if curr_num > req_lvl else 'meets')
+        else:
+            status = 'meets'
+
+        if status == 'below':
+            gap_score = curr_score - req_lvl if req_lvl > curr_score else float(aline.gap or -1.0)
+        elif status == 'exceeds':
+            gap_score = max(0.0, curr_score - req_lvl) if curr_score > req_lvl else float(abs(aline.gap or 1.0))
+        else:
+            gap_score = 0.0
+        return curr_score, req_lvl, status, gap_score
+
+    def _get_candidate_gap_items(self):
+        """Collect competency gap analysis rows for this development plan.
+        Prioritizes the candidate's rated General Competency Assessment so real
+        evaluation gaps are always surfaced, with fallback to Succession eval lines.
+        """
+        self.ensure_one()
+        cand = self.candidate_id
+        if not cand:
+            return [], ''
+
+        emp = cand.employee_id
+        asm = self._get_latest_rated_competency_assessment(emp)
+        if asm and asm.line_ids:
+            gap_items = []
+            met_items = []
+            for aline in asm.line_ids:
+                comp = aline.competency_id
+                if not comp:
+                    continue
+                curr_score, req_lvl, status, gap_score = self._extract_assessment_line_metrics(aline)
+                if not req_lvl:
+                    continue
+                pillar_str = (
+                    dict(comp._fields['pillar'].selection).get(comp.pillar, '')
+                    if hasattr(comp, 'pillar') and comp.pillar else ''
+                )
+                entry = {
+                    'comp': comp,
+                    'pillar': pillar_str or (aline.pillar or ''),
+                    'weight': float(getattr(aline, 'weight', None) or 1.0),
+                    'current_score': curr_score,
+                    'required_score': req_lvl,
+                    'gap_score': gap_score,
+                    'status': status,
+                }
+                if status == 'below':
+                    gap_items.append(entry)
+                else:
+                    met_items.append(entry)
+            if gap_items or met_items:
+                cycle_name = asm.cycle_id.name if asm.cycle_id else ''
+                src = (
+                    f'Gaps derived from competency assessment: <strong>{asm.name}</strong>'
+                    + (f' &mdash; {cycle_name}' if cycle_name else '')
+                )
+                return gap_items + met_items, src
+
+        # Fallback: Succession-specific gap/eval lines
+        items = []
+        if cand.competency_gap_ids:
+            for g in cand.competency_gap_ids:
+                comp = g.competency_id
+                if not comp:
+                    continue
+                items.append({
+                    'comp': comp,
+                    'pillar': g.competency_pillar or '',
+                    'weight': g.weight or 1.0,
+                    'current_score': g.current_score or 0.0,
+                    'required_score': g.required_score or 0.0,
+                    'gap_score': g.gap_score or 0.0,
+                    'status': g.achievement_status,
+                })
+        elif cand.eval_line_ids:
+            for el in cand.eval_line_ids:
+                comp = el.competency_id
+                if not comp:
+                    continue
+                req = float(el.required_proficiency or 0.0)
+                cur = float(el.score or el.manager_score or 0.0)
+                gap = cur - req
+                status = 'exceeds' if gap > 0 else ('meets' if gap == 0 else 'below')
+                pillar_str = dict(comp._fields['pillar'].selection).get(comp.pillar, '') if hasattr(comp, 'pillar') and comp.pillar else ''
+                items.append({
+                    'comp': comp,
+                    'pillar': pillar_str,
+                    'weight': float(el.weight or 1.0),
+                    'current_score': cur,
+                    'required_score': req,
+                    'gap_score': gap,
+                    'status': status,
+                })
+        src = 'No rated General Competency Assessment found for this candidate; showing Succession Competency Evaluation results.' if items else ''
+        return items, src
+
     @api.depends(
         'candidate_id',
         'candidate_id.state',
@@ -77,15 +217,19 @@ class SuccessionDevelopmentPlan(models.Model):
         'candidate_id.competency_gap_ids',
         'candidate_id.competency_gap_ids.current_score'
     )
+    def _check_has_succession_assessment(self):
+        self.ensure_one()
+        cand = self.candidate_id
+        if not cand:
+            return False
+        has_scores = bool(cand.eval_line_ids and any(l.score or l.manager_score or l.self_score or l.spmc_score for l in cand.eval_line_ids))
+        has_general_asm = bool(self._get_latest_rated_competency_assessment(cand.employee_id))
+        is_assessed_state = bool(cand.assessment_status == 'finalized' or cand.state in ('assessed', 'approved', 'placed'))
+        return bool(has_scores or has_general_asm or is_assessed_state)
+
     def _compute_has_succession_assessment(self):
         for rec in self:
-            cand = rec.candidate_id
-            if not cand:
-                rec.has_succession_assessment = False
-                continue
-            has_scores = bool(cand.eval_line_ids and any(l.score or l.manager_score or l.self_score or l.spmc_score for l in cand.eval_line_ids))
-            is_assessed_state = bool(cand.assessment_status == 'finalized' or cand.state in ('assessed', 'approved', 'placed'))
-            rec.has_succession_assessment = bool(has_scores or is_assessed_state)
+            rec.has_succession_assessment = rec._check_has_succession_assessment()
     evaluating_manager_id = fields.Many2one(
         'hr.employee', string='Assigned Mentor / Evaluator',
         compute='_compute_evaluating_manager_id', store=True, readonly=False, tracking=True, index=True,
@@ -321,21 +465,18 @@ class SuccessionDevelopmentPlan(models.Model):
     def action_submit(self):
         today = fields.Date.today()
         user = self.env.user
-        is_admin = bool(user.has_group('bunna_succession_management.group_succession_admin') or user.has_group('bunna_succession_management.group_succession_ppdd') or user._is_admin() or user.id in (SUPERUSER_ID, 1))
-        for rec in self:
-            emp = rec.employee_id
-            is_manager = bool(
-                emp and (
-                    (emp.parent_id and emp.parent_id.user_id == user) or
-                    (emp.coach_id and emp.coach_id.user_id == user) or
-                    (rec.evaluating_manager_id and rec.evaluating_manager_id.user_id == user)
-                )
-            )
-            if not (is_manager or is_admin):
-                raise AccessError(_("Only the candidate's direct Line Manager or Coach can submit this development plan for PPDD approval."))
+        is_ppdd_or_admin = bool(
+            user.has_group('bunna_succession_management.group_succession_admin') or
+            user.has_group('bunna_succession_management.group_succession_ppdd') or
+            user.has_group('bunna_succession_management.group_succession_ppdd_manager') or
+            user._is_admin() or user.id in (SUPERUSER_ID, 1)
+        )
+        if not is_ppdd_or_admin:
+            raise AccessError(_("Security Restriction: Only PPDD Officers or Talent Management Administrators can submit this development plan for approval."))
 
-            rec._compute_has_succession_assessment()
-            if not rec.has_succession_assessment:
+        for rec in self:
+
+            if not rec._check_has_succession_assessment():
                 raise ValidationError(_(
                     "Cannot Submit Succession Development Plan!\n\n"
                     "Candidate '%s' has not completed their Competency Assessment in the Succession Module for '%s'.\n\n"
@@ -390,6 +531,7 @@ class SuccessionDevelopmentPlan(models.Model):
 
     @api.depends(
         'candidate_id',
+        'candidate_id.employee_id',
         'candidate_id.eval_line_ids',
         'candidate_id.eval_line_ids.score',
         'candidate_id.eval_line_ids.manager_score',
@@ -404,51 +546,15 @@ class SuccessionDevelopmentPlan(models.Model):
                 rec.competency_gap_html = False
                 continue
 
-            rec._compute_has_succession_assessment()
-            if not rec.has_succession_assessment:
+            if not rec._check_has_succession_assessment():
                 rec.competency_gap_html = False
                 continue
 
-            gaps = cand.competency_gap_ids
-            evals = cand.eval_line_ids
-
-            items = []
-            if gaps:
-                for g in gaps:
-                    comp = g.competency_id
-                    if not comp:
-                        continue
-                    items.append({
-                        'comp': comp,
-                        'pillar': g.competency_pillar or '',
-                        'weight': g.weight or 1.0,
-                        'current_score': g.current_score or 0.0,
-                        'required_score': g.required_score or 0.0,
-                        'gap_score': g.gap_score or 0.0,
-                        'status': g.achievement_status,
-                    })
-            elif evals:
-                for el in evals:
-                    comp = el.competency_id
-                    if not comp:
-                        continue
-                    req = float(el.required_proficiency or 0.0)
-                    cur = float(el.score or el.manager_score or 0.0)
-                    gap = cur - req
-                    status = 'exceeds' if gap > 0 else ('meets' if gap == 0 else 'below')
-                    pillar_str = dict(comp._fields['pillar'].selection).get(comp.pillar, '') if hasattr(comp, 'pillar') and comp.pillar else ''
-                    items.append({
-                        'comp': comp,
-                        'pillar': pillar_str,
-                        'weight': float(el.weight or 1.0),
-                        'current_score': cur,
-                        'required_score': req,
-                        'gap_score': gap,
-                        'status': status,
-                    })
+            items, source_note = rec._get_candidate_gap_items()
 
             if items:
-                html = '<div class="table-responsive"><table class="table table-sm table-hover" style="margin-bottom: 0;">'
+                html = f'<div class="text-muted small mb-2"><i class="fa fa-info-circle me-1"></i>{source_note}</div>' if source_note else ''
+                html += '<div class="table-responsive"><table class="table table-sm table-hover" style="margin-bottom: 0;">'
                 html += '<thead><tr style="border-bottom: 2px solid #dee2e6;">'
                 html += '<th>Competency</th>'
                 html += '<th>Pillar</th>'
@@ -476,7 +582,7 @@ class SuccessionDevelopmentPlan(models.Model):
                         row_class = 'table-danger'
                         badge_class = 'text-bg-danger'
                         status_text = 'Gap Detected'
-                        gap_display = f"{abs(gap):.2f}"
+                        gap_display = f"-{abs(gap):.2f}"
 
                     c_name = getattr(comp, 'display_name', False) or getattr(comp, 'name', '') or str(comp.id)
                     html += f'<tr class="{row_class}">'
@@ -497,6 +603,7 @@ class SuccessionDevelopmentPlan(models.Model):
 
     def action_generate_activities_from_gaps(self):
         """Automatically create 70-20-10 development activities for identified competency gaps."""
+        new_lines = []
         for rec in self:
             if rec.state != 'draft':
                 raise UserError(_(
@@ -509,37 +616,33 @@ class SuccessionDevelopmentPlan(models.Model):
             if not cand:
                 raise ValidationError(_("No Candidate linked to this Development Plan."))
 
-            rec._compute_has_succession_assessment()
-            if not rec.has_succession_assessment:
+            if not rec._check_has_succession_assessment():
                 pos_title = cand.critical_position_id.display_name if cand.critical_position_id else ''
                 raise UserError(_(
                     "Cannot Generate Activities: Competency Assessment Required!\n\n"
-                    "Candidate '%s' has been nominated for '%s', but has NOT completed their Competency Assessment in the Succession Module yet.\n\n"
-                    "Please complete and finalize the candidate competency evaluation in the Succession Module first."
+                    "Candidate '%s' has been nominated for '%s', but has NOT completed their Competency Assessment yet.\n\n"
+                    "Please complete and finalize the candidate competency evaluation first."
                 ) % (cand.employee_id.name, pos_title))
 
-            # Ensure gap analysis is up to date
-            if not cand.competency_gap_ids:
+            items, _src = rec._get_candidate_gap_items()
+            if not items and not cand.competency_gap_ids:
                 try:
                     cand.action_compute_gap_analysis()
                 except Exception:
                     pass
+                items, _src = rec._get_candidate_gap_items()
 
-            gap_lines = cand.competency_gap_ids.filtered(lambda g: g.achievement_status == 'below')
-            if not gap_lines and cand.eval_line_ids:
-                gap_comps = [el.competency_id for el in cand.eval_line_ids if float(el.score or el.manager_score or 0.0) < float(el.required_proficiency or 0.0)]
-            else:
-                gap_comps = [g.competency_id for g in gap_lines if g.competency_id]
+            gap_comps = [item['comp'] for item in items if item.get('status') == 'below' and item.get('comp')]
 
             if not gap_comps:
                 rec.message_post(body=_("No competency gaps detected for this candidate."))
-                return
+                continue
 
             exp_cat = self.env['succession.development.activity.category'].search([('code', '=', 'experiential')], limit=1)
             exp_type = self.env['succession.development.activity.type'].search([('category_id', '=', exp_cat.id)], limit=1) if exp_cat else False
 
             existing_comps = set(rec.development_activity_ids.mapped('competency_id.id'))
-            new_lines = []
+            rec_new_lines = []
             today = fields.Date.today()
             s_date = max(rec.start_date or today, today)
             e_date = max(rec.end_date or today, s_date)
@@ -547,8 +650,9 @@ class SuccessionDevelopmentPlan(models.Model):
             for comp in gap_comps:
                 if comp.id in existing_comps:
                     continue
+                existing_comps.add(comp.id)
                 c_name = getattr(comp, 'display_name', False) or getattr(comp, 'name', '') or str(comp.id)
-                new_lines.append((0, 0, {
+                rec_new_lines.append((0, 0, {
                     'competency_id': comp.id,
                     'category_id': exp_cat.id if exp_cat else False,
                     'activity_type_id': exp_type.id if exp_type else False,
@@ -559,9 +663,10 @@ class SuccessionDevelopmentPlan(models.Model):
                     'progress_percent': 0,
                 }))
 
-            if new_lines:
-                rec.development_activity_ids = new_lines
-                rec.message_post(body=_("Generated %d development activities for detected competency gaps.") % len(new_lines))
+            if rec_new_lines:
+                rec.development_activity_ids = rec_new_lines
+                new_lines.extend(rec_new_lines)
+                rec.message_post(body=_("Generated %d development activities for detected competency gaps.") % len(rec_new_lines))
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -634,11 +739,13 @@ class SuccessionDevelopmentPlan(models.Model):
                 rec.pct_education = 0.0
                 rec.balance_status = 'unbalanced'
 
-    @api.depends('employee_id', 'employee_id.parent_id', 'employee_id.coach_id')
+    @api.depends('employee_id', 'employee_id.parent_id')
     def _compute_evaluating_manager_id(self):
         for rec in self:
-            if not rec.evaluating_manager_id:
-                rec.evaluating_manager_id = rec.employee_id.coach_id or rec.employee_id.parent_id or False
+            if not rec.evaluating_manager_id and rec.employee_id:
+                rec.evaluating_manager_id = rec.employee_id.parent_id
+            elif not rec.employee_id:
+                rec.evaluating_manager_id = False
 
     @api.depends('end_date', 'actual_completion_date', 'state')
     def _compute_days_ahead(self):
@@ -740,7 +847,15 @@ class SuccessionDevelopmentPlan(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         user = self.env.user
-        is_admin = bool(user.has_group('bunna_succession_management.group_succession_admin') or user.has_group('bunna_succession_management.group_succession_ppdd') or user._is_admin() or user.id in (SUPERUSER_ID, 1))
+        is_ppdd_or_admin = bool(
+            user.has_group('bunna_succession_management.group_succession_admin') or
+            user.has_group('bunna_succession_management.group_succession_ppdd') or
+            user.has_group('bunna_succession_management.group_succession_ppdd_manager') or
+            user._is_admin() or user.id in (SUPERUSER_ID, 1)
+        )
+        if not is_ppdd_or_admin:
+            raise AccessError(_("Security Restriction: Only PPDD Officers or Talent Management Administrators can create a Succession Development Plan."))
+
         for vals in vals_list:
             cand_id = vals.get('candidate_id')
             if not cand_id:
@@ -752,30 +867,6 @@ class SuccessionDevelopmentPlan(models.Model):
 
             cand = self.env['succession.candidate'].sudo().browse(cand_id)
             emp = cand.employee_id
-
-            # Creator authorization: Creator must be direct manager or coach of that employee (unless admin)
-            if not is_admin:
-                is_manager = bool(
-                    emp and (
-                        (emp.parent_id and emp.parent_id.user_id == user) or
-                        (emp.coach_id and emp.coach_id.user_id == user) or
-                        (cand.parent_id and cand.parent_id.user_id == user) or
-                        (cand.coach_id and cand.coach_id.user_id == user)
-                    )
-                )
-                if not is_manager:
-                    mgr_name = emp.parent_id.name if emp.parent_id else (cand.parent_id.name if cand.parent_id else 'None')
-                    raise ValidationError(_(
-                        "Cannot Create Succession Development Plan!\n\n"
-                        "The creator of a Succession Development Plan must be the direct Line Manager or Coach of the employee.\n\n"
-                        "Candidate Employee: %(emp)s\n"
-                        "Assigned Direct Manager: %(mgr)s\n"
-                        "Current User: %(user)s\n\n"
-                        "Please have the employee's Line Manager create the development plan.",
-                        emp=emp.name,
-                        mgr=mgr_name,
-                        user=user.name,
-                    ))
 
             if cand.state not in ('approved', 'placed'):
                 pos_title = cand.critical_position_id.display_name if cand.critical_position_id else ''
@@ -793,7 +884,7 @@ class SuccessionDevelopmentPlan(models.Model):
         for rec in records:
             if not rec.name or rec.name in ('New', 'SDP-New') or rec.name.startswith('SDP-'):
                 rec.name = self.env['ir.sequence'].sudo().next_by_code(
-                    'succession.development.plan') or ('BB-IDP-%05d' % rec.id)
+                    'succession.development.plan') or ('BB-DP-%05d' % rec.id)
             if rec.end_date and not rec.original_end_date:
                 rec.original_end_date = rec.end_date
         return records
@@ -808,8 +899,7 @@ class SuccessionDevelopmentPlan(models.Model):
         for rec in self:
             if rec.state not in ('submitted', 'draft'):
                 raise ValidationError(_('Only draft or submitted development plans can be approved and activated.'))
-            rec._compute_has_succession_assessment()
-            if not rec.has_succession_assessment:
+            if not rec._check_has_succession_assessment():
                 raise ValidationError(_('Cannot activate plan: Candidate competency assessment is incomplete.'))
             if not rec.urgency_level_id:
                 raise ValidationError(_("Urgency Level is mandatory: Please select an Urgency Level before submitting the development plan."))
@@ -869,13 +959,10 @@ class SuccessionDevelopmentPlan(models.Model):
     def action_open_completion_wizard(self):
         self.ensure_one()
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd')
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
         is_admin = user.has_group('bunna_succession_management.group_succession_admin')
-        emp = self.sudo().employee_id
-        mgr = self.sudo().evaluating_manager_id
-        is_manager = bool(emp and (emp.parent_id.user_id == user or emp.coach_id.user_id == user or (mgr and mgr.user_id == user)))
-        if not (is_ppdd or is_admin or is_manager or user._is_admin() or user.id in (SUPERUSER_ID, 1)):
-            raise AccessError(_('Security Restriction: Only the candidate\'s direct Manager, PPDD Officers, or Administrators can formally complete a Succession Development Plan.'))
+        if not (is_ppdd or is_admin or user._is_admin() or user.id in (SUPERUSER_ID, 1)):
+            raise AccessError(_('Security Restriction: Only PPDD Officers or Talent Management Administrators can formally complete a Succession Development Plan.'))
         if self.state not in ('active', 'extended'):
             raise ValidationError(_('Only active or extended development plans can be completed.'))
         return {
@@ -891,14 +978,11 @@ class SuccessionDevelopmentPlan(models.Model):
     def action_complete(self):
         today = fields.Date.today()
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd')
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
         is_admin = user.has_group('bunna_succession_management.group_succession_admin')
         for rec in self:
-            emp = rec.sudo().employee_id
-            mgr = rec.sudo().evaluating_manager_id
-            is_manager = bool(emp and (emp.parent_id.user_id == user or emp.coach_id.user_id == user or (mgr and mgr.user_id == user)))
-            if not (is_ppdd or is_admin or is_manager or user._is_admin() or user.id in (SUPERUSER_ID, 1)):
-                raise AccessError(_('Security Restriction: Only the candidate\'s direct Manager, PPDD Officers, or Administrators can complete a development plan.'))
+            if not (is_ppdd or is_admin or user._is_admin() or user.id in (SUPERUSER_ID, 1)):
+                raise AccessError(_('Security Restriction: Only PPDD Officers or Talent Management Administrators can complete a development plan.'))
             if rec.state not in ('active', 'extended'):
                 raise ValidationError(_('Only active or extended development plans can be completed.'))
             if not rec.urgency_level_id:
@@ -949,6 +1033,12 @@ class SuccessionDevelopmentPlan(models.Model):
                 'completed_by_id': self.env.user.id,
             })
 
+            is_manager = bool(
+                rec.evaluating_manager_id
+                and rec.evaluating_manager_id.user_id
+                and rec.evaluating_manager_id.user_id.id == user.id
+                and not is_ppdd
+            )
             rec.message_post(body=_(
                 '<b>Successor Development Plan %(name)s marked as COMPLETED by %(user)s (%(role)s)</b><br/>'
                 '<ul>'
@@ -973,8 +1063,8 @@ class SuccessionDevelopmentPlan(models.Model):
                     target_level = self.env['succession.readiness.level'].search([('code', '=', 'ready_now')], limit=1)
                 if target_level and rec.candidate_id.readiness_level_id != target_level:
                     old_name = rec.candidate_id.readiness_level_id.name or 'N/A'
-                    rec.candidate_id.write({'readiness_level_id': target_level.id})
-                    rec.candidate_id.message_post(body=_(
+                    rec.candidate_id.sudo().with_context(force_write=True).write({'readiness_level_id': target_level.id})
+                    rec.candidate_id.sudo().message_post(body=_(
                         'Readiness Level upgraded from "%s" to "%s" following completion of Development Plan %s.'
                     ) % (old_name, target_level.name, rec.name))
 
@@ -998,15 +1088,11 @@ class SuccessionDevelopmentPlan(models.Model):
     def action_open_early_completion_wizard(self):
         self.ensure_one()
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd')
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
         is_admin = user.has_group('bunna_succession_management.group_succession_admin')
-        emp = self.sudo().employee_id
-        mgr = self.sudo().evaluating_manager_id
-        is_manager = bool(emp and (emp.parent_id.user_id == user or emp.coach_id.user_id == user or (mgr and mgr.user_id == user)))
-        if not (is_ppdd or is_admin or is_manager or user._is_admin() or user.id in (SUPERUSER_ID, 1)):
+        if not (is_ppdd or is_admin or user._is_admin() or user.id in (SUPERUSER_ID, 1)):
             raise AccessError(_(
-                'Security Restriction: Only the candidate\'s Manager, '
-                'PPDD Officers, or Administrators can authorize early plan completion.'))
+                'Security Restriction: Only PPDD Officers or Talent Management Administrators can authorize early plan completion.'))
         if self.state not in ('active', 'extended'):
             raise ValidationError(_('Only active or extended development plans can be completed ahead of schedule.'))
         return {
@@ -1033,16 +1119,32 @@ class SuccessionDevelopmentPlan(models.Model):
             'context': {'default_plan_id': self.id},
         }
 
+    def _check_ppdd_extension_access(self, action_verb):
+        """Ensure the current user is an authorized PPDD Officer/Manager or Admin for extension decisions."""
+        user = self.env.user
+        if not (
+            user.has_group('bunna_succession_management.group_succession_ppdd')
+            or user.has_group('bunna_succession_management.group_succession_admin')
+            or user._is_admin()
+            or user.id in (SUPERUSER_ID, 1)
+        ):
+            raise AccessError(
+                _('Security Restriction: Only PPDD Officers or Administrators can %s plan extensions.') % action_verb
+            )
+
     def action_approve_extension(self):
         self.ensure_one()
-        if not (self.env.user.has_group('bunna_succession_management.group_succession_ppdd') or
-                self.env.user.has_group('bunna_succession_management.group_succession_admin') or
-                user._is_admin() or user.id in (SUPERUSER_ID, 1)):
-            raise AccessError(_('Security Restriction: Only PPDD Officers or Administrators can approve plan extensions.'))
+        self._check_ppdd_extension_access('approve')
         if self.state != 'extension_pending':
             raise ValidationError(_('This plan has no pending extension request.'))
-        if not self.proposed_end_date or self.proposed_end_date <= self.end_date:
-            raise ValidationError(_('Proposed end date must be strictly after the current end date.'))
+        if not self.proposed_end_date:
+            raise ValidationError(_('Proposed end date is required.'))
+        if self.end_date and self.proposed_end_date <= self.end_date:
+            raise ValidationError(_('Proposed end date (%s) must be strictly after the current end date (%s). An extension cannot be backdated.') % (self.proposed_end_date, self.end_date))
+        if self.proposed_end_date <= fields.Date.today():
+            raise ValidationError(_('Proposed end date (%s) must be a future date.') % self.proposed_end_date)
+        if self.start_date and self.proposed_end_date < self.start_date:
+            raise ValidationError(_('Proposed end date cannot be earlier than plan start date.'))
 
         prev_end = self.end_date
         if not self.original_end_date:
@@ -1097,10 +1199,7 @@ class SuccessionDevelopmentPlan(models.Model):
 
     def action_reject_extension(self):
         self.ensure_one()
-        if not (self.env.user.has_group('bunna_succession_management.group_succession_ppdd') or
-                self.env.user.has_group('bunna_succession_management.group_succession_admin') or
-                user._is_admin() or user.id in (SUPERUSER_ID, 1)):
-            raise AccessError(_('Security Restriction: Only PPDD Officers or Administrators can reject plan extensions.'))
+        self._check_ppdd_extension_access('reject')
         if self.state != 'extension_pending':
             raise ValidationError(_('This plan has no pending extension request.'))
 
@@ -1167,6 +1266,68 @@ class SuccessionDevelopmentPlan(models.Model):
             'context': {'default_plan_id': self.id},
         }
 
+    @api.model
+    def _cron_check_overdue_development_activities(self):
+        """
+        Daily Cron Job: Check for overdue development activities in active IDPs
+        and send reminder alert activities to mentors, evaluating managers, and PPDD.
+        Guarded by succession governance policy `succ_alert_idp_overdue`.
+        """
+        policy = self.env['succession.governance.policy'].get_policy()
+        if not policy.succ_alert_idp_overdue:
+            return
+
+        today = fields.Date.today()
+        overdue_activities = self.env['succession.development.activity'].search([
+            ('plan_id.state', 'in', ['in_progress', 'active', 'approved']),
+            ('status', 'not in', ['completed', 'cancelled']),
+            ('target_date', '<', today),
+        ])
+        if not overdue_activities:
+            return
+
+        ppdd_group = self.env.ref('bunna_succession_management.group_succession_ppdd', raise_if_not_found=False)
+        ppdd_users = ppdd_group.user_ids if ppdd_group else self.env['res.users']
+
+        for act in overdue_activities:
+            plan = act.plan_id
+            emp = plan.employee_id
+            target_pos = plan.target_job_id.name if plan.target_job_id else (plan.candidate_id.critical_position_id.display_name if plan.candidate_id else 'Target Position')
+            act_name = act.activity_type_id.name or act.activity_description or _('Development Activity')
+
+            notify_users = self.env['res.users']
+            if act.mentor_id and act.mentor_id.user_id:
+                notify_users |= act.mentor_id.user_id
+            elif plan.evaluating_manager_id and plan.evaluating_manager_id.user_id:
+                notify_users |= plan.evaluating_manager_id.user_id
+            elif emp.parent_id and emp.parent_id.user_id:
+                notify_users |= emp.parent_id.user_id
+
+            notify_users |= ppdd_users
+
+            act_summary = f"Overdue IDP Activity: {emp.name}"
+            for user in notify_users:
+                existing = self.env['mail.activity'].sudo().search([
+                    ('res_model', '=', 'succession.development.plan'),
+                    ('res_id', '=', plan.id),
+                    ('user_id', '=', user.id),
+                    ('summary', '=', act_summary),
+                ], limit=1)
+                if not existing:
+                    plan.activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        user_id=user.id,
+                        summary=act_summary,
+                        note=_(
+                            "OVERDUE DEVELOPMENT ACTIVITY ALERT:\n"
+                            "Employee: %s (Targeting: %s)\n"
+                            "Activity: %s\n"
+                            "Target Completion Date: %s (Overdue)\n"
+                            "Please review progress and update the activity outcome or request a plan extension."
+                        ) % (emp.name, target_pos, act_name, act.target_date),
+                        date_deadline=today,
+                    )
+
     def write(self, vals):
         allowed_submitted_fields = {
             'state', 'active', 'message_follower_ids', 'message_ids', 'activity_ids',
@@ -1187,7 +1348,15 @@ class SuccessionDevelopmentPlan(models.Model):
                         fields=', '.join(field_labels) or ', '.join(restricted),
                     ))
             elif rec.state in ('completed', 'completed_ahead', 'cancelled') and not self.env.context.get('bypass_plan_lock') and not self.env.context.get('force_write'):
-                restricted = set(vals.keys()) - {'active', 'message_follower_ids', 'message_ids', 'activity_ids'}
+                allowed_completed_fields = {
+                    'active', 'message_follower_ids', 'message_ids', 'activity_ids',
+                    'has_succession_assessment', 'competency_gap_html', 'overall_progress',
+                    'days_ahead', 'evaluating_manager_id', 'target_readiness',
+                    'experiential_count', 'exposure_count', 'education_count',
+                    'experiential_pct', 'exposure_pct', 'education_pct', 'learning_balance_status',
+                    'development_activity_ids',
+                }
+                restricted = set(vals.keys()) - allowed_completed_fields
                 if restricted:
                     raise UserError(_(
                         "Cannot edit Development Plan '%(plan)s' in '%(state)s' status.\n\n"

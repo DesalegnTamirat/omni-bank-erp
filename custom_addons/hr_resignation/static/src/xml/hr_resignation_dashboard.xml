@@ -4,13 +4,73 @@
         <div class="o_resignation_dashboard">
             <!-- Header matching Succession & Talent Dashboard style -->
             <div class="o_succ_header">
-                <h1>Resignation Dashboard</h1>
-                <p>Employee Separation &amp; Clearance Overview</p>
+                <div class="o_succ_header_title">
+                    <h1>Resignation Dashboard</h1>
+                    <p>Employee Separation &amp; Clearance Overview</p>
+                </div>
+
+                <div class="o_res_period_toolbar">
+                    <div class="o_res_period_group">
+                        <label class="o_res_period_label" for="resDashboardSepType">
+                            <i class="fa fa-filter me-1"/>SEPARATION TYPE
+                        </label>
+                        <select id="resDashboardSepType"
+                                class="form-select form-select-sm o_res_period_select"
+                                t-att-value="state.sepTypeId"
+                                t-on-change="onSepTypeChange">
+                            <option value="all" t-att-selected="state.sepTypeId === 'all'">All Types</option>
+                            <t t-foreach="state.separationTypes" t-as="st" t-key="st.id">
+                                <option t-att-value="st.id" t-att-selected="state.sepTypeId == st.id">
+                                    <t t-esc="st.name"/>
+                                </option>
+                            </t>
+                        </select>
+                    </div>
+
+                    <div class="o_res_period_group">
+                        <label class="o_res_period_label" for="resDashboardPeriod">
+                            <i class="fa fa-calendar me-1"/>PERIOD
+                        </label>
+                        <select id="resDashboardPeriod"
+                                class="form-select form-select-sm o_res_period_select"
+                                t-att-value="state.period"
+                                t-on-change="onPeriodChange">
+                            <option value="all" t-att-selected="state.period === 'all'">All Time</option>
+                            <option value="today" t-att-selected="state.period === 'today'">Today</option>
+                            <option value="this_week" t-att-selected="state.period === 'this_week'">This Week</option>
+                            <option value="this_month" t-att-selected="state.period === 'this_month'">This Month</option>
+                            <option value="custom" t-att-selected="state.period === 'custom'">Custom</option>
+                        </select>
+                    </div>
+
+                    <t t-if="state.period === 'custom'">
+                        <div class="o_res_custom_dates">
+                            <input type="date"
+                                   class="form-control form-control-sm"
+                                   t-att-value="state.dateFrom"
+                                   t-on-change="(ev) => this.onCustomDateChange('dateFrom', ev)"
+                                   title="From Date"/>
+                            <span class="o_res_date_sep">to</span>
+                            <input type="date"
+                                   class="form-control form-control-sm"
+                                   t-att-value="state.dateTo"
+                                   t-on-change="(ev) => this.onCustomDateChange('dateTo', ev)"
+                                   title="To Date"/>
+                        </div>
+                    </t>
+
+                    <t t-if="state.period !== 'all' and state.periodInfo.label">
+                        <span class="o_res_period_badge">
+                            <i class="fa fa-calendar-check-o me-1"/>
+                            <t t-esc="state.periodInfo.label"/>
+                        </span>
+                    </t>
+                </div>
             </div>
 
-            <!-- KPI Cards Row 1 -->
-            <div class="row o_succ_kpi_row mb-3">
-                <div class="col-12 col-sm-6 col-lg-3">
+            <!-- KPI Cards -->
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-5 g-3 o_succ_kpi_row mb-4">
+                <div class="col">
                     <div class="o_succ_kpi_card o_card_primary" t-on-click="onKpiClick" data-domain="all" style="cursor: pointer;">
                         <div class="o_kpi_icon"><i class="fa fa-folder-open-o"/></div>
                         <div class="o_kpi_info">
@@ -20,7 +80,7 @@
                     </div>
                 </div>
 
-                <div class="col-12 col-sm-6 col-lg-3">
+                <div class="col">
                     <div class="o_succ_kpi_card o_card_warning" t-on-click="onKpiClick" data-domain="draft" style="cursor: pointer;">
                         <div class="o_kpi_icon"><i class="fa fa-pencil"/></div>
                         <div class="o_kpi_info">
@@ -30,7 +90,7 @@
                     </div>
                 </div>
 
-                <div class="col-12 col-sm-6 col-lg-3">
+                <div class="col">
                     <div class="o_succ_kpi_card o_card_success" t-on-click="onKpiClick" data-domain="approved" style="cursor: pointer;">
                         <div class="o_kpi_icon"><i class="fa fa-user-md"/></div>
                         <div class="o_kpi_info">
@@ -40,7 +100,7 @@
                     </div>
                 </div>
 
-                <div class="col-12 col-sm-6 col-lg-3">
+                <div class="col">
                     <div class="o_succ_kpi_card" style="border-left-color: #726732; cursor: pointer;" t-on-click="onKpiClick" data-domain="clearance_in_progress">
                         <div class="o_kpi_icon" style="color: #726732;"><i class="fa fa-hourglass-half"/></div>
                         <div class="o_kpi_info">
@@ -49,11 +109,18 @@
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <!-- KPI Cards Row 2 -->
-            <div class="row o_succ_kpi_row mb-4">
-                <div class="col-12 col-sm-6 col-lg-3">
+                <div class="col">
+                    <div class="o_succ_kpi_card o_card_success" t-on-click="onKpiClick" data-domain="cleared_awaiting_settlement" style="cursor: pointer;">
+                        <div class="o_kpi_icon"><i class="fa fa-check-square-o"/></div>
+                        <div class="o_kpi_info">
+                            <h3><t t-esc="state.stats.cleared_awaiting_settlement || 0"/></h3>
+                            <span>Clearance Completed</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col">
                     <div class="o_succ_kpi_card" style="border-left-color: #1e2917; cursor: pointer;" t-on-click="onKpiClick" data-domain="settlement_in_progress">
                         <div class="o_kpi_icon" style="color: #1e2917;"><i class="fa fa-calculator"/></div>
                         <div class="o_kpi_info">
@@ -63,7 +130,7 @@
                     </div>
                 </div>
 
-                <div class="col-12 col-sm-6 col-lg-3">
+                <div class="col">
                     <div class="o_succ_kpi_card o_card_warning" t-on-click="onKpiClick" data-domain="waiting_payment" style="cursor: pointer;">
                         <div class="o_kpi_icon"><i class="fa fa-credit-card"/></div>
                         <div class="o_kpi_info">
@@ -73,7 +140,17 @@
                     </div>
                 </div>
 
-                <div class="col-12 col-sm-6 col-lg-3">
+                <div class="col">
+                    <div class="o_succ_kpi_card o_card_success" t-on-click="onKpiClick" data-domain="payment_completed" style="cursor: pointer;">
+                        <div class="o_kpi_icon"><i class="fa fa-money"/></div>
+                        <div class="o_kpi_info">
+                            <h3><t t-esc="state.stats.payment_completed || 0"/></h3>
+                            <span>Payment Completed</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col">
                     <div class="o_succ_kpi_card o_card_success" t-on-click="onKpiClick" data-domain="completed" style="cursor: pointer;">
                         <div class="o_kpi_icon"><i class="fa fa-check-circle"/></div>
                         <div class="o_kpi_info">
@@ -83,7 +160,7 @@
                     </div>
                 </div>
 
-                <div class="col-12 col-sm-6 col-lg-3">
+                <div class="col">
                     <div class="o_succ_kpi_card o_card_danger" t-on-click="onKpiClick" data-domain="overdue" style="cursor: pointer;">
                         <div class="o_kpi_icon"><i class="fa fa-exclamation-triangle"/></div>
                         <div class="o_kpi_info">
@@ -101,10 +178,10 @@
                     <div class="o_succ_panel h-100">
                         <h4><i class="fa fa-pie-chart me-2"/> Resignations By Type</h4>
                         <div style="height: 310px; position: relative;">
-                            <t t-if="!state.charts.pie or !state.charts.pie.data or state.charts.pie.data.length == 0">
+                            <t t-if="!hasPieData">
                                 <div class="h-100 d-flex align-items-center justify-content-center text-muted">No Data Available</div>
                             </t>
-                            <canvas t-ref="pieChartCanvas"></canvas>
+                            <canvas t-ref="pieChartCanvas" t-att-class="{'d-none': !hasPieData}"></canvas>
                         </div>
                     </div>
                 </div>
@@ -114,10 +191,10 @@
                     <div class="o_succ_panel h-100">
                         <h4><i class="fa fa-bar-chart me-2"/> Resignations By Department</h4>
                         <div style="height: 310px; position: relative;">
-                            <t t-if="!state.charts.bar or !state.charts.bar.data or state.charts.bar.data.length == 0">
+                            <t t-if="!hasBarData">
                                 <div class="h-100 d-flex align-items-center justify-content-center text-muted">No Data Available</div>
                             </t>
-                            <canvas t-ref="barChartCanvas"></canvas>
+                            <canvas t-ref="barChartCanvas" t-att-class="{'d-none': !hasBarData}"></canvas>
                         </div>
                     </div>
                 </div>

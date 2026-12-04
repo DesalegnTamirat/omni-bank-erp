@@ -51,8 +51,9 @@
         <record id="view_discipline_case_tree" model="ir.ui.view">
             <field name="name">discipline.case.list</field>
             <field name="model">discipline.case</field>
+            <field name="priority">10</field>
             <field name="arch" type="xml">
-                <list string="Disciplinary Cases" decoration-danger="severity_level == 'level_1'" decoration-warning="is_deadline_exceeded and state not in ('enforced', 'closed', 'revoked')" decoration-muted="state in ('closed', 'revoked')">
+                <list string="Disciplinary Cases" delete="false" decoration-danger="severity_level == 'level_1'" decoration-warning="is_deadline_exceeded and state not in ('enforced', 'closed', 'revoked')" decoration-muted="state in ('closed', 'revoked')">
                     <field name="name"/>
                     <field name="employee_id"/>
                     <field name="operating_unit_id" optional="show"/>
@@ -78,7 +79,7 @@
             <field name="name">discipline.case.form</field>
             <field name="model">discipline.case</field>
             <field name="arch" type="xml">
-                <form string="Disciplinary Case" class="o_discipline_case_form">
+                <form string="Disciplinary Case" class="o_discipline_case_form" delete="false" duplicate="false">
                     <header>
                         <button name="action_initiate" string="Initiate Case" type="object" class="oe_highlight"
                                 invisible="state != 'draft' or (case_action_track == 'direct_enforce' and not is_coach_enforce_allowed)"/>
@@ -89,8 +90,7 @@
                                 help="Submit this case to the next executive authority in hierarchy for formal review and committee escalation."/>
 
                         <!-- Coach / Line Manager Direct Enforcement (Configurable Limit) -->
-                        <button name="action_approve_and_enforce" string="Enforce Decision" type="object" class="btn-success"
-                                confirm="Are you sure you want to directly enforce this disciplinary decision? This will schedule payroll deductions and update personnel records."
+                        <button name="action_open_signoff_wizard" string="Enforce Decision" type="object" class="btn-success"
                                 invisible="state != 'initiated' or case_action_track != 'direct_enforce' or not is_coach_enforce_allowed or not is_case_direct_supervisor"/>
                         
                         <!-- Directorate Director Review Actions (State: submitted_director) -->
@@ -167,9 +167,14 @@
                                 invisible="state != 'committee_review' or not has_completed_committee_meeting or (not is_pomd_user and not is_cpco_user and not is_hr_admin)"/>
 
                         <!-- Executive Enforce (CPCO or CEO for Committee Decisions) -->
-                        <button name="action_approve_and_enforce" string="Approve &amp; Enforce" type="object" class="btn-success"
-                                confirm="Are you sure you want to approve and enforce this Disciplinary Committee decision? This will schedule payroll deductions and apply personnel record updates."
+                        <button name="action_open_signoff_wizard" string="Approve &amp; Enforce" type="object" class="btn-success"
                                 invisible="state != 'pending_approval' or (not is_cpco_user and not is_ceo_user and not is_hr_admin)"/>
+
+                        <!-- Manual Resend Official Email Notice -->
+                        <button name="action_resend_official_email" string="Resend Email Notice" type="object" class="btn-outline-secondary"
+                                invisible="state not in ('enforced', 'closed', 'appealed')"
+                                groups="discipline_management.group_discipline_pomd,discipline_management.group_discipline_admin"
+                                help="Manually re-dispatch the official branded email notice and PDF attachment."/>
                         
                         <!-- Direct Coach Action: Exonerate Auto-Initiated Attendance Case -->
                         <button name="action_coach_exonerate_attendance" 
@@ -215,10 +220,20 @@
                         <button name="action_open_revocation_wizard" string="Revoke Case" type="object" class="btn-danger"
                                 invisible="state not in ('enforced', 'closed', 'appealed') or is_revoked or is_exonerated_case or not is_hr_admin"
                                 help="Revoke this disciplinary case with formal justification."/>
+
+                        <!-- Discard / Delete Pre-Enforcement Case: Creator or HR Administrator ONLY -->
+                        <button name="action_discard_draft_case" 
+                                string="Delete Case" 
+                                type="object" 
+                                class="btn-outline-danger"
+                                invisible="state not in ('draft', 'initiated') or not can_user_delete_case"
+                                confirm="Are you sure you want to delete this case? This action will soft-delete the record and remove it from active processing."
+                                help="Safely delete/discard this pre-enforcement case. Only allowed for the case creator or an HR administrator."/>
+
                         <field name="state" widget="statusbar" statusbar_visible="draft,initiated,submitted_director,submitted_chief,committee_review,enforced"/>
                     </header>
                     <sheet>
-                        <field name="active" invisible="1"/>
+                        <field name="can_user_delete_case" invisible="1"/>
                         <field name="can_accept_appeal_decision_on_case" invisible="1"/>
                         <field name="allowed_article_ids" invisible="1"/>
                         <field name="can_submit_appeal" invisible="1"/>
@@ -442,31 +457,21 @@
                                 <field name="final_decision_date" string="Decision Date" readonly="1" invisible="not final_decision_date"/>
                             </group>
                             <group string="Resolution &amp; Appeal Timelines">
-                                <field name="sla_status" widget="badge" decoration-success="sla_status == 'on_track'" decoration-warning="sla_status == 'warning'" decoration-danger="sla_status == 'overdue'"/>
-                                <field name="days_in_stage" string="Days in Current Stage" readonly="1"/>
-                                <field name="stage_deadline" string="Stage SLA Deadline" readonly="1"/>
-                                <field name="statutory_deadline_date" string="Legal Decision Deadline" readonly="1"/>
+                                <field name="sla_status" widget="badge" decoration-success="sla_status == 'on_track'" decoration-warning="sla_status == 'warning'" decoration-danger="sla_status == 'overdue'"
+                                       invisible="state in ('enforced', 'closed', 'revoked')"/>
+                                <field name="days_in_stage" string="Days in Current Stage" readonly="1"
+                                       invisible="state in ('enforced', 'closed', 'revoked')"/>
+                                <field name="stage_deadline" string="Stage SLA Deadline" readonly="1"
+                                       invisible="state in ('enforced', 'closed', 'revoked')"/>
+                                <field name="statutory_deadline_date" string="Legal Decision Deadline" readonly="1"
+                                       invisible="state in ('enforced', 'closed', 'revoked')"/>
                                 <field name="appeal_deadline" string="Appeal Deadline" readonly="1" invisible="not appeal_deadline or state not in ('enforced', 'appealed')"/>
                                 <field name="active_penalty_end_date" string="Warning Active Expiration Date" readonly="1" invisible="not active_penalty_end_date or active_duration_days &lt;= 0 or punishment_type == 'dismissal'"/>
                                 <field name="is_deadline_exceeded" invisible="1"/>
                             </group>
                         </group>
-                        <group string="Official Notice &amp; Sign-off Configuration" invisible="is_exonerated_case or not can_user_sign_notice">
-                            <group string="Language &amp; Notice Format">
-                                <field name="notice_language" widget="radio" options="{'horizontal': true}" readonly="state in ('enforced', 'closed', 'appealed', 'revoked')"/>
-                                <field name="employee_name_amharic" string="Notice Subject Name (Amharic)" invisible="notice_language != 'amharic'" readonly="state in ('enforced', 'closed', 'appealed', 'revoked')" placeholder="የሠራተኛው ሙሉ ስም በአማርኛ (ምሳሌ፡ ስዩም ጣሰው መንግሥቴ)"/>
-                            </group>
-                            <group string="Digital Sign-off">
-                                <field name="signatory_signature" widget="signature" string="Digital Signature" readonly="state in ('enforced', 'closed', 'appealed', 'revoked')" required="state in ('draft', 'initiated', 'pending_approval') and not is_exonerated_case" help="Draw your digital signature on the canvas, or click 'Load My Saved Signature' to populate your profile signature."/>
-                                <div class="mt-2" invisible="state in ('enforced', 'closed', 'appealed', 'revoked')">
-                                    <button name="action_load_saved_signature" string="Load My Saved Signature" type="object" class="btn btn-outline-primary btn-sm" icon="fa-download"/>
-                                </div>
-                                <div class="text-muted small mt-1" invisible="state not in ('enforced', 'closed', 'appealed', 'revoked')">
-                                    <span invisible="not signatory_signature"><i class="fa fa-lock text-success me-1"/> Digital signature verified and locked upon decision enforcement.</span>
-                                    <span invisible="signatory_signature"><i class="fa fa-shield text-info me-1"/> System-authenticated notice officially dispatched.</span>
-                                </div>
-                            </group>
-                        </group>
+                        <field name="notice_language" invisible="1"/>
+                        <field name="employee_name_amharic" invisible="1"/>
                         <group string="Committee Decided Severity &amp; Punishment" invisible="case_action_track == 'direct_enforce' or not can_user_see_committee_verdict or (not has_completed_committee_meeting and state not in ('pending_approval', 'enforced', 'closed', 'appealed', 'revoked'))">
                             <group string="Standard Policy Measure">
                                 <field name="original_punishment_type" readonly="1"/>
@@ -489,12 +494,12 @@
                                 <separator string="Initiator Incident Facts &amp; Description"/>
                                 <field name="description" placeholder="Provide complete facts, dates, time, witnesses, and details of misconduct..." required="state not in ('draft',)" readonly="state not in ('draft', 'initiated')" class="w-100 mb-3" style="min-height: 90px; width: 100%;"/>
                                 
-                                <div invisible="case_action_track != 'committee_escalation' or (state in ('draft', 'initiated') and not chief_review_notes)">
+                                <div invisible="case_action_track != 'committee_escalation' or (not chief_review_notes and state not in ('submitted_chief', 'ceo_review'))">
                                     <separator string="Executive Remark (Respective Chief Officer)"/>
                                     <field name="chief_review_notes" placeholder="Enter executive remarks, observations, or directives before escalating..." readonly="state not in ('submitted_chief', 'ceo_review') or (not is_chief_user and not is_cpco_user and not is_hr_admin)" class="w-100 mb-3" style="min-height: 100px; width: 100%;"/>
                                 </div>
 
-                                <div invisible="state in ('draft', 'initiated', 'submitted_director', 'submitted_chief') and not ceo_assignment_notes">
+                                <div invisible="case_action_track != 'committee_escalation' or (not ceo_assignment_notes and state != 'ceo_review')">
                                     <separator string="CEO Executive Directive &amp; Assignment Remarks"/>
                                     <field name="ceo_assignment_notes" placeholder="Enter CEO executive directives, special instructions for Internal Audit, suspension orders, or committee review instructions..." readonly="state != 'ceo_review' or (not is_ceo_user and not is_hr_admin)" class="w-100" style="min-height: 100px; width: 100%;"/>
                                 </div>
@@ -819,6 +824,23 @@
                                     </list>
                                 </field>
                             </page>
+                            <!-- Execution & Audit Trail (Visible only to Admin and HR) -->
+                            <page string="Execution &amp; Audit Trail" name="execution_audit_tab"
+                                  groups="discipline_management.group_discipline_pomd,discipline_management.group_discipline_pomd_director,discipline_management.group_discipline_admin,base.group_system"
+                                  invisible="state in ('draft', 'initiated') or is_exonerated_case or is_discipline_secretary_only">
+                                <group string="Authorized Signatory &amp; Execution Audit">
+                                    <group>
+                                        <field name="signatory_id" readonly="1" string="Authorized Signatory" invisible="not signatory_id"/>
+                                        <field name="signature_timestamp" readonly="1" string="Signed Date &amp; Time" invisible="not signature_timestamp"/>
+                                        <div class="text-muted small mt-2">
+                                            <span invisible="not signatory_signature"><i class="fa fa-lock text-success me-1"/> Digital signature cryptographically verified and locked upon decision enforcement.</span>
+                                        </div>
+                                    </group>
+                                    <group string="Signature">
+                                        <field name="signatory_signature" widget="signature" string="Digital Signature" readonly="1"/>
+                                    </group>
+                                </group>
+                            </page>
                             <page string="Revocation Details" invisible="not is_revoked">
                                 <group>
                                     <field name="is_revoked"/>
@@ -838,8 +860,13 @@
             <field name="name">Disciplinary Cases</field>
             <field name="res_model">discipline.case</field>
             <field name="view_mode">list,form</field>
+            <field name="view_id" ref="view_discipline_case_tree"/>
             <field name="domain">[('is_attendance_case', '=', False)]</field>
             <field name="context">{'discipline_scope': True}</field>
+            <field name="view_ids" eval="[(5, 0, 0),
+                (0, 0, {'view_mode': 'list', 'view_id': ref('view_discipline_case_tree')}),
+                (0, 0, {'view_mode': 'form', 'view_id': ref('view_discipline_case_form')})
+            ]"/>
         </record>
 
         <!-- Server Action for Disciplinary Cases Menu (Scopes Secretaries to Personal Cases) -->
@@ -856,8 +883,11 @@ action = model.action_open_disciplinary_cases()
         <record id="view_discipline_attendance_case_tree" model="ir.ui.view">
             <field name="name">discipline.attendance.case.tree</field>
             <field name="model">discipline.case</field>
+            <field name="priority">25</field>
             <field name="arch" type="xml">
                 <list string="Attendance Disciplinary Cases"
+                      create="false"
+                      delete="false"
                       decoration-danger="sla_status == 'overdue'"
                       decoration-warning="sla_status == 'warning'"
                       decoration-muted="state in ('closed', 'revoked')">
@@ -892,7 +922,8 @@ action = model.action_open_disciplinary_cases()
             <field name="context">{
                 'default_is_attendance_case': True,
                 'default_is_system_generated': True,
-                'search_default_open': 1
+                'search_default_open': 1,
+                'create': False
             }</field>
             <field name="view_ids" eval="[(5, 0, 0),
                 (0, 0, {'view_mode': 'list', 'view_id': ref('view_discipline_attendance_case_tree')}),

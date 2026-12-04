@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="bunna_portal_header" name="Bunna Portal Header">
+        <div class="bunna-survey-topbar d-flex align-items-center justify-content-between"
+             style="background: linear-gradient(135deg, #541718 0%, #3a0d0e 60%, #1D2B32 100%); color: #ffffff; padding: 0.75rem 1.5rem; border-bottom: 3px solid #C17540; box-shadow: 0 3px 12px rgba(29, 43, 50, 0.18);">
+            <div class="d-flex align-items-center gap-3">
+                <img src="/custom_bunna_survey/static/src/img/bunna_logo.png"
+                     alt="Bunna Bank"
+                     style="height: 40px; width: auto; background: #ffffff; padding: 3px 7px; border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,0.2); object-fit: contain;"/>
+                <div>
+                    <div style="font-size: 1rem; font-weight: 700; color: #ffffff; letter-spacing: 0.25px;">Bunna Bank S.C.</div>
+                    <div style="font-size: 0.78rem; color: #f3d7c5;" t-out="banner_subtitle or 'Anonymous Feedback'"/>
+                </div>
+            </div>
+            <span class="badge rounded-pill d-none d-sm-inline-block"
+                  style="background-color: #C17540; color: #ffffff; font-weight: 600; padding: 0.45rem 0.85rem;">
+                Bunna Feedback Portal
+            </span>
+        </div>
+    </template>
+
+    <template id="feedback_form" name="Anonymous Feedback Form">
+        <t t-call="web.frontend_layout">
+            <t t-set="no_header" t-value="True"/>
+            <t t-set="no_footer" t-value="True"/>
+            <t t-set="no_livechat" t-value="True"/>
+            <div id="wrap" class="o_bunna_portal_bg" style="padding-top: 0;">
+                <t t-call="custom_bunna_survey.bunna_portal_header">
+                    <t t-set="banner_subtitle" value="'Anonymous Feedback'"/>
+                </t>
+                <div class="container py-5" style="max-width: 760px;">
+                    <h1 class="mb-3" style="color: #1D2B32; font-weight: 700;">Anonymous Feedback</h1>
+                    <div class="bunna-portal-card">
+                        <div class="bunna-portal-body">
+                            <div class="bunna-privacy-note">
+                                <strong>100% Anonymous:</strong> Your identity is never recorded — no name, email,
+                                user account, session, or IP address is stored. Once submitted, feedback cannot be
+                                viewed, edited, or deleted. <strong>Please do not include your name or identifying details
+                                in the text.</strong>
+                            </div>
+                            <div t-if="error" class="alert alert-danger" t-out="error"/>
+                            <form action="/bunna/feedback/submit" method="post" enctype="multipart/form-data">
+                                <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                                <div style="position:absolute;left:-9999px;" aria-hidden="true">
+                                    <input type="text" name="website_url" tabindex="-1" autocomplete="off"/>
+                                </div>
+                                <div class="row g-3 mb-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label" for="category_id">Category *</label>
+                                        <select class="form-select" name="category_id" id="category_id" required="required">
+                                            <option value="">Select…</option>
+                                            <t t-foreach="categories" t-as="cat">
+                                                <option t-att-value="cat.id" t-out="cat.name"/>
+                                            </t>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label" for="department_id">Department concerned (optional)</label>
+                                        <select class="form-select" name="department_id" id="department_id">
+                                            <option value="">—</option>
+                                            <t t-foreach="departments" t-as="dep">
+                                                <option t-att-value="dep.id" t-out="dep.complete_name or dep.name"/>
+                                            </t>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label" for="subject">Subject *</label>
+                                    <input type="text" class="form-control" name="subject" id="subject"
+                                           maxlength="200" required="required" placeholder="Brief summary of your feedback"/>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label" for="description">Your feedback *</label>
+                                    <textarea class="form-control" name="description" id="description" rows="6"
+                                              required="required" placeholder="Share details, observations, or suggestions (avoid names or personal IDs)…"/>
+                                </div>
+                                <div class="mb-4">
+                                    <label class="form-label" for="attachments">Supporting images (optional, max 3, PNG/JPEG/WEBP, 5 MB each)</label>
+                                    <input type="file" class="form-control" name="attachments" id="attachments"
+                                           accept="image/png,image/jpeg,image/webp" multiple="multiple"/>
+                                    <div class="form-text">Image metadata (EXIF/GPS) is stripped automatically.</div>
+                                </div>
+                                <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 pt-2 border-top">
+                                    <button type="submit" class="btn btn-bunna-primary">Submit anonymously</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    <div class="bunna-portal-footer">
+                        Bunna Bank S.C. · Confidential Survey &amp; Feedback Channel
+                    </div>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <template id="feedback_thanks" name="Anonymous Feedback Submitted">
+        <t t-call="web.frontend_layout">
+            <t t-set="no_header" t-value="True"/>
+            <t t-set="no_footer" t-value="True"/>
+            <t t-set="no_livechat" t-value="True"/>
+            <div id="wrap" class="o_bunna_portal_bg" style="padding-top: 0;">
+                <t t-call="custom_bunna_survey.bunna_portal_header">
+                    <t t-set="banner_subtitle" value="'Feedback Received'"/>
+                </t>
+                <div class="container py-5" style="max-width: 720px;">
+                    <h1 class="mb-3" style="color: #1D2B32; font-weight: 700;">Thank you</h1>
+                    <div class="bunna-portal-card">
+                        <div class="bunna-portal-body">
+                            <div class="alert alert-success mb-4">
+                                <strong>Thank you.</strong> Your feedback has been submitted anonymously to the
+                                authorized HR team. No identity, account, or session information was recorded.
+                            </div>
+                            <a href="/bunna/feedback" class="btn btn-bunna-primary">Submit another feedback</a>
+                        </div>
+                    </div>
+                    <div class="bunna-portal-footer">
+                        Bunna Bank S.C. · Confidential Survey &amp; Feedback Channel
+                    </div>
+                </div>
+            </div>
+        </t>
+    </template>
+</odoo>

@@ -1,89 +1,356 @@
 /** @odoo-module **/
 
+import { onWillStart, useState } from "@odoo/owl";
+import { user } from "@web/core/user";
 import { registry } from "@web/core/registry";
-import { listView } from "@web/views/list/list_view";
+import { useBus, useService } from "@web/core/utils/hooks";
 import { ListController } from "@web/views/list/list_controller";
-import { useState } from "@odoo/owl";
+import { listView } from "@web/views/list/list_view";
 
-/**
- * Custom ListView controller for the "All Career Map" page.
- *
- * Adds a row of quick-filter buttons above the list:
- *   • All Positions
- *   • Positions Without Career Map
- *   • Pending Approval
- *   • Map Created
- *
- * Each button toggles the matching search filter defined in the
- * search view (view_hr_job_career_map_search) by its @name attribute.
- */
-
-// The search-filter names we defined in the search view XML
-const CAREER_MAP_FILTERS = [
-    "career_map_not_created",
-    "career_map_pending",
-    "career_map_created",
+const STATUS_FILTERS = [
+    {
+        name: "career_map_not_created",
+        label: "Positions Without Career Map",
+        domain: [["career_map_status", "=", "not_created"]],
+    },
+    {
+        name: "career_map_pending",
+        label: "Pending Approval",
+        domain: [["career_map_status", "=", "pending"]],
+    },
+    {
+        name: "career_map_created",
+        label: "Map Created",
+        domain: [["career_map_status", "=", "created"]],
+    },
 ];
 
-class CareerMapJobListController extends ListController {
+function formatDate(d) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+}
+
+function getDateRangeForPreset(preset) {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const d = now.getDate();
+
+    if (preset === "today") {
+        const todayStr = formatDate(now);
+        return { from: todayStr, to: todayStr };
+    }
+    if (preset === "this_week") {
+        const dayOfWeek = (now.getDay() + 6) % 7;
+        const monday = new Date(y, m, d - dayOfWeek);
+        const sunday = new Date(y, m, d - dayOfWeek + 6);
+        return { from: formatDate(monday), to: formatDate(sunday) };
+    }
+    if (preset === "this_month") {
+        const firstDay = new Date(y, m, 1);
+        const lastDay = new Date(y, m + 1, 0);
+        return { from: formatDate(firstDay), to: formatDate(lastDay) };
+    }
+    if (preset === "this_quarter") {
+        const qStartMonth = Math.floor(m / 3) * 3;
+        const firstDay = new Date(y, qStartMonth, 1);
+        const lastDay = new Date(y, qStartMonth + 3, 0);
+        return { from: formatDate(firstDay), to: formatDate(lastDay) };
+    }
+    if (preset === "this_year") {
+        const firstDay = new Date(y, 0, 1);
+        const lastDay = new Date(y, 11, 31);
+        return { from: formatDate(firstDay), to: formatDate(lastDay) };
+    }
+    return null;
+}
+
+function getPresetLabel(preset) {
+    switch (preset) {
+        case "today": return "Today";
+        case "this_week": return "This Week";
+        case "this_month": return "This Month";
+        case "this_quarter": return "This Quarter";
+        case "this_year": return "This Year";
+        default: return "Custom Range";
+    }
+}
+
+export class CareerMapJobListController extends ListController {
+    static template = "hr_employee_custom.CareerMapListView";
+
     setup() {
         super.setup();
-        this.careerMapFilter = useState({ active: "all" });
+        this.orm = useService("orm");
+        this.actionService = useService("action");
+        this.permissions = useState({
+            isPPDDorAdmin: false,
+        });
+        this.dateState = useState({
+            preset: "all",
+            isCustom: false,
+            dateFrom: "",
+            dateTo: "",
+            hasActiveDate: false,
+            activeFilterId: null,
+        });
+
+        onWillStart(async () => {
+            try {
+                const isPPDD = (
+                    user.isAdmin ||
+                    user.isSystem ||
+                    (await user.hasGroup("hr_employee_custom.group_career_path_officer")) ||
+                    (await user.hasGroup("hr_employee_custom.group_career_path_admin")) ||
+                    (await user.hasGroup("base.group_system"))
+                );
+                this.permissions.isPPDDorAdmin = Boolean(isPPDD);
+            } catch (e) {
+                console.error("Error checking PPDD/Admin permissions in CareerMapJobList:", e);
+                this.permissions.isPPDDorAdmin = Boolean(user.isAdmin);
+            }
+        });
+
+        if (this.env.searchModel) {
+            useBus(this.env.searchModel, "update", () => {
+                this._syncDateFilterWithSearchModel();
+                this.render();
+            });
+        }
     }
 
-    /**
-     * Returns true when the given filter key matches the currently active one.
-     * Called from the OWL template via t-att-class.
-     */
-    isCareerMapFilterActive(key) {
-        return this.careerMapFilter.active === key;
+    _syncDateFilterWithSearchModel() {
+        if (!this.env.searchModel) return;
+        const query = this.env.searchModel.query || [];
+        const searchItems = this.env.searchModel.searchItems || {};
+        const hasDateInQuery = query.some((elem) => {
+            const item = searchItems[elem.searchItemId];
+            return item && (item.name === "custom_date_range_filter" || item.isDateRangeFilter);
+        });
+        if (!hasDateInQuery && this.dateState.hasActiveDate) {
+            this.dateState.hasActiveDate = false;
+            this.dateState.preset = "all";
+            this.dateState.dateFrom = "";
+            this.dateState.dateTo = "";
+            this.dateState.isCustom = false;
+            this.dateState.activeFilterId = null;
+        }
     }
 
-    /**
-     * Check if a search item is currently active (present in the query).
-     */
-    _isFilterActive(searchItemId) {
-        return this.env.searchModel.query.some(
-            (q) => q.searchItemId === searchItemId
-        );
+    get statusFilterConfigs() {
+        return STATUS_FILTERS;
     }
 
-    /**
-     * Activates a filter button.  Deactivates all career-map search filters
-     * first, then toggles the selected one (unless "all" is chosen).
-     */
-    selectCareerMapFilter(key) {
-        this.careerMapFilter.active = key;
-
-        const searchModel = this.env.searchModel;
-
-        // Find all career-map filter search items
-        const allItems = searchModel.getSearchItems((item) =>
-            CAREER_MAP_FILTERS.includes(item.name)
-        );
-
-        // First: deactivate all of them
-        for (const item of allItems) {
-            if (this._isFilterActive(item.id)) {
-                searchModel.toggleSearchItem(item.id);
+    _getStatusSearchItems() {
+        const searchItems = Object.values(this.env.searchModel?.searchItems || {});
+        const byName = new Map();
+        for (const cfg of STATUS_FILTERS) {
+            const match = searchItems.find(
+                (item) => item.type === "filter" && item.name === cfg.name
+            );
+            if (match) {
+                byName.set(cfg.name, match);
             }
         }
+        return byName;
+    }
 
-        // Then: activate the selected one (unless user clicked "All Positions")
-        if (key !== "all") {
-            const target = allItems.find((item) => item.name === key);
-            if (target && !this._isFilterActive(target.id)) {
-                searchModel.toggleSearchItem(target.id);
+    _getActiveStatusNames() {
+        const query = this.env.searchModel?.query || [];
+        const byName = this._getStatusSearchItems();
+        const active = [];
+        for (const [name, item] of byName.entries()) {
+            if (query.some((elem) => elem.searchItemId === item.id)) {
+                active.push(name);
             }
+        }
+        return active;
+    }
+
+    isCareerMapFilterActive(filterName) {
+        if (filterName === "all") {
+            return this._getActiveStatusNames().length === 0;
+        }
+        return this._getActiveStatusNames().includes(filterName);
+    }
+
+    selectCareerMapFilter(filterName) {
+        const searchModel = this.env.searchModel;
+        if (!searchModel) {
+            return;
+        }
+        const byName = this._getStatusSearchItems();
+        const activeNames = this._getActiveStatusNames();
+
+        if (filterName === "all") {
+            if (!activeNames.length) {
+                return;
+            }
+            const lastItem = byName.get(activeNames.pop());
+            for (const extraName of activeNames) {
+                const extraItem = byName.get(extraName);
+                searchModel.query = searchModel.query.filter(
+                    (elem) => elem.searchItemId !== extraItem.id
+                );
+            }
+            searchModel.toggleSearchItem(lastItem.id);
+            return;
+        }
+
+        const targetItem = byName.get(filterName);
+        if (!targetItem) {
+            const cfg = STATUS_FILTERS.find((item) => item.name === filterName);
+            if (cfg) {
+                searchModel.createNewFilters([
+                    { description: cfg.label, domain: cfg.domain, name: cfg.name },
+                ]);
+            }
+            return;
+        }
+
+        // Clicking an already-selected single filter toggles back to All
+        if (activeNames.length === 1 && activeNames[0] === filterName) {
+            searchModel.toggleSearchItem(targetItem.id);
+            return;
+        }
+
+        // Clear any active status filter (including target if multi-selected) so one toggleSearchItem notifies cleanly
+        const clearIds = new Set(activeNames.map((n) => byName.get(n).id));
+        if (clearIds.size) {
+            searchModel.query = searchModel.query.filter(
+                (elem) => !clearIds.has(elem.searchItemId)
+            );
+        }
+        searchModel.toggleSearchItem(targetItem.id);
+    }
+
+    onPresetDateChange(ev) {
+        const val = ev.target.value;
+        this.dateState.preset = val;
+        if (val === "all") {
+            this.removeActiveDateFilter(true);
+        } else if (val === "custom") {
+            this.dateState.isCustom = true;
+        } else {
+            this.dateState.isCustom = false;
+            const range = getDateRangeForPreset(val);
+            if (range) {
+                this.dateState.dateFrom = range.from;
+                this.dateState.dateTo = range.to;
+                this.applyDateFilter(
+                    "create_date",
+                    range.from,
+                    range.to,
+                    `Created: ${getPresetLabel(val)}`
+                );
+            }
+        }
+    }
+
+    applyCustomDateFilter() {
+        if (!this.dateState.dateFrom && !this.dateState.dateTo) {
+            return;
+        }
+        const label = `Created: ${this.dateState.dateFrom || "..."} to ${this.dateState.dateTo || "..."}`;
+        this.applyDateFilter("create_date", this.dateState.dateFrom, this.dateState.dateTo, label);
+    }
+
+    clearDateFilter() {
+        this.removeActiveDateFilter(true);
+    }
+
+    applyDateFilter(fieldName, dateFrom, dateTo, label) {
+        const searchModel = this.env.searchModel;
+        if (!searchModel) return;
+
+        this.removeActiveDateFilter(false);
+
+        if (!dateFrom && !dateTo) {
+            searchModel._notify();
+            return;
+        }
+
+        const domain = [];
+        if (dateFrom) {
+            domain.push([fieldName, ">=", `${dateFrom} 00:00:00`]);
+        }
+        if (dateTo) {
+            domain.push([fieldName, "<=", `${dateTo} 23:59:59`]);
+        }
+
+        const desc = label || `Created: ${dateFrom || "..."} to ${dateTo || "..."}`;
+        const preFilter = {
+            description: desc,
+            domain: domain,
+            name: "custom_date_range_filter",
+            isDateRangeFilter: true,
+        };
+        searchModel.createNewFilters([preFilter]);
+        this.dateState.activeFilterId = preFilter.id;
+        this.dateState.hasActiveDate = true;
+    }
+
+    removeActiveDateFilter(notify = true) {
+        const searchModel = this.env.searchModel;
+        if (!searchModel) return;
+
+        const toRemoveIds = new Set();
+        for (const [id, item] of Object.entries(searchModel.searchItems)) {
+            if (item.name === "custom_date_range_filter" || item.isDateRangeFilter) {
+                toRemoveIds.add(Number(id));
+                delete searchModel.searchItems[id];
+            }
+        }
+        if (toRemoveIds.size > 0) {
+            searchModel.query = searchModel.query.filter(
+                (elem) => !toRemoveIds.has(elem.searchItemId)
+            );
+        }
+        this.dateState.preset = "all";
+        this.dateState.dateFrom = "";
+        this.dateState.dateTo = "";
+        this.dateState.isCustom = false;
+        this.dateState.activeFilterId = null;
+        this.dateState.hasActiveDate = false;
+
+        if (notify) {
+            searchModel._notify();
+        }
+    }
+
+    async openRecord(record) {
+        return this.actionService.doAction({
+            type: "ir.actions.client",
+            name: `${record.data.name} - Career Map`,
+            tag: "career_path_visualizer",
+            target: "current",
+            context: {
+                default_start_job_id: record.resId,
+                is_all_career_map: true,
+            },
+        });
+    }
+
+    async onExportExcel() {
+        try {
+            const domain = this.model.root.domain || [];
+            const action = await this.orm.call("hr.job", "action_export_career_map_excel", [], {
+                domain: domain,
+            });
+            if (action) {
+                await this.actionService.doAction(action);
+            }
+        } catch (err) {
+            console.error("Failed to export Career Map to Excel:", err);
         }
     }
 }
 
-// Tell this controller to use our custom OWL template
-CareerMapJobListController.template = "hr_employee_custom.CareerMapListView";
-
-// Register the view under js_class = "career_map_job_list"
-registry.category("views").add("career_map_job_list", {
+export const careerMapJobListView = {
     ...listView,
     Controller: CareerMapJobListController,
-});
+};
+
+registry.category("views").add("career_map_job_list", careerMapJobListView);

@@ -178,6 +178,8 @@ access_hr_employee_delegation_user,hr.employee.delegation.user,model_hr_employee
 access_hr_employee_delegation_manager,hr.employee.delegation.manager,model_hr_employee_delegation,hr.group_hr_manager,1,1,1,1
 access_hr_employee_delegation_cancel_wizard_user,hr.employee.delegation.cancel.wizard.user,model_hr_employee_delegation_cancel_wizard,base.group_user,1,1,1,1
 access_hr_employee_delegation_cancel_wizard_manager,hr.employee.delegation.cancel.wizard.manager,model_hr_employee_delegation_cancel_wizard,hr.group_hr_manager,1,1,1,1
+access_hr_employee_delegation_reject_wizard_user,hr.employee.delegation.reject.wizard.user,model_hr_employee_delegation_reject_wizard,base.group_user,1,1,1,1
+access_hr_employee_delegation_reject_wizard_manager,hr.employee.delegation.reject.wizard.manager,model_hr_employee_delegation_reject_wizard,hr.group_hr_manager,1,1,1,1
 access_hr_delegated_approval_user,hr.delegated.approval.user,model_hr_delegated_approval,base.group_user,1,1,1,1
 access_hr_delegated_approval_manager,hr.delegated.approval.manager,model_hr_delegated_approval,hr.group_hr_manager,1,1,1,1
 access_hr_employee_delegation_stakeholder_user,hr.employee.delegation.stakeholder.user,model_hr_employee_delegation_stakeholder,base.group_user,1,1,1,1
@@ -241,8 +243,14 @@ access_hr_career_path_mgr,hr.career.path.mgr,model_hr_career_path,hr_employee_cu
 access_hr_career_path_node_emp,hr.career.path.node.emp,model_hr_career_path_node,hr_employee_custom.group_career_path_employee,1,0,0,0
 access_hr_career_path_node_mgr,hr.career.path.node.mgr,model_hr_career_path_node,hr_employee_custom.group_career_path_manager,1,1,1,1
 access_hr_career_aspiration_emp,hr.career.aspiration.emp,model_hr_career_aspiration,hr_employee_custom.group_career_path_employee,1,1,1,1
+access_hr_career_aspiration_competency_user,hr.career.aspiration.competency.user,model_hr_career_aspiration_competency,base.group_user,1,1,1,1
+access_hr_career_aspiration_competency_emp,hr.career.aspiration.competency.emp,model_hr_career_aspiration_competency,hr_employee_custom.group_career_path_employee,1,1,1,1
+access_hr_career_aspiration_competency_mgr,hr.career.aspiration.competency.mgr,model_hr_career_aspiration_competency,hr_employee_custom.group_career_path_manager,1,1,1,1
+access_hr_career_aspiration_competency_admin,hr.career.aspiration.competency.admin,model_hr_career_aspiration_competency,hr_employee_custom.group_career_path_admin,1,1,1,1
 access_hr_career_idp_emp,hr.career.idp.emp,model_hr_career_idp,hr_employee_custom.group_career_path_employee,1,1,1,1
 access_hr_career_idp_line_emp,hr.career.idp.line.emp,model_hr_career_idp_line,hr_employee_custom.group_career_path_employee,1,1,1,1
+access_hr_career_idp_gap_emp,hr.career.idp.gap.emp,model_hr_career_idp_gap,hr_employee_custom.group_career_path_employee,1,1,1,1
+access_hr_career_idp_gap_mgr,hr.career.idp.gap.mgr,model_hr_career_idp_gap,hr_employee_custom.group_career_path_manager,1,1,1,1
 access_hr_career_idp_extension_log_emp,hr.career.idp.extension.log.emp,model_hr_career_idp_extension_log,hr_employee_custom.group_career_path_employee,1,0,0,0
 access_hr_career_idp_extension_log_mgr,hr.career.idp.extension.log.mgr,model_hr_career_idp_extension_log,hr_employee_custom.group_career_path_manager,1,1,1,1
 access_hr_career_idp_extension_wizard,hr.career.idp.extension.wizard,model_hr_career_idp_extension_wizard,hr_employee_custom.group_career_path_employee,1,1,1,1
@@ -267,6 +275,7 @@ access_hr_insurance_record_user,hr.insurance.record user,model_hr_insurance_reco
 access_hr_insurance_record_mgr,hr.insurance.record mgr,model_hr_insurance_record,hr.group_hr_user,1,1,1,1
 access_hr_insurance_reject_wizard_user,hr.insurance.reject.wizard user,model_hr_insurance_reject_wizard,base.group_user,1,1,1,1
 access_hr_insurance_return_wizard_user,hr.insurance.return.wizard user,model_hr_insurance_return_wizard,base.group_user,1,1,1,1
+access_supplementary_role_revoke_wizard_user,supplementary.role.revoke.wizard user,model_supplementary_role_revoke_wizard,base.group_user,1,1,1,1
 access_user_active_session_user,user.active.session.user,model_user_active_session,base.group_user,1,0,0,0
 access_user_active_session_manager,user.active.session.manager,model_user_active_session,base.group_system,1,1,1,1
 access_leave_request_user,leave.request user,model_leave_request,base.group_user,1,1,1,1
@@ -291,3 +300,22 @@ access_bunna_notification_manager_admin,bunna.notification.manager.admin,model_b
 access_bunna_notification_clear_wizard_user,bunna.notification.clear.wizard.user,model_bunna_notification_clear_wizard,base.group_user,1,1,1,1
 
 access_cbs_integration_system,cbs.integration system,model_cbs_integration,base.group_system,1,1,1,1
+
+access_hr_career_excel_report_wizard_all,hr.career.excel.report.wizard.all,model_hr_career_excel_report_wizard,,1,1,1,1
+access_hr_career_discussion_emp,hr.career.discussion.emp,model_hr_career_discussion,hr_employee_custom.group_career_path_employee,1,0,0,0
+access_hr_career_discussion_coach,hr.career.discussion.coach,model_hr_career_discussion,hr_employee_custom.group_hr_coach,1,1,1,0
+access_hr_career_discussion_mgr,hr.career.discussion.mgr,model_hr_career_discussion,hr_employee_custom.group_career_path_manager,1,1,1,1
+access_hr_career_discussion_admin,hr.career.discussion.admin,model_hr_career_discussion,hr_employee_custom.group_career_path_admin,1,1,1,1
+access_hr_career_discussion_action_emp,hr.career.discussion.action.emp,model_hr_career_discussion_action,hr_employee_custom.group_career_path_employee,1,0,0,0
+access_hr_career_discussion_action_coach,hr.career.discussion.action.coach,model_hr_career_discussion_action,hr_employee_custom.group_hr_coach,1,1,1,0
+access_hr_career_discussion_action_mgr,hr.career.discussion.action.mgr,model_hr_career_discussion_action,hr_employee_custom.group_career_path_manager,1,1,1,1
+access_hr_career_discussion_action_admin,hr.career.discussion.action.admin,model_hr_career_discussion_action,hr_employee_custom.group_career_path_admin,1,1,1,1
+access_hr_career_discussion_user,hr.career.discussion.user,model_hr_career_discussion,base.group_user,1,0,0,0
+access_hr_career_discussion_action_user,hr.career.discussion.action.user,model_hr_career_discussion_action,base.group_user,1,0,0,0
+access_hr_experience_letter_config_user,hr.experience.letter.config user,model_hr_experience_letter_config,base.group_user,1,0,0,0
+access_hr_experience_letter_config_officer,hr.experience.letter.config officer,model_hr_experience_letter_config,hr.group_hr_user,1,0,0,0
+access_hr_experience_letter_config_manager,hr.experience.letter.config manager,model_hr_experience_letter_config,hr.group_hr_manager,1,1,1,0
+access_hr_experience_letter_config_system,hr.experience.letter.config system,model_hr_experience_letter_config,base.group_system,1,1,1,0
+access_hr_experience_letter_print_log_officer,hr.experience.letter.print.log officer,model_hr_experience_letter_print_log,hr.group_hr_user,1,0,0,0
+access_hr_experience_letter_print_log_manager,hr.experience.letter.print.log manager,model_hr_experience_letter_print_log,hr.group_hr_manager,1,0,0,0
+access_hr_experience_letter_print_log_system,hr.experience.letter.print.log system,model_hr_experience_letter_print_log,base.group_system,1,0,0,0

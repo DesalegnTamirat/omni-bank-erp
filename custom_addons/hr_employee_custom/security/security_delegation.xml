@@ -12,10 +12,10 @@
              This also scopes create/write so a coach can only delegate
              their own staff, never impersonate another manager. -->
         <record id="rule_hr_employee_delegation_requestor" model="ir.rule">
-            <field name="name">Employee Delegation: Requestor Full Access (Own Requests Only)</field>
+            <field name="name">Employee Delegation: Requestor &amp; Direct Coach Access</field>
             <field name="model_id" ref="model_hr_employee_delegation"/>
             <field name="groups" eval="[(4, ref('base.group_user'))]"/>
-            <field name="domain_force">['|', '|', ('employee_id.user_id', '=', user.id), ('employee_id.coach_id.user_id', '=', user.id), ('employee_id.coach_id', 'in', user.employee_id.ids if user.employee_id else [])]</field>
+            <field name="domain_force">['|', '|', '|', '|', '|', '|', ('employee_id.user_id', '=', user.id), ('coach_id.user_id', '=', user.id), ('coach_id', 'in', user.employee_id.ids if user.employee_id else []), ('employee_id.coach_id.user_id', '=', user.id), ('employee_id.coach_id', 'in', user.employee_id.ids if user.employee_id else []), ('employee_id.parent_id.user_id', '=', user.id), ('employee_id.parent_id', 'in', user.employee_id.ids if user.employee_id else [])]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
@@ -111,6 +111,19 @@
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
             <field name="perm_unlink" eval="1"/>
+        </record>
+
+        <!-- Allow delegator, delegate, and direct coach read-only visibility of the
+             delegation-linked hr.job.history row shown on the delegation form. -->
+        <record id="rule_hr_job_history_delegation_party_readonly" model="ir.rule">
+            <field name="name">Job History: Read-Only for Delegation Requestor / Coach</field>
+            <field name="model_id" ref="model_hr_job_history"/>
+            <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+            <field name="domain_force">['|', '|', ('delegation_id.employee_id.user_id', '=', user.id), ('delegation_id.coach_id.user_id', '=', user.id), ('delegation_id.delegate_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
         </record>
 
     </data>

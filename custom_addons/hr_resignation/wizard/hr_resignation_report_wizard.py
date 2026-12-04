@@ -7,6 +7,10 @@ import xlsxwriter
 
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
+from odoo.addons.hr_employee_custom.models.hr_career_excel_export import (
+    insert_centered_logo,
+    setup_workbook_styles,
+)
 
 
 class HrResignationReportWizard(models.TransientModel):
@@ -157,101 +161,112 @@ class HrResignationReportWizard(models.TransientModel):
         if not records:
             raise UserError(_("No resignation records found matching the specified filters."))
 
-        # Generate Excel
+        # Generate Excel matching corporate Bunna Bank standard format
         output = io.BytesIO()
         workbook = xlsxwriter.Workbook(output, {'in_memory': True})
 
-        # Sheet Name
         month_names = dict(self._fields['month'].selection)
         if self.filter_type == 'monthly':
             sheet_title = f"{month_names.get(self.month, 'Month')} {self.year}"
+            period_meta = f"Period: {month_names.get(self.month, 'Month')} {self.year}"
         elif self.filter_type == 'annually':
             sheet_title = f"Year {self.year}"
+            period_meta = f"Period: Year {self.year}"
         elif self.filter_type == 'weekly':
             sheet_title = f"Week {self.date_from}"
+            period_meta = f"Period: {self.date_from} to {self.date_to}"
         else:
             sheet_title = "Resignation Report"
+            period_meta = f"Period: {self.date_from} to {self.date_to}"
+
         worksheet = workbook.add_worksheet(sheet_title[:31])
+        worksheet.hide_gridlines(0)
 
-        # Header formatting matching August 2026.xlsx (Bunna Bank theme color: #843C0B with white text)
-        header_format = workbook.add_format({
-            'bold': True,
-            'font_name': 'Barlow Medium',
-            'font_size': 12,
-            'font_color': '#FFFFFF',
-            'align': 'center',
-            'valign': 'vcenter',
-            'text_wrap': True,
-            'border': 1,
-            'border_color': '#595959',
-            'bg_color': '#843C0B',
-        })
+        styles = setup_workbook_styles(workbook)
 
-        cell_center = workbook.add_format({
-            'font_name': 'Barlow Medium',
-            'font_size': 10,
-            'align': 'center',
-            'valign': 'vcenter',
-            'border': 1,
-            'border_color': '#D9D9D9',
-        })
+        def _make_extra_fmt(num_fmt, align, bg_color=None):
+            props = {
+                'font_name': 'Arial',
+                'font_size': 9,
+                'align': align,
+                'valign': 'vcenter',
+                'border': 1,
+                'border_color': '#D3D3D3',
+                'num_format': num_fmt,
+            }
+            if bg_color:
+                props['bg_color'] = bg_color
+            return workbook.add_format(props)
 
-        cell_left = workbook.add_format({
-            'font_name': 'Barlow Medium',
-            'font_size': 10,
-            'align': 'left',
-            'valign': 'vcenter',
-            'border': 1,
-            'border_color': '#D9D9D9',
-        })
+        date_fmt = _make_extra_fmt('yyyy-mm-dd', 'center')
+        date_fmt_alt = _make_extra_fmt('yyyy-mm-dd', 'center', '#FDFCF7')
+        currency_fmt = _make_extra_fmt('_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)', 'right')
+        currency_fmt_alt = _make_extra_fmt('_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)', 'right', '#FDFCF7')
 
-        date_format = workbook.add_format({
-            'font_name': 'Barlow Medium',
-            'font_size': 10,
-            'align': 'center',
-            'valign': 'vcenter',
-            'border': 1,
-            'border_color': '#D9D9D9',
-            'num_format': 'yyyy-mm-dd',
-        })
-
-        currency_format = workbook.add_format({
-            'font_name': 'Barlow Medium',
-            'font_size': 10,
-            'align': 'right',
-            'valign': 'vcenter',
-            'border': 1,
-            'border_color': '#D9D9D9',
-            'num_format': '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)',
-        })
-
-        # Columns
         headers = [
-            'S.No',
+            'No.',
             'Name of Employee',
             'ID NO',
             'Job Title',
             'Job Grade',
-            'Employement Date',
-            'Managerial Position Start Date',
+            'Employment Date',
             'Prior Notice',
             'Date of Request',
-            'Date of\nSeparation',
-            'Current\nSalary',
+            'Date of Separation',
+            'Current Salary',
             'Resignation Type',
             'Reason for Resignation',
         ]
-        col_widths = [7, 33, 10, 44, 13, 20, 22, 15, 20, 22, 18, 24, 26]
+        col_widths = [6, 30, 12, 36, 12, 16, 13, 16, 16, 16, 22, 26]
+        num_cols = len(headers)
+        last_col_idx = num_cols - 1
 
-        worksheet.set_row(0, 45.6)
-        for col_idx, (h, w) in enumerate(zip(headers, col_widths)):
-            worksheet.write(0, col_idx, h, header_format)
-            worksheet.set_column(col_idx, col_idx, w)
+        # Top spacing for centered Bunna Bank logo
+        worksheet.set_row(0, 20)
+        worksheet.set_row(1, 20)
+        worksheet.set_row(2, 25)
+        worksheet.set_row(3, 15)
+
+        # Corporate Header & Metadata Banner
+        worksheet.set_row(4, 24)
+        worksheet.merge_range(4, 0, 4, last_col_idx, 'BUNNA BANK S.C.', styles['title'])
+        worksheet.set_row(5, 20)
+        worksheet.merge_range(5, 0, 5, last_col_idx, 'EMPLOYEE RESIGNATION & SEPARATION REPORT', styles['subtitle'])
+
+        now_dt = fields.Datetime.context_timestamp(self, fields.Datetime.now())
+        now_str = now_dt.strftime('%Y-%m-%d %H:%M')
+        worksheet.set_row(6, 16)
+        worksheet.merge_range(
+            6, 0, 6, last_col_idx,
+            f"Generated On: {now_str}  |  {period_meta}  |  Total Resignations: {len(records)}",
+            styles['meta'],
+        )
+
+        # Table Header (Row 8 / Excel Row 9)
+        header_row = 8
+        worksheet.set_row(header_row, 30)
+        for col_idx, h_text in enumerate(headers):
+            worksheet.write(header_row, col_idx, h_text, styles['th'])
+
+        def _write_date_cell(r_idx, c_idx, d_val, fmt_date, fmt_empty):
+            if not d_val:
+                worksheet.write(r_idx, c_idx, '', fmt_empty)
+                return
+            if isinstance(d_val, (date, datetime)):
+                worksheet.write_datetime(r_idx, c_idx, d_val, fmt_date)
+            else:
+                worksheet.write(r_idx, c_idx, str(d_val), fmt_date)
 
         # Write Data Rows
         for idx, rec in enumerate(records, start=1):
-            row_idx = idx
-            worksheet.set_row(row_idx, 22)
+            row_idx = header_row + idx
+            is_alt = (idx % 2 == 0)
+            c_center = styles['cell_center_alt'] if is_alt else styles['cell_center']
+            c_left = styles['cell_left_alt'] if is_alt else styles['cell_left']
+            c_date = date_fmt_alt if is_alt else date_fmt
+            c_curr = currency_fmt_alt if is_alt else currency_fmt
+
+            worksheet.set_row(row_idx, 20)
 
             emp = rec.employee_id
             emp_name = emp.name if emp else ''
@@ -272,10 +287,6 @@ class HrResignationReportWizard(models.TransientModel):
             # Employment Date
             emp_date = rec.joined_date or (emp and (emp.service_hire_date or emp.service_start_date)) or False
 
-            # Managerial Position Start Date
-            is_mgr = (rec.job_category == 'Managerial')
-            mgr_date = rec.joined_date if is_mgr else False
-
             # Prior Notice
             prior_notice = 'Yes' if (rec.notice_period_accepted == 'yes' or rec.notice_period > 0) else 'No'
             if rec.notice_override_date or rec.notice_period_accepted == 'no':
@@ -292,37 +303,24 @@ class HrResignationReportWizard(models.TransientModel):
             res_type = rec.resignation_type_id.name if rec.resignation_type_id else 'Resignation'
             reason = rec.reason or (rec.exit_interview_id and rec.exit_interview_id.primary_reason_id and rec.exit_interview_id.primary_reason_id.name) or ''
 
-            worksheet.write(row_idx, 0, idx, cell_center)
-            worksheet.write(row_idx, 1, emp_name, cell_left)
-            worksheet.write(row_idx, 2, emp_id_no, cell_center)
-            worksheet.write(row_idx, 3, job_title, cell_left)
-            worksheet.write(row_idx, 4, job_grade, cell_center)
+            worksheet.write(row_idx, 0, idx, c_center)
+            worksheet.write(row_idx, 1, emp_name, c_left)
+            worksheet.write(row_idx, 2, emp_id_no, c_center)
+            worksheet.write(row_idx, 3, job_title, c_left)
+            worksheet.write(row_idx, 4, job_grade, c_center)
+            _write_date_cell(row_idx, 5, emp_date, c_date, c_center)
+            worksheet.write(row_idx, 6, prior_notice, c_center)
+            _write_date_cell(row_idx, 7, req_date, c_date, c_center)
+            _write_date_cell(row_idx, 8, sep_date, c_date, c_center)
+            worksheet.write(row_idx, 9, salary, c_curr)
+            worksheet.write(row_idx, 10, res_type, c_left)
+            worksheet.write(row_idx, 11, reason, c_left)
 
-            if emp_date:
-                worksheet.write(row_idx, 5, str(emp_date), date_format)
-            else:
-                worksheet.write(row_idx, 5, '', cell_center)
+        for col_idx, w in enumerate(col_widths):
+            worksheet.set_column(col_idx, col_idx, w)
 
-            if mgr_date:
-                worksheet.write(row_idx, 6, str(mgr_date), date_format)
-            else:
-                worksheet.write(row_idx, 6, '', cell_center)
-
-            worksheet.write(row_idx, 7, prior_notice, cell_center)
-
-            if req_date:
-                worksheet.write(row_idx, 8, str(req_date), date_format)
-            else:
-                worksheet.write(row_idx, 8, '', cell_center)
-
-            if sep_date:
-                worksheet.write(row_idx, 9, str(sep_date), date_format)
-            else:
-                worksheet.write(row_idx, 9, '', cell_center)
-
-            worksheet.write(row_idx, 10, salary, currency_format)
-            worksheet.write(row_idx, 11, res_type, cell_left)
-            worksheet.write(row_idx, 12, reason, cell_left)
+        insert_centered_logo(worksheet, num_cols, col_widths)
+        worksheet.freeze_panes(header_row + 1, 0)
 
         workbook.close()
         output.seek(0)

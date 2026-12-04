@@ -27,6 +27,12 @@
                   delete="false"
                   sample="1"
                   js_class="career_map_job_list">
+                <header>
+                    <button name="action_export_career_map_excel"
+                            string="📥 Export to Excel"
+                            type="object"
+                            class="btn-secondary"/>
+                </header>
                 <field name="name" string="Job Position" class="fw-bold text-primary"/>
                 <field name="department_id" string="Department" optional="show"/>
                 <field name="grade" string="Job Grade" optional="show"/>
@@ -82,18 +88,9 @@
                 <separator/>
                 <filter name="archived" string="Archived" domain="[('active', '=', False)]"/>
                 <group>
-                    <filter string="Career Map Status"
-                            name="group_career_map_status"
-                            domain="[]"
-                            context="{'group_by': 'career_map_status'}"/>
-                    <filter string="Department"
-                            name="department"
-                            domain="[]"
-                            context="{'group_by': 'department_id'}"/>
-                    <filter string="Job Grade"
-                            name="group_job_grade"
-                            domain="[]"
-                            context="{'group_by': 'grade'}"/>
+                    <filter string="Career Map Status" name="group_career_map_status" domain="[]" context="{'group_by': 'career_map_status'}"/>
+                    <filter string="Department" name="department" domain="[]" context="{'group_by': 'department_id'}"/>
+                    <filter string="Job Grade" name="group_job_grade" domain="[]" context="{'group_by': 'grade'}"/>
                 </group>
                 <searchpanel>
                     <field name="career_map_status" string="Career Map Status" expand="1" select="multi" icon="fa-sitemap" enable_counters="1"/>
@@ -104,12 +101,11 @@
         </field>
     </record>
 
-    <!-- Window Action: Lists all active job positions with Career Map status & filters -->
+    <!-- Window Action: All Career Map -->
     <record id="action_all_career_map_positions" model="ir.actions.act_window">
         <field name="name">All Career Map</field>
         <field name="res_model">hr.job</field>
         <field name="view_mode">list,form</field>
-        <field name="view_id" eval="False"/>
         <field name="search_view_id" ref="view_hr_job_career_map_search"/>
         <field name="domain">[]</field>
         <field name="context">{}</field>
@@ -123,47 +119,22 @@
         </field>
     </record>
 
+    <!-- Bind list and form views explicitly -->
     <record id="action_all_career_map_positions_view_list" model="ir.actions.act_window.view">
         <field name="sequence" eval="1"/>
         <field name="view_mode">list</field>
         <field name="view_id" ref="view_hr_job_career_map_list"/>
-        <field name="act_window_id" ref="hr_employee_custom.action_all_career_map_positions"/>
+        <field name="act_window_id" ref="action_all_career_map_positions"/>
     </record>
+
     <record id="action_all_career_map_positions_view_form" model="ir.actions.act_window.view">
         <field name="sequence" eval="2"/>
         <field name="view_mode">form</field>
         <field name="view_id" ref="hr.view_hr_job_form"/>
-        <field name="act_window_id" ref="hr_employee_custom.action_all_career_map_positions"/>
+        <field name="act_window_id" ref="action_all_career_map_positions"/>
     </record>
 
-    <!-- Also add Career Map filters to the default hr.job search view -->
-    <record id="view_job_filter_career_map" model="ir.ui.view">
-        <field name="name">hr.job.search.career.map.inherit</field>
-        <field name="model">hr.job</field>
-        <field name="inherit_id" ref="hr.view_job_filter"/>
-        <field name="arch" type="xml">
-            <xpath expr="//filter[@name='archived']" position="before">
-                <filter string="Positions Without Career Map"
-                        name="career_map_not_created"
-                        domain="[('career_map_status', '=', 'not_created')]"/>
-                <filter string="Pending Approval"
-                        name="career_map_pending"
-                        domain="[('career_map_status', '=', 'pending')]"/>
-                <filter string="Map Created"
-                        name="career_map_created"
-                        domain="[('career_map_status', '=', 'created')]"/>
-                <separator/>
-            </xpath>
-            <xpath expr="//group" position="inside">
-                <filter string="Career Map Status"
-                        name="group_career_map_status"
-                        domain="[]"
-                        context="{'group_by': 'career_map_status'}"/>
-            </xpath>
-        </field>
-    </record>
-
-    <!-- Smart Button on Job Position Form to open Career Map -->
+    <!-- Form view inherit on hr.job: Add Career Map Smart Button -->
     <record id="view_hr_job_form_career_map" model="ir.ui.view">
         <field name="name">hr.job.form.career.map</field>
         <field name="model">hr.job</field>
@@ -183,6 +154,24 @@
             </xpath>
             <xpath expr="//field[@name='active']" position="after">
                 <field name="is_in_career_path" invisible="1"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Inherit standard job filter to add Career Map Status -->
+    <record id="view_job_filter_career_map" model="ir.ui.view">
+        <field name="name">hr.job.search.career.map.inherit</field>
+        <field name="model">hr.job</field>
+        <field name="inherit_id" ref="hr.view_job_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='archived']" position="before">
+                <filter string="Positions Without Career Map" name="career_map_not_created" domain="[('career_map_status', '=', 'not_created')]"/>
+                <filter string="Pending Approval" name="career_map_pending" domain="[('career_map_status', '=', 'pending')]"/>
+                <filter string="Map Created" name="career_map_created" domain="[('career_map_status', '=', 'created')]"/>
+                <separator/>
+            </xpath>
+            <xpath expr="//group" position="inside">
+                <filter string="Career Map Status" name="group_career_map_status" domain="[]" context="{'group_by': 'career_map_status'}"/>
             </xpath>
         </field>
     </record>

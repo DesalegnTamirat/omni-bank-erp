@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_payroll_cbs_replace_wizard_form" model="ir.ui.view">
+        <field name="name">payroll.cbs.replace.wizard.form</field>
+        <field name="model">payroll.cbs.replace.wizard</field>
+        <field name="arch" type="xml">
+            <form string="CBS Suspense Account Replace">
+                <group>
+                    <group string="Batch Context">
+                        <field name="bulk_id" invisible="1"/>
+                        <field name="bulk_code"/>
+                        <field name="period_id"/>
+                        <field name="group_code"/>
+                    </group>
+                    <group string="Select Replace Method">
+                        <field name="replace_mode" widget="radio"/>
+                    </group>
+                </group>
+
+                <div class="alert alert-info mb-3" role="status" invisible="replace_mode != 'bulk'">
+                    <i class="fa fa-info-circle me-1"/>
+                    Calls <strong>/api/v2/payroll/suspense-replace</strong> using this batch's
+                    <strong>Bulk Code</strong>, <strong>Period</strong>, and <strong>Group Code</strong> automatically. No additional input is needed.
+                </div>
+
+                <group string="Target Employees" invisible="replace_mode != 'employees'">
+                    <field name="employee_ids" widget="many2many_tags"
+                           placeholder="Select one or more employees..."/>
+                    <field name="employee_id_codes"
+                           placeholder="e.g. 10123, 10456 (optional if employees selected above)"/>
+                </group>
+
+                <footer>
+                    <button name="action_confirm_replace"
+                            string="Execute Replace"
+                            type="object"
+                            class="btn-primary"
+                            icon="fa-exchange"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

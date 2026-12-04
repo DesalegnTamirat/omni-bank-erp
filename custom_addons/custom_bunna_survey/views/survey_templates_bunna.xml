@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="survey_layout_bunna" name="Bunna Survey Layout Branding" inherit_id="survey.layout">
+        <xpath expr="//div[@id='wrap']" position="before">
+            <div class="bunna-survey-topbar d-flex align-items-center justify-content-between">
+                <div class="d-flex align-items-center gap-3">
+                    <img src="/custom_bunna_survey/static/src/img/bunna_logo.png"
+                         alt="Bunna Bank" class="bunna-survey-topbar-logo"/>
+                    <div>
+                        <div class="bunna-survey-topbar-brand">Bunna Bank S.C.</div>
+                        <div class="bunna-survey-topbar-tag"
+                             t-out="survey.title if survey else 'Survey &amp; Assessment Portal'"/>
+                    </div>
+                </div>
+                <span class="badge rounded-pill d-none d-sm-inline-block"
+                      style="background-color: #C17540; color: #ffffff; font-weight: 600; padding: 0.45rem 0.85rem;">
+                    Bunna Survey Portal
+                </span>
+            </div>
+        </xpath>
+        <xpath expr="//div[hasclass('o_survey_brand_message')]/div[1]" position="replace">
+            <div class="px-3 py-2 d-inline-block">
+                <span style="color: #541718; font-weight: 700;">Bunna Bank S.C.</span>
+                <span class="text-muted"> · Survey Portal</span>
+            </div>
+        </xpath>
+    </template>
+
+    <template id="survey_user_input_session_bunna" name="Bunna Live Session Branding" inherit_id="survey.user_input_session">
+        <xpath expr="//div[@id='wrapwrap']" position="attributes">
+            <attribute name="t-att-style">(('background-image: url(' + survey.session_question_id.background_image_url + ');')
+                if survey.session_question_id and survey.session_question_id.background_image_url
+                else ('background-image: url(' + survey.background_image_url + ');')
+                if survey.background_image_url
+                else 'background: linear-gradient(135deg, #541718 0%, #3a0d0e 55%, #1D2B32 100%);')</attribute>
+        </xpath>
+        <xpath expr="//div[@id='wrap']" position="before">
+            <div class="bunna-survey-topbar d-flex align-items-center justify-content-between">
+                <div class="d-flex align-items-center gap-3">
+                    <img src="/custom_bunna_survey/static/src/img/bunna_logo.png"
+                         alt="Bunna Bank" class="bunna-survey-topbar-logo"/>
+                    <div>
+                        <div class="bunna-survey-topbar-brand">Bunna Bank S.C.</div>
+                        <div class="bunna-survey-topbar-tag"
+                             t-out="survey.title if survey else 'Live Survey Session'"/>
+                    </div>
+                </div>
+                <span class="badge rounded-pill d-none d-sm-inline-block"
+                      style="background-color: #C17540; color: #ffffff; font-weight: 600; padding: 0.45rem 0.85rem;">
+                    Bunna Live Session
+                </span>
+            </div>
+        </xpath>
+    </template>
+</odoo>

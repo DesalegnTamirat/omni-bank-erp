@@ -7,7 +7,7 @@
             <form string="Internal Job Position" create="false">
                 <sheet>
                     <field name="is_expired" invisible="1"/>
-                    <div class="alert alert-warning d-flex align-items-center py-2 px-3 mb-3" role="alert" invisible="not is_expired or application_status in ('Applied','Replied','Selected for Promotion')">
+                    <div class="alert alert-warning d-flex align-items-center py-2 px-3 mb-3" role="alert" invisible="not is_expired or application_status in ('Applied','Replied','Selected for Promotion','Selected for Lateral Transfer','Selected for Transfer','Reserve Pool','Offer Accepted','Offer Declined')">
                         <i class="fa fa-clock-o fa-lg me-2" title="Application Deadline Expired" aria-label="Application Deadline Expired"/>
                         <span><b>Application Deadline Expired:</b> The last date to apply for this vacancy has passed (<field name="last_date_to_apply" readonly="1"/>). No further applications can be submitted.</span>
                     </div>
@@ -19,7 +19,7 @@
                         </group>
                         <group>
                             <field name="employee_category"/>
-                            <field name="job_location"/>
+                            <field name="job_location" readonly="1"/>
                             <field name="last_date_to_apply"/>
                         </group>
                     </group>
@@ -31,26 +31,93 @@
                         </group>
                         <group>
                             <field name="vacancy_announced_on"/>
-                            <button name="apply" invisible="is_expired or application_status in ('Applied','Replied','Selected for Promotion')" string="Apply Now" type="object" class="oe_highlight"/>
-                            <button name="action_expired" invisible="not is_expired or application_status in ('Applied','Replied','Selected for Promotion')" string="Expired" type="object" class="btn btn-secondary disabled" disabled="1"/>
+                            <button name="apply" invisible="is_expired or application_status in ('Applied','Replied','Selected for Promotion','Selected for Lateral Transfer','Selected for Transfer','Reserve Pool','Offer Accepted','Offer Declined')" string="Apply Now" type="object" class="oe_highlight"/>
+                            <button name="action_expired" invisible="not is_expired or application_status in ('Applied','Replied','Selected for Promotion','Selected for Lateral Transfer','Selected for Transfer','Reserve Pool','Offer Accepted','Offer Declined')" string="Expired" type="object" class="btn btn-secondary disabled" disabled="1"/>
                         </group>
                     </group>
                     <group colspan="2">
                         <group>
-                            <button name="accept_promotion" invisible="application_status in ('New','Applied','Replied','Selected for Shortlist')" string="Accept Promotion" type="object" class="oe_highlight"/>
-                            <button name="reject_promotion" invisible="application_status in ('New','Applied','Replied','Selected for Shortlist')" string="Reject Promotion" type="object" class="oe_highlight"/>
+                            <button name="action_open_offer_response_wizard" invisible="application_status not in ('Selected for Promotion','Selected for Lateral Transfer','Selected for Transfer')" string="Respond to Offer (Accept / Decline)" type="object" class="oe_highlight btn-primary"/>
+                            <button name="accept_promotion" invisible="application_status not in ('Selected for Promotion','Selected for Lateral Transfer','Selected for Transfer')" string="Accept Offer" type="object" class="btn-success"/>
+                            <button name="reject_promotion" invisible="application_status not in ('Selected for Promotion','Selected for Lateral Transfer','Selected for Transfer')" string="Reject Offer" type="object" class="btn-danger"/>
                         </group>
                         <group>
-                            <field name="rejection_reason" invisible="application_status in ('New','Applied','Replied','Selected for Shortlist')"/>
+                            <field name="rejection_reason" invisible="application_status not in ('Selected for Promotion','Selected for Lateral Transfer','Selected for Transfer','Offer Declined')"/>
+                        </group>
+                    </group>
+                    <group string="Location Preferences (Ranked by Choice)" invisible="hiring_work_unit_count == 0">
+                        <field name="allowed_hiring_operating_unit_ids" invisible="1"/>
+                        <field name="hiring_work_unit_count" invisible="1"/>
+                        <group>
+                            <field name="preference_1_work_unit_id"
+                                   string="1st Preference Work Unit"
+                                   required="hiring_work_unit_count &gt;= 1 and application_status not in ('Applied','Replied','Selected for Promotion')"
+                                   readonly="application_status in ('Applied','Replied','Selected for Promotion')"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="preference_2_work_unit_id"
+                                   string="2nd Preference Work Unit"
+                                   invisible="hiring_work_unit_count &lt; 2"
+                                   required="hiring_work_unit_count &gt;= 2 and application_status not in ('Applied','Replied','Selected for Promotion')"
+                                   readonly="application_status in ('Applied','Replied','Selected for Promotion')"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="preference_3_work_unit_id"
+                                   string="3rd Preference Work Unit"
+                                   invisible="hiring_work_unit_count &lt; 3"
+                                   required="hiring_work_unit_count &gt;= 3 and application_status not in ('Applied','Replied','Selected for Promotion')"
+                                   readonly="application_status in ('Applied','Replied','Selected for Promotion')"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="preference_4_work_unit_id"
+                                   string="4th Preference Work Unit"
+                                   invisible="hiring_work_unit_count &lt; 4"
+                                   required="hiring_work_unit_count &gt;= 4 and application_status not in ('Applied','Replied','Selected for Promotion')"
+                                   readonly="application_status in ('Applied','Replied','Selected for Promotion')"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="preference_5_work_unit_id"
+                                   string="5th Preference Work Unit"
+                                   invisible="hiring_work_unit_count &lt; 5"
+                                   required="hiring_work_unit_count &gt;= 5 and application_status not in ('Applied','Replied','Selected for Promotion')"
+                                   readonly="application_status in ('Applied','Replied','Selected for Promotion')"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                        </group>
+                        <group>
+                            <field name="preference_6_work_unit_id"
+                                   string="6th Preference Work Unit"
+                                   invisible="hiring_work_unit_count &lt; 6"
+                                   required="hiring_work_unit_count &gt;= 6 and application_status not in ('Applied','Replied','Selected for Promotion')"
+                                   readonly="application_status in ('Applied','Replied','Selected for Promotion')"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="preference_7_work_unit_id"
+                                   string="7th Preference Work Unit"
+                                   invisible="hiring_work_unit_count &lt; 7"
+                                   required="hiring_work_unit_count &gt;= 7 and application_status not in ('Applied','Replied','Selected for Promotion')"
+                                   readonly="application_status in ('Applied','Replied','Selected for Promotion')"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="preference_8_work_unit_id"
+                                   string="8th Preference Work Unit"
+                                   invisible="hiring_work_unit_count &lt; 8"
+                                   required="hiring_work_unit_count &gt;= 8 and application_status not in ('Applied','Replied','Selected for Promotion')"
+                                   readonly="application_status in ('Applied','Replied','Selected for Promotion')"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="preference_9_work_unit_id"
+                                   string="9th Preference Work Unit"
+                                   invisible="hiring_work_unit_count &lt; 9"
+                                   required="hiring_work_unit_count &gt;= 9 and application_status not in ('Applied','Replied','Selected for Promotion')"
+                                   readonly="application_status in ('Applied','Replied','Selected for Promotion')"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="preference_10_work_unit_id"
+                                   string="10th Preference Work Unit"
+                                   invisible="hiring_work_unit_count &lt; 10"
+                                   required="hiring_work_unit_count &gt;= 10 and application_status not in ('Applied','Replied','Selected for Promotion')"
+                                   readonly="application_status in ('Applied','Replied','Selected for Promotion')"
+                                   options="{'no_create': True, 'no_open': True}"/>
                         </group>
                     </group>
                     <notebook>
-                        <page string="Vacancies">
-                            <field name="employee_vacancy_ids">
-                                <list editable="bottom">
-                                    <field name="operating_unit" width="40%" readonly="1"/>
-                                    <field name="number_of_vacancies" width="30%" readonly="1"/>
-                                    <field name="location_preference" width="30%"/>
+                        <page string="Vacancies by Work Unit">
+                            <field name="employee_vacancy_ids" readonly="1">
+                                <list create="false" delete="false" edit="false">
+                                    <field name="operating_unit" width="60%" string="Work Unit"/>
+                                    <field name="number_of_vacancies" width="40%" string="Number of Vacancies"/>
                                 </list>
                             </field>
                         </page>
@@ -75,6 +142,7 @@
                 <field name="last_date_to_apply" decoration-danger="is_expired"/>
                 <field name="job_description"/>
                 <field name="application_reason"/>
+                <field name="preference_summary" optional="show"/>
                 <field name="application_status"/>
             </list>
         </field>

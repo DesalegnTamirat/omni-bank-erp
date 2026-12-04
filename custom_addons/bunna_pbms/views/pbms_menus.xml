@@ -26,7 +26,6 @@
             ref('bunna_pbms.group_pbms_ho_reviewer'),
             ref('bunna_pbms.group_pbms_approver'),
             ref('bunna_pbms.group_pbms_manager'),
-
             ref('bunna_pbms.group_pbms_respective_chief'),
             ref('bunna_pbms.group_pbms_people_solutions'),
             ref('bunna_pbms.group_pbms_cpco'),
@@ -244,6 +243,13 @@
               sequence="50"
               groups="bunna_pbms.group_pbms_manager"/>
 
+    <menuitem id="menu_pbms_fixed_asset_subcategories"
+              name="Fixed Asset Sub Categories"
+              parent="menu_pbms_config"
+              action="action_pbms_fixed_asset_subcategory"
+              sequence="51"
+              groups="bunna_pbms.group_pbms_manager"/>
+
     <menuitem id="menu_pbms_digital_channels"
               name="Digital Banking Channels"
               parent="menu_pbms_config"
@@ -272,8 +278,15 @@
               sequence="70"
               groups="bunna_pbms.group_pbms_manager"/>
 
+    <menuitem id="menu_pbms_loan_disbursement_collection"
+              name="Loan Disbursement &amp; Collection"
+              parent="menu_pbms_config"
+              action="action_pbms_loan_disbursement_collection"
+              sequence="74"
+              groups="bunna_pbms.group_pbms_manager"/>
+
     <menuitem id="menu_pbms_loan_products"
-              name="Loan Products"
+              name="Loan &amp; Advances Products"
               parent="menu_pbms_config"
               action="action_pbms_loan_product"
               sequence="75"

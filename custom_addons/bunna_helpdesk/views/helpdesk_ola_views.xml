@@ -11,6 +11,7 @@
                 <field name="requesting_team_id" string="First Level Operating Unit" />
                 <field name="providing_team_id" string="Service Provider" />
                 <field name="operating_unit_id" string="Sub Service Provider" />
+                <field name="sub_service_provider_coach_id" string="Sub-Service Provider (Coach)" context="{'show_sub_service_provider_position': True}" optional="show" />
                 <field name="delivery_time_value" />
                 <field name="delivery_time_unit" />
                 <field name="target_hours" string="Target (Hours)" />
@@ -41,6 +42,8 @@
                             <field name="requesting_team_id" options="{'no_create': True}" placeholder="Select First Level Operating Unit (e.g. Contact Center)..." string="First Level Operating Unit" />
                             <field name="providing_team_id" options="{'no_create': True}" placeholder="Select Service Provider..." string="Service Provider" />
                             <field name="operating_unit_id" options="{'no_create': True}" placeholder="Select Sub Service Provider..." string="Sub Service Provider" />
+                            <field name="eligible_sub_service_provider_coach_ids" invisible="1" />
+                            <field name="sub_service_provider_coach_id" context="{'show_sub_service_provider_position': True, 'sub_service_provider_parent_ou_id': operating_unit_id or providing_team_id}" options="{'no_create': True, 'no_open': True}" placeholder="Select Coach Sub-Service Provider..." string="Sub-Service Provider (Coach)" />
                         </group>
                     </group>
                     <group string="Service Delivery Time (SDT) Target">

@@ -24,7 +24,20 @@
                             <field name="report_type" widget="radio"/>
                         </group>
 
-                        <group string="Report Scope &amp; Filters" col="2">
+                        <group string="Date Range &amp; Timeline Filters" col="2">
+                            <group>
+                                <field name="date_range"/>
+                            </group>
+                            <group>
+                                <field name="date_from" invisible="date_range == 'all'"/>
+                                <field name="date_to" invisible="date_range == 'all'"/>
+                                <div class="text-muted small" colspan="2" invisible="date_range != 'custom'">
+                                    <i class="fa fa-info-circle me-1"></i>Select custom starting and ending dates for the report.
+                                </div>
+                            </group>
+                        </group>
+
+                        <group string="Report Scope &amp; Target Filters" col="2">
                             <group>
                                 <field name="department_id" options="{'no_create': True, 'no_open': True}" placeholder="All Departments"/>
                                 <field name="critical_position_id"
@@ -33,6 +46,7 @@
                                        domain="department_id and [('department_id', '=', department_id), ('active', '=', True), ('state', 'in', ['approved', 'placed'])] or [('active', '=', True), ('state', 'in', ['approved', 'placed'])]"/>
                             </group>
                             <group>
+                                <field name="plan_state_filter" string="Development Plan" invisible="report_type not in ('consolidated', 'dev_plan')"/>
                                 <field name="risk_level_id" options="{'no_create': True, 'no_open': True}" placeholder="All Risk Levels"/>
                                 <field name="readiness_level_id" options="{'no_create': True, 'no_open': True}" placeholder="All Readiness Levels"/>
                             </group>

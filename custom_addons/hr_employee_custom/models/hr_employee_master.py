@@ -682,6 +682,119 @@ class HrEmployee(models.Model):
     operating_unit_ids = fields.Many2many('operating.unit', string="Operating Units")
     default_operating_unit_id = fields.Many2one('operating.unit', string="Default Operating Unit")
 
+    # ── Preliminary Employee Movement (Pending Release) ─────────────────────
+    movement_status = fields.Selection([
+        ('none', 'Active / Official'),
+        ('pending_release', 'Preliminary Assignment (Pending Release)'),
+    ], string="Movement Status", default='none', copy=False, tracking=True,
+        help="Indicates whether this employee has a preliminary organizational assignment waiting for official Release Form completion.")
+    preliminary_operating_unit_id = fields.Many2one(
+        'operating.unit',
+        string="Preliminary Work Unit",
+        copy=False,
+        tracking=True,
+        help="Target Operating Unit / Work Unit prepared upon candidate selection prior to official release.",
+    )
+    preliminary_job_position_id = fields.Many2one(
+        'hr.job',
+        string="Preliminary Position",
+        copy=False,
+        tracking=True,
+        help="Target Job Position prepared upon candidate selection prior to official release.",
+    )
+    preliminary_job_grade_id = fields.Many2one(
+        'employee.grade',
+        string="Preliminary Job Grade",
+        copy=False,
+        tracking=True,
+        help="Target Job Grade prepared upon candidate selection prior to official release.",
+    )
+    preliminary_movement_type = fields.Selection([
+        ('promotion', 'Promotion'),
+        ('transfer', 'Transfer'),
+        ('lateral_transfer', 'Lateral Transfer'),
+    ], string="Preliminary Movement Type", copy=False, tracking=True)
+    preliminary_selection_date = fields.Date(
+        string="Preliminary Selection Date",
+        copy=False,
+    )
+    preliminary_source_model = fields.Char(
+        string="Pending Movement Source",
+        copy=False,
+    )
+    preliminary_source_ref = fields.Char(
+        string="Pending Movement Reference",
+        copy=False,
+    )
+
+    def _set_preliminary_assignment(
+        self,
+        operating_unit=False,
+        job_position=False,
+        job_grade=False,
+        movement_type=False,
+        selection_date=False,
+        source_model=False,
+        source_ref=False,
+    ):
+        """Record preliminary organizational assignment on the employee without altering
+        official assignment fields, salary, or employment/transfer history."""
+        for emp in self:
+            ou_id = operating_unit.id if hasattr(operating_unit, 'id') else (operating_unit or False)
+            pos_id = job_position.id if hasattr(job_position, 'id') else (job_position or False)
+            grade_id = job_grade.id if hasattr(job_grade, 'id') else (job_grade or False)
+
+            if not ou_id:
+                ou_id = emp.default_operating_unit_id.id if emp.default_operating_unit_id else False
+            if not pos_id:
+                pos_id = (emp.job_position.id if emp.job_position else False) or (emp.job_id.id if emp.job_id else False)
+            if not grade_id:
+                if pos_id:
+                    pos_rec = self.env['hr.job'].sudo().browse(pos_id)
+                    if pos_rec.exists() and getattr(pos_rec, 'grade', False):
+                        grade_id = pos_rec.grade.id
+                if not grade_id and emp.job_grade:
+                    grade_id = emp.job_grade.id
+
+            vals = {
+                'movement_status': 'pending_release',
+                'preliminary_operating_unit_id': ou_id,
+                'preliminary_job_position_id': pos_id,
+                'preliminary_job_grade_id': grade_id,
+                'preliminary_movement_type': movement_type or emp.preliminary_movement_type or False,
+                'preliminary_selection_date': selection_date or fields.Date.context_today(emp),
+                'preliminary_source_model': source_model or False,
+                'preliminary_source_ref': source_ref or False,
+            }
+            emp.sudo().with_context(skip_job_history=True).write(vals)
+        return True
+
+    def _clear_preliminary_assignment(self, source_model=False, source_ref=False):
+        """Clear preliminary organizational assignment fields when movement is released,
+        declined, refused, withdrawn, or cancelled."""
+        for emp in self:
+            if emp.movement_status != 'pending_release' and not any([
+                emp.preliminary_operating_unit_id,
+                emp.preliminary_job_position_id,
+                emp.preliminary_job_grade_id,
+            ]):
+                continue
+            if source_model and emp.preliminary_source_model and emp.preliminary_source_model != source_model:
+                continue
+            if source_ref and emp.preliminary_source_ref and emp.preliminary_source_ref != source_ref:
+                continue
+            emp.sudo().with_context(skip_job_history=True).write({
+                'movement_status': 'none',
+                'preliminary_operating_unit_id': False,
+                'preliminary_job_position_id': False,
+                'preliminary_job_grade_id': False,
+                'preliminary_movement_type': False,
+                'preliminary_selection_date': False,
+                'preliminary_source_model': False,
+                'preliminary_source_ref': False,
+            })
+        return True
+
     @api.depends('default_operating_unit_id')
     def _compute_allowed_job_ids(self):
         OUJob = self.env['operating.unit.job.position'].sudo()
@@ -896,19 +1009,18 @@ class HrEmployee(models.Model):
         if not operating_unit:
             return False, False
 
-        # 1. Resolve Department
+        # 1. Resolve Department (Operating Unit department takes precedence over shared job template department)
         dept = False
-        if job_position and getattr(job_position, 'department_id', False):
-            dept = job_position.department_id
-        elif getattr(operating_unit, 'department', False):
+        if getattr(operating_unit, 'department', False):
             dept = operating_unit.department
-
         if not dept:
             dept = self.env['hr.department'].sudo().search([('operating_unit_id', '=', operating_unit.id)], limit=1)
         if not dept:
             dept = self.env['hr.department'].sudo().search([('name', '=ilike', operating_unit.name)], limit=1)
         if not dept and getattr(operating_unit, 'parent_unit', False):
             dept = operating_unit.parent_unit.department or self.env['hr.department'].sudo().search([('operating_unit_id', '=', operating_unit.parent_unit.id)], limit=1)
+        if not dept and job_position and getattr(job_position, 'department_id', False):
+            dept = job_position.department_id
 
         # 2. Resolve Manager
         emp_id = employee.id if employee else (self.id if len(self) == 1 else False)
@@ -1823,10 +1935,15 @@ class HrEmployee(models.Model):
         self.ensure_one()
         seq = self.env['ir.sequence'].next_by_code('employee.experience.letter')
         if seq:
-            return seq
-        digits = ''.join(filter(str.isdigit, str(self.identification_id or self.barcode or self.id))) or str(self.id)
-        year_suffix = fields.Date.context_today(self).strftime('%y')
-        return f"BB/POMD-PSR/{digits}/0{year_suffix}"
+            ref_no = seq
+        else:
+            digits = ''.join(filter(str.isdigit, str(self.identification_id or self.barcode or self.id))) or str(self.id)
+            year_suffix = fields.Date.context_today(self).strftime('%y')
+            ref_no = f"BB/POMD-PSR/{digits}/0{year_suffix}"
+        ref_map = self.env.context.get('_exp_letter_ref_map')
+        if isinstance(ref_map, dict):
+            ref_map.setdefault(self.id, []).append(ref_no)
+        return ref_no
 
     def get_sorted_job_history(self):
         """Returns employee's job history records sorted in ascending chronological order,

@@ -1,7 +1,7 @@
 import base64
 import logging
 from markupsafe import Markup
-from odoo import api, fields, models, _
+from odoo import api, fields, models, tools, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
@@ -109,11 +109,12 @@ class PbmsExceptionalWorkforceRequest(models.Model):
         self.ensure_one()
         if self.initiator_role == "people_solutions":
             return True
-        if self.initiator_id and self.initiator_id.has_group("bunna_pbms.group_pbms_people_solutions"):
+        ps_uids = self._get_group_user_ids("bunna_pbms.group_pbms_people_solutions")
+        if self.initiator_id and self.initiator_id.id in ps_uids:
             return True
-        if self.create_uid and self.create_uid.has_group("bunna_pbms.group_pbms_people_solutions"):
+        if self.create_uid and self.create_uid.id in ps_uids:
             return True
-        if not self.id and self.env.user.has_group("bunna_pbms.group_pbms_people_solutions"):
+        if not self.id and self.env.uid in ps_uids:
             return True
         return False
 
@@ -165,7 +166,6 @@ class PbmsExceptionalWorkforceRequest(models.Model):
         [
             ("permanent", "Permanent"),
             ("contractual", "Contractual"),
-            ("internship", "Internship"),
         ],
         string="Employment Type",
         default="permanent",
@@ -220,24 +220,20 @@ class PbmsExceptionalWorkforceRequest(models.Model):
         help="Base64 encoded string of the attached workforce document stored directly in database.",
     )
 
-    @api.constrains("workforce_document_filename", "workforce_document", "supporting_doc_ids")
+    @api.constrains("supporting_doc_ids")
     def _check_exceptional_attachments(self):
         import os
-        allowed = (".pdf", ".doc", ".docx")
+        allowed = (
+            ".pdf", ".doc", ".docx",
+            ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff",
+        )
         for rec in self:
-            if rec.workforce_document_filename:
-                _b, ext = os.path.splitext(rec.workforce_document_filename.lower())
-                if ext not in allowed:
-                    raise ValidationError(_(
-                        "Invalid file format for '%(filename)s'. Only PDF (.pdf) and Word documents (.doc, .docx) are allowed as attachments in PBMS.",
-                        filename=rec.workforce_document_filename,
-                    ))
             for att in rec.supporting_doc_ids:
                 if att.name:
                     _b, ext = os.path.splitext(att.name.lower())
                     if ext not in allowed:
                         raise ValidationError(_(
-                            "Invalid file format for '%(filename)s'. Only PDF (.pdf) and Word documents (.doc, .docx) are allowed as attachments in PBMS.",
+                            "Invalid file format for '%(filename)s'. Only Word documents (.doc, .docx), PDF (.pdf), and image files (.jpg, .jpeg, .png, .gif, .webp, .bmp, .tif, .tiff) are allowed.",
                             filename=att.name,
                         ))
 
@@ -342,18 +338,14 @@ class PbmsExceptionalWorkforceRequest(models.Model):
     )
 
     # ---- Job Eligibility & Auto-Population Computes ----
-    @api.model
-    def _get_eligible_jobs_for_unit(self, unit_id):
-        """Retrieve eligible jobs for a given operating unit.
-        Prioritizes operating.unit.job.position configured positions exclusively.
-        Falls back to active employee positions only if no positions are configured.
-        """
+    @tools.ormcache("unit_id")
+    def _get_eligible_job_ids(self, unit_id):
         if not unit_id:
-            return self.env["hr.job"].search([("active", "=", True)])
+            return tuple(self.env["hr.job"].sudo().search([("active", "=", True)]).ids)
         job_ids = set()
         # 1. Look up configured positions in operating.unit.job.position
         if "operating.unit.job.position" in self.env:
-            ou_positions = self.env["operating.unit.job.position"].search([
+            ou_positions = self.env["operating.unit.job.position"].sudo().search([
                 ("operating_unit_id", "=", unit_id),
                 ("active", "=", True),
             ])
@@ -368,38 +360,55 @@ class PbmsExceptionalWorkforceRequest(models.Model):
                 ("operating_unit_ids", "in", [unit_id]),
                 ("default_operating_unit_id", "=", unit_id),
             ]
-            employees = self.env["hr.employee"].search(emp_domain)
+            employees = self.env["hr.employee"].sudo().search(emp_domain)
             for emp in employees:
                 j = getattr(emp, "job_position", False) or getattr(emp, "job_id", False)
                 if j and j.active:
                     job_ids.add(j.id)
 
         if job_ids:
-            return self.env["hr.job"].browse(list(job_ids))
-        # Fallback if no positions configured or found for this unit
-        return self.env["hr.job"].search([("active", "=", True)])
+            return tuple(job_ids)
+        return tuple(self.env["hr.job"].sudo().search([("active", "=", True)]).ids)
+
+    @api.model
+    def _get_eligible_jobs_for_unit(self, unit_id):
+        """Retrieve eligible jobs for a given operating unit.
+        Prioritizes operating.unit.job.position configured positions exclusively.
+        Falls back to active employee positions only if no positions are configured.
+        """
+        u_id = unit_id.id if hasattr(unit_id, "id") else (int(unit_id) if unit_id else 0)
+        job_ids = self._get_eligible_job_ids(u_id)
+        return self.env["hr.job"].browse(job_ids)
+
+    @tools.ormcache("job_id", "unit_id")
+    def _get_grade_id_for_job_and_unit(self, job_id, unit_id):
+        if not job_id:
+            return False
+        if unit_id and "operating.unit.job.position" in self.env:
+            pos = self.env["operating.unit.job.position"].sudo().search([
+                ("operating_unit_id", "=", unit_id),
+                ("job_position_id", "=", job_id),
+                ("active", "=", True),
+            ], limit=1)
+            if pos and getattr(pos, "job_grade_id", False):
+                return pos.job_grade_id.id
+        job = self.env["hr.job"].sudo().browse(job_id)
+        grade = (
+            getattr(job, "grade", False)
+            or getattr(job, "job_grade_id", False)
+            or getattr(job, "grade_id", False)
+        )
+        return grade.id if grade else False
 
     @api.model
     def _get_grade_for_job_and_unit(self, job, operating_unit):
         """Determine grade for a job, checking operating.unit.job.position first."""
         if not job:
             return False
-        grade = False
-        if operating_unit and "operating.unit.job.position" in self.env:
-            pos = self.env["operating.unit.job.position"].search([
-                ("operating_unit_id", "=", operating_unit.id),
-                ("job_position_id", "=", job.id),
-                ("active", "=", True),
-            ], limit=1)
-            if pos and getattr(pos, "job_grade_id", False):
-                grade = pos.job_grade_id
-        if not grade:
-            grade = (
-                getattr(job, "grade", False)
-                or getattr(job, "job_grade_id", False)
-                or getattr(job, "grade_id", False)
-            )
-        return grade
+        j_id = job.id if hasattr(job, "id") else (int(job) if job else 0)
+        ou_id = operating_unit.id if hasattr(operating_unit, "id") else (int(operating_unit) if operating_unit else 0)
+        gid = self._get_grade_id_for_job_and_unit(j_id, ou_id)
+        return self.env["employee.grade"].browse(gid) if gid else False
 
     @api.model
     def default_get(self, fields_list):
@@ -412,9 +421,9 @@ class PbmsExceptionalWorkforceRequest(models.Model):
                 ou_id = ou.id
                 if "operating_unit_id" in fields_list:
                     res["operating_unit_id"] = ou_id
-        if ou_id:
-            jobs = self._get_eligible_jobs_for_unit(ou_id)
-            res["eligible_job_ids"] = [(6, 0, jobs.ids)]
+        all_jobs = self.env["hr.job"].search([("active", "=", True)])
+        if "eligible_job_ids" in fields_list:
+            res["eligible_job_ids"] = [(6, 0, all_jobs.ids)]
         res["can_district_edit"] = True
         res["can_district_submit"] = True
         res["can_edit"] = True
@@ -424,27 +433,19 @@ class PbmsExceptionalWorkforceRequest(models.Model):
 
     @api.depends("operating_unit_id")
     def _compute_eligible_job_ids(self):
+        all_jobs = self.env["hr.job"].search([("active", "=", True)])
         for rec in self:
-            if rec.operating_unit_id:
-                rec.eligible_job_ids = self._get_eligible_jobs_for_unit(rec.operating_unit_id.id)
-            else:
-                rec.eligible_job_ids = self.env["hr.job"].search([("active", "=", True)])
+            rec.eligible_job_ids = all_jobs
 
     @api.onchange("operating_unit_id")
     def _onchange_operating_unit_id(self):
-        if self.operating_unit_id:
-            jobs = self._get_eligible_jobs_for_unit(self.operating_unit_id.id)
-            self.eligible_job_ids = jobs
-            if self.job_id and self.job_id not in jobs:
-                self.job_id = False
-                self.job_grade_id = False
-            return {"domain": {"job_id": [("id", "in", jobs.ids)]}}
+        all_jobs = self.env["hr.job"].search([("active", "=", True)])
+        self.eligible_job_ids = all_jobs
+        if self.job_id:
+            self.job_grade_id = self._get_grade_for_job_and_unit(self.job_id, self.operating_unit_id)
         else:
-            all_jobs = self.env["hr.job"].search([("active", "=", True)])
-            self.eligible_job_ids = all_jobs
-            self.job_id = False
             self.job_grade_id = False
-            return {"domain": {"job_id": [("active", "=", True)]}}
+        return {"domain": {"job_id": [("active", "=", True)]}}
 
     @api.depends("job_id", "operating_unit_id")
     def _compute_job_grade_id(self):
@@ -460,13 +461,8 @@ class PbmsExceptionalWorkforceRequest(models.Model):
 
     @api.constrains("job_id", "operating_unit_id")
     def _check_job_eligibility(self):
-        for rec in self:
-            if rec.operating_unit_id and rec.job_id and rec.eligible_job_ids:
-                if rec.job_id not in rec.eligible_job_ids:
-                    raise ValidationError(_(
-                        "Position '%s' is not an eligible job position for Work Unit '%s'. "
-                        "Please select an eligible position configured for this work unit."
-                    ) % (rec.job_id.name, rec.operating_unit_id.display_name))
+        # All active bank job positions are allowed regardless of operating unit.
+        return True
 
     @api.onchange("initiator_id")
     def _onchange_initiator_id(self):
@@ -514,7 +510,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
         )
 
         for rec in self:
-            is_ps_req = rec.is_people_solutions_request or rec._check_is_people_solutions_request()
+            is_ps_req = rec.is_people_solutions_request if rec.id else rec._check_is_people_solutions_request()
             is_initiator = (rec.initiator_id == user) or (rec.create_uid == user) or (not rec.id) or (is_solutions and is_ps_req)
 
             # District Reviewer stage: draft or returned
@@ -587,13 +583,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             if not vals.get("name") or vals["name"] == _("New"):
                 seq = self.env["ir.sequence"].next_by_code("pbms.exceptional.workforce.request")
                 vals["name"] = seq or _("New")
-        records = super().create(vals_list)
-        for rec in records:
-            try:
-                rec._notify_created()
-            except Exception as e:
-                _logger.warning("Failed to dispatch creation notification for %s: %s", rec.name, str(e))
-        return records
+        return super().create(vals_list)
 
     def write(self, vals):
         _process_workforce_document_vals(vals)
@@ -619,7 +609,7 @@ class PbmsExceptionalWorkforceRequest(models.Model):
         is_admin = user._pbms_is_sppmd_admin() or user._pbms_is_manager() or self.env.is_admin()
 
         for rec in self:
-            is_ps_req = rec.is_people_solutions_request or rec._check_is_people_solutions_request()
+            is_ps_req = rec.is_people_solutions_request if rec.id else rec._check_is_people_solutions_request()
             if rec.state in ("draft", "returned"):
                 if not (user._pbms_is_district_reviewer() or rec.initiator_id == user or rec.create_uid == user or (is_ps_req and user._pbms_is_people_solutions()) or is_admin):
                     raise AccessError(_("Only the authorized initiator or reviewer can edit this request while in Draft or Returned stage."))
@@ -783,29 +773,30 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             f'</table></td></tr></table></div>'
         )
 
+    @tools.ormcache("ou_id")
+    def _get_respective_unit_reviewer_ids(self, ou_id):
+        all_dist_uids = self._get_group_user_ids("bunna_pbms.group_pbms_district_reviewer")
+        if not ou_id or not all_dist_uids:
+            return all_dist_uids
+        ou = self.env["operating.unit"].sudo().browse(ou_id)
+        all_dist_users = self.env["res.users"].browse(all_dist_uids)
+        matching = []
+        for u in all_dist_users:
+            u_ous = u._pbms_operating_unit_ids() if hasattr(u, "_pbms_operating_unit_ids") else u.operating_unit_ids.ids
+            if ou.id in u_ous:
+                matching.append(u.id)
+            elif hasattr(ou, "parent_id") and ou.parent_id and ou.parent_id.id in u_ous:
+                matching.append(u.id)
+            elif hasattr(ou, "parent_unit") and ou.parent_unit and ou.parent_unit.id in u_ous:
+                matching.append(u.id)
+        return tuple(matching or all_dist_uids)
+
     def _get_respective_unit_reviewers(self):
         """Find the respective reviewer users (District Reviewers / Work Unit Reviewers) for this request's unit."""
         self.ensure_one()
-        reviewers = self.env["res.users"]
-        ou = self.operating_unit_id
-        all_dist_users = self._get_group_users("bunna_pbms.group_pbms_district_reviewer")
-
-        if ou and all_dist_users:
-            matching_users = self.env["res.users"]
-            for u in all_dist_users:
-                u_ous = u._pbms_operating_unit_ids() if hasattr(u, "_pbms_operating_unit_ids") else u.operating_unit_ids.ids
-                if ou.id in u_ous:
-                    matching_users |= u
-                elif hasattr(ou, "parent_id") and ou.parent_id and ou.parent_id.id in u_ous:
-                    matching_users |= u
-            if matching_users:
-                reviewers |= matching_users
-            else:
-                reviewers |= all_dist_users
-        elif all_dist_users:
-            reviewers |= all_dist_users
-
-        return reviewers
+        ou_id = self.operating_unit_id.id if self.operating_unit_id else 0
+        uids = self._get_respective_unit_reviewer_ids(ou_id)
+        return self.env["res.users"].browse(uids)
 
     def _get_exceptional_discuss_body(self, status_title, message="", extra_lines=None):
         """Format structured Discuss / Inbox notification message body matching the PBMS standard."""
@@ -1054,6 +1045,25 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             f'</table></td></tr></table></div>'
         )
 
+    def _schedule_exceptional_activity(self, users, summary, note):
+        if not users:
+            return
+        self.ensure_one()
+        todo_act_type = self.env.ref("mail.mail_activity_data_todo", raise_if_not_found=False)
+        if not todo_act_type:
+            return
+        act_id = todo_act_type.id
+        for u in users:
+            try:
+                self.sudo().with_context(mail_activity_quick_update=True).activity_schedule(
+                    activity_type_id=act_id,
+                    summary=summary,
+                    note=note,
+                    user_id=u.id,
+                )
+            except Exception as e:
+                _logger.warning("Error scheduling activity on %s for %s: %s", self.name, u.login, e)
+
     def _send_exceptional_notification(self, subject, body_html, recipient_users, extra_partners=None, discuss_body=None):
         self.ensure_one()
         from .pbms_access import send_pbms_inbox_notification
@@ -1157,13 +1167,11 @@ class PbmsExceptionalWorkforceRequest(models.Model):
 
                 # 1. Action Required notification to CPCO
                 cpco_users = self._get_group_users("bunna_pbms.group_pbms_cpco")
-                for u in cpco_users:
-                    rec.sudo().with_context(mail_activity_quick_update=True).activity_schedule(
-                        activity_type_id=self.env.ref("mail.mail_activity_data_todo").id,
-                        summary=_("CPCO Review: Exceptional Workforce Request %s") % rec.name,
-                        note=_("Exceptional request for %s position(s) of '%s' submitted directly by People Solutions Directorate. Please review, prepare memo, and submit to the CEO.") % (rec.headcount, rec.job_id.name),
-                        user_id=u.id,
-                    )
+                rec._schedule_exceptional_activity(
+                    cpco_users,
+                    _("CPCO Review: Exceptional Workforce Request %s") % rec.name,
+                    _("Exceptional request for %s position(s) of '%s' submitted directly by People Solutions Directorate. Please review, prepare memo, and submit to the CEO.") % (rec.headcount, rec.job_id.name),
+                )
                 cpco_subject = _("Action Required: Exceptional Workforce Request Pending CPCO Review - %s (%s)") % (
                     rec.name, rec.operating_unit_id.display_name if rec.operating_unit_id else ""
                 )
@@ -1207,13 +1215,11 @@ class PbmsExceptionalWorkforceRequest(models.Model):
                 })
                 # 1. Action Required notification to People Solutions Directorate
                 sol_users = self._get_group_users("bunna_pbms.group_pbms_people_solutions")
-                for u in sol_users:
-                    rec.sudo().with_context(mail_activity_quick_update=True).activity_schedule(
-                        activity_type_id=self.env.ref("mail.mail_activity_data_todo").id,
-                        summary=_("Exceptional Workforce Request Review: %s") % rec.name,
-                        note=_("Exceptional request for %s position(s) of '%s' submitted for assessment.") % (rec.headcount, rec.job_id.name),
-                        user_id=u.id,
-                    )
+                rec._schedule_exceptional_activity(
+                    sol_users,
+                    _("Exceptional Workforce Request Review: %s") % rec.name,
+                    _("Exceptional request for %s position(s) of '%s' submitted for assessment.") % (rec.headcount, rec.job_id.name),
+                )
                 sol_subject = _("Action Required: Exceptional Workforce Request Pending Review - %s (%s)") % (
                     rec.name, rec.operating_unit_id.display_name if rec.operating_unit_id else ""
                 )
@@ -1276,13 +1282,11 @@ class PbmsExceptionalWorkforceRequest(models.Model):
                 "return_reason": False,
             })
             users = self._get_group_users("bunna_pbms.group_pbms_cpco")
-            for u in users:
-                rec.sudo().with_context(mail_activity_quick_update=True).activity_schedule(
-                    activity_type_id=self.env.ref("mail.mail_activity_data_todo").id,
-                    summary=_("CPCO Review: Exceptional Workforce Request %s") % rec.name,
-                    note=_("Please prepare and submit memo to the CEO for '%s' (%s positions).") % (rec.job_id.name, rec.headcount),
-                    user_id=u.id,
-                )
+            rec._schedule_exceptional_activity(
+                users,
+                _("CPCO Review: Exceptional Workforce Request %s") % rec.name,
+                _("Please prepare and submit memo to the CEO for '%s' (%s positions).") % (rec.job_id.name, rec.headcount),
+            )
             # Dispatch branded Bunna Bank notification
             subject = _("Action Required: Exceptional Workforce Request Pending Review (CPCO Review) - %s (%s)") % (
                 rec.name, rec.operating_unit_id.display_name if rec.operating_unit_id else ""
@@ -1323,11 +1327,10 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             })
             target_user = rec.initiator_id or (rec.create_uid if rec.create_uid else False)
             if target_user:
-                rec.sudo().with_context(mail_activity_quick_update=True).activity_schedule(
-                    activity_type_id=self.env.ref("mail.mail_activity_data_todo").id,
-                    summary=_("Exceptional Request Returned for Revision: %s") % rec.name,
-                    note=_("Request returned by People Solutions for revision: %s") % feedback,
-                    user_id=target_user.id,
+                rec._schedule_exceptional_activity(
+                    target_user,
+                    _("Exceptional Request Returned for Revision: %s") % rec.name,
+                    _("Request returned by People Solutions for revision: %s") % feedback,
                 )
             # Dispatch branded return notification
             subject = _("Revision Required: Exceptional Workforce Request Returned - %s (%s)") % (
@@ -1387,13 +1390,11 @@ class PbmsExceptionalWorkforceRequest(models.Model):
                 "return_reason": False,
             })
             users = self._get_group_users("bunna_pbms.group_pbms_ceo")
-            for u in users:
-                rec.sudo().with_context(mail_activity_quick_update=True).activity_schedule(
-                    activity_type_id=self.env.ref("mail.mail_activity_data_todo").id,
-                    summary=_("CEO Decision Required: Exceptional Workforce Request %s") % rec.name,
-                    note=_("Memo submitted by CPCO for '%s' (%s positions). Please review and approve/reject.") % (rec.job_id.name, rec.headcount),
-                    user_id=u.id,
-                )
+            rec._schedule_exceptional_activity(
+                users,
+                _("CEO Decision Required: Exceptional Workforce Request %s") % rec.name,
+                _("Memo submitted by CPCO for '%s' (%s positions). Please review and approve/reject.") % (rec.job_id.name, rec.headcount),
+            )
             # Dispatch branded notification
             subject = _("Action Required: Exceptional Workforce Request Pending Approval (CEO Review) - %s (%s)") % (
                 rec.name, rec.operating_unit_id.display_name if rec.operating_unit_id else ""
@@ -1529,15 +1530,13 @@ class PbmsExceptionalWorkforceRequest(models.Model):
 
             # Record/affect in CPCO: Notify CPCO team of approval
             cpco_users = self._get_group_users("bunna_pbms.group_pbms_cpco")
-            for u in cpco_users:
-                rec.sudo().with_context(mail_activity_quick_update=True).activity_schedule(
-                    activity_type_id=self.env.ref("mail.mail_activity_data_todo").id,
-                    summary=_("CEO Decision: Approved - %s") % rec.name,
-                    note=_(
-                        "The CEO has APPROVED exceptional workforce request %s for '%s' (%s positions).<br/>Remarks: %s"
-                    ) % (rec.name, rec.job_id.name, rec.headcount, approval_remarks),
-                    user_id=u.id,
-                )
+            rec._schedule_exceptional_activity(
+                cpco_users,
+                _("CEO Decision: Approved - %s") % rec.name,
+                _(
+                    "The CEO has APPROVED exceptional workforce request %s for '%s' (%s positions).<br/>Remarks: %s"
+                ) % (rec.name, rec.job_id.name, rec.headcount, approval_remarks),
+            )
 
             # Affect People Operations & Management Directorate: auto-initiate recruitment
             rec._auto_initiate_recruitment()
@@ -1604,15 +1603,13 @@ class PbmsExceptionalWorkforceRequest(models.Model):
 
             # Record/affect in CPCO: Notify CPCO team of rejection
             cpco_users = self._get_group_users("bunna_pbms.group_pbms_cpco")
-            for u in cpco_users:
-                rec.sudo().with_context(mail_activity_quick_update=True).activity_schedule(
-                    activity_type_id=self.env.ref("mail.mail_activity_data_todo").id,
-                    summary=_("CEO Decision: Rejected - %s") % rec.name,
-                    note=_(
-                        "The CEO has REJECTED exceptional workforce request %s for '%s'.<br/>Reason: %s"
-                    ) % (rec.name, rec.job_id.name, rej_reason),
-                    user_id=u.id,
-                )
+            rec._schedule_exceptional_activity(
+                cpco_users,
+                _("CEO Decision: Rejected - %s") % rec.name,
+                _(
+                    "The CEO has REJECTED exceptional workforce request %s for '%s'.<br/>Reason: %s"
+                ) % (rec.name, rec.job_id.name, rej_reason),
+            )
 
             stakeholder_users = (
                 cpco_users
@@ -1814,19 +1811,17 @@ class PbmsExceptionalWorkforceRequest(models.Model):
         users = self._get_group_users("bunna_pbms.group_pbms_people_operations")
         if not users:
             users = self._get_group_users("bunna_pbms.group_pbms_manager")
-        for u in users:
-            self.with_context(mail_activity_quick_update=True).activity_schedule(
-                activity_type_id=self.env.ref("mail.mail_activity_data_todo").id,
-                summary=_("Recruitment Action: %s (%s)") % (self.name, self.job_id.name),
-                note=_(
-                    "Exceptional workforce request %s approved by CEO.<br/>"
-                    "• Position: %s<br/>"
-                    "• Headcount: %s<br/>"
-                    "• Work Unit: %s<br/>"
-                    "Please proceed with vacancy publishing and recruitment action."
-                ) % (self.name, self.job_id.name, self.headcount, self.operating_unit_id.display_name),
-                user_id=u.id,
-            )
+        self._schedule_exceptional_activity(
+            users,
+            _("Recruitment Action: %s (%s)") % (self.name, self.job_id.name),
+            _(
+                "Exceptional workforce request %s approved by CEO.<br/>"
+                "• Position: %s<br/>"
+                "• Headcount: %s<br/>"
+                "• Work Unit: %s<br/>"
+                "Please proceed with vacancy publishing and recruitment action."
+            ) % (self.name, self.job_id.name, self.headcount, self.operating_unit_id.display_name),
+        )
 
     def action_view_recruitment_request(self):
         self.ensure_one()
@@ -1848,11 +1843,11 @@ class PbmsExceptionalWorkforceRequest(models.Model):
                 }
         raise UserError(_("No linked recruitment request found or recruitment module is not installed."))
 
-    @api.model
-    def _get_group_users(self, group_xmlid):
+    @tools.ormcache("group_xmlid")
+    def _get_group_user_ids(self, group_xmlid):
         group = self.env.ref(group_xmlid, raise_if_not_found=False)
         if not group:
-            return self.env["res.users"]
+            return ()
         users = self.env["res.users"]
         if hasattr(group, "user_ids") and group.user_ids:
             users |= group.user_ids.filtered(lambda u: u.active)
@@ -1860,13 +1855,18 @@ class PbmsExceptionalWorkforceRequest(models.Model):
             users |= group.users.filtered(lambda u: u.active)
         if not users:
             try:
-                users = self.env["res.users"].search([
+                users = self.env["res.users"].sudo().search([
                     ("all_group_ids", "in", group.id),
                     ("active", "=", True),
                 ])
             except Exception:
-                users = self.env["res.users"].search([("active", "=", True)]).filtered(lambda u: u.has_group(group_xmlid))
-        return users
+                users = self.env["res.users"].sudo().search([("active", "=", True)]).filtered(lambda u: u.has_group(group_xmlid))
+        return tuple(users.ids)
+
+    @api.model
+    def _get_group_users(self, group_xmlid):
+        uids = self._get_group_user_ids(group_xmlid)
+        return self.env["res.users"].browse(uids)
 
     @api.model
     def _get_ceo_user(self):

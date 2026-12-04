@@ -65,6 +65,7 @@ Comprehensive, enterprise-grade candidate assessment platform for Bunna Bank:
         'views/exam_session_views.xml',
         'views/exam_grading_views.xml',
         'views/exam_disqualification_views.xml',
+        'views/exam_interruption_views.xml',
         'views/assessment_publication_views.xml',
         'views/cbis_interview_views.xml',
         'views/transfer_assessment_views.xml',

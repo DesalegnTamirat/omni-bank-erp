@@ -98,7 +98,7 @@
                                             <td style="border: 1px solid #333; padding: 10px 12px;">
                                                 <t t-foreach="doc.committee_signature_ids" t-as="sig">
                                                     <div style="margin-bottom: 6px; font-size: 13px; line-height: 1.8;">
-                                                        <span style="font-weight: bold;"><t t-esc="sig.user_id.name"/></span>
+                                                        <span style="font-weight: bold;"><t t-esc="doc._format_name_with_gender_am(sig.user_id) or sig.user_id.name"/></span>
                                                         <span style="color: #666;"> …………………………………………………… </span>
                                                         <span style="font-weight: 500;"><t t-esc="doc.get_amharic_role(sig.role_label or sig.role)"/></span>
                                                         <span style="color: #666;"> …………………………………………………… </span>
@@ -433,7 +433,7 @@
                                         <t t-foreach="doc.ranking_line_ids" t-as="line">
                                             <tr t-att-style="'background-color: #f0fff4;' if line.selection_status == 'selected' else ('background-color: #f7fafc;' if line.selection_status == 'reserve' else '')">
                                                 <td class="text-center"><strong><span t-field="line.rank"/></strong></td>
-                                                <td><span t-field="line.candidate_name"/></td>
+                                                <td><span t-esc="(line.employee_id.name_amharic or line.candidate_name) if line.employee_id else line.candidate_name"/></td>
                                                 <td><span t-field="line.employee_id.department_id.name"/></td>
                                                 <td class="text-center"><span t-field="line.pms_score"/></td>
                                                 <td class="text-center"><span t-field="line.written_score"/></td>
@@ -467,7 +467,7 @@
                                         <div class="col-4 text-center mb-3" style="padding: 10px;">
                                             <div style="border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; background-color: #fff;">
                                                 <p class="mb-1" style="font-weight: bold; color: #2d3748;">
-                                                    <span t-field="sig.user_id.name"/>
+                                                    <span t-esc="doc._format_name_with_gender_am(sig.user_id) or sig.user_id.name"/>
                                                 </p>
                                                 <p class="text-muted small mb-2" style="font-style: italic;">
                                                     <span t-field="sig.role_label" t-if="sig.role_label"/>

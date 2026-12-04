@@ -89,6 +89,58 @@ patch(FormController.prototype, {
             }, 400);
         }
     },
+    beforeVisibilityChange() {
+        const isPbms = isPbmsModel(this.props.resModel) || checkIsPbmsApp(this.env);
+        if (isPbms) {
+            return;
+        }
+        return super.beforeVisibilityChange(...arguments);
+    },
+    async beforeLeave({ forceLeave } = {}) {
+        const isPbms = isPbmsModel(this.props.resModel) || checkIsPbmsApp(this.env);
+        if (isPbms) {
+            if (this.model.root.dirty && !forceLeave) {
+                await this.model.root.discard();
+            }
+            return;
+        }
+        return super.beforeLeave(...arguments);
+    },
+    async beforeUnload(ev) {
+        const isPbms = isPbmsModel(this.props.resModel) || checkIsPbmsApp(this.env);
+        if (isPbms) {
+            if (this.model.root.dirty) {
+                ev.preventDefault();
+                ev.returnValue = "Unsaved changes";
+            }
+            return;
+        }
+        return super.beforeUnload(...arguments);
+    },
+    async onPagerUpdate({ offset, resIds }) {
+        const isPbms = isPbmsModel(this.props.resModel) || checkIsPbmsApp(this.env);
+        if (isPbms) {
+            const dirty = await this.model.root.isDirty();
+            if (dirty) {
+                await this.model.root.discard();
+            }
+            await this.model.load({ resId: resIds[offset] });
+            return;
+        }
+        return super.onPagerUpdate(...arguments);
+    },
+    async create() {
+        const isPbms = isPbmsModel(this.props.resModel) || checkIsPbmsApp(this.env);
+        if (isPbms) {
+            const dirty = await this.model.root.isDirty();
+            if (dirty) {
+                await this.model.root.discard();
+            }
+            await this.model.load({ resId: false });
+            return;
+        }
+        return super.create(...arguments);
+    },
     async save(params) {
         const isPbms = isPbmsModel(this.props.resModel) || checkIsPbmsApp(this.env);
         if (isPbms) {
@@ -189,6 +241,27 @@ patch(ListController.prototype, {
             return Object.assign({}, res, { o_pbms_list: true, o_pbms_view: true });
         }
         return res;
+    },
+    async beforeLeave(ev) {
+        const isPbms = isPbmsModel(this.props.resModel) || checkIsPbmsApp(this.env);
+        if (isPbms) {
+            if (this.editedRecord) {
+                await this.model.root.leaveEditMode({ discard: true });
+            }
+            return;
+        }
+        return super.beforeLeave(...arguments);
+    },
+    async beforeUnload(ev) {
+        const isPbms = isPbmsModel(this.props.resModel) || checkIsPbmsApp(this.env);
+        if (isPbms) {
+            if (this.editedRecord?.dirty) {
+                ev.preventDefault();
+                ev.returnValue = "Unsaved changes";
+            }
+            return;
+        }
+        return super.beforeUnload(...arguments);
     },
     async onRecordSaved(record) {
         await super.onRecordSaved(...arguments);
@@ -309,9 +382,9 @@ patch(Many2OneField.prototype, {
                 "channel_id",
                 "fx_source_type",
                 "expense_account_id",
-                "category_id",
                 "credit_portfolio_item_id",
-                "loan_product_id"
+                "loan_product_id",
+                "loan_disbursement_collection_id"
             ];
             if (!TRACKED_FIELDS.includes(fieldName)) {
                 return props;
@@ -323,7 +396,13 @@ patch(Many2OneField.prototype, {
             }
 
             const unitType = parent.data.org_unit_type || parent.data.work_unit_type;
-            if (unitType === "district_office" || unitType === "head_office" || unitType === "regional_office") {
+            if (
+                parent.data.is_consolidated ||
+                parent.data.is_consolidated_district_plan ||
+                parent.data.is_consolidated_ho_plan ||
+                unitType === "district_office" ||
+                unitType === "regional_office"
+            ) {
                 return props;
             }
 

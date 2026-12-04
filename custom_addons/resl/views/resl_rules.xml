@@ -9,9 +9,11 @@
             Managers / approvers: loans of their own work unit only.
             Head Office roles (HR Officer/Approver, POMD, Head Office),
             HR Auditor, HR Accountant: all loans.
-            HO Approver: NOT organization-wide. Sees only loans of its own
-            work unit (Head Office), loans routed to it as approver or
-            disbursement officer, and loans where it is borrower / guarantor.
+            HO Approver: sees ALL requests (Head Office, District and Branch),
+            read-only. What it can change / approve is still decided by the
+            rules below (loans of its own work unit, loans routed to it as
+            approver or disbursement officer, loans where it is borrower /
+            guarantor).
         -->
 
         <!-- Soft-deleted loans must never show up on the front end, even in
@@ -65,6 +67,7 @@
                 ref('resl.group_resl_hr_senior'),
                 ref('resl.group_resl_pomd'),
                 ref('resl.group_resl_head_office'),
+                ref('base.group_system'),
             ])]"/>
             <field name="domain_force">[(1,'=',1)]</field>
             <field name="perm_read" eval="True"/>
@@ -117,6 +120,7 @@
                 ref('resl.group_resl_hr_senior'),
                 ref('resl.group_resl_pomd'),
                 ref('resl.group_resl_head_office'),
+                ref('base.group_system'),
             ])]"/>
             <field name="domain_force">[(1,'=',1)]</field>
             <field name="perm_read" eval="True"/>
@@ -176,6 +180,56 @@
             <field name="domain_force">['|', ('disbursement_officer_id', 'in', user.resl_effective_user_ids.ids), ('disbursement_officer_ids', 'in', user.resl_effective_user_ids.ids)]</field>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="True"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <!-- People selected in HO Setup (group_resl_dashboard): the dashboard lists
+             every request, so they can open any of them (read-only). Approving
+             stays limited to the designated approver, as in All Loans. -->
+        <record id="rule_resl_loan_dashboard_all" model="ir.rule">
+            <field name="name">RESL Loan: HO Setup people see all (read-only)</field>
+            <field name="model_id" ref="model_resl_loan"/>
+            <field name="groups" eval="[(4, ref('resl.group_resl_dashboard'))]"/>
+            <field name="domain_force">[(1,'=',1)]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <record id="rule_resl_loan_guarantee_dashboard_all" model="ir.rule">
+            <field name="name">RESL Guarantee: HO Setup people see all (read-only)</field>
+            <field name="model_id" ref="model_resl_loan_guarantee"/>
+            <field name="groups" eval="[(4, ref('resl.group_resl_dashboard'))]"/>
+            <field name="domain_force">[(1,'=',1)]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <!-- HO Approver: sees every request (Head Office, District, Branch) and
+             its guarantee lines, read-only. Approving / editing stays limited by
+             the work-unit and designated-approver rules above. -->
+        <record id="rule_resl_loan_ho_approver_all" model="ir.rule">
+            <field name="name">RESL Loan: HO Approver sees all (read-only)</field>
+            <field name="model_id" ref="model_resl_loan"/>
+            <field name="groups" eval="[(4, ref('resl.group_resl_ho_approver'))]"/>
+            <field name="domain_force">[(1,'=',1)]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
+
+        <record id="rule_resl_loan_guarantee_ho_approver_all" model="ir.rule">
+            <field name="name">RESL Guarantee: HO Approver sees all (read-only)</field>
+            <field name="model_id" ref="model_resl_loan_guarantee"/>
+            <field name="groups" eval="[(4, ref('resl.group_resl_ho_approver'))]"/>
+            <field name="domain_force">[(1,'=',1)]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
             <field name="perm_unlink" eval="False"/>
         </record>
@@ -310,5 +364,39 @@
              reporting-line manager. -->
         <function model="resl.loan" name="_recompute_all_routing"/>
 
+
+        <!-- ═══ Replacement logs ══════════════════════════════════════════════
+             All logs: the people selected in HO Setup (group_resl_dashboard),
+             HR Officer, HO Approver, HR Approver (implies HR Officer), HR
+             Auditor, HR Accountant and the Admin (implies HR Officer) / Odoo
+             administrator.
+             Everybody else reads only the logs of the loans they can see (the
+             loan form's own "Replacement Logs" smart button keeps working).
+             The second rule is for reading only, so creating / writing logs is
+             not restricted for the other roles. -->
+        <record id="rule_resl_replacement_log_all" model="ir.rule">
+            <field name="name">RESL Replacement Log: HO Setup people and HR roles see all</field>
+            <field name="model_id" ref="model_resl_loan_replacement_log"/>
+            <field name="groups" eval="[(6, 0, [
+                ref('resl.group_resl_hr'),
+                ref('resl.group_resl_ho_approver'),
+                ref('resl.group_resl_hr_senior'),
+                ref('resl.group_resl_hr_auditor'),
+                ref('resl.group_resl_hr_accountant'),
+                ref('resl.group_resl_dashboard'),
+                ref('base.group_system'),
+            ])]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+        <record id="rule_resl_replacement_log_own" model="ir.rule">
+            <field name="name">RESL Replacement Log: others read the logs of loans they can see</field>
+            <field name="model_id" ref="model_resl_loan_replacement_log"/>
+            <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+            <field name="domain_force">[('loan_id', 'any', [])]</field>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+        </record>
     </data>
 </odoo>

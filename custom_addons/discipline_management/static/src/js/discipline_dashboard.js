@@ -96,6 +96,13 @@ class DisciplineDashboard extends Component {
                 committee_track_cases: 0,
                 committee_track_pct: 0.0,
             },
+            attendance_kpis: {
+                total_cases: 0,
+                coach_review_cases: 0,
+                director_review_cases: 0,
+                enforced_cases: 0,
+                exonerated_cases: 0,
+            },
             pipeline_stages: {
                 initiated: 0,
                 investigation: 0,
@@ -426,6 +433,7 @@ class DisciplineDashboard extends Component {
                 this.state.districtBranches = data.district_branches || [];
                 this.state.user_district_key = data.user_district_key || "";
                 this.state.user_district_name = data.user_district_name || "";
+                this.state.operating_unit_name = data.operating_unit_name || "";
                 this.state.is_district_dir = data.is_district_dir || false;
                 this.state.is_chief_retail = data.is_chief_retail || false;
                 this.state.directorates = data.directorates || [];
@@ -523,6 +531,7 @@ class DisciplineDashboard extends Component {
             );
             if (result) {
                 this.state.kpis = result.kpis || this.state.kpis;
+                this.state.attendance_kpis = result.attendance_kpis || this.state.attendance_kpis;
                 this.state.pipeline_stages = result.pipeline_stages || this.state.pipeline_stages;
                 this.state.investigation_stages = result.investigation_stages || this.state.investigation_stages;
                 this.state.appeal_stages = result.appeal_stages || this.state.appeal_stages;
@@ -567,6 +576,7 @@ class DisciplineDashboard extends Component {
                 this.state.user_role = result.user_role || "employee";
                 this.state.user_title = result.user_title || "";
                 this.state.user_department = result.user_department || "";
+                this.state.operating_unit_name = result.operating_unit_name || this.state.operating_unit_name || "";
                 if (result.unit_options && result.unit_options.length) {
                     this.state.department_options = result.unit_options;
                 } else if (result.department_options && result.department_options.length) {
@@ -784,6 +794,35 @@ class DisciplineDashboard extends Component {
         return domain;
     }
 
+    _getBaseAttendanceDomain() {
+        const domain = [];
+        if (this.state.is_employee_only) {
+            return domain;
+        }
+        if (this.state.active_date_from) {
+            domain.push(["incident_date", ">=", this.state.active_date_from]);
+        }
+        if (this.state.active_date_to) {
+            domain.push(["incident_date", "<=", this.state.active_date_to]);
+        }
+        const unit = this.state.selected_unit_id || this.state.selectedDepartment;
+        if (unit) {
+            const unitStr = String(unit).trim();
+            if (unitStr.startsWith("ou_")) {
+                domain.push(["operating_unit_id", "=", parseInt(unitStr.replace("ou_", ""), 10)]);
+            } else if (unitStr.startsWith("dept_")) {
+                domain.push(["department_id", "=", parseInt(unitStr.replace("dept_", ""), 10)]);
+            } else if (!isNaN(parseInt(unitStr, 10))) {
+                domain.push(["department_id", "=", parseInt(unitStr, 10)]);
+            }
+        }
+        if (this.state.searchTerm && this.state.searchTerm.trim()) {
+            const s = this.state.searchTerm.trim();
+            domain.push("|", ["name", "ilike", s], ["employee_id.name", "ilike", s]);
+        }
+        return domain;
+    }
+
     // Interactive Drill-Down Navigation Handlers
     openAllCases() {
         const domain = [...this._getBaseCaseDomain()];
@@ -959,6 +998,66 @@ class DisciplineDashboard extends Component {
         });
     }
 
+    openAllAttendanceCases() {
+        const domain = [...this._getBaseAttendanceDomain()];
+        this.action.doAction({
+            type: "ir.actions.act_window",
+            name: `Attendance Disciplinary Cases (${this._getPeriodLabel()})`,
+            res_model: "discipline.attendance.case",
+            domain: domain,
+            views: [[false, "list"], [false, "form"]],
+            target: "current",
+        });
+    }
+
+    openCoachReviewAttendance() {
+        const domain = [...this._getBaseAttendanceDomain(), ["state", "=", "coach_review"]];
+        this.action.doAction({
+            type: "ir.actions.act_window",
+            name: `Attendance Cases Pending Coach Action (${this._getPeriodLabel()})`,
+            res_model: "discipline.attendance.case",
+            domain: domain,
+            views: [[false, "list"], [false, "form"]],
+            target: "current",
+        });
+    }
+
+    openDirectorReviewAttendance() {
+        const domain = [...this._getBaseAttendanceDomain(), ["state", "in", ["director_review", "pomd_review"]]];
+        this.action.doAction({
+            type: "ir.actions.act_window",
+            name: `Attendance Cases Escalated to Director (${this._getPeriodLabel()})`,
+            res_model: "discipline.attendance.case",
+            domain: domain,
+            views: [[false, "list"], [false, "form"]],
+            target: "current",
+        });
+    }
+
+    openEnforcedAttendance() {
+        const domain = [...this._getBaseAttendanceDomain(), ["state", "=", "enforced"]];
+        this.action.doAction({
+            type: "ir.actions.act_window",
+            name: `Enforced Attendance Sanctions (${this._getPeriodLabel()})`,
+            res_model: "discipline.attendance.case",
+            domain: domain,
+            views: [[false, "list"], [false, "form"]],
+            target: "current",
+        });
+    }
+
+    openExoneratedAttendance() {
+        const domain = [...this._getBaseAttendanceDomain(), ["state", "in", ["exonerated", "leave_adjusted"]]];
+        this.action.doAction({
+            type: "ir.actions.act_window",
+            name: `Excused / Exonerated Attendance Cases (${this._getPeriodLabel()})`,
+            res_model: "discipline.attendance.case",
+            domain: domain,
+            views: [[false, "list"], [false, "form"]],
+            target: "current",
+        });
+    }
+
     openSuspensions(type = "all") {
         let domain = [
             ...this._getBaseSuspensionDomain(true),
@@ -1122,6 +1221,22 @@ class DisciplineDashboard extends Component {
             views: [[false, "form"]],
             target: "current",
         });
+    }
+
+    openAnyCase(c) {
+        if (!c) return;
+        if (c.model === "discipline.attendance.case") {
+            this.action.doAction({
+                type: "ir.actions.act_window",
+                name: "Attendance Disciplinary Case",
+                res_model: "discipline.attendance.case",
+                res_id: c.id,
+                views: [[false, "form"]],
+                target: "current",
+            });
+        } else {
+            this.openCase(c.id);
+        }
     }
 
     openPayrollDeductions(state = "pending") {

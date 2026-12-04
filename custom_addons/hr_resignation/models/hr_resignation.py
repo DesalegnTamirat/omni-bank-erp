@@ -1,5 +1,6 @@
 from odoo import api, fields, models, _
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
+from datetime import timedelta
 import os
 import base64
 import requests
@@ -181,6 +182,19 @@ class HrResignation(models.Model):
         return delegations.mapped('delegate_id.user_id').filtered(lambda u: u.active)
 
     @api.model
+    def _is_resignation_initiator_or_hr(self, user=None):
+        """Return True if user holds POMD Officer, HR Manager, or Administrator role."""
+        user = user or self.env.user
+        return bool(
+            user and (
+                user.has_group('hr_resignation.group_pomd_officer')
+                or user.has_group('hr_resignation.group_resignation_hr_manager')
+                or user.has_group('hr_resignation.group_resignation_admin')
+                or user.has_group('base.group_system')
+            )
+        )
+
+    @api.model
     def _is_user_acting_hr_manager(self, user):
         """Check if `user` is an HR Manager directly, or is acting as an active delegate of an HR Manager."""
         if not user:
@@ -304,8 +318,10 @@ class HrResignation(models.Model):
 
     @api.depends_context('uid')
     def _compute_is_hr_user(self):
+        user = self.env.user
+        is_role = self._is_resignation_initiator_or_hr(user)
         for rec in self:
-            rec.is_hr_user = rec._is_user_acting_hr_manager(self.env.user) or self.env.user.has_group('hr.group_hr_user')
+            rec.is_hr_user = is_role or rec._is_user_acting_hr_manager(user)
 
     @api.depends_context('uid')
     def _compute_can_hr_approve(self):
@@ -394,8 +410,8 @@ class HrResignation(models.Model):
                              string='Join Date')
     job_category = fields.Char(string='Job Category', compute='_compute_employee_info', store=True, readonly=True)
     basic_salary = fields.Float(string='Basic Salary', compute='_compute_employee_info', store=True, readonly=True)
-    total_accrued_leave = fields.Float(string='Total Accrued Leave', compute='_compute_employee_info', store=True, readonly=True)
-    total_scheduled_leave = fields.Float(string='Total Scheduled Leave', compute='_compute_employee_info', store=True, readonly=True)
+    total_accrued_leave = fields.Float(string='Total Accrued Leave', compute='_compute_leave_balances', store=True, readonly=True)
+    total_scheduled_leave = fields.Float(string='Total Scheduled Leave', compute='_compute_leave_balances', store=True, readonly=True)
     rssa = fields.Float(string='RSSA (Total Loan Taken)', compute='_compute_rssa_info', store=True, readonly=False)
     rssa_od_guarantier = fields.Char(string='RSSA/OD Guarantier', compute='_compute_rssa_info', store=True, readonly=False)
     liability = fields.Float(
@@ -426,8 +442,6 @@ class HrResignation(models.Model):
                 rec.current_version_id = False
                 rec.basic_salary = 0.0
                 rec.job_category = ''
-                rec.total_accrued_leave = 0.0
-                rec.total_scheduled_leave = 0.0
                 continue
             rec.department_id = emp.department_id
             rec.job_id = emp.job_position
@@ -437,19 +451,26 @@ class HrResignation(models.Model):
                 or getattr(emp, 'operating_unit_id', False)
                 or (emp.department_id.operating_unit_id if emp.department_id and hasattr(emp.department_id, 'operating_unit_id') else False)
             )
-            # Forcefully search for the active contract in hr.version to guarantee we find it
-            domain = [('employee_id', '=', emp._origin.id if hasattr(emp, '_origin') and emp._origin else emp.id), ('state', 'in', ['open', 'probation'])]
-            contract = self.env['hr.version'].sudo().search(domain, limit=1)
+            # Forcefully search for the contract in hr.version (including archived/closed fallback)
+            emp_id = emp._origin.id if hasattr(emp, '_origin') and emp._origin else emp.id
+            Version = self.env['hr.version'].with_context(active_test=False).sudo()
+            domain = [('employee_id', '=', emp_id), ('active', '=', True), ('state', 'in', ['open', 'probation'])]
+            contract = Version.search(domain, limit=1)
 
             if not contract:
                 contract = getattr(emp, 'contract_id', False) or getattr(emp, 'current_version_id', False)
                 if not contract:
-                    contract = self.env['hr.version'].sudo().search([
-                        ('employee_id', '=', emp._origin.id if hasattr(emp, '_origin') and emp._origin else emp.id)
-                    ], order='id desc', limit=1)
+                    contract = Version.search([
+                        ('employee_id', '=', emp_id)
+                    ], order='active desc, id desc', limit=1)
 
             rec.current_version_id = contract
-            rec.basic_salary = contract.wage if (contract and hasattr(contract, 'wage') and contract.wage) else (getattr(emp, 'wage', 0.0) or 0.0)
+            wage = contract.wage if (contract and hasattr(contract, 'wage') and contract.wage) else (getattr(emp, 'wage', 0.0) or 0.0)
+            if not wage or wage <= 0:
+                view_data = self.env['hr.resignation.settlement']._get_employee_allowance_view_data(emp, contract=contract)
+                if view_data and view_data.get('basic_salary', 0.0) > 0:
+                    wage = view_data['basic_salary']
+            rec.basic_salary = wage
 
             # Fetch job category (Managerial / Non Managerial) from the employee's job position
             if 'employee_category' in emp.job_position._fields and emp.job_position.employee_category:
@@ -457,21 +478,37 @@ class HrResignation(models.Model):
             else:
                 rec.job_category = ''
 
-            # Fetch leave balances from HR Leave Request Custom module
-            active_emp = emp._origin if hasattr(emp, '_origin') and emp._origin else emp
-            balances = self.env['hr.leave'].sudo()._get_leave_balances(active_emp)
-            rec.total_accrued_leave = balances.get('accrued', 0.0)
-            rec.total_scheduled_leave = balances.get('scheduled', 0.0)
             if not rec.rssa:
                 try:
                     rec._compute_rssa_info()
                 except Exception as e:
                     _logger.warning("Error computing RSSA on approval: %s", e)
 
+    @api.depends('employee_id', 'release_date', 'expected_last_day')
+    def _compute_leave_balances(self):
+        for rec in self:
+            emp = rec.employee_id.sudo()
+            if not emp:
+                rec.total_accrued_leave = 0.0
+                rec.total_scheduled_leave = 0.0
+                continue
+            active_emp = emp._origin if hasattr(emp, '_origin') and emp._origin else emp
+            raw_as_of = rec.release_date or rec.expected_last_day
+            if raw_as_of:
+                as_of_date = raw_as_of - timedelta(days=1)
+                if emp.start_date and as_of_date < emp.start_date:
+                    as_of_date = raw_as_of
+            else:
+                as_of_date = fields.Date.context_today(rec)
+            balances = self.env['hr.leave'].sudo()._get_leave_balances(active_emp, as_of_date=as_of_date)
+            rec.total_accrued_leave = balances.get('accrued', 0.0)
+            rec.total_scheduled_leave = balances.get('scheduled', 0.0)
+
     @api.onchange('employee_id')
     def _onchange_employee_id(self):
         if self.employee_id:
             self._compute_employee_info()
+            self._compute_leave_balances()
             self._compute_rssa_info()
 
     def _get_cbs_api_token(self, feature_name="CBS", force_refresh=False):
@@ -495,16 +532,133 @@ class HrResignation(models.Model):
         return (not emp_su.active) and (not emp_su.user_id or not emp_su.user_id.sudo().active)
 
     @api.model
+    def _is_contract_deactivated(self, emp):
+        """Return True when employee has hr.version records and none are active & open/running."""
+        if not emp or 'hr.version' not in self.env:
+            return False
+        emp_id = emp._origin.id if hasattr(emp, '_origin') and emp._origin else emp.id
+        versions = self.env['hr.version'].with_context(active_test=False).sudo().search([
+            ('employee_id', '=', emp_id),
+        ])
+        if not versions:
+            return False
+        return not any(v.active and v.state not in ('close', 'cancel') for v in versions)
+
+    @api.model
     def _is_borrower_separated(self, emp):
-        """Return True only if employee is actually separated (archived or has a settled/completed resignation)."""
+        """Return True when a guaranteed borrower qualifies as separated/resigned:
+        1. Mandatory: hr.version is deactivated/closed AND employee has an approved hr.resignation (any status), OR
+        2. Contract in hr.version is deactivated/closed even without any hr.resignation record, OR
+        3. Legacy zero-version fallback when employee+user are archived or resignation is settled/completed.
+        (hr.employee deactivation is optional.)
+        """
         if not emp:
             return False
-        return self._is_employee_separated(emp) or bool(
-            self.env['hr.resignation'].sudo().search([
-                ('employee_id', '=', emp.id),
-                ('state', 'in', _SEPARATED_RESIGNATION_STATES),
-            ], limit=1)
+        emp_id = emp._origin.id if hasattr(emp, '_origin') and emp._origin else emp.id
+        contract_deactivated = self._is_contract_deactivated(emp)
+        resignations = self.env['hr.resignation'].sudo().search([
+            ('employee_id', '=', emp_id),
+        ])
+        has_approved_resignation = any(
+            r.state in _APPROVED_RESIGNATION_STATES for r in resignations
         )
+        if contract_deactivated and (has_approved_resignation or not resignations):
+            return True
+
+        versions_exist = bool(
+            'hr.version' in self.env and self.env['hr.version'].with_context(active_test=False).sudo().search_count([
+                ('employee_id', '=', emp_id),
+            ])
+        )
+        if not versions_exist and (
+            self._is_employee_separated(emp)
+            or any(r.state in _SEPARATED_RESIGNATION_STATES for r in resignations)
+        ):
+            return True
+        return False
+
+    @api.model
+    def _get_borrower_cbs_od_unpaid(self, emp, timeout=(1.0, 2.5)):
+        """Fetch live CBS OD/RSSA unpaid balance for a borrower. Returns 0.0 when
+        no CBS account exists, status is closed/not_assigned/not_found, or balance >= 0.
+        """
+        if not emp:
+            return 0.0
+        b_cbs_id = getattr(emp, 'employee_identification', False) or getattr(emp, 'identification_id', False) or ''
+        b_cbs_id = str(b_cbs_id).strip() if b_cbs_id else ''
+        if not b_cbs_id:
+            return 0.0
+        try:
+            base_url, token = self._get_cbs_api_token("Accounts")
+            b_url = f"{base_url.rstrip('/')}/api/cbs/employee-accounts/{b_cbs_id}"
+            headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
+            b_resp = requests.get(b_url, headers=headers, timeout=timeout)
+            if b_resp.status_code == 401:
+                base_url, token = self._get_cbs_api_token("Accounts", force_refresh=True)
+                headers['Authorization'] = f'Bearer {token}'
+                b_resp = requests.get(b_url, headers=headers, timeout=timeout)
+            if b_resp.status_code == 200:
+                b_data = b_resp.json() if b_resp.content else {}
+                if isinstance(b_data, dict) and b_data.get('status') != 'not_found':
+                    b_od = b_data.get('od_account') or {}
+                    b_status = str(b_od.get('status', '')).lower()
+                    if b_status in ('closed', 'not_assigned'):
+                        return 0.0
+                    b_clr = b_od.get('CLR_BAL_AMT')
+                    if b_clr is not None:
+                        b_val = float(b_clr)
+                        if b_val < 0:
+                            return abs(b_val)
+        except Exception as e:
+            _logger.warning("Failed to fetch borrower CBS OD loan for %s: %s", b_cbs_id, e)
+        return 0.0
+
+    @api.model
+    def _get_transferred_guarantee_debt_info(self, emp, timeout=(1.0, 2.5)):
+        """Return (total_guaranteed_debt, guarantee_notes) for loans guaranteed by emp
+        where the borrower is separated and still carries an unpaid CBS OD/RSSA balance.
+        """
+        if not emp or 'resl.loan.guarantee' not in self.env:
+            return 0.0, []
+        emp_id = emp._origin.id if hasattr(emp, '_origin') and emp._origin else emp.id
+        guaranteed_debt = 0.0
+        guarantee_notes = []
+        guaranteed_lines = self.env['resl.loan.guarantee'].sudo().search([
+            ('guarantor_id', '=', emp_id),
+            ('state', 'in', ['accepted', 'separated']),
+        ])
+        for g_line in guaranteed_lines:
+            loan = g_line.loan_id
+            if not loan or getattr(loan, 'status', False) == 'rejected':
+                continue
+            b_emp = loan.employee_id.with_context(active_test=False).sudo() if loan.employee_id else False
+            if not b_emp or b_emp.id == emp_id:
+                continue
+            if not self._is_borrower_separated(b_emp):
+                continue
+            b_unpaid = self._get_borrower_cbs_od_unpaid(b_emp, timeout=timeout)
+            if b_unpaid > 0:
+                live_guarantors = loan.guarantor_line_ids.filtered(
+                    lambda l: l.guarantor_id and l.state in ('accepted', 'separated')
+                )
+                unseparated_guarantors = live_guarantors.filtered(
+                    lambda l: l.guarantor_id.id == emp_id
+                    or not self._is_employee_separated(l.guarantor_id)
+                )
+                guarantor_count = len(unseparated_guarantors) or 1
+                g_share = round(b_unpaid / guarantor_count, 2)
+                guaranteed_debt += g_share
+                if guarantor_count > 1:
+                    pct = round(100.0 / guarantor_count)
+                    guarantee_notes.append(
+                        f"{b_emp.name} ({loan.name or 'OD Loan'}): {g_share:,.2f} ETB "
+                        f"({pct}% share of live CBS balance {b_unpaid:,.2f} ETB split among {guarantor_count} guarantors)"
+                    )
+                else:
+                    guarantee_notes.append(
+                        f"{b_emp.name} ({loan.name or 'OD Loan'}): {g_share:,.2f} ETB (100% of live CBS balance)"
+                    )
+        return guaranteed_debt, guarantee_notes
 
     @api.model
     def _get_employee_partner_id(self, emp):
@@ -563,58 +717,7 @@ class HrResignation(models.Model):
                 except Exception as e:
                     _logger.warning("Failed to fetch CBS OD loan for employee %s: %s", emp_cbs_id, e)
             # 2. Check for loans guaranteed by this employee
-            guaranteed_debt = 0.0
-            guaranteed_lines = self.env['resl.loan.guarantee'].sudo().search([
-                ('guarantor_id', '=', real_emp_id),
-                ('state', 'in', ['accepted', 'separated']),
-            ])
-            for g_line in guaranteed_lines:
-                loan = g_line.loan_id
-                if not loan:
-                    continue
-                b_emp = loan.employee_id
-                if not b_emp or b_emp.id == real_emp_id:
-                    continue
-                # Check if borrower is actually separated
-                if not self._is_borrower_separated(b_emp):
-                    continue
-                b_cbs_id = getattr(b_emp, 'employee_identification', False) or getattr(b_emp, 'identification_id', False) or ''
-                b_cbs_id = str(b_cbs_id).strip() if b_cbs_id else ''
-                b_unpaid = 0.0
-                if b_cbs_id:
-                    try:
-                        base_url, token = self._get_cbs_api_token("OD Loan")
-                        b_url = f"{base_url.rstrip('/')}/api/cbs/employee-accounts/{b_cbs_id}"
-                        headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
-                        b_resp = requests.get(b_url, headers=headers, timeout=(0.5, 1.2))
-                        if b_resp.status_code == 200:
-                            b_data = b_resp.json() if b_resp.content else {}
-                            if isinstance(b_data, dict) and b_data.get('status') != 'not_found':
-                                b_od = b_data.get('od_account') or {}
-                                b_status = str(b_od.get('status', '')).lower()
-                                if b_status == 'closed':
-                                    b_unpaid = 0.0
-                                else:
-                                    b_clr = b_od.get('CLR_BAL_AMT')
-                                    if b_clr is not None:
-                                        b_val = float(b_clr)
-                                        if b_val < 0:
-                                            b_unpaid = abs(b_val)
-                    except Exception as e:
-                        _logger.warning("Failed to fetch borrower CBS OD loan for %s: %s", b_cbs_id, e)
-                if b_unpaid > 0:
-                    live_guarantors = loan.guarantor_line_ids.filtered(
-                        lambda l: l.guarantor_id and l.state in ('accepted', 'separated')
-                    )
-                    # Check guarantor status from hr_employee and res_users:
-                    # Resigned only when BOTH employee is archived and user account disabled.
-                    unseparated_guarantors = live_guarantors.filtered(
-                        lambda l: l.guarantor_id.id == real_emp_id
-                        or not self._is_employee_separated(l.guarantor_id)
-                    )
-                    guarantor_count = len(unseparated_guarantors) or 1
-                    g_share = round(b_unpaid / guarantor_count, 2)
-                    guaranteed_debt += g_share
+            guaranteed_debt, _notes = rec._get_transferred_guarantee_debt_info(emp, timeout=(0.5, 1.2))
             if guaranteed_debt > 0:
                 rec.rssa += guaranteed_debt
             # 3. Fetch Guarantors for this employee's loans
@@ -730,18 +833,19 @@ class HrResignation(models.Model):
         Returns a list of target descriptions, e.g. ['Aster Aweke (Commercial Bank of Ethiopia)'].
         """
         self.ensure_one()
-        emp = self.employee_id
+        emp = self.employee_id.sudo()
         if not emp:
             return []
         targets = []
+        linked_sr_ids = set()
         # 1. Check guarentees.details (One2many gurentee_ids on hr.employee)
         try:
             if 'guarentees.details' in self.env:
-                recs = self.env['guarentees.details'].sudo().search([
+                all_emp_gd = self.env['guarentees.details'].sudo().search([
                     ('employee_id', '=', emp.id),
-                    ('state', '!=', 'inactive'),
                 ])
-                for g in recs:
+                linked_sr_ids = {g.service_request_id.id for g in all_emp_gd if g.service_request_id}
+                for g in all_emp_gd.filtered(lambda r: r.state != 'inactive'):
                     if getattr(g, 'type', False) and g.type not in ['external', False] and getattr(g, 'type_guarantee', '') not in ['out', 'External', 'external']:
                         continue
                     p_name = (g.external_person_name or (g.name_of_staff.name if g.name_of_staff and g.name_of_staff.id != emp.id else '') or '').strip()
@@ -753,26 +857,48 @@ class HrResignation(models.Model):
                     elif org:
                         targets.append(_("an employee of %s") % org)
         except Exception as e:
-            import logging
-            logging.getLogger(__name__).warning("Error fetching guarentees.details for %s: %s", emp.name, e)
-        # 2. Check employee.service.request for Guarantee Letter
+            _logger.warning("Error fetching guarentees.details for %s: %s", emp.name, e)
+        # 2. Check employee.service.request for Guarantee Letter not already represented by guarentees.details
         try:
             if 'employee.service.request' in self.env:
-                srs = self.env['employee.service.request'].sudo().search([
+                sr_domain = [
                     ('employee_id', '=', emp.id),
                     ('letter_name', '=', 'Guarantee Letter'),
                     ('status', 'not in', ['rejected', 'cancelled', 'draft']),
-                ])
+                ]
+                if linked_sr_ids:
+                    sr_domain.append(('id', 'not in', list(linked_sr_ids)))
+                srs = self.env['employee.service.request'].sudo().search(sr_domain)
                 for s in srs:
+                    if getattr(s, 'type_guarantee', '') == 'in':
+                        continue
                     p_name = (s.name_of_the_external_person or '').strip()
                     org = (s.name_of_the_organization or '').strip()
                     desc = f"{p_name} ({org})" if p_name and org else (p_name or (_("an employee of %s") % org if org else ""))
                     if desc and desc not in targets:
                         targets.append(desc)
         except Exception as e:
-            import logging
-            logging.getLogger(__name__).warning("Error fetching employee.service.request guarantees for %s: %s", emp.name, e)
+            _logger.warning("Error fetching employee.service.request guarantees for %s: %s", emp.name, e)
         return list(dict.fromkeys(targets))
+
+    def _get_hr_approval_employee_notification_body(self):
+        """Build the static conditional HR approval notification message for the resigning employee."""
+        self.ensure_one()
+        emp_name = self.employee_id.sudo().name or ''
+        rec_name = self.name or ''
+
+        return (
+            f"Dear {emp_name},\n\n"
+            f"This is to inform you that your resignation request ({rec_name}) "
+            "has been formally approved by People Operation Management Directorate.\n\n"
+            "To facilitate the completion of your separation process, please ensure that the following requirements are fulfilled:\n"
+            "1. Outstanding OD Settlement: Ensure that any outstanding OD balance (if any) is fully settled.\n"
+            "2. OD Guarantee Release: If you have guaranteed another staff member’s OD facility, please ensure that the guarantee is released in accordance with the Bank’s procedures.\n"
+            "3. External Guarantee Release: If you have guaranteed an employee of another organization, please ensure that the guarantee is released.\n"
+            "4. Exit Interview: If applicable, please complete the exit interview as part of the resignation process.\n\n"
+            "Thank you for your service and contribution to Bunna Bank.\n"
+            "People Operation Management Directorate"
+        )
 
     @api.depends('employee_id')
     def _compute_joined_date(self):
@@ -795,15 +921,14 @@ class HrResignation(models.Model):
     def _check_initiated_by_type(self):
         for rec in self:
             if rec.initiated_by == 'company':
-                is_hr = self.env.user.has_group('hr.group_hr_user')
-                is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
-                is_own_record = (rec.employee_id.sudo().user_id == self.env.user)
+                is_authorized = self._is_resignation_initiator_or_hr() or rec._is_user_acting_hr_manager(self.env.user)
+                is_own_record = bool(rec.employee_id and rec.employee_id.sudo().user_id == self.env.user)
 
                 if is_own_record:
                     raise ValidationError(_("You cannot create a company-initiated termination for yourself."))
 
-                if not is_hr and not is_admin:
-                    raise ValidationError(_("Only users with an HR role can initiate a company-terminated resignation."))
+                if not self.env.su and not is_authorized:
+                    raise ValidationError(_("Only POMD Officers, HR Managers, or Administrators can initiate a company-terminated separation."))
 
             if not rec.resignation_type_id:
                 continue
@@ -816,16 +941,11 @@ class HrResignation(models.Model):
     @api.constrains('employee_id', 'resignation_type_id')
     def _check_employee_creation_rights(self):
         for rec in self:
-            is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
-            is_hr = self.env.user.has_group('hr.group_hr_user')
-            is_own_record = (rec.employee_id.sudo().user_id == self.env.user)
+            is_authorized = self._is_resignation_initiator_or_hr() or rec._is_user_acting_hr_manager(self.env.user)
+            is_own_record = bool(rec.employee_id and rec.employee_id.sudo().user_id == self.env.user)
 
-            if not is_admin and not is_hr and not is_own_record:
+            if not self.env.su and not is_authorized and not is_own_record:
                 raise ValidationError(_("You cannot create a resignation request for another employee."))
-
-            if not is_admin and is_hr and not is_own_record:
-                if rec.resignation_type_id.code == 'voluntary':
-                    raise ValidationError(_("HR cannot create a Voluntary Resignation on behalf of an employee. The employee must initiate it themselves."))
 
             # Uniqueness check: An employee can only have one active resignation.
             active_resignation = self.env['hr.resignation'].sudo().search([
@@ -840,14 +960,32 @@ class HrResignation(models.Model):
     def _onchange_initiated_by(self):
         if self.initiated_by == 'employee':
             self.application_date = fields.Date.context_today(self)
-            # Auto-populate Voluntary Resignation when initiated by employee
+            if not self.employee_id:
+                self.employee_id = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.uid)], limit=1)
+            # Auto-populate a non-company separation type when initiated by employee
             if not self.resignation_type_id or self.resignation_type_id.is_company_terminated:
                 vol_type = self.env['hr.separation.type'].search([('code', '=', 'voluntary')], limit=1)
+                if not vol_type or vol_type.is_company_terminated:
+                    vol_type = self.env['hr.separation.type'].search([('is_company_terminated', '=', False)], limit=1)
                 self.resignation_type_id = vol_type.id if vol_type else False
         elif self.initiated_by == 'company':
-            # Clear if it was set to an employee-initiated voluntary type
+            today_local = fields.Date.context_today(self)
+            if not self.application_date or self.application_date < today_local:
+                self.application_date = today_local
+            # Clear self-employee because a user cannot initiate company termination for themselves
+            # (and leaving self selected keeps Release Date locked for the employee).
+            if self.employee_id and self.employee_id.sudo().user_id == self.env.user:
+                self.employee_id = False
+            # Clear if it was set to an employee-initiated separation type
             if self.resignation_type_id and not self.resignation_type_id.is_company_terminated:
                 self.resignation_type_id = False
+        if self.state == 'draft' and self.release_date and not self.bypass_handover:
+            self.release_date = False
+
+    @api.onchange('resignation_type_id')
+    def _onchange_resignation_type_id(self):
+        if self.state == 'draft' and self.resignation_type_id and not self.resignation_type_id.bypass_handover and self.release_date:
+            self.release_date = False
 
     # ── Dates ─────────────────────────────────────────────────────────
     application_date = fields.Date(
@@ -881,9 +1019,35 @@ class HrResignation(models.Model):
         string='Release Date Justification',
         help='Required if the release date differs from the expected last day.')
 
+    @api.onchange('application_date')
+    def _onchange_application_date_backdate(self):
+        today_local = fields.Date.context_today(self)
+        for rec in self:
+            if rec.application_date and rec.application_date < today_local:
+                rec.application_date = today_local
+                return {
+                    'warning': {
+                        'title': _('Backdate Not Allowed'),
+                        'message': _(
+                            'Resignation Applied Date cannot be in the past. It has been reset to today (%s).'
+                        ) % today_local,
+                    }
+                }
+
     @api.onchange('release_date')
     def _onchange_release_date(self):
+        today_local = fields.Date.context_today(self)
         for rec in self:
+            if rec.release_date and rec.release_date < today_local:
+                rec.release_date = False
+                return {
+                    'warning': {
+                        'title': _('Backdate Not Allowed'),
+                        'message': _(
+                            'Release Date cannot be in the past. Please choose %s or later.'
+                        ) % today_local,
+                    }
+                }
             if not rec.bypass_handover and rec.expected_last_day and rec.release_date and rec.state in ('approved', 'handover_completed'):
                 today = fields.Date.today()
                 if rec.release_date == rec.expected_last_day and today != rec.expected_last_day:
@@ -1018,39 +1182,31 @@ class HrResignation(models.Model):
 
     @api.depends_context('uid')
     def _compute_can_view_exit_interview(self):
-        is_hr = (
-            self.env.user.has_group('hr_resignation.group_resignation_hr_manager') or
-            self.env.user.has_group('hr.group_hr_user')
-        )
-        is_admin = (
-            self.env.user.has_group('base.group_system') or
-            self.env.user.has_group('hr_resignation.group_resignation_admin')
-        )
-        is_pomd = self.env.user.has_group('hr_resignation.group_pomd_officer')
-        is_auditor = self.env.user.has_group('hr_resignation.group_resignation_auditor')
+        user = self.env.user
+        is_hr_pomd_admin = self._is_resignation_initiator_or_hr(user)
+        is_auditor = user.has_group('hr_resignation.group_resignation_auditor')
         for rec in self:
-            is_employee = (rec.employee_id.sudo().user_id == self.env.user)
-            # The resigning employee, HR, Pomd, auditor, and admin can view the exit interview section
-            rec.can_view_exit_interview = is_employee or is_hr or is_admin or is_pomd or is_auditor
+            is_employee = (rec.employee_id.sudo().user_id == user)
+            # The resigning employee, HR Manager, POMD Officer, auditor, and admin can view the exit interview section
+            rec.can_view_exit_interview = is_employee or is_hr_pomd_admin or is_auditor
     show_release_date_to_employee = fields.Boolean(compute='_compute_show_release_date_to_employee')
 
     @api.depends('state', 'release_date', 'resignation_type_id', 'bypass_handover')
     def _compute_show_release_date_to_employee(self):
+        is_role = self._is_resignation_initiator_or_hr()
         for rec in self:
-            is_hr = rec.can_hr_approve or self.env.user.has_group('hr.group_hr_user')
-            is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
+            is_hr = rec.can_hr_approve or is_role
             is_manager = rec.is_current_manager
-            is_pomd = self.env.user.has_group('hr_resignation.group_pomd_officer')
 
             if rec.bypass_handover:
-                # Always show release date for termination types
+                # Always show release date when bypass_handover is configured on separation type
                 rec.show_release_date_to_employee = True
             elif rec.state in ('draft', 'submitted'):
-                # Hidden from employee during early stages for voluntary & non-termination
-                rec.show_release_date_to_employee = bool(is_hr or is_admin or is_manager or is_pomd)
+                # Hidden from employee during early stages for normal separations
+                rec.show_release_date_to_employee = bool(is_hr or is_manager)
             elif rec.state in ('approved', 'handover_completed'):
                 # Only HR / Admin / Manager / POMD can see and set it
-                rec.show_release_date_to_employee = bool(is_hr or is_admin or is_manager or is_pomd)
+                rec.show_release_date_to_employee = bool(is_hr or is_manager)
             else:
                 # release_date_set and beyond — visible to everyone including employee
                 rec.show_release_date_to_employee = True
@@ -1061,6 +1217,7 @@ class HrResignation(models.Model):
     @api.depends('state', 'employee_id', 'coach_id', 'bypass_handover')
     def _compute_can_edit_release_date(self):
         is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
+        is_initiator_role = self._is_resignation_initiator_or_hr()
         for rec in self:
             is_employee = bool(rec.employee_id and rec.employee_id.sudo().user_id == self.env.user)
             # The resigning employee can NEVER edit the release date
@@ -1070,9 +1227,14 @@ class HrResignation(models.Model):
 
             is_manager = rec.is_current_manager
             if rec.bypass_handover:
-                # Bypass handover (e.g. company termination): HR/Admin can set release date during initiation (draft/submitted)
-                can_hr = rec.can_hr_approve or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
-                rec.can_edit_release_date = bool((can_hr or is_admin) and rec.state in ('draft', 'submitted'))
+                # Bypass handover: POMD Officer sets Release Date in Draft only (readonly after submit).
+                # HR Manager / acting HR delegate / Administrator can edit in Draft or Submitted before approval.
+                if rec.can_hr_approve or is_admin:
+                    rec.can_edit_release_date = bool(rec.state in ('draft', 'submitted'))
+                elif is_initiator_role:
+                    rec.can_edit_release_date = bool(rec.state == 'draft')
+                else:
+                    rec.can_edit_release_date = False
             else:
                 # Normal resignation: ONLY the direct manager can edit the release date in handover_completed state
                 rec.can_edit_release_date = bool((is_manager or is_admin) and rec.state == 'handover_completed')
@@ -1081,41 +1243,46 @@ class HrResignation(models.Model):
     show_handover_tab = fields.Boolean(compute='_compute_show_handover_tab')
 
     @api.depends_context('uid')
-    @api.depends('state', 'employee_id', 'coach_id')
+    @api.depends('state', 'employee_id', 'coach_id', 'bypass_handover', 'handover_notes')
     def _compute_show_handover_tab(self):
-        is_hr = self.env.user.has_group('hr.group_hr_user')
-        is_pomd = self.env.user.has_group('hr_resignation.group_pomd_officer')
+        is_role = self._is_resignation_initiator_or_hr()
         is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
         for rec in self:
             is_employee = bool(rec.employee_id and rec.employee_id.sudo().user_id == self.env.user)
             is_manager = rec.is_current_manager
 
-            # Never visible in early draft/submitted states
+            # Never visible in early draft/submitted states, or on bypass-handover flows with no notes
             if rec.state in ('draft', 'submitted'):
+                rec.show_handover_tab = False
+            elif rec.bypass_handover and not rec.handover_notes:
                 rec.show_handover_tab = False
             # Handover tab is strictly for the manager / HR / POMD / admin, not for the resigning employee
             elif is_employee and not is_admin:
                 rec.show_handover_tab = False
+            elif rec.state == 'approved':
+                # While awaiting handover, show the tab only to the employee's Direct Manager (or Admin)
+                rec.show_handover_tab = bool(is_manager or is_admin)
             else:
-                rec.show_handover_tab = bool(is_manager or is_hr or is_pomd or is_admin)
+                rec.show_handover_tab = bool(is_manager or is_role or rec.can_hr_approve)
 
     @api.depends_context('uid')
-    @api.depends('state', 'coach_id', 'employee_id')
+    @api.depends('state', 'coach_id', 'employee_id', 'bypass_handover')
     def _compute_can_edit_handover(self):
-        is_hr = self.env.user.has_group('hr.group_hr_user')
-        is_pomd = self.env.user.has_group('hr_resignation.group_pomd_officer')
-        is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
+        is_sys_admin = self.env.user.has_group('base.group_system')
         for rec in self:
             is_employee = bool(rec.employee_id and rec.employee_id.sudo().user_id == self.env.user)
             is_manager = rec.is_current_manager
 
-            # The resigning employee must NEVER be able to edit manager handover
-            if is_employee and not is_admin:
+            # Only the employee's Direct Manager (or acting delegate) can fill Handover Notes while in Approved state.
+            # HR Manager and POMD Officer cannot edit manager handover.
+            if is_employee and not is_sys_admin:
+                rec.can_edit_handover = False
+            elif rec.bypass_handover:
                 rec.can_edit_handover = False
             else:
                 rec.can_edit_handover = bool(
-                    (rec.state in ('approved', 'handover_completed', 'release_date_set'))
-                    and (is_manager or is_hr or is_pomd or is_admin)
+                    rec.state == 'approved'
+                    and (is_manager or is_sys_admin)
                 )
 
 
@@ -1242,7 +1409,7 @@ class HrResignation(models.Model):
         help='Describe any other outstanding obligations.')
     debt_settlement_authorized = fields.Boolean(
         string='I authorize the Bank to settle any outstanding obligations from my separation payments',
-        default=True,
+        default=False,
         help='By ticking this, the employee authorizes the Bank to apply any '
              'separation payments toward settlement of outstanding obligations '
              '(staff loans, RSSA, guarantees, advances, credit facilities, or '
@@ -1274,9 +1441,10 @@ class HrResignation(models.Model):
 
     @api.constrains('application_date')
     def _check_application_date_backdate(self):
+        today_local = fields.Date.context_today(self)
         for rec in self:
-            if rec.application_date and rec.application_date < fields.Date.today():
-                raise ValidationError(_('Resignation Applied Date cannot be backdated (cannot be in the past).'))
+            if rec.application_date and rec.application_date < today_local:
+                raise ValidationError(_('Resignation Applied Date cannot be in the past. Backdating is not allowed.'))
 
     @api.depends('application_date', 'notice_period', 'notice_period_accepted')
     def _compute_expected_last_day(self):
@@ -1334,8 +1502,8 @@ class HrResignation(models.Model):
     @api.depends_context('uid')
     @api.depends('employee_id')
     def _compute_is_allowed_to_see_warnings(self):
+        is_role = self._is_resignation_initiator_or_hr()
         for rec in self:
-            is_hr = self.env.user.has_group('hr.group_hr_user')
             is_self = rec.employee_id and rec.employee_id.sudo().user_id == self.env.user
             is_manager = rec.employee_id and rec.employee_id.coach_id and rec.employee_id.sudo().coach_id.user_id == self.env.user
 
@@ -1344,7 +1512,7 @@ class HrResignation(models.Model):
             if is_self or is_manager:
                 rec.is_allowed_to_see_warnings = False
             else:
-                rec.is_allowed_to_see_warnings = is_hr
+                rec.is_allowed_to_see_warnings = is_role or rec.can_hr_approve
 
     @api.depends('employee_id', 'resignation_type_id')
     def _compute_validation_warnings(self):
@@ -1440,31 +1608,30 @@ class HrResignation(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        is_authorized = self._is_resignation_initiator_or_hr() or self._is_user_acting_hr_manager(self.env.user)
+        is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
+        own_emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.uid)], limit=1)
         for vals in vals_list:
             if vals.get('name', _('New')) == _('New'):
                 vals['name'] = self.env['ir.sequence'].sudo().next_by_code('hr.resignation') or _('New')
-            is_hr = self.env.user.has_group('hr.group_hr_user')
-            is_pomd = self.env.user.has_group('hr_resignation.group_pomd_officer')
-            is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
 
-            if not (is_hr or is_pomd or is_admin):
-                employee = self.env['hr.employee'].sudo().search(
-                    [('user_id', '=', self.env.uid)], limit=1)
-                if employee:
-                    if self.search([('employee_id', '=', employee.id), ('state', '!=', 'completed')], limit=1):
+            if not self.env.su and not is_authorized:
+                if own_emp:
+                    if self.search([('employee_id', '=', own_emp.id), ('state', '!=', 'completed')], limit=1):
                         raise UserError(_('An active resignation request already exists for this employee.'))
-                    vals['employee_id'] = employee.id
+                    vals['employee_id'] = own_emp.id
                 vals['initiated_by'] = 'employee'
                 vals['application_date'] = fields.Date.context_today(self)
             # Capture who created the resignation when company-initiated
             if vals.get('initiated_by') == 'company' and not vals.get('initiated_by_user_id'):
                 vals['initiated_by_user_id'] = self.env.uid
 
-            if 'release_date' in vals:
-                is_hr = self.env.user.has_group('hr.group_hr_user')
-                is_manager = self.env.user.has_group('hr.group_hr_manager')
-                is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
-                if not (is_hr or is_manager or is_admin):
+            if 'release_date' in vals and not self.env.su:
+                target_emp_id = vals.get('employee_id')
+                is_own = bool(own_emp and target_emp_id == own_emp.id)
+                sep_type = self.env['hr.separation.type'].sudo().browse(vals.get('resignation_type_id')) if vals.get('resignation_type_id') else False
+                allow_rel = is_admin or (is_authorized and not is_own and sep_type and sep_type.bypass_handover)
+                if not allow_rel:
                     vals.pop('release_date', None)
                     vals.pop('release_date_justification', None)
 
@@ -1475,16 +1642,17 @@ class HrResignation(models.Model):
         return records
 
     def write(self, vals):
-        is_hr = self.env.user.has_group('hr.group_hr_user')
-        is_pomd = self.env.user.has_group('hr_resignation.group_pomd_officer')
-        is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
+        is_authorized = self._is_resignation_initiator_or_hr() or self._is_user_acting_hr_manager(self.env.user)
 
-        if not (is_hr or is_pomd or is_admin):
+        if not self.env.su and not is_authorized:
             vals.pop('initiated_by', None)
             vals.pop('employee_id', None)
             for rec in self:
                 if rec.state != 'draft' and rec.initiated_by == 'employee' and 'application_date' in vals:
                     vals.pop('application_date', None)
+
+        if vals.get('initiated_by') == 'company' and 'initiated_by_user_id' not in vals:
+            vals['initiated_by_user_id'] = self.env.uid
 
         if ('release_date' in vals or 'release_date_justification' in vals) and not self.env.context.get('bypass_release_date_check'):
             for rec in self:
@@ -1493,14 +1661,15 @@ class HrResignation(models.Model):
                 if is_emp and not is_admin:
                     raise UserError(_('Employees are not authorized to set or change the Release Date.'))
 
-        if 'release_date' in vals:
+        if 'release_date' in vals and not self.env.su:
             for rec in self:
                 is_admin = self.env.user.has_group('base.group_system') or self.env.user.has_group('hr_resignation.group_resignation_admin')
                 is_direct_manager = rec.is_current_manager
                 if rec.bypass_handover:
-                    can_hr = rec.can_hr_approve or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
-                    if not (can_hr or is_admin):
-                        raise UserError(_('Only HR Managers or Administrators can set the Release Date for this separation.'))
+                    if not is_authorized:
+                        raise UserError(_('Only POMD Officers, HR Managers, or Administrators can set the Release Date for this separation.'))
+                    if rec.state != 'draft' and not (rec.can_hr_approve or is_admin) and not self.env.context.get('bypass_release_date_check'):
+                        raise UserError(_('Release Date is readonly after POMD submits the request.'))
                 else:
                     if not (is_direct_manager or is_admin):
                         raise UserError(_('Only the employee\'s Direct Manager can set or change the Release Date.'))
@@ -1516,12 +1685,28 @@ class HrResignation(models.Model):
                             'and provide the Release Date Justification.'
                         ) % rec.expected_last_day)
 
+        if 'handover_notes' in vals and not self.env.su:
+            is_sys_admin = self.env.user.has_group('base.group_system')
+            for rec in self:
+                if not (rec.is_current_manager or is_sys_admin):
+                    raise UserError(_("Only the employee's Direct Manager can enter or modify Handover Notes."))
+                if rec.bypass_handover or rec.state != 'approved':
+                    raise UserError(_("Handover Notes can only be modified while awaiting Manager Handover (Approved state)."))
+
         res = super(HrResignation, self).write(vals)
         if any(f in vals for f in ('state', 'resignation_type_id', 'employee_id')):
             self._sync_employee_resignation_fields()
         return res
 
     def unlink(self):
+        if not self.env.su:
+            is_hr_or_admin = (
+                self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
+                or self.env.user.has_group('hr_resignation.group_resignation_admin')
+                or self.env.user.has_group('base.group_system')
+            )
+            if not is_hr_or_admin:
+                raise AccessError(_('Managers and regular users are not allowed to delete resignation requests.'))
         employees = self.mapped('employee_id')
         for rec in self:
             if rec.state not in ('draft', 'returned', 'revoked'):
@@ -1540,6 +1725,7 @@ class HrResignation(models.Model):
     # WORKFLOW ACTIONS
     # ==================================================================
 
+    @api.depends_context('uid')
     @api.depends('coach_id', 'employee_id')
     def _compute_is_current_manager(self):
         current_user = self.env.user
@@ -1572,14 +1758,17 @@ class HrResignation(models.Model):
             # Explicitly trigger constraints on submit
             rec._check_initiated_by_type()
 
+            today_local = fields.Date.context_today(rec)
             if not rec.application_date:
                 raise UserError(_('Resignation Applied Date is required.'))
-            if not rec.application_date or rec.application_date < fields.Date.today():
-                rec.sudo().write({'application_date': fields.Date.today()})
+            if rec.application_date < today_local:
+                raise UserError(_('Resignation Applied Date cannot be in the past. Backdating is not allowed.'))
 
             if rec.bypass_handover:
                 if not rec.release_date:
                     raise UserError(_('For this separation type, both Resignation Applied Date and Release Date are mandatory and must be set by HR/POMD when creating the form.'))
+                if rec.release_date < today_local:
+                    raise UserError(_('Release Date cannot be in the past. Backdating is not allowed.'))
                 if rec.release_date < rec.application_date:
                     raise UserError(_('Release Date cannot be earlier than Resignation Applied Date.'))
 
@@ -1826,8 +2015,7 @@ class HrResignation(models.Model):
                 )
 
             # Update the flag on the contract
-            if rec.current_version_id and hasattr(rec.current_version_id, 'has_approved_resignation'):
-                rec.current_version_id.has_approved_resignation = True
+            rec._sync_version_approved_resignation_flag(True)
 
             # Assign exit interview only for employee-initiated separations (excluded for company-initiated)
             if not rec.is_company_terminated:
@@ -1870,7 +2058,6 @@ class HrResignation(models.Model):
                         emp_name = rec2.employee_id.sudo().name or ''
                         rec_name = rec2.name or ''
 
-                        req_lines = []
                         if rec2.exit_interview_id and not rec2.exit_interview_waived:
                             if emp_user and emp_user.active:
                                 try:
@@ -1881,21 +2068,8 @@ class HrResignation(models.Model):
                                     )
                                 except Exception:
                                     pass
-                            req_lines.append(
-                                'Exit Interview: Please complete the exit interview as a mandatory part of the resignation process.'
-                            )
 
-                        numbered_reqs = "\n".join(f"{idx}. {line}" for idx, line in enumerate(req_lines, start=1))
-                        body_msg = (
-                            "Dear %(emp_name)s,\n\n"
-                            "This is to inform you that your resignation request (%(rec_name)s) has been formally approved by People Operation Management Directorate.\n\n"
-                            "To facilitate the completion of your separation process, please ensure that the following requirements are fulfilled:\n"
-                            "%(requirements)s"
-                        ) % {
-                            'emp_name': emp_name,
-                            'rec_name': rec_name,
-                            'requirements': numbered_reqs,
-                        }
+                        body_msg = rec2._get_hr_approval_employee_notification_body()
 
                         if emp_user and emp_user.partner_id:
                             rec2._send_notification(
@@ -2013,9 +2187,8 @@ class HrResignation(models.Model):
                 raise UserError(_('Can only set Release Date after the Handover is completed.'))
             if not rec.release_date:
                 raise UserError(_('Please specify the Release Date before confirming.'))
-
-            if rec.release_date < fields.Date.today():
-                raise UserError(_('Release Date cannot be in the past. Backdating is invalid.'))
+            if rec.release_date < fields.Date.context_today(rec):
+                raise UserError(_('Release Date cannot be in the past. Backdating is not allowed.'))
 
             # today = fields.Date.today()
             # if not rec.bypass_handover and rec.expected_last_day:
@@ -2054,6 +2227,13 @@ class HrResignation(models.Model):
             # Create clearance lines
             rec._create_clearance_lines()
 
+            # Sync release date to any pre-existing draft settlement (e.g. debt offsetting)
+            if rec.settlement_id and rec.settlement_id.state == 'draft' and not rec.settlement_id.date_change_justification:
+                rec.settlement_id.sudo().write({
+                    'settlement_date': rec.release_date,
+                    'cbs_end_date': rec.release_date,
+                })
+
             # -------------------------------------------------------------
             # ASYNCHRONOUS NOTIFICATIONS
             # Send clearance notifications in background thread
@@ -2078,17 +2258,17 @@ class HrResignation(models.Model):
                         emp_name = rec2.employee_id.sudo().name or ''
                         rel_date = str(rec2.release_date)
 
-                        # Notify ONLY HR Officers and HR Manager
+                        # Notify ONLY HR Manager, POMD Officer, and Administrator roles
                         hr_partners = []
                         hr_manager_ref = env.ref('hr_resignation.group_resignation_hr_manager', raise_if_not_found=False)
                         if hr_manager_ref:
                             hr_partners.extend(hr_manager_ref.sudo().user_ids.mapped('partner_id').ids)
-                        hr_group_ref = env.ref('hr.group_hr_user', raise_if_not_found=False)
-                        if hr_group_ref:
-                            hr_partners.extend(hr_group_ref.sudo().user_ids.mapped('partner_id').ids)
                         pomd_ref = env.ref('hr_resignation.group_pomd_officer', raise_if_not_found=False)
                         if pomd_ref:
                             hr_partners.extend(pomd_ref.sudo().user_ids.mapped('partner_id').ids)
+                        admin_ref = env.ref('hr_resignation.group_resignation_admin', raise_if_not_found=False)
+                        if admin_ref:
+                            hr_partners.extend(admin_ref.sudo().user_ids.mapped('partner_id').ids)
                         if hr_partners:
                             rec2._send_notification(
                                 partner_ids=list(set(hr_partners)),
@@ -2123,8 +2303,9 @@ class HrResignation(models.Model):
 
     def action_complete_handover(self):
         for rec in self:
-            if not (rec.is_current_manager or rec.can_hr_approve or self.env.user.has_group('base.group_system')):
-                raise UserError(_('Only the Direct Manager, an authorized delegate, or HR can complete the handover.'))
+            is_bypass_hr = bool(rec.bypass_handover and rec.can_hr_approve)
+            if not (rec.is_current_manager or is_bypass_hr or self.env.user.has_group('base.group_system')):
+                raise UserError(_('Only the Direct Manager or an authorized acting delegate can complete the handover.'))
             if rec.state != 'approved':
                 raise UserError(_('Handover can only be completed after HR approval.'))
 
@@ -2249,6 +2430,8 @@ class HrResignation(models.Model):
                 vals_sync['cbs_start_date'] = self.application_date
             if self.release_date and self.settlement_id.cbs_end_date != self.release_date:
                 vals_sync['cbs_end_date'] = self.release_date
+            if self.release_date and not self.settlement_id.date_change_justification and self.settlement_id.settlement_date != self.release_date:
+                vals_sync['settlement_date'] = self.release_date
             if self.settlement_id.cbs_sync_status and any(w in (self.settlement_id.cbs_sync_status or '') for w in ['CBS Timeout', 'took >', '[Notice]', 'Connection Error', 'CBS HTTP', 'CBS 404', 'CBS Notice', 'Verified:']):
                 vals_sync['cbs_sync_status'] = False
             if self.settlement_id.cbs_pf_sync_status and any(w in (self.settlement_id.cbs_pf_sync_status or '') for w in ['CBS Timeout', 'took >', '[Notice]', 'Connection Error', 'CBS HTTP', 'CBS 404', 'CBS Notice', 'Verified:']):
@@ -2406,6 +2589,33 @@ class HrResignation(models.Model):
             rec.state = 'settled'
         return self._show_success_message(_('Settlement confirmed successfully.'))
 
+    def _check_hr_letter_print_access(self):
+        """Ensure only HR Managers, POMD Officers, Admins, or acting HR Manager delegates can print letters."""
+        if self.env.su:
+            return
+        user = self.env.user
+        is_authorized = (
+            self._is_user_acting_hr_manager(user)
+            or user.has_group('hr_resignation.group_resignation_hr_manager')
+            or user.has_group('hr_resignation.group_pomd_officer')
+            or user.has_group('hr_resignation.group_resignation_admin')
+            or user.has_group('base.group_system')
+        )
+        if not is_authorized:
+            raise AccessError(_('Only HR Managers or HR (POMD) Officers can print the Resignation Acceptance Letter, Notification of Termination, or Certificate of Release.'))
+
+    def _check_certificate_printable(self):
+        """Ensure Certificate of Release can only be printed after payment completion and certificate issuance."""
+        for rec in self:
+            if rec.state != 'completed':
+                raise UserError(_(
+                    'Certificate of Release is only printable after settlement payment is completed and the certificate has been issued.'
+                ))
+            if rec.settlement_id and rec.settlement_id.state != 'paid' and not rec.has_no_payment_configured:
+                raise UserError(_(
+                    'Certificate of Release cannot be printed until the final settlement payment is completed.'
+                ))
+
     def action_issue_certificate(self):
         is_hr = self._is_user_acting_hr_manager(self.env.user)
         is_pomd = self.env.user.has_group('hr_resignation.group_pomd_officer')
@@ -2415,6 +2625,10 @@ class HrResignation(models.Model):
         for rec in self:
             if rec.state != 'settled':
                 raise UserError(_('Settlement must be confirmed before issuing the certificate.'))
+            if rec.settlement_id and rec.settlement_id.state != 'paid' and not rec.has_no_payment_configured:
+                raise UserError(_(
+                    'Cannot issue Certificate of Release: The final settlement payment must be completed first.'
+                ))
             if rec.settlement_id and rec.settlement_id.net_payment < 0:
                 raise UserError(_(
                     'Cannot issue Certificate of Release: The employee has an outstanding net deficit '
@@ -2435,34 +2649,33 @@ class HrResignation(models.Model):
     def action_download_certificate(self):
         """Download certificate for a completed resignation - strictly for POMD Officers, HR Managers, or Admins."""
         self.ensure_one()
-        is_authorized = (
-            self._is_user_acting_hr_manager(self.env.user)
-            or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
-            or self.env.user.has_group('hr_resignation.group_pomd_officer')
-            or self.env.user.has_group('hr_resignation.group_resignation_admin')
-            or self.env.user.has_group('base.group_system')
-        )
-        if not is_authorized:
-            raise UserError(_('Only POMD Officers, HR Managers, or authorized delegates can download the Certificate of Release.'))
-        if self.state != 'completed':
-            raise UserError(_('Certificate is only available after the resignation is completed.'))
+        self._check_hr_letter_print_access()
+        self._check_certificate_printable()
         return self.env.ref('hr_resignation.action_report_certificate_of_release').report_action(self)
 
     def action_print_acceptance_letter(self):
         """Print / Download Resignation Acceptance Letter - for HR, POMD Officers, or authorized delegates after approval."""
         self.ensure_one()
-        is_hr = (
-            self._is_user_acting_hr_manager(self.env.user)
-            or self.env.user.has_group('hr_resignation.group_resignation_hr_manager')
-            or self.env.user.has_group('hr_resignation.group_pomd_officer')
-            or self.env.user.has_group('hr_resignation.group_resignation_admin')
-            or self.env.user.has_group('base.group_system')
-        )
-        if not is_hr:
-            raise UserError(_('Only HR Managers, POMD Officers, or authorized delegates can print the Resignation Acceptance Letter.'))
+        self._check_hr_letter_print_access()
+        if self.initiated_by == 'company':
+            raise UserError(_('Resignation Acceptance Letter is not applicable for Company-initiated separations.'))
         if self.state in ('draft', 'submitted', 'returned', 'revoked'):
             raise UserError(_('The Resignation Acceptance Letter is only available after the resignation is approved.'))
+        if self.notice_period_accepted == 'no':
+            raise UserError(_('Resignation Acceptance Letter is not applicable when Notice Period is No. Please print the Notification of Termination instead.'))
         return self.env.ref('hr_resignation.action_report_resignation_acceptance').report_action(self)
+
+    def action_print_termination_notification(self):
+        """Print / Download Notification of Termination - only when Notice Period is No."""
+        self.ensure_one()
+        self._check_hr_letter_print_access()
+        if self.initiated_by == 'company':
+            raise UserError(_('Notification of Termination is not applicable for Company-initiated separations.'))
+        if self.state in ('draft', 'submitted', 'returned', 'revoked'):
+            raise UserError(_('The Notification of Termination is only available after the resignation is approved.'))
+        if self.notice_period_accepted != 'no':
+            raise UserError(_('Notification of Termination is only available for employees with Notice Period set to No.'))
+        return self.env.ref('hr_resignation.action_report_notification_of_termination').report_action(self)
 
     def action_approve(self):
         """Unified approval dispatcher compatible with Delegated Approvals hub."""
@@ -2480,13 +2693,74 @@ class HrResignation(models.Model):
             if rec.state == 'submitted':
                 return rec.action_hr_return()
 
-    def _trigger_access_revocation(self):
-
+    def _sync_version_approved_resignation_flag(self, is_approved):
+        """Sync hr.version.has_approved_resignation on the employee's contract version."""
+        approved_states = (
+            'approved',
+            'release_date_set',
+            'handover_done',
+            'exit_interviewed',
+            'clearance_in_progress',
+            'cleared',
+            'settled',
+            'completed',
+        )
         for rec in self:
-            emp = rec.employee_id
+            emp = rec.employee_id.sudo() if rec.employee_id else False
+            target_ver = rec.current_version_id or (emp.current_version_id if emp else False)
+            if not target_ver or 'has_approved_resignation' not in target_ver._fields:
+                continue
+            value = bool(is_approved)
+            if not value and emp:
+                other_approved = self.env['hr.resignation'].sudo().search_count([
+                    ('id', '!=', rec.id),
+                    ('employee_id', '=', emp.id),
+                    ('state', 'in', approved_states),
+                ])
+                if other_approved:
+                    value = True
+            target_ver.sudo().write({'has_approved_resignation': value})
+
+    def _deactivate_employee_versions(self, emp, end_date=None):
+        """Close running hr.version contracts for a separated employee (and archive
+        extra versions when allowed by core hr.version rules).
+        """
+        if not emp or 'hr.version' not in self.env:
+            return
+        Version = self.env['hr.version'].with_context(active_test=False).sudo()
+        versions = Version.search([
+            ('employee_id', '=', emp.id),
+            ('active', '=', True),
+            ('state', 'not in', ('close', 'cancel')),
+        ])
+        today = fields.Date.today()
+        for ver in versions:
+            if ver.state not in ('close', 'cancel'):
+                close_vals = {'state': 'close'}
+                if not ver.contract_date_end:
+                    target_end = end_date or today
+                    if ver.contract_date_start and target_end < ver.contract_date_start:
+                        target_end = ver.contract_date_start
+                    close_vals['contract_date_end'] = target_end
+                try:
+                    ver.write(close_vals)
+                except Exception as e:
+                    _logger.warning("Failed to set state='close' on hr.version %s: %s", ver.id, e)
+            # Core Odoo 19 hr.version forbids archiving the last active version of an employee.
+            # Only archive when another version remains on the employee.
+            if ver.active and len(emp.with_context(active_test=False).version_ids) > 1:
+                try:
+                    ver.write({'active': False})
+                except Exception as e:
+                    _logger.warning("Could not archive hr.version %s: %s", ver.id, e)
+
+    def _trigger_access_revocation(self):
+        for rec in self:
+            emp = rec.employee_id.with_context(active_test=False).sudo()
             if emp:
-                if emp.user_id and emp.user_id.active:
+                if emp.user_id and emp.user_id.sudo().active:
                     emp.user_id.sudo().write({'active': False})
+                rec._deactivate_employee_versions(emp, end_date=rec.release_date)
                 if emp.active:
                     emp.sudo().write({'active': False})
 
@@ -2568,7 +2842,14 @@ class HrResignation(models.Model):
 
     def _get_certificate_data(self):
         self.ensure_one()
-        emp = self.employee_id
+        self._check_hr_letter_print_access()
+        self._check_certificate_printable()
+        return self._prepare_certificate_base_data()
+
+    def _prepare_certificate_base_data(self):
+        self.ensure_one()
+        self._check_hr_letter_print_access()
+        emp = self.employee_id.sudo()
 
         # Gender and Honorifics logic
         gender = emp.gender if hasattr(emp, 'gender') else 'male'
@@ -2605,7 +2886,7 @@ class HrResignation(models.Model):
         job_history = []
         job_history_items = []
         if hasattr(emp, 'job_history_ids') and emp.job_history_ids:
-            histories = emp.job_history_ids.sorted(lambda h: h.job_history_start_date or fields.Date.context_today(self))
+            histories = emp.job_history_ids.sudo().sorted(lambda h: h.job_history_start_date or fields.Date.context_today(self))
             for h in histories:
                 job_name = h.job_id.name if h.job_id else h.position
                 if not job_name:
@@ -2624,7 +2905,7 @@ class HrResignation(models.Model):
 
         # Fallback to hr.version if no history
         if not job_history:
-            versions = self.env['hr.version'].sudo().search([
+            versions = self.env['hr.version'].with_context(active_test=False).sudo().search([
                 ('employee_id', '=', emp.id),
                 ('state', 'not in', ['draft', 'cancel'])
             ])
@@ -2683,7 +2964,7 @@ class HrResignation(models.Model):
             company_logo_uri = image_data_uri(emp.sudo().company_id.logo)
 
         # Company and Signatory Details
-        comp = emp.sudo().company_id or self.env.company
+        comp = (emp.sudo().company_id or self.env.company).sudo()
         signatory_name = (comp.signatory_employee_id.name if comp.signatory_employee_id else False) or comp.certificate_signatory_name or "Director, Human Resource Management"
         signatory_title = (comp.signatory_job_id.name if comp.signatory_job_id else False) or comp.certificate_signatory_title or "Human Resource Management Division"
         company_name = comp.name or "Bunna Bank S.C."
@@ -2839,43 +3120,55 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6, .page, .artic
             'barlow_font_faces': barlow_font_faces,
         }
 
+    def _apply_acceptance_signing_media(self, cert):
+        """Override signing mode & signature/stamp URIs using acceptance-specific settings."""
+        acc_mode = getattr(self, 'acceptance_signing_mode', 'digital') or 'digital'
+        if not acc_mode:
+            return
+        cert['signing_mode'] = acc_mode
+        comp = (self.employee_id.sudo().company_id or self.env.company).sudo()
+        if acc_mode == 'manual':
+            cert['signature_uri'] = False
+            cert['stamp_uri'] = False
+            return
+
+        def _to_uri(raw):
+            if not raw:
+                return False
+            if isinstance(raw, str) and raw.startswith('data:image/'):
+                return raw
+            try:
+                b = base64.b64decode(raw) if isinstance(raw, str) else (bytes(raw) if isinstance(raw, (bytes, bytearray)) else None)
+                if not b:
+                    return False
+                mime = 'image/png' if b[:8] == b'\x89PNG\r\n\x1a\n' else ('image/jpeg' if b[:2] == b'\xff\xd8' else False)
+                if not mime:
+                    return False
+                return f"data:{mime};base64,{base64.b64encode(b).decode()}"
+            except Exception:
+                return False
+
+        cert['signature_uri'] = _to_uri(comp.certificate_signature)
+        cert['stamp_uri'] = _to_uri(comp.certificate_stamp)
+
     def _get_acceptance_data(self):
         """Prepare data dictionary specifically formatted for Bunna Bank Resignation Acceptance Letter."""
         self.ensure_one()
-        cert = self._get_certificate_data()
-        # Override signing mode with acceptance-specific setting
-        acc_mode = getattr(self, 'acceptance_signing_mode', 'digital') or 'digital'
-        if acc_mode:
-            cert['signing_mode'] = acc_mode
-            # Reload signature/stamp based on correct mode
-            comp = self.employee_id.sudo().company_id or self.env.company
-            if acc_mode == 'manual':
-                cert['signature_uri'] = False
-                cert['stamp_uri'] = False
-            else:
-                def _to_uri(raw):
-                    if not raw:
-                        return False
-                    if isinstance(raw, str) and raw.startswith('data:image/'):
-                        return raw
-                    try:
-                        import base64 as _b64
-                        b = _b64.b64decode(raw) if isinstance(raw, str) else (bytes(raw) if isinstance(raw, (bytes, bytearray)) else None)
-                        if not b:
-                            return False
-                        mime = 'image/png' if b[:8] == b'\x89PNG\r\n\x1a\n' else ('image/jpeg' if b[:2] == b'\xff\xd8' else False)
-                        if not mime:
-                            return False
-                        return f"data:{mime};base64,{_b64.b64encode(b).decode()}"
-                    except Exception:
-                        return False
-                cert['signature_uri'] = _to_uri(comp.certificate_signature)
-                cert['stamp_uri'] = _to_uri(comp.certificate_stamp)
-        emp = self.employee_id
+        self._check_hr_letter_print_access()
+        if self.state in ('draft', 'submitted', 'returned', 'revoked'):
+            raise UserError(_('The Resignation Acceptance Letter is only available after the resignation is approved.'))
+        if not self.env.su and self.notice_period_accepted == 'no':
+            raise UserError(_('Resignation Acceptance Letter is not applicable when Notice Period is No. Please print the Notification of Termination instead.'))
+        cert = self._prepare_certificate_base_data()
+        self._apply_acceptance_signing_media(cert)
+        emp = self.employee_id.sudo()
+        contract = self.contract_id.sudo() if getattr(self, 'contract_id', False) else False
+        dept = self.department_id.sudo()
+        coach = self.coach_id.sudo()
 
         # Format dates in Month DD, YYYY
         app_date = self.application_date.strftime('%B %d, %Y') if self.application_date else fields.Date.today().strftime('%B %d, %Y')
-        joined = self.joined_date.strftime('%B %d, %Y') if self.joined_date else (self.contract_id.date_start.strftime('%B %d, %Y') if getattr(self, 'contract_id', False) and self.contract_id.date_start else 'Unknown')
+        joined = self.joined_date.strftime('%B %d, %Y') if self.joined_date else (contract.date_start.strftime('%B %d, %Y') if contract and contract.date_start else 'Unknown')
         eff_date = (self.release_date or self.expected_last_day or self.application_date or fields.Date.today()).strftime('%B %d, %Y')
 
         # Salutation name: prefix + first name (e.g. "Ato Natan" or "W/y Etsegenet")
@@ -2897,13 +3190,13 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6, .page, .artic
             "Credit Relationship Management Directorate",
             "IT Security Management Directorate",
         ]
-        if self.department_id and self.department_id.name:
-            cc_list.append(self.department_id.name)
-        if self.coach_id and self.coach_id.name:
-            coach_gender = getattr(self.coach_id, 'gender', 'male')
-            coach_marital = getattr(self.coach_id, 'marital', 'single')
+        if dept and dept.name:
+            cc_list.append(dept.name)
+        if coach and coach.name:
+            coach_gender = getattr(coach, 'gender', 'male')
+            coach_marital = getattr(coach, 'marital', 'single')
             c_prefix = ('W/rt' if coach_marital == 'single' else 'W/y') if coach_gender == 'female' else 'Ato'
-            cc_list.append(f"{c_prefix} {self.coach_id.name}")
+            cc_list.append(f"{c_prefix} {coach.name}")
 
         # Reference number
         ref_no = self.name or f"{self.id}"
@@ -2925,41 +3218,24 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6, .page, .artic
     def _get_termination_notification_data(self):
         """Prepare data dictionary specifically formatted for Bunna Bank Notification of Termination Memo (Internal Memo)."""
         self.ensure_one()
-        cert = self._get_certificate_data()
-        emp = self.employee_id
-        # Override signing mode with acceptance-specific setting if present
-        acc_mode = getattr(self, 'acceptance_signing_mode', 'digital') or 'digital'
-        if acc_mode:
-            cert['signing_mode'] = acc_mode
-            comp = self.employee_id.sudo().company_id or self.env.company
-            if acc_mode == 'manual':
-                cert['signature_uri'] = False
-                cert['stamp_uri'] = False
-            else:
-                def _to_uri(raw):
-                    if not raw:
-                        return False
-                    if isinstance(raw, str) and raw.startswith('data:image/'):
-                        return raw
-                    try:
-                        import base64 as _b64
-                        b = _b64.b64decode(raw) if isinstance(raw, str) else (bytes(raw) if isinstance(raw, (bytes, bytearray)) else None)
-                        if not b:
-                            return False
-                        mime = 'image/png' if b[:8] == b'\x89PNG\r\n\x1a\n' else ('image/jpeg' if b[:2] == b'\xff\xd8' else False)
-                        if not mime:
-                            return False
-                        return f"data:{mime};base64,{_b64.b64encode(b).decode()}"
-                    except Exception:
-                        return False
-                cert['signature_uri'] = _to_uri(comp.certificate_signature)
-                cert['stamp_uri'] = _to_uri(comp.certificate_stamp)
+        self._check_hr_letter_print_access()
+        if self.state in ('draft', 'submitted', 'returned', 'revoked'):
+            raise UserError(_('The Notification of Termination is only available after the resignation is approved.'))
+        if not self.env.su and self.notice_period_accepted != 'no':
+            raise UserError(_('Notification of Termination is only available for employees with Notice Period set to No.'))
+        cert = self._prepare_certificate_base_data()
+        self._apply_acceptance_signing_media(cert)
+        emp = self.employee_id.sudo()
+        contract = self.contract_id.sudo() if getattr(self, 'contract_id', False) else False
+        dept = self.department_id.sudo()
+        op_unit = self.operating_unit_id.sudo()
+        coach = self.coach_id.sudo()
+        sep_type = self.resignation_type_id.sudo()
         # Base64 logo for memo
         memo_logo_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', 'src', 'img', 'bunna_memo_logo.png')
         memo_logo_uri = False
         if os.path.exists(memo_logo_path):
             try:
-                import base64
                 with open(memo_logo_path, 'rb') as lf:
                     memo_logo_uri = f"data:image/png;base64,{base64.b64encode(lf.read()).decode()}"
             except Exception:
@@ -2970,16 +3246,16 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6, .page, .artic
         work_place = ""
         if getattr(emp, 'work_location_id', False) and emp.work_location_id.name:
             work_place = emp.work_location_id.name
-        elif self.operating_unit_id and self.operating_unit_id.name:
-            work_place = self.operating_unit_id.name
-        elif self.department_id and self.department_id.name:
-            work_place = self.department_id.name
+        elif op_unit and op_unit.name:
+            work_place = op_unit.name
+        elif dept and dept.name:
+            work_place = dept.name
         elif emp.department_id and emp.department_id.name:
             work_place = emp.department_id.name
         else:
             work_place = "Head Office"
         # Dates
-        joined = self.joined_date.strftime('%B %d, %Y') if self.joined_date else (self.contract_id.date_start.strftime('%B %d, %Y') if getattr(self, 'contract_id', False) and self.contract_id.date_start else 'Unknown')
+        joined = self.joined_date.strftime('%B %d, %Y') if self.joined_date else (contract.date_start.strftime('%B %d, %Y') if contract and contract.date_start else 'Unknown')
         eff_date = (self.release_date or self.expected_last_day or self.application_date or fields.Date.today()).strftime('%B %d, %Y')
         # Reference number: matching e.g. BB/POMD-PSR/1014/2026 or rec.name
         ref_no = self.name or f"{self.id}"
@@ -2992,17 +3268,17 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6, .page, .artic
             "Credit Relationship Management Directorate",
             "IT Security Management Directorate",
         ]
-        if self.operating_unit_id and self.operating_unit_id.name:
-            cc_list.append(self.operating_unit_id.name)
-        elif self.department_id and self.department_id.name and self.department_id.name not in cc_list:
-            cc_list.append(self.department_id.name)
+        if op_unit and op_unit.name:
+            cc_list.append(op_unit.name)
+        elif dept and dept.name and dept.name not in cc_list:
+            cc_list.append(dept.name)
         if work_place and work_place not in cc_list and work_place != to_recipient:
             cc_list.append(work_place)
-        if self.coach_id and self.coach_id.name:
-            coach_gender = getattr(self.coach_id, 'gender', 'male')
-            coach_marital = getattr(self.coach_id, 'marital', 'single')
+        if coach and coach.name:
+            coach_gender = getattr(coach, 'gender', 'male')
+            coach_marital = getattr(coach, 'marital', 'single')
             c_prefix = ('W/rt' if coach_marital == 'single' else 'W/y') if coach_gender == 'female' else 'Ato'
-            cc_list.append(f"{c_prefix} {self.coach_id.name}")
+            cc_list.append(f"{c_prefix} {coach.name}")
         cert.update({
             'letter_date': fields.Date.today().strftime('%B %d, %Y'),
             'ref_no': ref_no,
@@ -3013,7 +3289,7 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6, .page, .artic
             'work_place': work_place,
             'joined_date_str': joined,
             'effective_date_str': eff_date,
-            'separation_reason': self.resignation_type_id.name.lower() if self.resignation_type_id else 'resignation',
+            'separation_reason': sep_type.name.lower() if sep_type else 'resignation',
             'memo_logo_uri': memo_logo_uri,
         })
         return cert
@@ -3107,31 +3383,40 @@ body, div, p, span, strong, td, th, li, a, h1, h2, h3, h4, h5, h6, .page, .artic
 
     @api.model
     def update_employee_status(self):
-        """Daily scheduler to deactivate system user access and archive employee records
-        when their release date arrives or passes, or if resignation is completed.
+        """Daily scheduler to deactivate system user access, close/archive hr.version
+        contracts, and archive employee records when release date arrives or passes,
+        or if resignation is completed.
         """
         today = fields.Date.today()
-        # 1. Resignations where release date has arrived or passed (and offboarding is in progress/completed)
-        resignations_due = self.search([
+        candidates = self.search([
+            '|',
+            ('state', '=', 'completed'),
+            '&', '&',
             ('release_date', '!=', False),
             ('release_date', '<=', today),
             ('state', 'in', ('clearance_in_progress', 'cleared', 'settled', 'completed')),
-            '|',
-            ('employee_id.active', '=', True),
-            ('employee_id.user_id.active', '=', True)
         ])
+        if not candidates:
+            return True
 
-        # 2. Resignations that are marked completed where employee or user is still active
-        completed_active = self.search([
-            ('state', '=', 'completed'),
-            '|',
-            ('employee_id.active', '=', True),
-            ('employee_id.user_id.active', '=', True)
-        ])
-        all_resignations = resignations_due | completed_active
+        Version = self.env['hr.version'].with_context(active_test=False).sudo()
+        emp_ids = [r.employee_id.id for r in candidates if r.employee_id]
+        active_ver_emp_ids = set(Version.search([
+            ('employee_id', 'in', emp_ids),
+            ('active', '=', True),
+            ('state', 'not in', ('close', 'cancel')),
+        ]).mapped('employee_id').ids) if emp_ids else set()
+
+        all_resignations = candidates.filtered(
+            lambda r: r.employee_id and (
+                r.employee_id.with_context(active_test=False).sudo().active
+                or (r.employee_id.sudo().user_id and r.employee_id.sudo().user_id.sudo().active)
+                or r.employee_id.id in active_ver_emp_ids
+            )
+        )
         for rec in all_resignations:
             rec._trigger_access_revocation()
             rec.message_post(body=_(
-                "Employee system access revoked and record archived automatically on release date / completion (%s) by scheduler."
+                "Employee system access revoked, contract version closed/archived, and employee record archived automatically on release date / completion (%s) by scheduler."
             ) % (rec.release_date or today))
         return True

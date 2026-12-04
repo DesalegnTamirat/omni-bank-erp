@@ -11,12 +11,18 @@
                     <!-- Employee actions -->
                     <button name="action_submit" string="Submit to Manager" type="object" class="oe_highlight" invisible="state != 'draft' or not is_owner"/>
                     <button name="action_request_extension_wizard" string="Ask Date Extension" type="object" class="btn-outline-primary" invisible="state != 'active' or not is_owner"/>
-                    <!-- Manager/HR actions -->
-                    <button name="action_activate" string="Approve &amp; Activate" type="object" class="oe_highlight" invisible="state != 'submitted' or not is_manager_user" groups="hr_employee_custom.group_career_path_manager"/>
-                    <button name="action_approve_extension" string="Approve Extension" type="object" class="oe_highlight btn-success" invisible="state != 'extension_requested' or not is_manager_user" groups="hr_employee_custom.group_career_path_manager"/>
+
+                    <!-- Manager actions (Initial Plan) -->
+                    <button name="action_manager_approve" string="Approve Plan" type="object" class="oe_highlight btn-success" invisible="state != 'submitted' or not is_manager_user" groups="hr_employee_custom.group_career_path_manager"/>
+                    <button name="action_manager_return_to_draft" string="Return to Draft" type="object" class="btn-secondary" invisible="state != 'submitted' or not is_manager_user" groups="hr_employee_custom.group_career_path_manager"/>
+
+                    <!-- Manager actions (Extension) -->
+                    <button name="action_manager_approve_extension" string="Approve Extension" type="object" class="oe_highlight btn-success" invisible="state != 'extension_requested' or not is_manager_user" groups="hr_employee_custom.group_career_path_manager"/>
                     <button name="action_reject_extension_wizard" string="Decline Extension" type="object" class="btn-danger" invisible="state != 'extension_requested' or not is_manager_user" groups="hr_employee_custom.group_career_path_manager"/>
+
+                    <!-- Completion & Cancellation -->
                     <button name="action_complete" string="Mark as Completed" type="object" class="oe_highlight" invisible="state != 'active' or not is_manager_user" groups="hr_employee_custom.group_career_path_manager"/>
-                    <button name="action_cancel" string="Cancel" type="object" invisible="state in ('completed', 'cancelled') or not is_manager_user" groups="hr_employee_custom.group_career_path_manager"/>
+                    <button name="action_cancel" string="Cancel" type="object" invisible="1"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,active,completed"/>
                 </header>
                 <sheet>
@@ -25,16 +31,8 @@
                     <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
                     <field name="is_owner" invisible="1"/>
                     <field name="is_manager_user" invisible="1"/>
-                    <!-- Alert Banner when Date Extension is Requested -->
-                    <div class="alert alert-warning d-flex align-items-center mb-3" role="alert" invisible="state != 'extension_requested'">
-                        <i class="fa fa-clock-o fa-2x me-3 text-warning"/>
-                        <div>
-                            <strong>Completion Date Extension Requested:</strong>
-                            A completion date extension to <field name="proposed_completion_date" class="fw-bold d-inline" readonly="1"/> was requested on <field name="extension_request_date" class="d-inline" readonly="1"/>.
-                            <br/>
-                            <strong>Justification:</strong> <field name="extension_reason" class="d-inline fst-italic" readonly="1"/>
-                        </div>
-                    </div>
+                    <field name="is_ppdd_user" invisible="1"/>
+                    <field name="show_ppdd_review" invisible="1"/>
 
                     <div class="oe_title">
                         <h1>
@@ -45,6 +43,8 @@
                         <group>
                             <field name="employee_id" readonly="state != 'draft' or not is_owner"/>
                             <field name="target_job_id" string="Current Role" readonly="1" force_save="1"/>
+                            <field name="work_unit_id" options="{'no_create': True}" readonly="1" force_save="1"/>
+                            <field name="job_grade_id" options="{'no_create': True}" readonly="state != 'draft' or not is_owner" force_save="1"/>
                             <field name="manager_id"/>
                         </group>
                         <group>
@@ -70,11 +70,56 @@
                         <group string="Supervisor Review &amp; Feedback" invisible="not is_manager_user and not supervisor_feedback">
                             <field name="supervisor_feedback" string="Supervisor Feedback"
                                    required="is_manager_user and state == 'submitted'"
-                                   readonly="not is_manager_user or state in ('completed', 'cancelled')"
+                                   readonly="not is_manager_user or state == 'completed'"
                                    placeholder="Reviewing manager's assessment of progress, coaching support notes, and development feedback..."/>
+                            <field name="manager_approved_by_id" string="Approved By" readonly="1" invisible="not manager_approved_by_id"/>
                             <field name="supervisor_feedback_date" string="Review Date"
-                                   readonly="not is_manager_user or state in ('completed', 'cancelled')"
+                                   readonly="not is_manager_user or state == 'completed'"
                                    invisible="not supervisor_feedback_date and not is_manager_user"/>
+                        </group>
+                    </group>
+
+                    <!-- PPDD Directorate Review & Comments -->
+                    <group name="group_ppdd_review" string="PPDD Directorate Review &amp; Comments" invisible="not is_ppdd_user or not show_ppdd_review">
+                        <group>
+                            <field name="ppdd_comments" string="PPDD Comment"
+                                   required="is_ppdd_user and state == 'ppdd_review'"
+                                   readonly="not is_ppdd_user or state == 'completed'"
+                                   placeholder="PPDD review notes, strategic alignment recommendations, and development guidance..."/>
+                            <field name="ppdd_estimated_budget" string="Estimated Budget"
+                                   readonly="not is_ppdd_user or state == 'completed'"/>
+                            <field name="ppdd_currency_id" invisible="1"/>
+                        </group>
+                        <group>
+                            <field name="ppdd_attachment_ref" string="Attachment Reference"
+                                   placeholder="e.g. Memo ref, document number, or link..."
+                                   readonly="not is_ppdd_user or state == 'completed'"/>
+                        </group>
+                        <group>
+                            <field name="ppdd_approved_by_id" string="PPDD Approver" readonly="1" invisible="not ppdd_approved_by_id"/>
+                            <field name="ppdd_approval_date" string="PPDD Approval Date" readonly="1" invisible="not ppdd_approval_date"/>
+                        </group>
+                    </group>
+
+                    <!-- Extension Review Details -->
+                    <group string="Extension Review Details" invisible="state not in ('extension_requested', 'extension_ppdd_review') and not extension_manager_feedback and not extension_ppdd_comments">
+                        <group string="Requested Extension">
+                            <field name="proposed_completion_date" string="Proposed Date" readonly="1"/>
+                            <field name="extension_request_date" string="Request Date" readonly="1"/>
+                            <field name="extension_reason" string="Employee Justification" readonly="1"/>
+                        </group>
+                        <group string="Manager Approval">
+                            <field name="extension_manager_feedback" string="Manager Remarks"
+                                   readonly="state != 'extension_requested' or not is_manager_user"
+                                   placeholder="Reviewing manager's evaluation and comments on the extension request..."/>
+                            <field name="extension_manager_approved_by_id" string="Approved By" readonly="1" invisible="not extension_manager_approved_by_id"/>
+                            <field name="extension_manager_approval_date" string="Approval Date" readonly="1" invisible="not extension_manager_approval_date"/>
+                        </group>
+                        <group string="PPDD Comments" invisible="not extension_ppdd_comments">
+                            <field name="extension_ppdd_comments" string="PPDD Extension Comments"
+                                   readonly="1"/>
+                            <field name="extension_ppdd_approved_by_id" string="Approved By (PPDD)" readonly="1" invisible="not extension_ppdd_approved_by_id"/>
+                            <field name="extension_ppdd_approval_date" string="Approval Date (PPDD)" readonly="1" invisible="not extension_ppdd_approval_date"/>
                         </group>
                     </group>
 
@@ -109,7 +154,7 @@
                                         <!-- Supervisor evaluation in line: ONLY visible for Manager or if feedback already exists -->
                                         <group string="Supervisor Evaluation &amp; Feedback" invisible="not is_manager and not supervisor_feedback">
                                             <field name="idp_state" invisible="1"/>
-                                            <field name="supervisor_feedback" readonly="not is_manager or idp_state in ('completed', 'cancelled')" placeholder="Manager's evaluation and milestone feedback..."/>
+                                            <field name="supervisor_feedback" readonly="not is_manager or idp_state == 'completed'" placeholder="Manager's evaluation and milestone feedback..."/>
                                         </group>
                                     </sheet>
                                 </form>
@@ -120,7 +165,7 @@
                                     <field name="activity_type" string="Development Method"/>
                                     <field name="name" string="Activity" placeholder="e.g. Complete Advanced Credit Risk Workshop"/>
                                     <field name="target_outcome" string="Target" placeholder="e.g. Score 85%+, Certification"/>
-                                    <field name="target_date" string="Timeline" required="1"/>
+                                    <field name="target_date" string="Timeline"/>
                                     <field name="resource_support" string="Resource / Support" placeholder="e.g. LMS Access, Senior Mentor, Budget"/>
                                     <field name="status" string="Progress / Status" widget="badge" decoration-info="status == 'in_progress'" decoration-success="status == 'completed'"/>
                                     <field name="supervisor_feedback" string="Supervisor Feedback" optional="show" readonly="not is_manager"/>
@@ -130,10 +175,6 @@
 
                         <!-- TAB 2: COMPETENCY GAP ANALYSIS (REFERENCE) -->
                         <page string="Competency Gap Analysis" name="overview">
-                            <div class="text-muted mb-2">
-                                <i class="fa fa-info-circle me-1" title="Info"/>
-                                Required competency benchmark specifications for <field name="target_job_id" class="fw-bold d-inline" readonly="1"/>.
-                            </div>
                             <group>
                                 <field name="competency_gap_html" nolabel="1"/>
                             </group>
@@ -141,7 +182,7 @@
                         </page>
 
                         <!-- TAB 3: EXTENSION HISTORY (AUDIT TRAIL) -->
-                        <page string="Extension History" name="extension_history" invisible="extension_count == 0 and state != 'extension_requested'">
+                        <page string="Extension History" name="extension_history" invisible="extension_count == 0 and state not in ('extension_requested', 'extension_ppdd_review')">
                             <field name="extension_history_ids" readonly="1">
                                 <list string="Extension History">
                                     <field name="approval_date" string="Date Approved"/>
@@ -150,9 +191,45 @@
                                     <field name="days_added" string="Days Extended"/>
                                     <field name="reason" string="Justification"/>
                                     <field name="requested_by_id" string="Requested By"/>
-                                    <field name="approved_by_id" string="Approved By"/>
+                                    <field name="manager_approved_by_id" string="Manager Endorser" optional="show"/>
+                                    <field name="ppdd_approved_by_id" string="PPDD Approver" optional="show"/>
+                                    <field name="ppdd_comments" string="PPDD Comments" optional="show"/>
                                 </list>
                             </field>
+                        </page>
+
+                        <!-- TAB 4: GAP PROGRESS TRACKING -->
+                        <page string="Gap Progress Tracking" name="gap_progress">
+                            <div class="alert alert-info d-flex align-items-start mb-3" role="alert" invisible="gap_line_ids">
+                                <i class="fa fa-info-circle fa-lg me-2 mt-1"/>
+                                <div>
+                                    <strong>No gap snapshot recorded yet.</strong>
+                                </div>
+                            </div>
+
+                            <field name="gap_line_ids" readonly="1">
+                                <list string="Competency Gap Progress" decoration-success="status == 'closed'" decoration-info="status == 'in_progress'" decoration-danger="status == 'open'">
+                                    <field name="competency_id" string="Competency"/>
+                                    <field name="pillar" string="Pillar"/>
+                                    <field name="required_level" string="Required Level" digits="[6,2]"/>
+                                    <field name="initial_level" string="Level at Start" digits="[6,2]"/>
+                                    <field name="current_level" string="Assessed Level" digits="[6,2]"/>
+                                    <field name="initial_gap" string="Initial Gap" digits="[6,2]"/>
+                                    <field name="remaining_gap" string="Remaining Gap" digits="[6,2]"/>
+                                    <field name="snapshot_date" string="Snapshot Date"/>
+                                    <field name="resolution_basis" string="Progress / Verification"/>
+                                    <field name="status" string="Status" widget="badge"
+                                           decoration-success="status == 'closed'"
+                                           decoration-info="status == 'in_progress'"
+                                           decoration-danger="status == 'open'"/>
+                                </list>
+                            </field>
+                            <button name="action_snapshot_gaps"
+                                    string="Refresh Gap Snapshot"
+                                    type="object"
+                                    class="btn-secondary mt-2"
+                                    invisible="state == 'draft'"
+                                    confirm="This will re-snapshot all open competency gaps based on the latest assessment. Continue?"/>
                         </page>
                     </notebook>
                 </sheet>
@@ -166,14 +243,17 @@
         <field name="name">hr.career.idp.list</field>
         <field name="model">hr.career.idp</field>
         <field name="arch" type="xml">
-            <list string="Career Development Plans" decoration-muted="state == 'cancelled'" decoration-success="state == 'completed'" decoration-warning="state == 'extension_requested'">
+            <list string="Career Development Plans" decoration-success="state == 'completed'" decoration-warning="state in ('extension_requested', 'extension_ppdd_review')" decoration-primary="state in ('submitted', 'ppdd_review')">
                 <field name="name"/>
                 <field name="employee_id"/>
                 <field name="target_job_id" string="Current Role"/>
+                <field name="work_unit_id" optional="show"/>
+                <field name="job_grade_id" optional="show"/>
                 <field name="start_date"/>
                 <field name="target_completion_date" optional="show"/>
+                <field name="has_overdue" string="Overdue" widget="boolean_toggle" readonly="1" optional="show"/>
                 <field name="extension_count" string="Extensions" optional="hide"/>
-                <field name="state" widget="badge" decoration-info="state == 'active'" decoration-warning="state == 'extension_requested'" decoration-success="state == 'completed'"/>
+                <field name="state" widget="badge" decoration-info="state == 'active'" decoration-warning="state in ('extension_requested', 'extension_ppdd_review')" decoration-primary="state in ('submitted', 'ppdd_review')" decoration-success="state == 'completed'"/>
             </list>
         </field>
     </record>
@@ -187,20 +267,43 @@
                 <field name="name"/>
                 <field name="employee_id"/>
                 <field name="target_job_id" string="Current Role"/>
+                <field name="work_unit_id"/>
+                <field name="job_grade_id"/>
                 <field name="manager_id"/>
-                <filter string="Draft" name="draft" domain="[('state', '=', 'draft')]"/>
-                <filter string="Active / In Progress" name="active" domain="[('state', '=', 'active')]"/>
-                <filter string="Extension Requested" name="extension_requested" domain="[('state', '=', 'extension_requested')]"/>
-                <filter string="Completed" name="completed" domain="[('state', '=', 'completed')]"/>
+                <filter string="Draft" name="idp_draft" domain="[('state', '=', 'draft')]"/>
+                <filter string="Submitted to Manager" name="idp_submitted" domain="[('state', '=', 'submitted')]"/>
+                <filter string="Pending Approval" name="idp_ppdd_review" domain="[('state', '=', 'ppdd_review')]"/>
+                <filter string="Active / In Progress" name="idp_active" domain="[('state', '=', 'active')]"/>
+                <filter string="Extension - Manager Review" name="idp_extension" domain="[('state', '=', 'extension_requested')]"/>
+                <filter string="Extension - Pending Approval" name="idp_extension_ppdd" domain="[('state', '=', 'extension_ppdd_review')]"/>
+                <filter string="Completed" name="idp_completed" domain="[('state', '=', 'completed')]"/>
+                <separator/>
+                <filter string="Start Date" name="start_date" date="start_date"/>
+                <filter string="Target Completion Date" name="target_completion_date" date="target_completion_date"/>
                 <separator/>
                 <filter string="Succession IDP" name="filter_succession_idp" domain="[('is_succession_idp', '=', True)]"/>
                 <filter string="Career IDP" name="filter_career_idp" domain="[('is_succession_idp', '=', False)]"/>
                 <separator/>
                 <filter string="Archived" name="inactive" domain="[('active', '=', False)]"/>
-                <group name="group_by">
+                <!-- Overdue & Progress Monitoring Filters -->
+                <separator/>
+                <filter string="Has Overdue Activities" name="filter_has_overdue" domain="[('has_overdue', '=', True)]"/>
+                <filter string="Fully Completed (100%)" name="filter_100_completed" domain="[('progress_percent', '&gt;=', 100.0)]"/>
+                <filter string="In Progress (&gt;0%)" name="filter_in_progress" domain="[('progress_percent', '&gt;', 0.0), ('progress_percent', '&lt;', 100.0)]"/>
+                <filter string="Not Started (0%)" name="filter_not_started" domain="[('progress_percent', '=', 0.0)]"/>
+                <separator/>
+                <filter string="This Month" name="filter_this_month" domain="[('start_date', '&gt;=', context_today().strftime('%Y-%m-01'))]"/>
+                <filter string="This Year" name="filter_this_year" domain="[('start_date', '&gt;=', context_today().strftime('%Y-01-01')), ('start_date', '&lt;=', context_today().strftime('%Y-12-31'))]"/>
+                <group>
                     <filter string="Employee" name="group_emp" context="{'group_by': 'employee_id'}"/>
+                    <filter string="Department / Directorate" name="group_dept" context="{'group_by': 'department_id'}"/>
+                    <filter string="Work Unit" name="group_work_unit" context="{'group_by': 'work_unit_id'}"/>
                     <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
+                    <filter string="Has Overdue" name="group_overdue" context="{'group_by': 'has_overdue'}"/>
                     <filter string="Current Role" name="group_target" context="{'group_by': 'target_job_id'}"/>
+                    <filter string="Job Grade" name="group_job_grade" context="{'group_by': 'job_grade_id'}"/>
+                    <filter string="Start Month" name="group_start_month" context="{'group_by': 'start_date:month'}"/>
+                    <filter string="Target Completion Date" name="group_completion_date" context="{'group_by': 'target_completion_date'}"/>
                 </group>
             </search>
         </field>
@@ -223,17 +326,17 @@
         <field name="res_model">hr.career.idp</field>
         <field name="view_mode">list,form</field>
         <field name="domain">['|', ('employee_id.parent_id.user_id', '=', uid), ('employee_id.coach_id.user_id', '=', uid)]</field>
-        <field name="context">{'create': False}</field>
+        <field name="context">{'create': False, 'is_team_idp': True}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No Team Development Plans found.</p>
         </field>
     </record>
 
-    <!-- 3. All IDPs (Admin) -->
+    <!-- 3. All IDPs (Admin / Implementation Monitoring) -->
     <record id="action_all_career_idp" model="ir.actions.act_window">
         <field name="name">All Development Plans</field>
         <field name="res_model">hr.career.idp</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">list,pivot,graph,form</field>
         <field name="domain">[]</field>
         <field name="context">{'create': False}</field>
         <field name="help" type="html">
@@ -241,8 +344,35 @@
         </field>
     </record>
 
+    <!-- hr.career.idp Pivot View -->
+    <record id="view_hr_career_idp_pivot" model="ir.ui.view">
+        <field name="name">hr.career.idp.pivot</field>
+        <field name="model">hr.career.idp</field>
+        <field name="arch" type="xml">
+            <pivot string="IDP Implementation &amp; Overdue Monitoring" sample="1">
+                <field name="department_id" type="row"/>
+                <field name="state" type="col"/>
+                <field name="progress_percent" type="measure"/>
+                <field name="total_activities" type="measure"/>
+                <field name="completed_activities" type="measure"/>
+            </pivot>
+        </field>
+    </record>
 
-    <!-- Read-only List View for IDP (Team / All) -->
+    <!-- hr.career.idp Graph View -->
+    <record id="view_hr_career_idp_graph" model="ir.ui.view">
+        <field name="name">hr.career.idp.graph</field>
+        <field name="model">hr.career.idp</field>
+        <field name="arch" type="xml">
+            <graph string="IDP Progress by Department" type="bar" sample="1">
+                <field name="department_id"/>
+                <field name="progress_percent" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+
+    <!-- Read-only List View for IDP (All Development Plans - PPDD/Admin with custom filter bar) -->
     <record id="view_hr_career_idp_list_readonly" model="ir.ui.view">
         <field name="name">hr.career.idp.list.readonly</field>
         <field name="model">hr.career.idp</field>
@@ -251,7 +381,11 @@
         <field name="arch" type="xml">
             <list position="attributes">
                 <attribute name="create">0</attribute>
+                <attribute name="js_class">career_idp_list</attribute>
             </list>
+            <xpath expr="//field[@name='target_completion_date']" position="after">
+                <field name="manager_id" string="Approving Manager" optional="show"/>
+            </xpath>
         </field>
     </record>
 
@@ -271,6 +405,51 @@
             <xpath expr="//button[@name='action_request_extension_wizard']" position="attributes">
                 <attribute name="invisible">1</attribute>
             </xpath>
+            <xpath expr="//button[@name='action_cancel']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Form View for Team IDP (Manager Review & Endorsement) -->
+    <record id="view_hr_career_idp_form_team" model="ir.ui.view">
+        <field name="name">hr.career.idp.form.team</field>
+        <field name="model">hr.career.idp</field>
+        <field name="inherit_id" ref="hr_employee_custom.view_hr_career_idp_form"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <form position="attributes">
+                <attribute name="create">0</attribute>
+            </form>
+            <xpath expr="//button[@name='action_submit']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//button[@name='action_request_extension_wizard']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//button[@name='action_cancel']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <!-- PPDD Directorate Review & Comments must NEVER be displayed for manager -->
+            <xpath expr="//group[@name='group_ppdd_review']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- List View for Team IDP (Manager Workspace - No custom PPDD filter bar) -->
+    <record id="view_hr_career_idp_list_team" model="ir.ui.view">
+        <field name="name">hr.career.idp.list.team</field>
+        <field name="model">hr.career.idp</field>
+        <field name="inherit_id" ref="hr_employee_custom.view_hr_career_idp_list"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <list position="attributes">
+                <attribute name="create">0</attribute>
+            </list>
+            <xpath expr="//field[@name='target_completion_date']" position="after">
+                <field name="manager_id" string="Approving Manager" optional="show"/>
+            </xpath>
         </field>
     </record>
 
@@ -278,13 +457,13 @@
     <record id="action_team_career_idp_view_list" model="ir.actions.act_window.view">
         <field name="sequence" eval="1"/>
         <field name="view_mode">list</field>
-        <field name="view_id" ref="view_hr_career_idp_list_readonly"/>
+        <field name="view_id" ref="view_hr_career_idp_list_team"/>
         <field name="act_window_id" ref="hr_employee_custom.action_team_career_idp"/>
     </record>
     <record id="action_team_career_idp_view_form" model="ir.actions.act_window.view">
         <field name="sequence" eval="2"/>
         <field name="view_mode">form</field>
-        <field name="view_id" ref="view_hr_career_idp_form_readonly"/>
+        <field name="view_id" ref="view_hr_career_idp_form_team"/>
         <field name="act_window_id" ref="hr_employee_custom.action_team_career_idp"/>
     </record>
 
@@ -295,11 +474,110 @@
         <field name="view_id" ref="view_hr_career_idp_list_readonly"/>
         <field name="act_window_id" ref="hr_employee_custom.action_all_career_idp"/>
     </record>
-    <record id="action_all_career_idp_view_form" model="ir.actions.act_window.view">
+    <record id="action_all_career_idp_view_pivot" model="ir.actions.act_window.view">
         <field name="sequence" eval="2"/>
+        <field name="view_mode">pivot</field>
+        <field name="view_id" ref="view_hr_career_idp_pivot"/>
+        <field name="act_window_id" ref="hr_employee_custom.action_all_career_idp"/>
+    </record>
+    <record id="action_all_career_idp_view_graph" model="ir.actions.act_window.view">
+        <field name="sequence" eval="3"/>
+        <field name="view_mode">graph</field>
+        <field name="view_id" ref="view_hr_career_idp_graph"/>
+        <field name="act_window_id" ref="hr_employee_custom.action_all_career_idp"/>
+    </record>
+    <record id="action_all_career_idp_view_form" model="ir.actions.act_window.view">
+        <field name="sequence" eval="4"/>
         <field name="view_mode">form</field>
         <field name="view_id" ref="view_hr_career_idp_form_readonly"/>
         <field name="act_window_id" ref="hr_employee_custom.action_all_career_idp"/>
+    </record>
+
+    <!-- ======================================================== -->
+    <!-- EMPLOYEES WITHOUT DEVELOPMENT PLAN VIEWS & ACTIONS      -->
+    <!-- ======================================================== -->
+
+    <!-- List View for Employees Without Development Plan -->
+    <record id="view_employee_without_idp_list" model="ir.ui.view">
+        <field name="name">hr.employee.without.idp.list</field>
+        <field name="model">hr.employee</field>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <list string="Employees Without Development Plan" js_class="career_employees_without_idp_list" create="0" delete="0">
+                <field name="name" string="Employee"/>
+                <field name="job_id" string="Current Role"/>
+                <field name="department_id" string="Department" optional="show"/>
+                <field name="grade_id" string="Job Grade" optional="show"/>
+                <field name="parent_id" string="Direct Manager" optional="show"/>
+                <field name="identification_id" string="Employee ID" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Search View for Employees Without Development Plan -->
+    <record id="view_employee_without_idp_search" model="ir.ui.view">
+        <field name="name">hr.employee.without.idp.search</field>
+        <field name="model">hr.employee</field>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <search string="Search Employees Without Development Plan">
+                <field name="name" string="Employee" filter_domain="['|', ('name', 'ilike', self), ('identification_id', 'ilike', self)]"/>
+                <field name="department_id" string="Department"/>
+                <field name="job_id" string="Job Position"/>
+                <field name="grade_id" string="Job Grade"/>
+                <field name="parent_id" string="Manager"/>
+                <separator/>
+                <filter string="Active Employees" name="filter_active" domain="[('active', '=', True)]"/>
+                <filter string="With Manager Assigned" name="filter_has_manager" domain="[('parent_id', '!=', False)]"/>
+                <filter string="No Manager Assigned" name="filter_no_manager" domain="[('parent_id', '=', False)]"/>
+                <group>
+                    <filter string="Department / Directorate" name="group_dept" domain="[]" context="{'group_by': 'department_id'}"/>
+                    <filter string="Job Position" name="group_job" domain="[]" context="{'group_by': 'job_id'}"/>
+                    <filter string="Job Grade" name="group_grade" domain="[]" context="{'group_by': 'grade_id'}"/>
+                    <filter string="Direct Manager" name="group_manager" domain="[]" context="{'group_by': 'parent_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Action for Employees Without Development Plan -->
+    <record id="action_employees_without_idp" model="ir.actions.act_window">
+        <field name="name">Employees Without Development Plan</field>
+        <field name="res_model">hr.employee</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="view_employee_without_idp_list"/>
+        <field name="search_view_id" ref="view_employee_without_idp_search"/>
+        <field name="context">{'create': False, 'search_panel_hidden': True, 'no_searchpanel': True, 'search_panel': False}</field>
+    </record>
+
+    <!-- Act window view binding to force view_employee_without_idp_list -->
+    <record id="action_employees_without_idp_view_list" model="ir.actions.act_window.view">
+        <field name="sequence" eval="1"/>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_employee_without_idp_list"/>
+        <field name="act_window_id" ref="action_employees_without_idp"/>
+    </record>
+
+    <!-- Action Server for Opening Employees Without Development Plan -->
+    <record id="action_server_employees_without_idp" model="ir.actions.server">
+        <field name="name">Employees Without Development Plan</field>
+        <field name="model_id" ref="hr_employee_custom.model_hr_career_idp"/>
+        <field name="state">code</field>
+        <field name="code">
+action = model.action_open_employees_without_idp()
+        </field>
+    </record>
+
+    <!-- Action Server for Export to Excel (Bunna Format) on hr.employee list -->
+    <record id="action_server_export_employees_without_idp_excel" model="ir.actions.server">
+        <field name="name">Export to Excel (Bunna Format)</field>
+        <field name="model_id" ref="hr.model_hr_employee"/>
+        <field name="binding_model_id" ref="hr.model_hr_employee"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">
+action = records.action_export_employees_without_idp_excel_server() if records else model.action_export_employees_without_idp_excel_server()
+        </field>
     </record>
 
 </odoo>

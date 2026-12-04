@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 from odoo import api, fields, models, _
 
-from odoo.exceptions import ValidationError, UserError
+from odoo.exceptions import ValidationError, UserError, AccessError
 
 from dateutil.relativedelta import relativedelta
 
@@ -195,10 +195,10 @@ class SuccessionCriticalPositionReviewLog(models.Model):
     )
     review_trigger = fields.Selection([
         ('annual_cycle', 'Scheduled Periodic Review (Annual Cycle)'),
-        ('semi_annual', 'Mid-Year Calibration / Bench Health Check'),
+        ('semi_annual', 'Mid-Year Calibration / Pool Health Check'),
         ('incumbent_turnover', 'Incumbent Flight Risk / Imminent Exit'),
         ('org_change', 'Organizational Realignment / Strategy Shift'),
-        ('bench_deficit', 'Ad-hoc Emergency Review (Critical Bench Deficit)'),
+        ('bench_deficit', 'Ad-hoc Emergency Review (Critical Pool Deficit)'),
     ], string='Review Trigger / Occasion', default='annual_cycle', required=True)
     next_review_date = fields.Date(string='Next Scheduled Review Date')
 
@@ -214,18 +214,18 @@ class SuccessionCriticalPositionReviewLog(models.Model):
         ('critical', 'Severe / Critical Risk (Operations Halt)'),
     ], string='Vacancy Impact Risk', default='high')
 
-    # Successor Bench Snapshot
+    # Successor Talent Pool Snapshot
     ready_now_count = fields.Integer(string='Ready Now')
     ready_1_2_yrs_count = fields.Integer(string='Ready 1-2 Yrs')
     ready_3_5_yrs_count = fields.Integer(string='Ready 3-5 Yrs')
-    total_bench_count = fields.Integer(string='Total Bench')
-    bench_strength_summary = fields.Char(string='Bench Health at Review')
+    total_bench_count = fields.Integer(string='Total Talent Pool')
+    bench_strength_summary = fields.Char(string='Pool Health at Review')
     bench_health = fields.Selection([
         ('strong', 'Strong (Multiple Ready Now)'),
         ('adequate', 'Adequate (At least 1 Ready Now)'),
         ('at_risk', 'At Risk (No Ready Now)'),
-        ('critical', 'Critical (Empty Bench)'),
-    ], string='Bench Health Status')
+        ('critical', 'Critical (Empty Pool)'),
+    ], string='Pool Health Status')
 
     # Competency & Incumbent Risk
     competency_status = fields.Selection([
@@ -246,7 +246,7 @@ class SuccessionCriticalPositionReviewLog(models.Model):
     outcome = fields.Selection([
         ('validated', 'Validated & Retained (No Profile Changes)'),
         ('updated', 'Profile & Requirements Updated'),
-        ('action_required', 'Urgent Action Required (Bench Deficit)'),
+        ('action_required', 'Urgent Action Required (Pool Deficit)'),
         ('downgraded', 'Recommended for Declassification / Downgrade'),
     ], string='Review Outcome', default='validated', required=True)
     action_plan_type = fields.Selection([
@@ -255,7 +255,7 @@ class SuccessionCriticalPositionReviewLog(models.Model):
         ('accelerate_idp', 'Accelerate Development Plans for Ready Soon Candidates'),
         ('revise_competencies', 'Update Job Description & Competency Role Mapping'),
         ('external_search', 'Authorize External Talent Mapping / Recruitment Contingency'),
-        ('spmc_escalation', 'Escalate Empty Bench Risk to SPMC for Immediate Intervention'),
+        ('spmc_escalation', 'Escalate Empty Pool Risk to SPMC for Immediate Intervention'),
     ], string='Primary Action Plan', default='maintain', required=True)
     action_owner_id = fields.Many2one('res.users', string='Action Owner')
     action_deadline = fields.Date(string='Action Due Date')
@@ -710,10 +710,18 @@ class SuccessionCriticalPosition(models.Model):
     def _compute_required_role_mapping_line_ids(self):
         for rec in self.sudo():
             if rec.job_id:
-                mapping = self.env['competency.role.mapping'].sudo().search([
+                Mapping = self.env['competency.role.mapping'].sudo()
+                # Prefer curated/imported role mappings over auto-seeded placeholders
+                mapping = Mapping.search([
                     ('job_position_id', '=', rec.job_id.id),
-                    ('state', '=', 'approved')
-                ], limit=1)
+                    ('state', '=', 'approved'),
+                    ('change_description', '!=', 'Auto-seeded complete job position mapping for Bunna Bank ERP framework.'),
+                ], order='effective_date desc, id desc', limit=1)
+                if not mapping:
+                    mapping = Mapping.search([
+                        ('job_position_id', '=', rec.job_id.id),
+                        ('state', '=', 'approved'),
+                    ], order='effective_date desc, id desc', limit=1)
                 if mapping and mapping.line_ids:
                     rec.required_role_mapping_line_ids = mapping.line_ids.sudo()
                 else:
@@ -724,12 +732,14 @@ class SuccessionCriticalPosition(models.Model):
     # --- Explicit Role Requirements (Pulled from Master hr.job) ---
 
     required_grade_id = fields.Many2one(
-
-        related='job_id.required_grade_id', readonly=True,
-
-        string='Required Job Grade'
-
+        'employee.grade', string='Required Job Grade',
+        compute='_compute_required_grade_id', store=True, readonly=False, precompute=True,
     )
+
+    @api.depends('job_id', 'job_id.grade', 'job_id.required_grade_id')
+    def _compute_required_grade_id(self):
+        for rec in self:
+            rec.required_grade_id = (rec.job_id.grade or rec.job_id.required_grade_id) if rec.job_id else False
 
     required_experience_years = fields.Float(
 
@@ -773,7 +783,7 @@ class SuccessionCriticalPosition(models.Model):
 
         default=_default_min_successor_count,
 
-        help='Minimum number of identified successors (bench strength target).')
+        help='Minimum number of identified successors (talent pool target).')
 
 
 
@@ -795,6 +805,20 @@ class SuccessionCriticalPosition(models.Model):
     spmc_approved_by_id = fields.Many2one('res.users', string='SPMC Approved By', readonly=True, index=True)
 
     spmc_approval_date = fields.Datetime(string='SPMC Approval Date', readonly=True)
+
+    can_auto_match_candidates = fields.Boolean(
+        string='Can Auto-Match Candidates',
+        compute='_compute_can_auto_match_candidates',
+    )
+
+    def _compute_can_auto_match_candidates(self):
+        policy = self.env['succession.governance.policy'].get_policy()
+        req_approval = bool(policy.succ_require_spmc_approval)
+        for rec in self:
+            if req_approval:
+                rec.can_auto_match_candidates = (rec.state == 'approved')
+            else:
+                rec.can_auto_match_candidates = (rec.state in ('draft', 'ppdd_review', 'spmc_approval', 'approved'))
 
     notes = fields.Text(string='Notes / Justification')
 
@@ -863,7 +887,7 @@ class SuccessionCriticalPosition(models.Model):
         help='Include candidate self-reflection evaluation.')
     def _domain_spmc_users(self):
         group = self.env.ref('bunna_succession_management.group_succession_spmc', raise_if_not_found=False)
-        return [('all_group_ids', 'in', [group.id])] if group else []
+        return [('group_ids', 'in', [group.id])] if group else []
 
     plan_include_spmc = fields.Boolean(
         string='SPMC Committee Evaluation', default=True, tracking=True,
@@ -983,7 +1007,7 @@ class SuccessionCriticalPosition(models.Model):
     def _compute_succession_stats(self):
         for rec in self:
             active_candidates = rec.candidate_ids.filtered(
-                lambda c: c.state in ('nominated', 'assessed', 'approved') and c.assessment_result != 'fail')
+                lambda c: c.state == 'approved' and c.assessment_result == 'pass')
 
             ready_now = active_candidates.filtered(
                 lambda c: c.readiness_level_id and (
@@ -1460,6 +1484,43 @@ class SuccessionCriticalPosition(models.Model):
         fail_msg = _('Education Qualification: Does not hold any of the required qualifications (%s). Current education: %s.') % (req_names_str, cand_names_str)
         return False, '', best_cgpa, fail_msg
 
+    def _get_promotion_feeder_criteria(self, target_job):
+        """Return active (eligible_job_ids, eligible_grade_ids) from hr.job Recruitment Promotion tabs."""
+        eligible_job_ids = set()
+        if target_job and hasattr(target_job, 'position_id') and target_job.position_id:
+            eligible_job_ids = set(
+                target_job.position_id.filtered(lambda p: p.status and p.position).mapped('position.id')
+            )
+        eligible_grade_ids = set()
+        if target_job and hasattr(target_job, 'grade_recruitment_id') and target_job.grade_recruitment_id:
+            for el in target_job.grade_recruitment_id:
+                if el.status and el.job_grade:
+                    eligible_grade_ids.add(el.job_grade.id)
+        return eligible_job_ids, eligible_grade_ids
+
+    def _has_active_eligible_grades(self):
+        """Return True when this critical position's hr.job has at least one active Eligible Grade."""
+        self.ensure_one()
+        target_job = self.job_id.sudo() if self.job_id else False
+        if not target_job:
+            return False
+        _, eligible_grade_ids = self._get_promotion_feeder_criteria(target_job)
+        return bool(eligible_grade_ids)
+
+    def _get_missing_eligible_grades_warning(self):
+        """Return (title, message) warning tuple when Eligible Grades are missing on hr.job."""
+        self.ensure_one()
+        pos_name = self.job_id.name if self.job_id else self.display_name
+        return (
+            _('Eligible Grades Not Configured'),
+            _(
+                'No active Eligible Grades are configured on Job Position "%s" '
+                '(Recruitment -> Job Positions -> Eligible Grades tab). '
+                'Auto-Match follows Promotion Criteria and requires exact Eligible Grades '
+                'to match candidates.'
+            ) % pos_name,
+        )
+
     def evaluate_employee_eligibility(self, employee):
         """
         Evaluates a single employee against the official Recruitment & Promotion criteria
@@ -1497,6 +1558,10 @@ class SuccessionCriticalPosition(models.Model):
 
         failure_reasons = []
         today = fields.Date.today()
+        CandModel = self.env['succession.candidate'].sudo()
+
+        if not employee.sudo().active or CandModel._is_employee_resigned(employee):
+            failure_reasons.append(_('Employment Status: Employee has resigned, separated, or is inactive.'))
 
         existing_candidate = self.env['succession.candidate'].search([
             ('critical_position_id', '=', self.id),
@@ -1517,45 +1582,27 @@ class SuccessionCriticalPosition(models.Model):
         elif emp_job.id == target_job.id:
             failure_reasons.append(_('Employee currently holds this exact position (%s).') % target_job.name)
 
-        # 2. Eligible Feeder Positions (Strictly from hr.job Eligible Position tab)
-        target_eligible_job_ids = set()
-        if hasattr(target_job, 'position_id') and target_job.position_id:
-            target_eligible_job_ids = set(target_job.position_id.filtered(lambda p: p.status and p.position).mapped('position.id'))
+        # 2 & 3. Eligible Feeder Positions & Exact Eligible Grades (Promotion Criteria from hr.job)
+        target_eligible_job_ids, target_eligible_grade_ids = self._get_promotion_feeder_criteria(target_job)
 
         if target_eligible_job_ids:
             if not emp_job_id or emp_job_id not in target_eligible_job_ids:
                 feeder_names = ', '.join(target_job.position_id.filtered(lambda p: p.status and p.position).mapped('position.name')[:3])
                 emp_title = emp_job.name if emp_job else _('None')
                 failure_reasons.append(_('Position: Current position "%s" is not in the eligible feeder positions (%s).') % (emp_title, feeder_names))
-        else:
-            is_feeder_or_eligible = (
-                (emp_job_id == target_job.id)
-                or bool(getattr(target_job, 'grade_recruitment_id', False))
-            )
-            if not is_feeder_or_eligible:
-                failure_reasons.append(_('Position: Current position "%s" is not an eligible feeder position.') % (emp_job.name if emp_job else ''))
-
-        # 3. Exact Grade Match (Strictly from hr.job Eligible Grades tab)
-        target_eligible_grade_ids = set()
-        if hasattr(target_job, 'grade_recruitment_id') and target_job.grade_recruitment_id:
-            for el in target_job.grade_recruitment_id:
-                if el.status and el.job_grade:
-                    target_eligible_grade_ids.add(el.job_grade.id)
-
-        target_grade = self.required_grade_id or target_job.required_grade_id or target_job.grade
 
         emp_grade = employee.job_grade or getattr(employee, 'grade_id', False)
         emp_grade_name = emp_grade.grade_code if emp_grade and getattr(emp_grade, 'grade_code', False) else (emp_grade.display_name if emp_grade else '')
 
         if not emp_grade:
             failure_reasons.append(_('Grade: Employee has no Job Grade assigned in their profile.'))
-        elif target_eligible_grade_ids:
-            if emp_grade.id not in target_eligible_grade_ids:
-                allowed_grades = ', '.join([g.grade_code or g.display_name for g in target_job.grade_recruitment_id.filtered(lambda x: x.status and x.job_grade).mapped('job_grade')])
-                failure_reasons.append(_('Grade: Current grade "%s" does not match the exact eligible grade required (%s).') % (emp_grade_name or 'N/A', allowed_grades))
-        elif target_grade:
-            if emp_grade.id != target_grade.id:
-                failure_reasons.append(_('Grade: Current grade "%s" does not match exact target grade %s.') % (emp_grade_name, target_grade.name))
+        elif not target_eligible_grade_ids:
+            failure_reasons.append(_(
+                'Grade: No active Eligible Grades are configured on Job Position "%s" (Recruitment -> Job Positions -> Eligible Grades tab).'
+            ) % target_job.name)
+        elif emp_grade.id not in target_eligible_grade_ids:
+            allowed_grades = ', '.join([g.grade_code or g.display_name for g in target_job.grade_recruitment_id.filtered(lambda x: x.status and x.job_grade).mapped('job_grade')])
+            failure_reasons.append(_('Grade: Current grade "%s" does not match the exact eligible grade required (%s).') % (emp_grade_name or 'N/A', allowed_grades))
 
         # 4. Bank Service Tenure (hr.job -> HR Policies: minimum_number_years_in_company)
         target_min_company_years = getattr(target_job, 'minimum_number_years_in_company', 0) or 0
@@ -1692,8 +1739,6 @@ class SuccessionCriticalPosition(models.Model):
             failure_reasons.append(_('Disciplinary: Employee has a recorded demotion.'))
         if getattr(employee, 'demoted_until', False) and employee.demoted_until > today:
             failure_reasons.append(_('Disciplinary: Employee demotion period active until %s.') % employee.demoted_until)
-        if hasattr(employee, 'is_eligible_for_promotion') and employee.is_eligible_for_promotion is False:
-            failure_reasons.append(_('Disciplinary: Marked not eligible for promotion in HR master.'))
         if not allow_revoked and getattr(employee, 'promotion_revoked', False):
             failure_reasons.append(_('Disciplinary: Employee promotion status has been revoked.'))
         if written_notice_months > 0:
@@ -1848,19 +1893,8 @@ class SuccessionCriticalPosition(models.Model):
 
         today = fields.Date.today()
 
-        # ── 1. Eligible Positions (Strictly from hr.job Recruitment Module) ──
-        target_eligible_job_ids = set()
-        if hasattr(target_job, 'position_id') and target_job.position_id:
-            target_eligible_job_ids = set(target_job.position_id.filtered(lambda p: p.status and p.position).mapped('position.id'))
-
-        # ── 2. Eligible Grades (Strictly from hr.job Recruitment Module) ────
-        target_eligible_grade_ids = set()
-        if hasattr(target_job, 'grade_recruitment_id') and target_job.grade_recruitment_id:
-            for el in target_job.grade_recruitment_id:
-                if el.status and el.job_grade:
-                    target_eligible_grade_ids.add(el.job_grade.id)
-
-        target_grade = self.required_grade_id or target_job.required_grade_id or target_job.grade
+        # ── 1 & 2. Eligible Positions & Grades (Promotion Criteria from hr.job) ──
+        target_eligible_job_ids, target_eligible_grade_ids = self._get_promotion_feeder_criteria(target_job)
 
         # ── 3. HR Policies from hr.job ──────────────────────────────────────
         target_min_company_years = getattr(target_job, 'minimum_number_years_in_company', 0) or 0
@@ -1872,7 +1906,6 @@ class SuccessionCriticalPosition(models.Model):
         allow_revoked = getattr(target_job, 'promotion_revoked', True)
 
         # ── 4. Experience Criteria from hr.job ──────────────────────────────
-        # ── 4. Experience Criteria from hr.job (Experience tab: Requirement column) ──
         target_req_exps = {}  # exp_id -> required years
         target_sup_exp = 0.0
         target_line_max_exp = 0.0
@@ -1910,34 +1943,29 @@ class SuccessionCriticalPosition(models.Model):
         # ── 5. Scoring Weights (40% Grade, 30% Position, 30% Experience & Tenure) ──
         w_grade, w_position, w_tenure = 40.0, 30.0, 30.0
 
-        threshold = float(self.env['ir.config_parameter'].sudo().get_param(
-            'bunna_succession_management.succ_auto_match_min_score', 0.0))
+        policy = self.env['succession.governance.policy'].sudo().get_policy()
+        threshold = float(getattr(policy, 'succ_auto_match_min_score', 0.0) or 0.0)
 
         # ── 6. INSTANT SQL-LEVEL CANDIDATE POOL FILTERING ──
         # Filter candidate pool directly at PostgreSQL level using indexed fields:
-        # 1) Must hold one of the eligible positions defined in Recruitment.
-        # 2) Must hold exact eligible grade defined in Recruitment.
-        # 3) Current occupant of this role is excluded.
-        emp_domain = [('active', '=', True)]
+        # 1) Must be active and not resigned/departed.
+        # 2) Must hold one of the eligible positions defined in Recruitment.
+        # 3) Must hold exact eligible grade defined in Recruitment.
+        # 4) Current occupant of this role is excluded.
+        CandModel = self.env['succession.candidate'].sudo()
+        emp_domain = CandModel._get_eligible_active_employee_domain()
         emp_domain.append(('job_id', '!=', target_job.id))
 
-        # CRITICAL: If no feeder positions AND no eligible grades are configured on the job,
-        # return an empty list rather than dumping all employees (which is meaningless
-        # and misleading). The position admin MUST configure recruitment criteria first.
-        has_position_criteria = bool(target_eligible_job_ids)
-        has_grade_criteria = bool(target_eligible_grade_ids) or bool(target_grade)
-
-        if not has_position_criteria and not has_grade_criteria:
-            # No recruitment criteria configured at all - return empty to signal misconfiguration
+        # CRITICAL (Promotion Criteria): Require active Eligible Grades configured
+        # on hr.job (grade_recruitment_id). Never fall back to target_job.grade
+        # (which would match same-grade lateral peers instead of feeder grades).
+        if not target_eligible_grade_ids:
             return []
 
         if target_eligible_job_ids:
             emp_domain.append(('job_id', 'in', list(target_eligible_job_ids)))
 
-        if target_eligible_grade_ids:
-            emp_domain.extend(['|', ('job_grade', 'in', list(target_eligible_grade_ids)), ('grade_id', 'in', list(target_eligible_grade_ids))])
-        elif target_grade:
-            emp_domain.extend(['|', ('job_grade', '=', target_grade.id), ('grade_id', '=', target_grade.id)])
+        emp_domain.extend(['|', ('job_grade', 'in', list(target_eligible_grade_ids)), ('grade_id', 'in', list(target_eligible_grade_ids))])
 
         employees = self.env['hr.employee'].sudo().search(emp_domain)
         if not employees:
@@ -1946,6 +1974,16 @@ class SuccessionCriticalPosition(models.Model):
         cand_ids = employees.ids
 
         # ── 7. HIGH-PERFORMANCE BATCH PRE-FETCHING (Zero N+1 Queries) ──
+        resigned_emp_ids = set()
+        if 'hr.resignation' in self.env and cand_ids:
+            try:
+                resigned_emp_ids = set(self.env['hr.resignation'].sudo().search([
+                    ('employee_id', 'in', cand_ids),
+                    ('state', 'in', list(CandModel._RESIGNED_EMPLOYEE_STATUSES)),
+                ]).mapped('employee_id.id'))
+            except Exception:
+                pass
+
         demoted_emp_ids = set()
         if not allow_demoted and 'employee.demotion' in self.env:
             try:
@@ -2048,6 +2086,8 @@ class SuccessionCriticalPosition(models.Model):
         match_lines_data = []
 
         for employee in employees:
+            if employee.id in resigned_emp_ids or CandModel._is_employee_resigned(employee):
+                continue
             emp_job = employee.job_id or getattr(employee, 'job_position', False)
             emp_job_id = emp_job.id if emp_job else None
 
@@ -2125,8 +2165,6 @@ class SuccessionCriticalPosition(models.Model):
             if employee.id in demoted_emp_ids:
                 continue
             if getattr(employee, 'demoted_until', False) and employee.demoted_until > today:
-                continue
-            if hasattr(employee, 'is_eligible_for_promotion') and employee.is_eligible_for_promotion is False:
                 continue
             if not allow_revoked and getattr(employee, 'promotion_revoked', False):
                 continue
@@ -2309,10 +2347,11 @@ class SuccessionCriticalPosition(models.Model):
 
     def action_auto_match_candidates(self):
         self.ensure_one()
-        if self.state != 'approved':
+        policy = self.env['succession.governance.policy'].get_policy()
+        if policy.succ_require_spmc_approval and self.state != 'approved':
             raise ValidationError(_(
                 'Auto-Match cannot be run! Critical Position "%s" is not approved yet (Status: %s). '
-                'Only officially approved critical positions can have candidates auto-matched.'
+                'According to Bank Succession Policy, only approved critical positions can have candidates auto-matched.'
             ) % (self.display_name, self.state))
         if not self.job_id:
             raise ValidationError(_('Please configure a valid Job Position for this Critical Position first.'))
@@ -2323,14 +2362,23 @@ class SuccessionCriticalPosition(models.Model):
         wizard._onchange_critical_position_id()
 
         pos_name = self.job_id.name or self.display_name or _('Critical Position')
+        has_grades = self._has_active_eligible_grades()
+        if has_grades:
+            notif_title = _('Auto-Match Initialized')
+            notif_msg = _('Auto-Match candidates wizard opened successfully for "%s".') % pos_name
+            notif_type = 'success'
+        else:
+            notif_title, notif_msg = self._get_missing_eligible_grades_warning()
+            notif_type = 'warning'
+
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': _('Auto-Match Initialized'),
-                'message': _('Auto-Match candidates wizard opened successfully for "%s".') % pos_name,
-                'type': 'success',
-                'sticky': False,
+                'title': notif_title,
+                'message': notif_msg,
+                'type': notif_type,
+                'sticky': not has_grades,
                 'next': {
                     'name': _('Auto-Match Candidates - Recruitment Criteria'),
                     'type': 'ir.actions.act_window',
@@ -2566,24 +2614,27 @@ class SuccessionCriticalPosition(models.Model):
 
                 )
 
+        if not self.env.context.get('skip_pool_sync'):
+            try:
+                self.env['succession.candidate'].with_context(skip_pool_sync=True).sudo()._sync_talent_pool_status_changes()
+            except Exception:
+                pass
+
 
 
     @api.model
-
     def _cron_succession_risk_alert(self):
-
         """
-
         FR-NOT-006: Weekly alert to PPDD when a critical position has
-
         insufficient successors (zero Ready Now candidates).
-
+        Guarded by succession policy: succ_alert_critical_no_successors.
         """
+        policy = self.env['succession.governance.policy'].get_policy()
+        if not policy.succ_alert_critical_no_successors:
+            return
 
         ppdd_group = self.env.ref(
-
             'bunna_succession_management.group_succession_ppdd',
-
             raise_if_not_found=False)
 
         if not ppdd_group:
@@ -2653,13 +2704,41 @@ class SuccessionCriticalPosition(models.Model):
 
 
     @api.model
-
-    def get_dashboard_data(self):
+    def get_dashboard_data(self, date_range='all', date_from=None, date_to=None):
         # Trigger real-time pool synchronization for departures (promotions, resignations, demotions)
         try:
             self.env['succession.candidate'].sudo()._sync_talent_pool_status_changes()
         except Exception:
             pass
+
+        today = fields.Date.today()
+        start_date = None
+        end_date = None
+        display_label = "All Time"
+
+        if date_range == 'this_week':
+            start_date = today - timedelta(days=today.weekday())
+            end_date = start_date + timedelta(days=6)
+            display_label = f"This Week ({start_date.strftime('%b %d')} - {end_date.strftime('%b %d, %Y')})"
+        elif date_range == 'this_month':
+            start_date = today.replace(day=1)
+            end_date = today.replace(day=1) + relativedelta(months=1, days=-1)
+            display_label = f"This Month ({start_date.strftime('%B %Y')})"
+        elif date_range == 'this_year':
+            start_date = date(today.year, 1, 1)
+            end_date = date(today.year, 12, 31)
+            display_label = f"This Year ({today.year})"
+        elif date_range == 'custom' and (date_from or date_to):
+            if date_from:
+                start_date = fields.Date.from_string(date_from)
+            if date_to:
+                end_date = fields.Date.from_string(date_to)
+            if start_date and end_date:
+                display_label = f"{start_date.strftime('%b %d, %Y')} - {end_date.strftime('%b %d, %Y')}"
+            elif start_date:
+                display_label = f"From {start_date.strftime('%b %d, %Y')}"
+            elif end_date:
+                display_label = f"Until {end_date.strftime('%b %d, %Y')}"
 
         # 1. Critical Positions Data
 
@@ -2669,20 +2748,27 @@ class SuccessionCriticalPosition(models.Model):
 
         high_risk_count = len(positions.filtered(lambda p: p.succession_risk in ('high', 'critical')))
 
-        # Bench Coverage
+        # Talent Pool Coverage
         covered_positions = len(positions.filtered(lambda p: p.candidate_count >= (p.min_successor_count or 1)))
         uncovered_positions = critical_positions_count - covered_positions
         bench_coverage_percent = int(round((covered_positions / critical_positions_count * 100))) if critical_positions_count else 0
 
-        # 2. Candidate Data
-        candidates = self.env['succession.candidate'].search([('state', 'in', ['assessed', 'approved'])])
+        # 2. Candidate Data with Date Range (strictly SPMC Approved & Passed, matching Talent Pool)
+        cand_domain = [('state', '=', 'approved'), ('assessment_result', '=', 'pass')]
+        cand_date_flt = []
+        if start_date:
+            cand_date_flt.append(('create_date', '>=', datetime.combine(start_date, datetime.min.time())))
+        if end_date:
+            cand_date_flt.append(('create_date', '<=', datetime.combine(end_date, datetime.max.time())))
+
+        candidates = self.env['succession.candidate'].search(cand_domain + cand_date_flt)
         total_candidates = len(candidates)
 
         # 2b. Assessment Qualification Rate
         all_evaluated_cands = self.env['succession.candidate'].search([
             ('state', 'in', ['assessed', 'approved', 'placed']),
             ('assessment_result', 'in', ['pass', 'fail'])
-        ])
+        ] + cand_date_flt)
         total_evaluated = len(all_evaluated_cands)
         passed_candidates_count = len(all_evaluated_cands.filtered(lambda c: c.assessment_result == 'pass'))
         failed_candidates_count = len(all_evaluated_cands.filtered(lambda c: c.assessment_result == 'fail'))
@@ -2701,9 +2787,10 @@ class SuccessionCriticalPosition(models.Model):
 
         for lvl in readiness_levels:
             count = self.env['succession.candidate'].search_count([
-                ('state', 'in', ['assessed', 'approved']),
+                ('state', '=', 'approved'),
+                ('assessment_result', '=', 'pass'),
                 ('readiness_level_id', '=', lvl.id),
-            ])
+            ] + cand_date_flt)
             pipeline_labels.append(lvl.name)
             pipeline_data.append(count)
             if lvl.is_ready_for_deployment:
@@ -2724,9 +2811,10 @@ class SuccessionCriticalPosition(models.Model):
             pipeline_colors = ['#28a745', '#17a2b8', '#ffc107']
 
         ready_now_count = self.env['succession.candidate'].search_count([
-            ('state', 'in', ['assessed', 'approved']),
+            ('state', '=', 'approved'),
+            ('assessment_result', '=', 'pass'),
             ('readiness_level_id.is_ready_for_deployment', '=', True),
-        ])
+        ] + cand_date_flt)
         ready_soon_count = pipeline_data[1] if len(pipeline_data) > 1 else 0
         ready_later_count = pipeline_data[2] if len(pipeline_data) > 2 else 0
 
@@ -2750,39 +2838,37 @@ class SuccessionCriticalPosition(models.Model):
         risk_order = {'critical': 0, 'high': 1, 'medium': 2}
         critical_list.sort(key=lambda x: risk_order.get(x['risk'], 9))
 
-        # 4. Succession Development Plans Data
+        # 4. Succession Development Plans Data with Date Range
+        plan_date_flt = []
+        if start_date:
+            plan_date_flt.append(('create_date', '>=', datetime.combine(start_date, datetime.min.time())))
+        if end_date:
+            plan_date_flt.append(('create_date', '<=', datetime.combine(end_date, datetime.max.time())))
+
         active_dev_plans = self.env['succession.development.plan'].search_count([
             ('state', 'in', ('active', 'extended', 'extension_pending'))
-        ])
+        ] + plan_date_flt)
         completed_dev_plans_count = self.env['succession.development.plan'].search_count([
             ('state', 'in', ('completed', 'completed_ahead'))
-        ])
+        ] + plan_date_flt)
 
-        # 5. Talent Pool Status Changes (Promoted, Resigned, Demoted)
+        # 5. Talent Pool Status Changes (Promoted, Resigned, Demoted) with Date Range
         # Use active_test=False to include archived candidates (resigned/placed/demoted have active=False)
         Cand = self.env['succession.candidate'].sudo().with_context(active_test=False)
-        promoted_count = Cand.search_count([('state', '=', 'placed')])
-        resigned_count = Cand.search_count([('state', '=', 'resigned')])
-        demoted_count = Cand.search_count([('state', '=', 'demoted')])
+        pool_date_flt = []
+        if start_date:
+            pool_date_flt.append(('write_date', '>=', datetime.combine(start_date, datetime.min.time())))
+        if end_date:
+            pool_date_flt.append(('write_date', '<=', datetime.combine(end_date, datetime.max.time())))
+
+        promoted_count = Cand.search_count([('state', 'in', ['placed', 'promoted_other'])] + pool_date_flt)
+        resigned_count = Cand.search_count([('state', '=', 'resigned')] + pool_date_flt)
+        demoted_count = Cand.search_count([('state', '=', 'demoted')] + pool_date_flt)
         pool_status_changes_count = promoted_count + resigned_count + demoted_count
 
-        # 6. Assessment Sessions Data (new structured assessment engine)
         total_sessions = 0
         validated_sessions = 0
         calibration_pending = 0
-        if 'succession.assessment.session' in self.env:
-            try:
-                total_sessions = self.env['succession.assessment.session'].search_count(
-                    [('state', '!=', 'cancelled')])
-                validated_sessions = self.env['succession.assessment.session'].search_count(
-                    [('state', '=', 'validated')])
-                calibration_pending = self.env['succession.assessment.session'].search_count([
-                    ('calibration_required', '=', True),
-                    ('calibration_notes', '=', False),
-                    ('state', 'in', ['completed', 'validated']),
-                ])
-            except Exception:
-                pass
 
         return {
             'critical_positions_count': critical_positions_count,
@@ -2817,6 +2903,12 @@ class SuccessionCriticalPosition(models.Model):
             'assessment_pass_rate': assessment_pass_rate,
             'passed_candidates_count': passed_candidates_count,
             'failed_candidates_count': failed_candidates_count,
+            'date_filter': {
+                'range': date_range or 'all',
+                'from': str(start_date) if start_date else '',
+                'to': str(end_date) if end_date else '',
+                'display': display_label,
+            },
         }
 
 
@@ -2948,7 +3040,7 @@ class SuccessionCriticalPosition(models.Model):
     @api.depends('plan_status')
     def _compute_plan_locked(self):
         for rec in self:
-            rec.plan_locked = False
+            rec.plan_locked = (rec.plan_status == 'active')
 
     @api.depends('plan_status', 'plan_last_synced_date', 'plan_last_synced_by_id',
                  'candidate_ids.state', 'candidate_ids.assessment_criteria_synced', 'candidate_ids.assessment_done')
@@ -3244,29 +3336,67 @@ class SuccessionCriticalPosition(models.Model):
             }
         }
 
-    def action_lock_assessment_plan(self):
-        """Lock the position assessment plan once configuration and 100% balancing is verified."""
-        self.ensure_one()
+    def _check_ppdd_plan_management_access(self, action_desc):
+        """Ensure the current user belongs to an authorized PPDD or Admin group."""
+        if not (
+            self.env.user.has_group('bunna_succession_management.group_succession_ppdd')
+            or self.env.user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+            or self.env.user.has_group('bunna_succession_management.group_succession_admin')
+        ):
+            raise UserError(_(
+                "Only authorized PPDD Officers/Managers or System Administrators can %s."
+            ) % action_desc)
+
+    def _validate_assessment_plan_ready(self, action_label):
+        """Validate weights, evaluator scope, SPMC assessors, and enabled lines before locking/syncing."""
         self._ensure_assessment_lines()
         if abs(self.plan_total_weight - 100.0) > 0.01:
             raise UserError(_(
-                "Cannot lock Assessment Plan: The total weight of enabled components is %.2f%%, "
-                "but must equal exactly 100.0%%. Please click 'Auto-Balance 100%%' or adjust component weights."
-            ) % self.plan_total_weight)
+                "Cannot %(action)s Assessment Plan: The total weight of enabled components is %(weight).2f%%, "
+                "but must equal exactly 100.0%%. Please click 'Auto-Balance 100%%' or adjust component weights.",
+                action=action_label,
+                weight=self.plan_total_weight,
+            ))
         if not (self.plan_include_manager or self.plan_include_self or self.plan_include_spmc):
-            raise UserError(_("Cannot lock Assessment Plan: At least one evaluator (Manager, Self, or SPMC Committee) must be selected."))
-
+            raise UserError(_(
+                "Cannot %s Assessment Plan: At least one evaluator (Manager, Self, or SPMC Committee) must be selected."
+            ) % action_label)
         if self.plan_include_spmc and not self.spmc_assessor_ids:
             raise UserError(_(
-                "Cannot Lock & Sync Assessment Plan: Designated SPMC Committee Assessors Required!\n\n"
+                "Cannot %(action)s Assessment Plan: Designated SPMC Committee Assessors Required!\n\n"
                 "SPMC Committee Evaluation is enabled for '%(pos)s', but no Designated SPMC Committee Assessors have been assigned.\n\n"
-                "Please assign at least one SPMC Committee Member under 'Designated SPMC Committee Assessors' before synchronizing the assessment plan.",
+                "Please assign at least one SPMC Committee Member under 'Designated SPMC Committee Assessors' before proceeding.",
+                action=action_label,
                 pos=self.job_id.name if self.job_id else self.display_name,
             ))
-
         enabled_lines = self.assessment_line_ids.filtered(lambda l: l.enabled)
         if not enabled_lines:
-            raise UserError(_("Cannot lock Assessment Plan: At least one assessment component must be enabled."))
+            raise UserError(_("Cannot %s Assessment Plan: At least one assessment component must be enabled.") % action_label)
+        return enabled_lines
+
+    def _plan_action_notification(self, title, message):
+        """Return a standard success toast and refresh the dialog or form view."""
+        next_action = (
+            self.action_open_assessment_plan(skip_notification=True)
+            if self.env.context.get('in_assessment_plan_dialog')
+            else {'type': 'ir.actions.client', 'tag': 'reload'}
+        )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': title,
+                'message': message,
+                'type': 'success',
+                'sticky': False,
+                'next': next_action,
+            }
+        }
+
+    def action_lock_assessment_plan(self):
+        """Lock the position assessment plan once configuration and 100% balancing is verified."""
+        self.ensure_one()
+        enabled_lines = self._validate_assessment_plan_ready('lock')
 
         active_cands = self.candidate_ids.filtered(lambda c: c.state == 'nominated' and not c.assessment_done)
         if not active_cands:
@@ -3314,7 +3444,7 @@ class SuccessionCriticalPosition(models.Model):
                 emp = cand.employee_id
                 if cand.has_competency_assessment:
                     if cand.plan_include_manager and not cand.manager_evaluation_submitted:
-                        mgr_user = (emp.parent_id and emp.parent_id.user_id) or (emp.coach_id and emp.coach_id.user_id) or (cand.parent_id and cand.parent_id.user_id)
+                        mgr_user = (emp.parent_id and emp.parent_id.user_id) or (cand.parent_id and cand.parent_id.user_id)
                         if mgr_user:
                             try:
                                 act_summary = f"Evaluate Competencies: {emp.name}"
@@ -3370,23 +3500,17 @@ class SuccessionCriticalPosition(models.Model):
                 "They can now record scores and evaluate competencies."
             ) % len(active_cands))
 
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Assessment Plan Confirmed & Locked'),
-                'message': _('Assessment & Exam Plan finalized and locked (100%%). %d nominated candidate(s) synchronized.') % len(active_cands) if active_cands else _('Assessment & Exam Plan finalized and locked (100%%). Ready for candidate nomination.'),
-                'type': 'success',
-                'sticky': False,
-                'next': self.action_open_assessment_plan(skip_notification=True) if self.env.context.get('in_assessment_plan_dialog') else {'type': 'ir.actions.client', 'tag': 'reload'},
-            }
-        }
+        return self._plan_action_notification(
+            _('Assessment Plan Confirmed & Locked'),
+            _('Assessment & Exam Plan finalized and locked (100%%). %d nominated candidate(s) synchronized.') % len(active_cands)
+            if active_cands
+            else _('Assessment & Exam Plan finalized and locked (100%%). Ready for candidate nomination.'),
+        )
 
     def action_unlock_assessment_plan(self):
         """Unlock assessment plan for PPDD revision."""
         self.ensure_one()
-        if not (self.env.user.has_group('bunna_succession_management.group_succession_ppdd') or self.env.user.has_group('bunna_succession_management.group_succession_ppdd_manager') or self.env.user.has_group('bunna_succession_management.group_succession_admin')):
-            raise UserError(_("Only authorized PPDD Officers/Managers or System Administrators can unlock an active Assessment Plan."))
+        self._check_ppdd_plan_management_access("unlock an active Assessment Plan")
 
         assessed_cands = self.candidate_ids.filtered(lambda c: c.state in ('assessed', 'approved'))
         msg = _("Assessment & Exam Plan unlocked for revision by %s.") % self.env.user.name
@@ -3400,37 +3524,47 @@ class SuccessionCriticalPosition(models.Model):
         self._log_governance('criteria_synced', msg)
         self.message_post(body=_("🔓 <b>Assessment & Exam Plan Reopened:</b> Plan reopened for revision.") + (" " + msg if assessed_cands else ""))
 
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Assessment Plan Reopened'),
-                'message': _('Assessment Plan reopened successfully for revision.'),
-                'type': 'success',
-                'sticky': False,
-                'next': self.action_open_assessment_plan(skip_notification=True) if self.env.context.get('in_assessment_plan_dialog') else {'type': 'ir.actions.client', 'tag': 'reload'},
-            }
-        }
+        return self._plan_action_notification(
+            _('Assessment Plan Reopened'),
+            _('Assessment Plan reopened successfully for revision.'),
+        )
+
+    def action_back_to_locked_plan(self):
+        """Return a reopened assessment plan back to active locked state without re-syncing to employees."""
+        self.ensure_one()
+        self._check_ppdd_plan_management_access("lock a reopened Assessment Plan")
+        if self.plan_status != 'reopened':
+            raise UserError(_("Only a reopened Assessment Plan can be returned directly to Locked status."))
+
+        self._validate_assessment_plan_ready('lock')
+
+        self.write({
+            'plan_status': 'active',
+            'plan_locked_by_id': self.env.user.id,
+            'plan_locked_date': fields.Datetime.now(),
+        })
+        msg = _("Assessment & Exam Plan returned to Locked state without re-syncing to employees by %s.") % self.env.user.name
+        self._log_governance('criteria_synced', msg)
+        self.message_post(body=_(
+            "🔒 <b>Assessment & Exam Plan Back to Locked:</b> Plan re-locked by %s without re-syncing existing employee scorecards."
+        ) % self.env.user.name)
+
+        return self._plan_action_notification(
+            _('Assessment Plan Locked'),
+            _('Assessment & Exam Plan returned to Locked status without re-syncing to employees.'),
+        )
 
     def action_disable_assessment_plan(self):
         """Disable or waive assessment requirements for this position."""
         self.ensure_one()
-        if not (self.env.user.has_group('bunna_succession_management.group_succession_ppdd') or self.env.user.has_group('bunna_succession_management.group_succession_ppdd_manager') or self.env.user.has_group('bunna_succession_management.group_succession_admin')):
-            raise UserError(_("Only authorized PPDD Officers/Managers or System Administrators can disable an Assessment Plan."))
+        self._check_ppdd_plan_management_access("disable an Assessment Plan")
         self.write({'plan_status': 'disabled'})
         self._log_governance('criteria_synced', _("Assessment & Exam Plan disabled/waived by %s.") % self.env.user.name)
         self.message_post(body=_("⛔ <b>Assessment & Exam Plan Disabled:</b> Standardized examination/assessment requirements waived or suspended for this critical position."))
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Assessment Plan Disabled'),
-                'message': _('Assessment & Exam Plan disabled successfully.'),
-                'type': 'success',
-                'sticky': False,
-                'next': self.action_open_assessment_plan(skip_notification=True) if self.env.context.get('in_assessment_plan_dialog') else {'type': 'ir.actions.client', 'tag': 'reload'},
-            }
-        }
+        return self._plan_action_notification(
+            _('Assessment Plan Disabled'),
+            _('Assessment & Exam Plan disabled successfully.'),
+        )
 
     def action_enable_assessment_plan(self):
         """Re-enable a disabled assessment plan back into draft configuration."""
@@ -3438,17 +3572,10 @@ class SuccessionCriticalPosition(models.Model):
         self.write({'plan_status': 'draft'})
         self._log_governance('criteria_synced', _("Assessment & Exam Plan re-enabled into draft by %s.") % self.env.user.name)
         self.message_post(body=_("🔄 <b>Assessment & Exam Plan Re-Enabled:</b> Restored to draft configuration."))
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Assessment Plan Enabled'),
-                'message': _('Assessment Plan restored to draft configuration.'),
-                'type': 'success',
-                'sticky': False,
-                'next': self.action_open_assessment_plan(skip_notification=True) if self.env.context.get('in_assessment_plan_dialog') else {'type': 'ir.actions.client', 'tag': 'reload'},
-            }
-        }
+        return self._plan_action_notification(
+            _('Assessment Plan Enabled'),
+            _('Assessment Plan restored to draft configuration.'),
+        )
 
     def _apply_position_plan_to_candidate(self, cand):
         """
@@ -3585,7 +3712,9 @@ class SuccessionCriticalPosition(models.Model):
 
         # Update candidate legacy compatibility fields
         pms_line = self.assessment_line_ids.filtered(lambda l: l.component_source == 'pms')
-        exam_line = self.assessment_line_ids.filtered(lambda l: 'exam' in (l.name or '').lower())
+        exam_line = self.assessment_line_ids.filtered(
+            lambda l: l.evaluation_type in ('exam', 'interview') or (l.component_id and l.component_id.evaluation_type in ('exam', 'interview')) or 'exam' in (l.name or '').lower()
+        )
         if pms_line:
             is_pms_enabled = bool(pms_line[0].enabled and not pms_line[0].not_applicable)
             cand_vals['plan_include_pms'] = is_pms_enabled
@@ -3615,16 +3744,9 @@ class SuccessionCriticalPosition(models.Model):
         self.ensure_one()
         if self.plan_status == 'disabled':
             raise UserError(_("Cannot sync plan: Assessment Plan is currently disabled. Please re-enable it first."))
-        if not (self.plan_include_manager or self.plan_include_self or self.plan_include_spmc):
-            raise UserError(_("At least one evaluator (Manager, Self, or SPMC Committee) must be selected."))
+        self._validate_assessment_plan_ready('sync')
 
-        if self.plan_include_spmc and not self.spmc_assessor_ids:
-            raise UserError(_(
-                "Cannot Sync Assessment Plan: Designated SPMC Committee Assessors Required!\n\n"
-                "SPMC Committee Evaluation is enabled for '%(pos)s', but no Designated SPMC Committee Assessors have been assigned.\n\n"
-                "Please assign at least one SPMC Committee Member under 'Designated SPMC Committee Assessors' before synchronizing the assessment plan.",
-                pos=self.job_id.name if self.job_id else self.display_name,
-            ))
+        was_reopened = (self.plan_status == 'reopened')
 
         # Get ALL nominated candidates for this position
         candidates = self.candidate_ids.filtered(
@@ -3669,9 +3791,9 @@ class SuccessionCriticalPosition(models.Model):
 
             # Only dispatch competency evaluation activities if competency assessment is in plan
             if cand.has_competency_assessment:
-                # 1. Line Manager / Coach evaluation activity
+                # 1. Line Manager evaluation activity
                 if cand.plan_include_manager and not cand.manager_evaluation_submitted:
-                    mgr_user = (emp.parent_id and emp.parent_id.user_id) or (emp.coach_id and emp.coach_id.user_id) or (cand.parent_id and cand.parent_id.user_id)
+                    mgr_user = (emp.parent_id and emp.parent_id.user_id) or (cand.parent_id and cand.parent_id.user_id)
                     if mgr_user:
                         try:
                             act_summary = f"Evaluate Competencies: {emp.name}"
@@ -3725,43 +3847,55 @@ class SuccessionCriticalPosition(models.Model):
             names.append(cand.employee_id.name)
             applied_count += 1
 
-        self.write({
+        write_vals = {
             'plan_last_synced_date': now,
             'plan_last_synced_by_id': user_id,
             'plan_synced_candidate_count': applied_count,
-        })
+        }
+        if was_reopened:
+            write_vals.update({
+                'plan_status': 'active',
+                'plan_locked_by_id': user_id,
+                'plan_locked_date': now,
+            })
 
-        msg = _(
-            '    Assessment Plan successfully synced to %d nominated candidate(s):\n%s'
-        ) % (applied_count, ', '.join(names))
+        self.write(write_vals)
+
+        if was_reopened:
+            msg = _(
+                'Assessment Plan revised and successfully re-synced to %d nominated candidate(s):\n%s'
+            ) % (applied_count, ', '.join(names))
+            self._log_governance(
+                'criteria_synced',
+                'Assessment Plan revised, re-synced to %d nominated candidate(s), and locked by %s.' % (
+                    applied_count, self.env.user.name)
+            )
+            notif_msg = _('Successfully re-synchronized Assessment & Exam Plan to %d nominated candidate(s) and re-locked the plan.') % applied_count
+        else:
+            msg = _(
+                'Assessment Plan successfully synced to %d nominated candidate(s):\n%s'
+            ) % (applied_count, ', '.join(names))
+            self._log_governance(
+                'criteria_synced',
+                'Assessment Plan synced to %d nominated candidate(s): %s' % (
+                    applied_count, ', '.join(names))
+            )
+            notif_msg = _('Successfully synchronized official Assessment & Exam Plan to %d nominated candidate(s): %s.') % (
+                applied_count, ', '.join(names))
 
         self.message_post(body=msg)
-        self._log_governance(
-            'criteria_synced',
-            'Assessment Plan synced to %d nominated candidate(s): %s' % (
-                applied_count, ', '.join(names))
+
+        return self._plan_action_notification(
+            _('Assessment Plan Synchronized'),
+            notif_msg,
         )
 
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Assessment Plan Synchronized'),
-                'message': _('Successfully synchronized official Assessment & Exam Plan to %d nominated candidate(s): %s.') % (
-                    applied_count, ', '.join(names)),
-                'type': 'success',
-                'sticky': False,
-                'next': self.action_open_assessment_plan(skip_notification=True) if self.env.context.get('in_assessment_plan_dialog') else {
-                    'type': 'ir.actions.client',
-                    'tag': 'reload',
-                }
-            }
-        }
-
     def web_read(self, specification):
+        self.check_access('read')
         return super(SuccessionCriticalPosition, self.sudo()).web_read(specification)
 
     def read(self, fields=None, load='_classic_read'):
+        self.check_access('read')
         return super(SuccessionCriticalPosition, self.sudo()).read(fields=fields, load=load)
 
     @api.model_create_multi

@@ -10,8 +10,11 @@
             with its 4 lines; branches are set once (Branch Setup). -->
     <data>
         <function model="resl.routing.rule" name="_remove_job_picker_view"/>
+        <function model="resl.routing.rule" name="_remove_ho_auditor_rules"/>
         <function model="resl.routing.unit" name="_cleanup_branch_units"/>
         <function model="resl.routing.unit" name="_generate_defaults_once"/>
         <function model="resl.routing.rule" name="_create_default_rules"/>
+        <function model="resl.routing.rule" name="_sync_dashboard_group"/>
+        <function model="resl.loan" name="_sync_reviewer_group"/>
     </data>
 </odoo>

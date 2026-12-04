@@ -26,6 +26,14 @@ class ExamGradingTask(models.Model):
             WHERE g.attempt_id = a.id
               AND (g.candidate_name_private IS NULL OR g.candidate_name_private = '');
         """)
+        # Backfill correct_text_answer from question's text_answer, rubric_guidelines, or explanation
+        self.env.cr.execute("""
+            UPDATE exam_grading_task g
+            SET correct_text_answer = COALESCE(NULLIF(q.correct_text_answer, ''), NULLIF(q.rubric_guidelines, ''), q.explanation)
+            FROM exam_question q
+            WHERE g.question_id = q.id
+              AND (g.correct_text_answer IS NULL OR g.correct_text_answer = '');
+        """)
         return res
 
     name = fields.Char(string="Task Reference", readonly=True, default=lambda self: _("New"))
@@ -56,7 +64,13 @@ class ExamGradingTask(models.Model):
     question_type = fields.Selection(related="question_id.question_type", string="Question Type", readonly=True)
     question_text = fields.Text(related="question_id.name", string="Question Prompt", readonly=True)
     rubric_guidelines = fields.Text(related="question_id.rubric_guidelines", string="Scoring Rubric", readonly=True)
-    correct_text_answer = fields.Char(related="question_id.correct_text_answer", string="Expected Answer / Keyword", readonly=True)
+    correct_text_answer = fields.Text(
+        string="Expected Answer",
+        compute="_compute_correct_text_answer",
+        store=True,
+        readonly=True,
+        help="Reference model answer, expected key points, or accepted keywords for this question."
+    )
     candidate_response = fields.Text(related="answer_id.text_answer", string="Candidate Response", readonly=True)
     
     marks_available = fields.Float(string="Max Marks", readonly=True)
@@ -80,6 +94,17 @@ class ExamGradingTask(models.Model):
         ("graded", "Graded / Awaiting Verification"),
         ("verified", "Verified & Score Finalized"),
     ], string="Grading Status", default="pending", tracking=True, required=True)
+
+    @api.depends("question_id.correct_text_answer", "question_id.rubric_guidelines", "question_id.explanation")
+    def _compute_correct_text_answer(self):
+        for rec in self:
+            q = rec.question_id
+            rec.correct_text_answer = (
+                q.correct_text_answer
+                or q.rubric_guidelines
+                or q.explanation
+                or False
+            )
 
     @api.depends("attempt_id.blind_candidate_code", "job_id.name")
     def _compute_candidate_name_display(self):

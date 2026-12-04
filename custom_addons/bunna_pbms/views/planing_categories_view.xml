@@ -927,6 +927,180 @@
         </field>
     </record>
 
+    <!-- Dedicated category list without vertical column sums for Customer Base and Loan Disbursement & Collection -->
+    <record id="view_pbms_planning_category_list_retail_no_sum" model="ir.ui.view">
+        <field name="name">pbms.planning.category.list.retail.no.sum</field>
+        <field name="model">pbms.planning.category</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="state == 'draft'" decoration-success="state == 'approved'" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" create="0" delete="0" editable="bottom">
+                <header>
+                    <button name="action_bulk_approve" type="object" string="Bulk Approve" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
+                </header>
+                <field name="request_number" string="Request No." optional="show" readonly="1"/>
+                <field name="category" readonly="1" string="Type" optional="show"/>
+                <field name="sol_id" string="SOL ID" optional="show" options="{'enable_formatting': False}" readonly="1"/>
+                <field name="org_unit_id" readonly="1" string="Work Unit Name"/>
+                <field name="district_id" string="Districts Name" optional="show" readonly="1"/>
+                <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="deposit_type_id" string="Deposit Type / Product" optional="show" invisible="category != 'deposit'" readonly="1"/>
+                <field name="plan_category" string="Measurement" optional="show" readonly="1"/>
+                <field name="base_type" string="Customer Category" optional="show" invisible="category != 'customer_base'" readonly="1"/>
+                <field name="cycle_id" readonly="1" optional="show"/>
+                <field name="work_unit_type" optional="hide" readonly="1"/>
+                <field name="opening_balance" string="Estimate" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m01" string="Jul" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m02" string="Aug" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m03" string="Sep" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="quarter1_total" string="QI" class="fw-bold" optional="show" readonly="1" options="{'no_symbol': True}"/>
+                <field name="m04" string="Oct" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m05" string="Nov" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m06" string="Dec" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="quarter2_total" string="QII" class="fw-bold" optional="show" readonly="1" options="{'no_symbol': True}"/>
+                <field name="m07" string="Jan" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m08" string="Feb" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m09" string="Mar" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="quarter3_total" string="QIII" class="fw-bold" optional="show" readonly="1" options="{'no_symbol': True}"/>
+                <field name="m10" string="Apr" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m11" string="May" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m12" string="Jun" optional="show" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="quarter4_total" string="QIV" class="fw-bold" optional="show" readonly="1" options="{'no_symbol': True}"/>
+                <field name="annual_total" string="Annual Total" optional="show" class="fw-bold text-primary" readonly="not can_edit_content" options="{'no_symbol': True}"/>
+                <field name="proposed_annual_total" string="Proposed Plan" optional="show" class="fw-bold" readonly="1" options="{'no_symbol': True}"/>
+                <field name="approved_annual_total" string="Approved Plan" readonly="1" optional="show" class="fw-bold text-success" options="{'no_symbol': True}"/>
+                <field name="variance_amount" string="Variance (+/-)" optional="show" class="fw-bold" readonly="1" options="{'no_symbol': True}"/>
+                <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
+                <field name="line_count" widget="integer" digits="[16, 0]" string="Target Lines" optional="hide" readonly="1"/>
+                <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
+                <button name="%(bunna_pbms.action_pbms_target_cascade_ho_wizard)d" type="action" string="Cascade Targets to Districts" icon="fa-share-alt" class="btn-primary btn-sm" invisible="1" context="{'default_plan_id': id, 'default_cascade_level': 'ho_to_district'}" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
+                <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-success btn-sm" title="Targets have already been cascaded to districts to prevent double cascade." invisible="1" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
+                <button name="%(bunna_pbms.action_pbms_target_cascade_district_wizard)d" type="action" string="Cascade Targets to Branches" icon="fa-share-alt" class="btn-primary btn-sm" invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or is_targets_cascaded or not has_cascaded_targets" context="{'default_plan_id': id, 'default_cascade_level': 'district_to_branch'}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-success btn-sm" title="Targets have already been cascaded to child branches to prevent double cascade." invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or not is_targets_cascaded or not has_cascaded_targets" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="can_edit_content" column_invisible="1"/>
+                <field name="can_edit_sourcing_fields" column_invisible="1"/>
+                <field name="is_customer_base_monetary" column_invisible="1"/>
+                <field name="is_digital_banking_monetary" column_invisible="1"/>
+                <field name="is_expense_monetary" column_invisible="1"/>
+                <field name="is_fx_monetary" column_invisible="1"/>
+                <field name="is_deposit_monetary" column_invisible="1"/>
+                <field name="is_district_unit" column_invisible="1"/>
+                <field name="is_head_office_unit" column_invisible="1"/>
+                <field name="is_consolidated_ho_plan" column_invisible="1"/>
+                <field name="is_branch_unit" column_invisible="1"/>
+                <field name="is_cycle_open" column_invisible="1"/>
+                <field name="org_unit_type" column_invisible="1"/>
+                <field name="has_cascaded_targets" column_invisible="1"/>
+                <field name="is_targets_cascaded" column_invisible="1"/>
+                <field name="can_use_reviewer_actions" column_invisible="1"/>
+                <field name="can_chief_review" column_invisible="1"/>
+                <field name="is_planning_request" column_invisible="1"/>
+                <field name="can_cpco_review" column_invisible="1"/>
+                <field name="can_cpco_endorse" column_invisible="1"/>
+                <field name="display_name" string="Plan Name" optional="hide"/>
+                <field name="cycle_state" string="Cycle Status" optional="hide"/>
+                <field name="active" string="Active" optional="hide" widget="boolean_toggle"/>
+                <field name="submitted_by" string="Planner / Submitter" optional="hide" widget="many2one_avatar_user"/>
+                <field name="submitted_date" string="Submission Date" optional="hide"/>
+                <field name="district_reviewer_id" string="District Reviewer" optional="hide" widget="many2one_avatar_user"/>
+                <field name="district_approval_date" string="District Review Date" optional="hide"/>
+                <field name="ho_reviewer_id" string="Head Office Reviewer" optional="hide" widget="many2one_avatar_user"/>
+                <field name="ho_review_date" string="HO Review Date" optional="hide"/>
+                <field name="approver_id" string="SPPMD Approver" optional="hide" widget="many2one_avatar_user"/>
+                <field name="approval_date" string="Approval Date" optional="hide"/>
+                <field name="return_reason" string="Return Reason" optional="hide"/>
+                <field name="cpco_reviewer_id" string="CPCO Reviewer" invisible="category != 'manpower'" optional="hide"/>
+                <field name="cpco_submission_date" string="CPCO Submission Date" invisible="category != 'manpower'" optional="hide"/>
+                <field name="cpco_endorser_id" string="CPCO Endorser" invisible="category != 'manpower'" optional="hide"/>
+                <field name="cpco_endorse_date" string="CPCO Endorse Date" invisible="category != 'manpower'" optional="hide"/>
+                <field name="cpco_attachment_ids" string="CPCO Attachments" invisible="category != 'manpower'" optional="hide" widget="many2many_binary" groups="bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_manager" readonly="state != 'cpco_review' or not can_cpco_review" options="{'accepted_file_extensions': '.pdf,.doc,.docx'}"/>
+                <field name="deposit_measurement_type" string="Deposit Measurement Basis" invisible="category != 'deposit'" optional="hide"/>
+                <field name="deposit_line_count" string="Deposit Lines" invisible="category != 'deposit'" optional="hide"/>
+                <field name="deposit_proposed_total" string="Deposit Proposed Plan" invisible="category != 'deposit'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="deposit_approved_total" string="Deposit Approved Plan" readonly="1" invisible="category != 'deposit'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="deposit_annual_total" string="Deposit Active Annual Total" invisible="category != 'deposit'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="rollup_q1_total" string="QI Total" optional="show" options="{'no_symbol': True}"/>
+                <field name="rollup_q2_total" string="QII Total" optional="show" options="{'no_symbol': True}"/>
+                <field name="rollup_q3_total" string="QIII Total" optional="show" options="{'no_symbol': True}"/>
+                <field name="rollup_q4_total" string="QIV Total" optional="show" options="{'no_symbol': True}"/>
+                <field name="customer_base_measurement_type" string="Customer Base Measurement Basis" invisible="category != 'customer_base'" optional="hide"/>
+                <field name="customer_base_line_count" string="Customer Base Lines" invisible="category != 'customer_base'" optional="hide"/>
+                <field name="customer_base_proposed_total" string="Customer Base Proposed Plan" invisible="category != 'customer_base'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="customer_base_approved_total" string="Customer Base Approved Plan" readonly="1" invisible="category != 'customer_base'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="customer_base_annual_total" string="Customer Base Active Annual Total" invisible="category != 'customer_base'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="fx_measurement_type" string="FX Measurement Basis" invisible="category != 'fx'" optional="hide"/>
+                <field name="fx_line_count" string="FX Lines" invisible="category != 'fx'" optional="hide"/>
+                <field name="fx_proposed_total" string="FX Proposed Plan" invisible="category != 'fx'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="fx_approved_total" string="FX Approved Plan" readonly="1" invisible="category != 'fx'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="fx_annual_total" string="FX Active Annual Total" invisible="category != 'fx'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="digital_banking_measurement_type" string="Digital Banking Measurement Basis" invisible="category != 'digital_banking'" optional="hide"/>
+                <field name="digital_banking_line_count" string="Digital Banking Lines" invisible="category != 'digital_banking'" optional="hide"/>
+                <field name="digital_banking_proposed_total" string="Digital Banking Proposed Plan" invisible="category != 'digital_banking'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="digital_banking_approved_total" string="Digital Banking Approved Plan" readonly="1" invisible="category != 'digital_banking'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="digital_banking_annual_total" string="Digital Banking Active Annual Total" invisible="category != 'digital_banking'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="expense_measurement_type" string="Expense Measurement Basis" invisible="category != 'general_expense'" optional="hide"/>
+                <field name="expense_line_count" string="Expense Lines" invisible="category != 'general_expense'" optional="hide"/>
+                <field name="expense_proposed_total" string="Expense Proposed Plan" invisible="category != 'general_expense'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="expense_approved_total" string="Expense Approved Plan" readonly="1" invisible="category != 'general_expense'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="expense_annual_total" string="Expense Active Annual Total" invisible="category != 'general_expense'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="fx_currency_id" string="FX Planning Currency" invisible="category != 'fx'" optional="hide"/>
+                <field name="manpower_line_count" string="Requested Position Types" invisible="category != 'manpower'" optional="hide"/>
+                <field name="manpower_total_headcount" string="Requested Headcount" invisible="category != 'manpower'" optional="hide"/>
+                <field name="manpower_approved_headcount" string="Approved Headcount" invisible="category != 'manpower'" optional="hide"/>
+                <field name="current_staff_salary_budget" string="Current Staff Salary" invisible="category != 'manpower'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="new_planned_salary_budget" string="New Planned Staff Cost" invisible="category != 'manpower'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="total_operating_unit_manpower_budget" string="Total Unit Workforce Budget" invisible="category != 'manpower'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="existing_total_authorized" string="Total Authorized Baseline" invisible="category != 'manpower'" optional="hide"/>
+                <field name="existing_total_active" string="Total Active Staff" invisible="category != 'manpower'" optional="hide"/>
+                <field name="existing_total_vacancies" string="Total Vacant Positions" invisible="category != 'manpower'" optional="hide"/>
+                <field name="existing_total_monthly_salary" string="Existing Monthly Gross Salary" invisible="category != 'manpower'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="existing_total_annual_salary" string="Existing Salary in Fiscal Year" invisible="category != 'manpower'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="fixed_asset_total_quantity" string="Total Requested Items" invisible="category != 'fixed_asset'" optional="hide"/>
+                <field name="fixed_asset_approved_quantity" string="Total Approved Items" invisible="category != 'fixed_asset'" optional="hide"/>
+                <field name="total_fixed_asset_cost" string="Total Annual Cost" invisible="category != 'fixed_asset'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="fixed_asset_approved_total" string="Total Approved Cost" invisible="category != 'fixed_asset'" optional="hide" options="{'no_symbol': True}"/>
+                <field name="manpower_total_promotion" string="Promotion" invisible="category != 'manpower'" optional="hide"/>
+                <field name="manpower_total_transfer" string="Transfer" invisible="category != 'manpower'" optional="hide"/>
+                <field name="manpower_total_lateral" string="Lateral" invisible="category != 'manpower'" optional="hide"/>
+                <field name="manpower_total_external" string="External Vacancy" invisible="category != 'manpower'" optional="hide"/>
+                <field groups="bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_operations,bunna_pbms.group_pbms_manager" name="manpower_fulfillment_balance" string="Sourcing Balance" invisible="category != 'manpower'" optional="hide"/>
+                <field name="can_reset_to_draft" column_invisible="1"/>
+                <button name="action_submit" type="object" string="Submit" icon="fa-paper-plane" class="btn-pbms-submit btn-sm" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                <button name="action_reset_to_draft" type="object" string="Reset" icon="fa-undo" class="btn-pbms-reset btn-sm" invisible="not can_reset_to_draft"/>
+                <button name="action_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn-pbms-approve btn-sm" invisible="category == 'manpower' or is_district_unit or is_head_office_unit or state not in ('submitted', 'info_requested')" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                <button name="action_district_approve" type="object" string="Endorse to HO" icon="fa-send" class="btn-pbms-approve btn-sm" invisible="category == 'manpower' or not is_district_unit or state not in ('submitted', 'district_approved', 'info_requested')" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
+                <button name="%(bunna_pbms.action_pbms_target_cascade_district_wizard)d" type="action" string="Cascade to Branches" icon="fa-share-alt" class="btn-pbms-cascade btn-sm" invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or is_targets_cascaded or not has_cascaded_targets" context="{'default_plan_id': id, 'default_cascade_level': 'district_to_branch'}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-pbms-cascade btn-sm" title="Targets have already been cascaded to child branches to prevent double cascade." invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or not is_targets_cascaded or not has_cascaded_targets" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                <button name="action_ho_approve" type="object" string="Final Approve" icon="fa-check-square-o" class="btn-pbms-final-approve btn-sm" invisible="category not in ('deposit', 'customer_base', 'fx', 'digital_banking', 'general_expense', 'credit_portfolio', 'loan_disbursement_collection', 'loan_outstanding') or (category in ('deposit', 'customer_base', 'fx', 'digital_banking') and not is_district_unit and not is_head_office_unit) or (not is_head_office_unit and state == 'submitted') or state not in ('submitted', 'district_approved', 'district_endorsed', 'info_requested', 'ho_reviewed')" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
+                <button name="action_submit_to_committee" type="object" string="Submit to Committee" icon="fa-users" class="btn-pbms-approve btn-sm" invisible="category not in ('fixed_asset', 'initiative_budget') or (not is_head_office_unit and state == 'submitted') or state not in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed')" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
+                <button name="action_committee_approve_resource" type="object" string="Approve Asset" icon="fa-check-circle" class="btn-pbms-approve btn-sm" invisible="category not in ('fixed_asset', 'initiative_budget') or state != 'committee_review'" groups="bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_manager"/>
+                <button name="action_district_approve_workforce" type="object" string="District Approve" icon="fa-arrow-circle-right" class="btn-pbms-approve btn-sm" invisible="category != 'manpower' or state not in ('submitted', 'info_requested') or is_district_unit or is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                <button name="action_chief_approve_escalate" type="object" string="Endorse" icon="fa-check-circle" class="btn-pbms-approve btn-sm" invisible="not can_chief_review or category not in ('general_expense', 'fixed_asset', 'credit_portfolio', 'initiative_budget', 'loan_disbursement_collection', 'loan_outstanding', 'deposit', 'customer_base', 'fx', 'digital_banking')" groups="bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
+                <button name="action_chief_approve_escalate" type="object" string="Chief Approve &amp; Escalate" icon="fa-check-circle" class="btn-pbms-approve btn-sm" invisible="not can_chief_review or category in ('general_expense', 'fixed_asset', 'credit_portfolio', 'initiative_budget', 'loan_disbursement_collection', 'loan_outstanding', 'deposit', 'customer_base', 'fx', 'digital_banking')" groups="bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
+                <button name="action_people_solutions_escalate_cpco" type="object" string="Escalate to CPCO" icon="fa-share-square-o" class="btn-pbms-approve btn-sm" invisible="category != 'manpower' or state != 'people_solutions_review'" groups="bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_manager"/>
+                <button name="action_cpco_submit_to_committee" type="object" string="Submit to Committee" icon="fa-users" class="btn-pbms-approve btn-sm" invisible="category != 'manpower' or state != 'cpco_review'" groups="bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_manager"/>
+                <button name="action_committee_approve" type="object" string="Endorse to CEO" icon="fa-check-circle" class="btn-pbms-approve btn-sm" invisible="category != 'manpower' or state != 'committee_review'" groups="bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_manager"/>
+                <button name="action_ceo_approve" type="object" string="CEO Final Approve" icon="fa-check-square" class="btn-pbms-final-approve btn-sm" invisible="category != 'manpower' or state != 'ceo_approval'" groups="bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
+                <button name="action_ho_endorse_to_cpco" type="object" string="Endorse to CPCO" icon="fa-check-circle" class="btn-pbms-approve btn-sm" invisible="category != 'manpower' or state != 'ho_endorse'" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
+                <button name="action_cpco_endorse_to_solutions" type="object" string="Endorse to Operations" icon="fa-check-circle" class="btn-pbms-approve btn-sm" invisible="category != 'manpower' or state != 'cpco_endorse'" groups="bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_manager"/>
+                <button name="%(bunna_pbms.action_pbms_target_cascade_ho_wizard)d" type="action" string="Cascade to Districts" icon="fa-share-alt" class="btn-pbms-cascade btn-sm" invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_consolidated_ho_plan or is_targets_cascaded or state != 'approved'" context="{'default_plan_id': id, 'default_cascade_level': 'ho_to_district'}" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
+                <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-pbms-cascade btn-sm" title="Targets have already been cascaded to districts to prevent double cascade." invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_consolidated_ho_plan or not is_targets_cascaded or state != 'approved'" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
+                <button name="action_approve" type="object" string="Final Approve" icon="fa-check-square-o" class="btn-pbms-final-approve btn-sm" invisible="category in ('manpower', 'deposit', 'customer_base', 'fx', 'digital_banking', 'general_expense', 'fixed_asset', 'credit_portfolio', 'initiative_budget', 'loan_disbursement_collection', 'loan_outstanding') or state != 'ho_reviewed'" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
+                <button name="%(bunna_pbms.action_pbms_review_comment_wizard)d" type="action" string="Comment" icon="fa-commenting-o" class="btn-pbms-comment btn-sm" invisible="state in ('approved', 'rejected') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))"/>
+                <button name="%(bunna_pbms.action_pbms_request_info_wizard)d" type="action" string="Request Info" icon="fa-question-circle" class="btn-pbms-request-info btn-sm" invisible="state in ('approved', 'rejected') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))"/>
+                <button name="%(bunna_pbms.action_pbms_return_revision_wizard)d" type="action" string="Return" icon="fa-undo" class="btn-pbms-return btn-sm" invisible="state in ('approved', 'rejected') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))"/>
+                <button name="%(bunna_pbms.action_pbms_reject_wizard)d" type="action" string="Reject" icon="fa-ban" class="btn-pbms-reject btn-sm" invisible="state in ('approved', 'rejected') or not can_use_reviewer_actions or (category == 'fixed_asset' and state in ('committee_review', 'approved', 'rejected')) or (category == 'manpower' and state in ('ho_endorse', 'cpco_endorse')) or (org_unit_type in ('branch', 'sub_branch', 'service_center', 'other') and state in ('district_approved', 'district_endorsed'))"/>
+                <button name="action_view_attached_branch_plans" type="object" string="Branch Plans" icon="fa-building-o" class="btn-pbms-open btn-sm" title="View branch plans attached to this district" invisible="not is_district_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
+                <button name="action_view_district_overview_plans" type="object" string="District Plans" icon="fa-sitemap" class="btn-pbms-open btn-sm" title="View district overview plans" invisible="not is_head_office_unit and not is_district_unit" groups="bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_ho_reviewer"/>
+                <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
+                <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn-pbms-open btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" context="{'target_category': category}" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
+                <button name="action_refresh_existing_manpower" type="object" string="Refresh Workforce from HR" icon="fa-refresh" class="btn-pbms-import btn-sm" title="Re-sync existing workforce from HR" invisible="category != 'manpower' or state not in ('draft', 'returned', 'info_requested')"/>
+                <button name="action_open_import_wizard" type="object" string="Import" icon="fa-upload" class="btn-pbms-import btn-sm" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                <button name="action_export_excel" type="object" string="Export" icon="fa-file-excel-o" class="btn-pbms-export btn-sm"/>
+                <button name="action_open_plan_form" type="object" string="Open" icon="fa-external-link" class="btn-pbms-open btn-sm" title="Open Form View"/>
+            </list>
+        </field>
+    </record>
+
     <!-- ============================================ -->
     <!-- DEDICATED CATEGORY LIST: FX MOBILIZATION     -->
     <!-- ============================================ -->
@@ -1124,28 +1298,28 @@
                 <field name="cycle_id" readonly="1" optional="show"/>
                 <field name="work_unit_type" optional="hide" readonly="1"/>
                 <field name="opening_balance" string="Estimate" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m01" string="Jul" sum="Jul Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m02" string="Aug" sum="Aug Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m03" string="Sep" sum="Sep Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="quarter1_total" sum="QI Total" string="QI" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="m04" string="Oct" sum="Oct Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m05" string="Nov" sum="Nov Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m06" string="Dec" sum="Dec Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="quarter2_total" sum="QII Total" string="QII" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="m07" string="Jan" sum="Jan Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m08" string="Feb" sum="Feb Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m09" string="Mar" sum="Mar Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="quarter3_total" sum="QIII Total" string="QIII" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="m10" string="Apr" sum="Apr Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m11" string="May" sum="May Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="m12" string="Jun" sum="Jun Total" widget="integer" optional="show" readonly="not can_edit_content"/>
-                <field name="quarter4_total" sum="QIV Total" string="QIV" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="annual_total" widget="integer" string="Annual Total" sum="Annual Total" class="fw-bold text-primary" optional="show" readonly="not can_edit_content"/>
-                <field name="proposed_annual_total" widget="integer" string="Proposed Plan" sum="Total Proposed" optional="show" class="fw-bold" readonly="1"/>
-                <field name="approved_annual_total" widget="integer" string="Approved Plan" readonly="1" sum="Total Approved" optional="show" class="fw-bold text-success"/>
-                <field name="variance_amount" widget="integer" string="Variance (+/-)" sum="Total Variance" optional="show" class="fw-bold" readonly="1"/>
+                <field name="m01" string="Jul" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="m02" string="Aug" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="m03" string="Sep" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="quarter1_total" string="QI" widget="integer" class="fw-bold" optional="show" readonly="1"/>
+                <field name="m04" string="Oct" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="m05" string="Nov" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="m06" string="Dec" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="quarter2_total" string="QII" widget="integer" class="fw-bold" optional="show" readonly="1"/>
+                <field name="m07" string="Jan" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="m08" string="Feb" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="m09" string="Mar" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="quarter3_total" string="QIII" widget="integer" class="fw-bold" optional="show" readonly="1"/>
+                <field name="m10" string="Apr" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="m11" string="May" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="m12" string="Jun" widget="integer" optional="show" readonly="not can_edit_content"/>
+                <field name="quarter4_total" string="QIV" widget="integer" class="fw-bold" optional="show" readonly="1"/>
+                <field name="annual_total" widget="integer" string="Annual Total" class="fw-bold text-primary" optional="show" readonly="not can_edit_content"/>
+                <field name="proposed_annual_total" widget="integer" string="Proposed Plan" optional="show" class="fw-bold" readonly="1"/>
+                <field name="approved_annual_total" widget="integer" string="Approved Plan" readonly="1" optional="show" class="fw-bold text-success"/>
+                <field name="variance_amount" widget="integer" string="Variance (+/-)" optional="show" class="fw-bold" readonly="1"/>
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
-                <field name="line_count" widget="integer" digits="[16, 0]" string="Target Lines" sum="Total Lines" optional="hide" readonly="1"/>
+                <field name="line_count" widget="integer" digits="[16, 0]" string="Target Lines" optional="hide" readonly="1"/>
                 <field name="state" widget="badge" decoration-success="state == 'approved'" decoration-warning="state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested', 'chief_review', 'committee_review', 'ceo_approval')" decoration-danger="state in ('returned', 'rejection_recommended', 'rejected')" decoration-muted="state == 'draft'"/>
                 <button name="%(bunna_pbms.action_pbms_target_cascade_ho_wizard)d" type="action" string="Cascade Targets to Districts" icon="fa-share-alt" class="btn-primary btn-sm" invisible="1" context="{'default_plan_id': id, 'default_cascade_level': 'ho_to_district'}" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
                 <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn-success btn-sm" title="Targets have already been cascaded to districts to prevent double cascade." invisible="1" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
@@ -1368,6 +1542,7 @@
                 <field name="cycle_id" string="FY(the Planning year)"/>
                 <field name="manpower_line_ids" filter_domain="[('manpower_line_ids.job_id', 'ilike', self)]" string="Job Position"/>
                 <field name="submitted_by" string="Planner / Submitter"/>
+                <field name="line_ids" filter_domain="['|', ('line_ids.item_description', 'ilike', self), ('line_ids.item_description_id.name', 'ilike', self)]" string="Item Description"/>
                 <field name="justification_category_id"/>
 
                 <!-- FY(the Planning year) Filters -->
@@ -1505,6 +1680,20 @@
         <field name="act_window_id" ref="action_pbms_review_retail"/>
     </record>
 
+    <!-- Review Window Action Views: Customer Base (no vertical totals) -->
+    <record id="action_pbms_review_retail_customer_view_list" model="ir.actions.act_window.view">
+        <field name="sequence" eval="1"/>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_pbms_planning_category_list_retail_no_sum"/>
+        <field name="act_window_id" ref="action_pbms_review_retail_customer"/>
+    </record>
+    <record id="action_pbms_review_retail_customer_view_kanban" model="ir.actions.act_window.view">
+        <field name="sequence" eval="2"/>
+        <field name="view_mode">kanban</field>
+        <field name="view_id" ref="view_pbms_planning_category_kanban"/>
+        <field name="act_window_id" ref="action_pbms_review_retail_customer"/>
+    </record>
+
     <!-- Review Window Action Views: Workforce / Manpower -->
     <record id="action_pbms_review_workforce_view_list" model="ir.actions.act_window.view">
         <field name="sequence" eval="1"/>
@@ -1594,22 +1783,33 @@
 
                 <!-- Configurable dropdown domains -->
                 <field name="deposit_type_domain" column_invisible="1"/>
+                <field name="customer_type_domain" column_invisible="1"/>
                 <field name="channel_domain" column_invisible="1"/>
                 <field name="expense_account_domain" column_invisible="1"/>
                 <field name="fa_category_domain" column_invisible="1"/>
+                <field name="item_description_domain" column_invisible="1"/>
+                <field name="position_type_domain" column_invisible="1"/>
                 <field name="justification_category_domain" column_invisible="1"/>
                 <field name="fx_source_type_domain" column_invisible="1"/>
+                <field name="loan_product_domain" column_invisible="1"/>
+                <field name="loan_disbursement_collection_domain" column_invisible="1"/>
+                <field name="credit_portfolio_item_domain" column_invisible="1"/>
 
                 <!-- Category Line Identifiers & Descriptions -->
-                <field name="deposit_type_id" string="Deposit Type / Product" invisible="line_type != 'deposit'" optional="show"/>
-                <field name="customer_type_id" string="Customer Type" invisible="line_type != 'customer_base'" optional="show"/>
+                <field name="deposit_type_id" string="Deposit Type / Product" domain="deposit_type_domain" invisible="line_type != 'deposit'" optional="show"/>
+                <field name="customer_type_id" string="Customer Type" domain="customer_type_domain" invisible="line_type != 'customer_base'" optional="show"/>
                 <field name="plan_category" string="Measurement" invisible="line_type not in ('deposit', 'customer_base')" optional="show"/>
-                <field name="expense_account_id" string="Description" invisible="line_type != 'general_expense'" optional="show"/>
+                <field name="channel_id" string="Digital Channel" domain="channel_domain" invisible="line_type != 'digital_banking'" optional="show"/>
+                <field name="fx_source_type" string="FX Source" domain="fx_source_type_domain" invisible="line_type != 'fx'" optional="show"/>
+                <field name="expense_account_id" string="Description" domain="expense_account_domain" invisible="line_type != 'general_expense'" optional="show"/>
+                <field name="loan_disbursement_collection_id" string="Loan Disbursement &amp; Collection" domain="loan_disbursement_collection_domain" invisible="line_type != 'loan_disbursement_collection'" optional="show"/>
+                <field name="loan_product_id" string="Loan Product" domain="loan_product_domain" invisible="line_type != 'loan_outstanding'" optional="show"/>
+                <field name="credit_portfolio_item_id" string="Source of Income" domain="credit_portfolio_item_domain" invisible="line_type != 'credit_portfolio'" optional="show"/>
 
                 <!-- Manpower Fields (BB-APF-19) -->
                 <field name="position_type" column_invisible="1"/>
                 <field name="is_new_position" column_invisible="1"/>
-                <field name="position_type_id" string="Type of Position" invisible="line_type != 'manpower'"/>
+                <field name="position_type_id" string="Type of Position" domain="position_type_domain" invisible="line_type != 'manpower'"/>
                 <field name="employment_type" string="Type of Employment" invisible="line_type != 'manpower'"/>
                 <field name="job_id" string="Job Title" invisible="line_type != 'manpower' or is_new_position or position_type == 'new'"/>
                 <field name="new_job_title" string="Job Title" invisible="line_type != 'manpower' or (not is_new_position and position_type != 'new')" optional="show"/>
@@ -1708,8 +1908,9 @@
 
                 <!-- Fixed Asset Fields (BB-APF-27) -->
                 <field name="nature" string="Nature of the Request" invisible="line_type != 'fixed_asset'"/>
-                <field name="category_id" string="Fixed Asset Category*" invisible="line_type != 'fixed_asset'"/>
-                <field name="item_description" string="Item Description*" invisible="line_type != 'fixed_asset'"/>
+                <field name="category_id" string="Fixed Asset Category*" domain="fa_category_domain" invisible="line_type != 'fixed_asset'"/>
+                <field name="item_description_id" string="Item Description*" domain="item_description_domain" context="{'default_category_id': category_id}" options="{'no_open': True}" invisible="line_type != 'fixed_asset'"/>
+                <field name="item_description" column_invisible="1" invisible="1"/>
                 <field name="purpose" string="Users Position or Purpose of the Item" options="{'no_create': True, 'no_open': True}" optional="show" invisible="line_type != 'fixed_asset'"/>
                 <field name="fa_q1" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QI Total" string="QI" invisible="line_type != 'fixed_asset'" optional="hide"/>
                 <field name="fa_q2" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QII Total" string="QII" invisible="line_type != 'fixed_asset'" optional="hide"/>
@@ -1819,7 +2020,8 @@
                 <!-- Fixed asset -->
                 <field name="nature" string="Nature of Request" optional="hide" invisible="line_type != 'fixed_asset'"/>
                 <field name="category_id" string="Fixed Asset Category" optional="hide" invisible="line_type != 'fixed_asset'"/>
-                <field name="item_description" string="Item Description" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="item_description_id" string="Item Description" domain="[('category_id', '=?', category_id)]" context="{'default_category_id': category_id}" options="{'no_open': True}" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="item_description" optional="hide" invisible="1"/>
                 <field name="purpose" string="Purpose" optional="hide" invisible="line_type != 'fixed_asset'"/>
                 <field name="fa_q1" string="Fixed Asset Q1 Qty" optional="hide" invisible="line_type != 'fixed_asset'"/>
                 <field name="fa_q2" string="Fixed Asset Q2 Qty" optional="hide" invisible="line_type != 'fixed_asset'"/>
@@ -1829,7 +2031,8 @@
                 <field name="fa_annual_total_cost" string="Estimated Total Price" optional="hide" invisible="line_type != 'fixed_asset'" widget="float" digits="[16, 2]" options="{'no_symbol': True}"/>
                 <!-- Loans, portfolio and initiatives -->
                 <field name="loan_product_id" string="Loan Product" optional="hide" invisible="line_type != 'loan_outstanding'"/>
-                <field name="loan_flow_type" string="Loan Disbursement &amp; Collection" optional="hide" invisible="line_type != 'loan_disbursement_collection'"/>
+                <field name="loan_disbursement_collection_id" string="Loan Disbursement &amp; Collection" optional="hide" invisible="line_type != 'loan_disbursement_collection'"/>
+                <field name="loan_flow_type" optional="hide" invisible="1"/>
                 <field name="credit_portfolio_item_id" string="Source of Income" optional="hide" invisible="line_type != 'credit_portfolio'"/>
                 <field name="initiative_name" string="Initiative" optional="hide" invisible="line_type != 'initiative_budget'"/>
                 <field name="initiative_cost" string="Initiative Cost" optional="hide" invisible="line_type != 'initiative_budget'"/>
@@ -1852,6 +2055,137 @@
                 <field name="m11" string="May" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
                 <field name="m12" string="Jun" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
                 <field name="quarter4_total" sum="QIV Total" string="QIV" class="fw-bold" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="proposed_annual_total" string="Proposed Total" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')"/>
+                <field name="approved_annual_total" string="Approved Total" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')"/>
+                <field name="variance_amount" string="Variance" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')"/>
+                <field name="variance_percentage" string="Variance %" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')"/>
+                <field name="plan_id" column_invisible="1"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="plan_cat" column_invisible="1"/>
+                <field name="plan_is_district_unit" column_invisible="1"/>
+                <field name="plan_is_head_office_unit" column_invisible="1"/>
+                <field name="plan_has_cascaded_targets" column_invisible="1"/>
+                <field name="plan_is_targets_cascaded" column_invisible="1"/>
+                <field name="plan_can_submit_plan" column_invisible="1"/>
+                <field name="plan_can_district_review" column_invisible="1"/>
+                <field name="plan_can_ho_review" column_invisible="1"/>
+                <field name="plan_can_chief_review" column_invisible="1"/>
+                <field name="plan_can_people_solutions_review" column_invisible="1"/>
+                <field name="plan_can_cpco_review" column_invisible="1"/>
+                <field name="plan_can_committee_review" column_invisible="1"/>
+                <field name="plan_can_ceo_approve" column_invisible="1"/>
+                <field name="plan_can_ho_endorse" column_invisible="1"/>
+                <field name="plan_can_cpco_endorse" column_invisible="1"/>
+                <field name="plan_can_delete_plan" column_invisible="1"/>
+                <field name="plan_can_use_reviewer_actions" column_invisible="1"/>
+                <field name="plan_can_use_reviewer_wizards" column_invisible="1"/>
+                <field name="plan_is_cycle_open" column_invisible="1"/>
+                <field name="org_unit_type" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Drilldown list without vertical column sums for Customer Base, Digital Banking, and Loan Disbursement & Collection -->
+    <record id="view_pbms_plan_category_line_drilldown_list_no_sum" model="ir.ui.view">
+        <field name="name">pbms.plan.category.line.drilldown.list.no.sum</field>
+        <field name="model">pbms.plan.category.line</field>
+        <field name="arch" type="xml">
+            <list string="Plan Line Breakdown" create="0" edit="0" delete="0" decoration-success="plan_state == 'approved'" decoration-danger="plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_state not in ('draft', 'approved', 'returned', 'rejection_recommended', 'rejected')">
+                <field name="line_type" string="Plan Type" optional="show"/>
+                <field name="sol_id" string="SOL ID" optional="show" options="{'enable_formatting': False}"/>
+                <field name="source_unit_id" string="Work Unit Name" optional="show" options="{'no_open': True}"/>
+                <field name="district_id" string="District" optional="show" options="{'no_open': True}"/>
+                <field name="annual_total" string="Annual Total" class="fw-bold text-primary" optional="show" options="{'no_symbol': True}"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+                <field name="cycle_id" string="Planning Year" optional="hide"/>
+                <field name="broad_category" string="Unit Category" optional="hide"/>
+                <field name="deposit_type_id" string="Deposit Type" optional="hide" invisible="line_type != 'deposit'"/>
+                <field name="customer_type_id" string="Customer Type" optional="hide" invisible="line_type != 'customer_base'"/>
+                <field name="plan_category" string="Measurement" optional="hide" invisible="line_type not in ('deposit', 'customer_base')"/>
+                <field name="base_type" string="Customer Category" optional="hide" invisible="line_type != 'customer_base'"/>
+                <field name="channel_id" string="Digital Channel" optional="hide" invisible="line_type != 'digital_banking'"/>
+                <field name="fx_source_type" string="FX Source" optional="hide" invisible="line_type != 'fx'"/>
+                <field name="fx_currency_id" string="FX Currency" optional="hide" invisible="line_type != 'fx'"/>
+                <field name="expense_account_id" string="Expense Account" optional="hide" invisible="line_type != 'general_expense'"/>
+                <field name="prior_year_actual" string="Prior Year Actual" optional="hide" invisible="line_type != 'general_expense'"/>
+                <field name="is_office_rent" string="Office Rent" optional="hide" invisible="line_type != 'general_expense'"/>
+                <field name="position_type_id" string="Position Type" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="employment_type" string="Employment Type" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="job_id" string="Job Title" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="new_job_title" string="New Job Title" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="job_grade_id" string="Job Grade" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="new_job_grade_id" string="New Job Grade" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="employee_category_id" string="Employee Category" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="new_employee_category_id" string="New Employee Category" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="existing_establishment" string="Authorized Establishment" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="active_staff_count" string="Active Staff" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="vacant_count" string="Vacancies" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="date_needed" string="Date Needed" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="justification_category_id" string="Justification" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="other_justification" string="Justification Details" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m01" string="Jul Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m02" string="Aug Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m03" string="Sep Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="q1" string="Q1 Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m04" string="Oct Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m05" string="Nov Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m06" string="Dec Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="q2" string="Q2 Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m07" string="Jan Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m08" string="Feb Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m09" string="Mar Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="q3" string="Q3 Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m10" string="Apr Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m11" string="May Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="hc_m12" string="Jun Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="q4" string="Q4 Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="quantity" string="Requested Quantity / Headcount" optional="hide" invisible="line_type not in ('manpower', 'fixed_asset')"/>
+                <field name="proposed_plan" string="Proposed Plan" optional="hide" invisible="line_type not in ('manpower', 'fixed_asset')"/>
+                <field name="display_approved_annual_total" string="Approved Headcount" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="fulfilled_quantity" string="Fulfilled / Hires" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="remaining_approved_annual_total" string="Remaining Approved" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="base_salary" string="Base Salary" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="monthly_allowance" string="Monthly Allowance" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="allowance_breakdown" string="Allowance Details" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="monthly_pension" string="Pension" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="monthly_total_compensation" string="Total Monthly Comp" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="unit_cost" string="Annual Unit Cost" optional="hide" invisible="line_type != 'manpower'"/>
+                <field name="annual_total_cost" string="Annual Total Cost" optional="hide" invisible="line_type != 'manpower'" widget="float" digits="[16, 2]" options="{'no_symbol': True}"/>
+                <field name="nature" string="Nature of Request" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="category_id" string="Fixed Asset Category" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="item_description_id" string="Item Description" domain="[('category_id', '=?', category_id)]" context="{'default_category_id': category_id}" options="{'no_open': True}" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="item_description" optional="hide" invisible="1"/>
+                <field name="purpose" string="Purpose" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="fa_q1" string="Fixed Asset Q1 Qty" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="fa_q2" string="Fixed Asset Q2 Qty" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="fa_q3" string="Fixed Asset Q3 Qty" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="fa_q4" string="Fixed Asset Q4 Qty" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="estimated_unit_price" string="Estimated Unit Price" optional="hide" invisible="line_type != 'fixed_asset'"/>
+                <field name="fa_annual_total_cost" string="Estimated Total Price" optional="hide" invisible="line_type != 'fixed_asset'" widget="float" digits="[16, 2]" options="{'no_symbol': True}"/>
+                <field name="loan_product_id" string="Loan Product" optional="hide" invisible="line_type != 'loan_outstanding'"/>
+                <field name="loan_disbursement_collection_id" string="Loan Disbursement &amp; Collection" optional="hide" invisible="line_type != 'loan_disbursement_collection'"/>
+                <field name="loan_flow_type" optional="hide" invisible="1"/>
+                <field name="credit_portfolio_item_id" string="Source of Income" optional="hide" invisible="line_type != 'credit_portfolio'"/>
+                <field name="initiative_name" string="Initiative" optional="hide" invisible="line_type != 'initiative_budget'"/>
+                <field name="initiative_cost" string="Initiative Cost" optional="hide" invisible="line_type != 'initiative_budget'"/>
+                <field name="initiative_description" string="Initiative Description" optional="hide" invisible="line_type != 'initiative_budget'"/>
+                <field name="opening_balance" string="Estimate" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m01" string="Jul" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m02" string="Aug" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m03" string="Sep" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="quarter1_total" string="QI" class="fw-bold" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m04" string="Oct" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m05" string="Nov" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m06" string="Dec" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="quarter2_total" string="QII" class="fw-bold" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m07" string="Jan" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m08" string="Feb" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m09" string="Mar" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="quarter3_total" string="QIII" class="fw-bold" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m10" string="Apr" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m11" string="May" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="m12" string="Jun" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
+                <field name="quarter4_total" string="QIV" class="fw-bold" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')" options="{'no_symbol': True}"/>
                 <field name="proposed_annual_total" string="Proposed Total" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')"/>
                 <field name="approved_annual_total" string="Approved Total" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')"/>
                 <field name="variance_amount" string="Variance" optional="hide" invisible="line_type in ('manpower', 'fixed_asset')"/>
@@ -1934,10 +2268,13 @@
                 <field name="sol_id" string="Sol ID"/>
                 <field name="expense_account_id" string="Expense Account"/>
                 <field name="category_id" string="Fixed Asset Category"/>
+                <field name="item_description_id" string="Sub Category / Item Description"/>
+                <field name="item_description" string="Item Description" filter_domain="['|', ('item_description', 'ilike', self), ('item_description_id.name', 'ilike', self)]"/>
                 <field name="deposit_type_id" string="Deposit Type"/>
                 <field name="customer_type_id" string="Customer Type"/>
                 <field name="channel_id" string="Digital Channel"/>
                 <field name="fx_source_type" string="FX Source"/>
+                <field name="loan_disbursement_collection_id" string="Loan Disbursement &amp; Collection"/>
                 <field name="loan_product_id" string="Loan Product"/>
                 <field name="credit_portfolio_item_id" string="Source of Income"/>
                 <field name="initiative_name" string="Initiative Name"/>
@@ -2013,6 +2350,7 @@
                 <filter string="FX Source" name="group_by_fx_source" context="{'group_by': 'fx_source_type'}"/>
                 <filter string="Expense Account" name="group_by_expense_account" context="{'group_by': 'expense_account_id'}"/>
                 <filter string="Fixed Asset Category" name="group_by_category" context="{'group_by': 'category_id'}"/>
+                <filter string="Item Description" name="group_by_item_description" context="{'group_by': 'item_description_id'}"/>
                 <filter string="Loan Product" name="group_by_loan_product" context="{'group_by': 'loan_product_id'}"/>
                 <filter string="Sol ID" name="group_by_sol_id" context="{'group_by': 'sol_id'}"/>
             </search>
@@ -2045,7 +2383,8 @@
                 <field name="channel_id" string="Digital Channel" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'digital_banking'"/>
                 <field name="fx_source_type" string="FX Source" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'fx'"/>
                 <field name="loan_product_id" string="Loan Product" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'loan_outstanding'"/>
-                <field name="loan_flow_type" string="Loan Disbursement &amp; Collection" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'loan_disbursement_collection'"/>
+                <field name="loan_disbursement_collection_id" string="Loan Disbursement &amp; Collection" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'loan_disbursement_collection'"/>
+                <field name="loan_flow_type" column_invisible="1" invisible="1"/>
                 <field name="credit_portfolio_item_id" string="Source of Income" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'credit_portfolio'"/>
                 <field name="initiative_name" string="Initiative Name" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'initiative_budget'"/>
                 <field name="currency_id" string="Currency" optional="show" readonly="not plan_can_edit_content" options="{'no_create': True, 'no_open': True}" domain="[('name', 'in', ('ETB', 'USD'))]" column_invisible="context.get('default_line_type') != 'initiative_budget'"/>
@@ -2155,26 +2494,125 @@
                 <field name="channel_id" string="Digital Channel" optional="show" readonly="1" column_invisible="context.get('default_line_type') != 'digital_banking'"/>
                 <field name="cycle_id" optional="show" readonly="1"/>
                 <field name="opening_balance" string="Estimate" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="m01" string="Jul" sum="Jul Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="m02" string="Aug" sum="Aug Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="m03" string="Sep" sum="Sep Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="quarter1_total" string="QI" sum="QI Total" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="m04" string="Oct" sum="Oct Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="m05" string="Nov" sum="Nov Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="m06" string="Dec" sum="Dec Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="quarter2_total" string="QII" sum="QII Total" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="m07" string="Jan" sum="Jan Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="m08" string="Feb" sum="Feb Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="m09" string="Mar" sum="Mar Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="quarter3_total" string="QIII" sum="QIII Total" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="m10" string="Apr" sum="Apr Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="m11" string="May" sum="May Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="m12" string="Jun" sum="Jun Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="quarter4_total" string="QIV" sum="QIV Total" widget="integer" class="fw-bold" optional="show" readonly="1"/>
-                <field name="annual_total" string="Annual Total" sum="Annual Total" widget="integer" class="fw-bold text-primary" optional="show" readonly="not plan_can_edit_content"/>
-                <field name="proposed_annual_total" string="Proposed Plan" sum="Total Proposed" widget="integer" optional="show" class="fw-bold" readonly="1"/>
-                <field name="approved_annual_total" string="Approved Plan" sum="Total Approved" widget="integer" optional="show" class="fw-bold text-success" readonly="1"/>
-                <field name="variance_amount" string="Variance (+/-)" sum="Total Variance" widget="integer" optional="show" class="fw-bold" readonly="1"/>
+                <field name="m01" string="Jul" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="m02" string="Aug" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="m03" string="Sep" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="quarter1_total" string="QI" widget="integer" class="fw-bold" optional="show" readonly="1"/>
+                <field name="m04" string="Oct" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="m05" string="Nov" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="m06" string="Dec" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="quarter2_total" string="QII" widget="integer" class="fw-bold" optional="show" readonly="1"/>
+                <field name="m07" string="Jan" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="m08" string="Feb" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="m09" string="Mar" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="quarter3_total" string="QIII" widget="integer" class="fw-bold" optional="show" readonly="1"/>
+                <field name="m10" string="Apr" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="m11" string="May" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="m12" string="Jun" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="quarter4_total" string="QIV" widget="integer" class="fw-bold" optional="show" readonly="1"/>
+                <field name="annual_total" string="Annual Total" widget="integer" class="fw-bold text-primary" optional="show" readonly="not plan_can_edit_content"/>
+                <field name="proposed_annual_total" string="Proposed Plan" widget="integer" optional="show" class="fw-bold" readonly="1"/>
+                <field name="approved_annual_total" string="Approved Plan" widget="integer" optional="show" class="fw-bold text-success" readonly="1"/>
+                <field name="variance_amount" string="Variance (+/-)" widget="integer" optional="show" class="fw-bold" readonly="1"/>
+                <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
+                <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
+                <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
+
+                <groupby name="source_unit_id">
+                    <field name="pbms_group_line_type" invisible="1"/>
+                    <field name="pbms_has_unit_plan" invisible="1"/>
+                    <field name="pbms_can_unit_submit" invisible="1"/>
+                    <field name="pbms_can_unit_refresh_workforce" invisible="1"/>
+                    <field name="pbms_can_unit_district_approve" invisible="1"/>
+                    <field name="pbms_can_unit_district_endorse" invisible="1"/>
+                    <field name="pbms_can_unit_consolidate_district" invisible="1"/>
+                    <field name="pbms_can_unit_consolidate_ho" invisible="1"/>
+                    <field name="pbms_can_unit_district_approve_workforce" invisible="1"/>
+                    <field name="pbms_can_unit_chief_endorse" invisible="1"/>
+                    <field name="pbms_can_unit_chief_approve" invisible="1"/>
+                    <field name="pbms_can_unit_ps_escalate" invisible="1"/>
+                    <field name="pbms_can_unit_submit_committee" invisible="1"/>
+                    <field name="pbms_can_unit_committee_approve_resource" invisible="1"/>
+                    <field name="pbms_can_unit_committee_endorse_ceo" invisible="1"/>
+                    <field name="pbms_can_unit_ceo_approve" invisible="1"/>
+                    <field name="pbms_can_unit_ho_endorse_cpco" invisible="1"/>
+                    <field name="pbms_can_unit_cpco_endorse_ops" invisible="1"/>
+                    <field name="pbms_can_unit_ho_approve" invisible="1"/>
+                    <field name="pbms_can_unit_approve" invisible="1"/>
+                    <field name="pbms_can_unit_reviewer_actions" invisible="1"/>
+                    <field name="pbms_can_unit_reset" invisible="1"/>
+                    <field name="pbms_can_unit_cascade_ho" invisible="1"/>
+                    <field name="pbms_can_unit_cascade_district" invisible="1"/>
+                    <field name="pbms_is_unit_targets_cascaded" invisible="1"/>
+                    <button name="action_pbms_unit_submit" type="object" string="Submit Plan" icon="fa-paper-plane" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
+                    <button name="action_pbms_unit_import_excel" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_submit"/>
+                    <button name="action_pbms_unit_district_approve" type="object" string="District Approve" icon="fa-check-circle" class="btn btn-sm btn-pbms-district-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_pbms_unit_district_approve" type="object" string="Endorse to Head Office" icon="fa-send" class="btn btn-sm btn-pbms-submit ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_district_endorse" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_pbms_unit_consolidate_district" type="object" string="Consolidate Branch Plans" icon="fa-compress" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_consolidate_district" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_pbms_unit_consolidate_ho" type="object" string="Consolidate Bank-Wide Plan" icon="fa-compress" class="btn btn-sm btn-pbms-import ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_consolidate_ho" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_pbms_unit_approve" type="object" string="Endorse" icon="fa-check-circle" class="btn btn-sm btn-pbms-approve ms-2" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_chief_endorse" groups="bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_pbms_unit_ho_approve" type="object" string="Final Approve" icon="fa-check-double" class="btn btn-sm btn-pbms-final-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_ho_approve" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager,bunna_pbms.group_pbms_approver"/>
+                    <button name="action_pbms_unit_approve" type="object" string="Approve" icon="fa-check" class="btn btn-sm btn-pbms-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_approve" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_pbms_unit_cascade_ho" type="object" string="Cascade Targets to Districts" icon="fa-share-alt" class="btn btn-sm btn-primary btn-pbms-submit ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_cascade_ho" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_pbms_unit_cascade_district" type="object" string="Cascade Targets to Branches" icon="fa-share-alt" class="btn btn-sm btn-primary btn-pbms-submit ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_cascade_district" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_pbms_unit_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" class="btn btn-sm btn-pbms-final-approve ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_is_unit_targets_cascaded"/>
+                    <button name="action_pbms_unit_comment" type="object" string="Add Review Comment" icon="fa-commenting-o" class="btn btn-sm btn-pbms-comment ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_reviewer_actions"/>
+                    <button name="action_pbms_unit_request_info" type="object" string="Request Information" icon="fa-question-circle" class="btn btn-sm btn-pbms-request-info ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_reviewer_actions"/>
+                    <button name="action_pbms_unit_return" type="object" string="Return for Revision" icon="fa-undo" class="btn btn-sm btn-pbms-return ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_reviewer_actions"/>
+                    <button name="action_pbms_unit_reject" type="object" string="Reject Plan" icon="fa-ban" class="btn btn-sm btn-pbms-reject ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_reviewer_actions"/>
+                    <button name="action_pbms_unit_reset" type="object" string="Reset to Draft" icon="fa-undo" class="btn btn-sm btn-pbms-reset ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_can_unit_reset"/>
+                    <button name="action_pbms_unit_export_excel" type="object" string="Export to Excel" icon="fa-file-excel-o" class="btn btn-sm btn-pbms-export ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_has_unit_plan"/>
+                    <button name="action_pbms_unit_open_plan" type="object" string="Open Plan" icon="fa-folder-open-o" class="btn btn-sm btn-pbms-open ms-1" context="{'default_line_type': pbms_group_line_type}" invisible="not pbms_has_unit_plan"/>
+                </groupby>
+                <field name="plan_id" column_invisible="1"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="plan_can_edit_content" column_invisible="1"/>
+                <field name="plan_can_edit_sourcing_fields" column_invisible="1"/>
+                <field name="plan_can_use_reviewer_actions" column_invisible="1"/>
+                <field name="plan_can_cpco_review" column_invisible="1"/>
+                <field name="plan_can_people_solutions_review" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_pbms_plan_category_line_review_list_loan_disbursement" model="ir.ui.view">
+        <field name="name">pbms.plan.category.line.review.list.loan.disbursement</field>
+        <field name="model">pbms.plan.category.line</field>
+        <field name="arch" type="xml">
+            <list string="Plan Lines" create="0" delete="0" decoration-success="plan_state == 'approved'" decoration-danger="plan_state in ('returned', 'rejection_recommended', 'rejected')" decoration-warning="plan_state in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed', 'info_requested')" editable="bottom">
+                <header>
+                    <button name="action_bulk_approve" type="object" string="Bulk Approve" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_cpco,bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
+                </header>
+                <field name="request_number" string="Request No." optional="show" readonly="1"/>
+                <field name="line_type" string="Type" optional="show" readonly="1"/>
+                <field name="sol_id" string="SOL ID" optional="show" readonly="1" options="{'enable_formatting': False}"/>
+                <field name="source_unit_id" string="Work Unit Name" optional="show" readonly="1" options="{'no_open': True}"/>
+                <field name="district_id" string="Districts Name" optional="show" readonly="1" options="{'no_open': True}"/>
+                <field name="broad_category" string="Broad Category" optional="show" readonly="1"/>
+                <field name="loan_disbursement_collection_id" string="Loan Disbursement &amp; Collection" optional="show" readonly="1"/>
+                <field name="loan_flow_type" column_invisible="1" invisible="1"/>
+                <field name="cycle_id" optional="show" readonly="1"/>
+                <field name="opening_balance" string="Estimate" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m01" string="Jul" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m02" string="Aug" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m03" string="Sep" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="quarter1_total" string="QI" class="fw-bold" optional="show" readonly="1" options="{'no_symbol': True}"/>
+                <field name="m04" string="Oct" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m05" string="Nov" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m06" string="Dec" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="quarter2_total" string="QII" class="fw-bold" optional="show" readonly="1" options="{'no_symbol': True}"/>
+                <field name="m07" string="Jan" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m08" string="Feb" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m09" string="Mar" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="quarter3_total" string="QIII" class="fw-bold" optional="show" readonly="1" options="{'no_symbol': True}"/>
+                <field name="m10" string="Apr" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m11" string="May" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="m12" string="Jun" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="quarter4_total" string="QIV" class="fw-bold" optional="show" readonly="1" options="{'no_symbol': True}"/>
+                <field name="annual_total" string="Annual Total" class="fw-bold text-primary" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
+                <field name="proposed_annual_total" string="Proposed Plan" optional="show" class="fw-bold" readonly="1" options="{'no_symbol': True}"/>
+                <field name="approved_annual_total" string="Approved Plan" optional="show" class="fw-bold text-success" readonly="1" options="{'no_symbol': True}"/>
+                <field name="variance_amount" string="Variance (+/-)" optional="show" class="fw-bold" readonly="1" options="{'no_symbol': True}"/>
                 <field name="variance_percentage" string="Var %" optional="show" readonly="1"/>
                 <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
                 <field name="plan_state" widget="badge" string="Stage" optional="show" readonly="1" decoration-info="plan_state == 'submitted'" decoration-warning="plan_state in ('returned', 'info_requested')" decoration-primary="plan_state in ('district_approved', 'district_endorsed', 'ho_reviewed')" decoration-success="plan_state == 'approved'"/>
@@ -2344,7 +2782,7 @@
     <record id="action_pbms_review_loan_disbursement_lines_view_list" model="ir.actions.act_window.view">
         <field name="sequence" eval="1"/>
         <field name="view_mode">list</field>
-        <field name="view_id" ref="view_pbms_plan_category_line_review_list"/>
+        <field name="view_id" ref="view_pbms_plan_category_line_review_list_loan_disbursement"/>
         <field name="act_window_id" ref="action_pbms_review_loan_disbursement_lines"/>
     </record>
     <record id="action_pbms_review_loan_disbursement_lines_view_pivot" model="ir.actions.act_window.view">
@@ -2573,7 +3011,8 @@
                 <field name="cycle_id" optional="show" readonly="1"/>
                 <field name="nature" string="Nature of the Request" optional="show" readonly="1"/>
                 <field name="category_id" string="Fixed Asset Category" optional="show" readonly="1"/>
-                <field name="item_description" string="Item Description" optional="show" readonly="1"/>
+                <field name="item_description_id" string="Item Description" optional="show" readonly="1"/>
+                <field name="item_description" optional="hide" invisible="1"/>
                 <field name="purpose" string="Users Position or Purpose" optional="show" readonly="1"/>
                 <field name="fa_q1" string="QI" sum="QI Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
                 <field name="fa_q2" string="QII" sum="QII Total" widget="integer" optional="show" readonly="not plan_can_edit_content"/>
@@ -2822,7 +3261,7 @@
                 <field name="initiative_description" string="Description" optional="show" readonly="1"/>
                 <field name="currency_id" string="Currency" optional="show" readonly="not plan_can_edit_content" options="{'no_create': True, 'no_open': True}" domain="[('name', 'in', ('ETB', 'USD'))]"/>
                 <field name="initiative_cost" string="Initiative Cost" sum="Total Cost" class="fw-bold" optional="show" readonly="not plan_can_edit_content" options="{'no_symbol': True}"/>
-                <field name="annual_total" string="Annual Total" sum="Annual Total" class="fw-bold text-primary" optional="show" options="{'no_symbol': True}"/>
+                <field name="annual_total" string="Annual Total" sum="Annual Total" class="fw-bold text-primary" optional="show" readonly="1" options="{'no_symbol': True}"/>
                 <field name="proposed_annual_total" string="Proposed Plan" sum="Total Proposed" optional="show" readonly="1" options="{'no_symbol': True}"/>
                 <field name="approved_annual_total" string="Approved Plan" sum="Total Approved" class="text-success" optional="show" readonly="1" options="{'no_symbol': True}"/>
                 <field name="variance_amount" string="Variance (+/-)" sum="Total Variance" optional="show" class="fw-bold" readonly="1" options="{'no_symbol': True}"/>
@@ -2912,7 +3351,8 @@
                 <field name="job_id" string="Job Title" optional="show" readonly="1" invisible="line_type != 'manpower'"/>
                 <field name="new_job_title" string="New Job Title" optional="hide" readonly="1" invisible="line_type != 'manpower'"/>
                 <field name="category_id" string="Fixed Asset Category" optional="show" readonly="1" invisible="line_type != 'fixed_asset'"/>
-                <field name="item_description" string="Item Description" optional="show" readonly="1" invisible="line_type != 'fixed_asset'"/>
+                <field name="item_description_id" string="Item Description" optional="show" readonly="1" invisible="line_type != 'fixed_asset'"/>
+                <field name="item_description" optional="hide" invisible="1"/>
                 <field name="credit_portfolio_item_id" string="Source of Income" optional="show" readonly="1" invisible="line_type != 'credit_portfolio'"/>
                 <field name="initiative_name" string="Initiative Name" optional="show" readonly="1" invisible="line_type != 'initiative_budget'"/>
                 <field name="currency_id" string="Currency" optional="show" readonly="not plan_can_edit_content" invisible="line_type != 'initiative_budget'"/>
@@ -3041,7 +3481,8 @@
                 <field name="job_id" string="Job Title" optional="show" invisible="line_type != 'manpower'" readonly="1"/>
                 <field name="new_job_title" string="New Job Title" optional="hide" invisible="line_type != 'manpower'" readonly="1"/>
                 <field name="category_id" string="Fixed Asset Category" optional="show" invisible="line_type != 'fixed_asset'" readonly="1"/>
-                <field name="item_description" string="Item Description" optional="show" invisible="line_type != 'fixed_asset'" readonly="1"/>
+                <field name="item_description_id" string="Item Description" optional="show" invisible="line_type != 'fixed_asset'" readonly="1"/>
+                <field name="item_description" optional="hide" invisible="1"/>
                 <field name="cycle_id" optional="show" readonly="1"/>
                 <field name="opening_balance" string="Estimate" widget="integer" optional="show" invisible="line_type in ('manpower', 'fixed_asset')" readonly="not plan_can_edit_content"/>
                 <field name="m01" string="Jul" sum="Jul Total" widget="integer" optional="show" invisible="line_type in ('manpower', 'fixed_asset')" readonly="not plan_can_edit_content"/>
@@ -3180,6 +3621,17 @@ action = model.action_planning_categories_menu()
                             <field name="source_unit_id" string="Branch / Unit" readonly="1" options="{'no_open': True}"/>
                             <field name="line_type" invisible="1"/>
                             <field name="available_job_ids" invisible="1"/>
+                            <field name="deposit_type_domain" invisible="1"/>
+                            <field name="customer_type_domain" invisible="1"/>
+                            <field name="channel_domain" invisible="1"/>
+                            <field name="expense_account_domain" invisible="1"/>
+                            <field name="fa_category_domain" invisible="1"/>
+                            <field name="item_description_domain" invisible="1"/>
+                            <field name="position_type_domain" invisible="1"/>
+                            <field name="justification_category_domain" invisible="1"/>
+                            <field name="fx_source_type_domain" invisible="1"/>
+                            <field name="loan_product_domain" invisible="1"/>
+                            <field name="credit_portfolio_item_domain" invisible="1"/>
                         </group>
                         <group>
                             <field name="currency_id" groups="base.group_multi_currency" invisible="1"/>
@@ -3237,8 +3689,9 @@ action = model.action_planning_categories_menu()
                     <group string="Fixed Asset Details" invisible="line_type != 'fixed_asset'">
                         <group>
                             <field name="nature" widget="radio" options="{'horizontal': true}"/>
-                            <field name="category_id"/>
-                            <field name="item_description"/>
+                            <field name="category_id" domain="fa_category_domain"/>
+                            <field name="item_description_id" domain="item_description_domain" context="{'default_category_id': category_id}" options="{'no_open': True}"/>
+                            <field name="item_description" invisible="1"/>
                         </group>
                         <group>
                             <field name="purpose" string="Position / Purpose of Item" domain="[('id', 'in', available_job_ids)]" options="{'no_create': True, 'no_open': True}"/>
@@ -3399,22 +3852,22 @@ action = model.action_planning_categories_menu()
             <form duplicate="false" delete="0" class="o_pbms_form">
                 <header>
                     <!-- Explicit Save Action for draft inputs and workflow edits -->
-                    <button name="action_save_plan" type="object" string="Save" icon="fa-floppy-o" class="btn-primary o_pbms_save_btn" invisible="state in ('approved', 'rejected') or (not can_edit_content and not can_chief_review and not can_people_solutions_review and not can_cpco_review and not can_committee_review and not can_ceo_approve and state not in ('draft', 'returned', 'info_requested'))"/>
+                    <button name="action_save_plan" type="object" string="Save" icon="fa-floppy-o" class="btn-primary o_pbms_save_btn" invisible="state in ('approved', 'rejected') or (id and not can_edit_content and not can_chief_review and not can_people_solutions_review and not can_cpco_review and not can_committee_review and not can_ceo_approve)"/>
 
                     <!-- Submitter / Branch actions -->
-                    <button name="action_submit" type="object" string="Submit Plan" icon="fa-paper-plane" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open" class="btn-primary"/>
+                    <button name="action_submit" type="object" string="Submit Plan" icon="fa-paper-plane" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open or (id and not can_submit_plan)" class="btn-primary"/>
 
                     <button name="action_reset_to_draft" type="object" string="Reset to Draft" icon="fa-undo" invisible="not can_reset_to_draft" class="btn-secondary"/>
 
                     <button name="action_export_excel" type="object" string="Export to Excel" icon="fa-file-excel-o" class="btn btn-outline-secondary"/>
-                    <button name="action_open_import_wizard" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-outline-secondary" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open"/>
+                    <button name="action_open_import_wizard" type="object" string="Import from Excel" icon="fa-upload" class="btn btn-outline-secondary" invisible="state not in ('draft', 'returned', 'info_requested') or not is_cycle_open or (id and not can_submit_plan)"/>
 
                     <!-- District Reviewer Action Buttons (Visible ONLY while pending district review - disappear after endorse) -->
-                    <button name="action_district_approve" type="object" string="District Approve" icon="fa-check-circle" invisible="category == 'manpower' or is_district_unit or is_head_office_unit or state not in ('submitted', 'info_requested')" class="btn-success" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_district_approve" type="object" string="District Approve" icon="fa-check-circle" invisible="category == 'manpower' or is_district_unit or is_head_office_unit or state not in ('submitted', 'info_requested') or not can_district_review" class="btn-success" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
 
                     <button name="action_district_approve" type="object" string="Endorse to Head Office" icon="fa-send" invisible="category == 'manpower' or not is_district_unit or state not in ('submitted', 'district_approved', 'info_requested')" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
 
-                    <button name="action_consolidate_district_overview" type="object" string="Consolidate Branch Plans" icon="fa-compress" invisible="category == 'manpower' or not is_district_unit or category not in ('deposit', 'customer_base', 'fx', 'digital_banking')" class="btn-outline-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_consolidate_district_overview" type="object" string="Consolidate Branch Plans" icon="fa-compress" invisible="category == 'manpower' or not is_district_unit or category not in ('deposit', 'customer_base', 'fx', 'digital_banking') or state in ('district_endorsed', 'ho_reviewed', 'approved', 'rejected')" class="btn-outline-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
 
                     <button name="action_consolidate_bank_overview" type="object" string="Consolidate Bank-Wide Plan" icon="fa-compress" invisible="1" class="btn-outline-primary" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_manager"/>
 
@@ -3423,16 +3876,16 @@ action = model.action_planning_categories_menu()
                     <button name="action_already_cascaded_notice" type="object" string="Cascaded" icon="fa-check-circle" invisible="category not in ('deposit', 'customer_base', 'digital_banking', 'fx') or not is_district_unit or not is_targets_cascaded or not has_cascaded_targets" class="btn-success" title="Targets have already been cascaded to child branches to prevent double cascade." groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
 
                     <!-- Head Office Functional Reviewer Action: Final Approve for Mobilization Categories, General Expense, Credit Portfolio & Loans -->
-                    <button name="action_ho_approve" type="object" string="Final Approve" icon="fa-check-square-o" invisible="category not in ('deposit', 'customer_base', 'fx', 'digital_banking', 'general_expense', 'credit_portfolio', 'loan_disbursement_collection', 'loan_outstanding') or (category in ('deposit', 'customer_base', 'fx', 'digital_banking') and not is_district_unit and not is_head_office_unit) or (not is_head_office_unit and state == 'submitted') or state not in ('submitted', 'district_approved', 'district_endorsed', 'info_requested', 'ho_reviewed')" class="btn-success" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_ho_approve" type="object" string="Final Approve" icon="fa-check-square-o" invisible="category not in ('deposit', 'customer_base', 'fx', 'digital_banking', 'general_expense', 'credit_portfolio', 'loan_disbursement_collection', 'loan_outstanding') or (category in ('deposit', 'customer_base', 'fx', 'digital_banking') and not is_district_unit and not is_head_office_unit) or (not is_head_office_unit and state == 'submitted') or state not in ('submitted', 'district_approved', 'district_endorsed', 'info_requested', 'ho_reviewed') or not can_ho_review" class="btn-success" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
 
                     <!-- Head Office Functional Reviewer Action: Submit to Budget Hiring Committee for Fixed Asset & Initiative Budget -->
-                    <button name="action_submit_to_committee" type="object" string="Submit to Budget Hiring Committee" icon="fa-users" invisible="category not in ('fixed_asset', 'initiative_budget') or (not is_head_office_unit and state == 'submitted') or state not in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed')" class="btn-primary" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_submit_to_committee" type="object" string="Submit to Budget Hiring Committee" icon="fa-users" invisible="category not in ('fixed_asset', 'initiative_budget') or (not is_head_office_unit and state == 'submitted') or state not in ('submitted', 'district_approved', 'district_endorsed', 'ho_reviewed') or not can_ho_review" class="btn-primary" groups="bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_manager"/>
 
                     <!-- Review Committee Action: Final Approve for Fixed Asset & Initiative Budget -->
                     <button name="action_committee_approve_resource" type="object" string="Committee Final Approve" icon="fa-check-circle" invisible="category not in ('fixed_asset', 'initiative_budget') or state != 'committee_review'" class="btn-success" groups="bunna_pbms.group_pbms_budget_hiring_committee,bunna_pbms.group_pbms_manager"/>
 
                     <!-- Manpower Category Specific Workflow Buttons -->
-                    <button name="action_district_approve_workforce" type="object" string="Approve — Forward to Respective Chief" icon="fa-arrow-circle-right" invisible="category != 'manpower' or state not in ('submitted', 'info_requested') or is_district_unit or is_head_office_unit" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
+                    <button name="action_district_approve_workforce" type="object" string="Approve — Forward to Respective Chief" icon="fa-arrow-circle-right" invisible="category != 'manpower' or state not in ('submitted', 'info_requested') or is_district_unit or is_head_office_unit or not can_district_review" class="btn-primary" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_manager"/>
 
                     <!-- Respective Chief Action: Endorse for General Expense, Fixed Asset, Credit Portfolio, Initiative Budget & Loans -->
                     <button name="action_chief_approve_escalate" type="object" string="Endorse" icon="fa-check-circle" invisible="not can_chief_review or category not in ('general_expense', 'fixed_asset', 'credit_portfolio', 'initiative_budget', 'loan_disbursement_collection', 'loan_outstanding', 'deposit', 'customer_base', 'fx', 'digital_banking')" class="btn-success" groups="bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager"/>
@@ -3613,12 +4066,21 @@ action = model.action_planning_categories_menu()
                     <field name="used_expense_account_ids" invisible="1"/>
                     <field name="available_fa_category_ids" invisible="1"/>
                     <field name="used_fa_category_ids" invisible="1"/>
+                    <field name="used_item_description_ids" invisible="1"/>
+                    <field name="available_credit_portfolio_item_ids" invisible="1"/>
+                    <field name="used_credit_portfolio_item_ids" invisible="1"/>
                     <field name="available_position_type_ids" invisible="1"/>
+                    <field name="available_justification_category_ids" invisible="1"/>
                     <field name="available_loan_product_ids" invisible="1"/>
                     <field name="used_loan_product_ids" invisible="1"/>
+                    <field name="available_loan_disbursement_collection_ids" invisible="1"/>
+                    <field name="used_loan_disbursement_collection_ids" invisible="1"/>
                     <field name="available_job_ids" invisible="1"/>
                     <field name="can_add_lines" invisible="1"/>
                     <field name="can_edit_content" invisible="1"/>
+                    <field name="can_submit_plan" invisible="1"/>
+                    <field name="can_district_review" invisible="1"/>
+                    <field name="can_ho_review" invisible="1"/>
                     <field name="can_add_expense_lines" invisible="1"/>
                     <field name="can_edit_expense" invisible="1"/>
                     <field name="can_add_fixed_asset_lines" invisible="1"/>
@@ -3718,8 +4180,8 @@ action = model.action_planning_categories_menu()
 
                                     <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total" class="fw-bold text-primary" column_invisible="not parent.is_deposit_monetary"/>
                                     <field name="annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total" class="fw-bold text-primary" column_invisible="parent.is_deposit_monetary"/>
-                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" column_invisible="not parent.is_deposit_monetary"/>
-                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" column_invisible="parent.is_deposit_monetary"/>
+                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="not parent.is_deposit_monetary"/>
+                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Proposed" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="parent.is_deposit_monetary"/>
                                     <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="not parent.is_deposit_monetary"/>
                                     <field name="approved_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="parent.is_deposit_monetary"/>
                                     <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Variance" string="Variance (+/-)" class="fw-bold" column_invisible="not parent.is_deposit_monetary" optional="show"/>
@@ -3775,7 +4237,7 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="district_id" string="Districts Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
-                                    <field name="customer_type_id" string="Customer Type" domain="[('id', 'in', parent.available_customer_type_ids), ('id', 'not in', parent.used_customer_type_ids)]"/>
+                                    <field name="customer_type_id" string="Customer Type" domain="[('id', 'in', parent.available_customer_type_ids)]"/>
                                     <field name="plan_category" string="Measurement" optional="show" readonly="1"/>
                                     <field name="base_type" string="Customer Category" optional="show"/>
                                     <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show" column_invisible="not parent.is_customer_base_monetary"/>
@@ -3786,8 +4248,8 @@ action = model.action_planning_categories_menu()
                                     <field name="m02" widget="integer" string="Aug" column_invisible="parent.is_customer_base_monetary"/>
                                     <field name="m03" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Sep" column_invisible="not parent.is_customer_base_monetary"/>
                                     <field name="m03" widget="integer" string="Sep" column_invisible="parent.is_customer_base_monetary"/>
-                                    <field name="quarter1_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QI Total" string="QI" class="fw-bold" column_invisible="not parent.is_customer_base_monetary" readonly="1"/>
-                                    <field name="quarter1_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QI Total" string="QI" class="fw-bold" column_invisible="parent.is_customer_base_monetary" readonly="1"/>
+                                    <field name="quarter1_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QI" class="fw-bold" column_invisible="not parent.is_customer_base_monetary" readonly="1"/>
+                                    <field name="quarter1_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QI" class="fw-bold" column_invisible="parent.is_customer_base_monetary" readonly="1"/>
 
                                     <field name="m04" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Oct" column_invisible="not parent.is_customer_base_monetary"/>
                                     <field name="m04" widget="integer" string="Oct" column_invisible="parent.is_customer_base_monetary"/>
@@ -3795,8 +4257,8 @@ action = model.action_planning_categories_menu()
                                     <field name="m05" widget="integer" string="Nov" column_invisible="parent.is_customer_base_monetary"/>
                                     <field name="m06" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Dec" column_invisible="not parent.is_customer_base_monetary"/>
                                     <field name="m06" widget="integer" string="Dec" column_invisible="parent.is_customer_base_monetary"/>
-                                    <field name="quarter2_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QII Total" string="QII" class="fw-bold" column_invisible="not parent.is_customer_base_monetary" readonly="1"/>
-                                    <field name="quarter2_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QII Total" string="QII" class="fw-bold" column_invisible="parent.is_customer_base_monetary" readonly="1"/>
+                                    <field name="quarter2_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QII" class="fw-bold" column_invisible="not parent.is_customer_base_monetary" readonly="1"/>
+                                    <field name="quarter2_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QII" class="fw-bold" column_invisible="parent.is_customer_base_monetary" readonly="1"/>
 
                                     <field name="m07" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jan" column_invisible="not parent.is_customer_base_monetary"/>
                                     <field name="m07" widget="integer" string="Jan" column_invisible="parent.is_customer_base_monetary"/>
@@ -3804,8 +4266,8 @@ action = model.action_planning_categories_menu()
                                     <field name="m08" widget="integer" string="Feb" column_invisible="parent.is_customer_base_monetary"/>
                                     <field name="m09" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Mar" column_invisible="not parent.is_customer_base_monetary"/>
                                     <field name="m09" widget="integer" string="Mar" column_invisible="parent.is_customer_base_monetary"/>
-                                    <field name="quarter3_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QIII Total" string="QIII" class="fw-bold" column_invisible="not parent.is_customer_base_monetary" readonly="1"/>
-                                    <field name="quarter3_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QIII Total" string="QIII" class="fw-bold" column_invisible="parent.is_customer_base_monetary" readonly="1"/>
+                                    <field name="quarter3_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QIII" class="fw-bold" column_invisible="not parent.is_customer_base_monetary" readonly="1"/>
+                                    <field name="quarter3_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QIII" class="fw-bold" column_invisible="parent.is_customer_base_monetary" readonly="1"/>
 
                                     <field name="m10" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Apr" column_invisible="not parent.is_customer_base_monetary"/>
                                     <field name="m10" widget="integer" string="Apr" column_invisible="parent.is_customer_base_monetary"/>
@@ -3813,17 +4275,17 @@ action = model.action_planning_categories_menu()
                                     <field name="m11" widget="integer" string="May" column_invisible="parent.is_customer_base_monetary"/>
                                     <field name="m12" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jun" column_invisible="not parent.is_customer_base_monetary"/>
                                     <field name="m12" widget="integer" string="Jun" column_invisible="parent.is_customer_base_monetary"/>
-                                    <field name="quarter4_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QIV Total" string="QIV" class="fw-bold" column_invisible="not parent.is_customer_base_monetary" readonly="1"/>
-                                    <field name="quarter4_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QIV Total" string="QIV" class="fw-bold" column_invisible="parent.is_customer_base_monetary" readonly="1"/>
+                                    <field name="quarter4_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QIV" class="fw-bold" column_invisible="not parent.is_customer_base_monetary" readonly="1"/>
+                                    <field name="quarter4_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QIV" class="fw-bold" column_invisible="parent.is_customer_base_monetary" readonly="1"/>
 
-                                    <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total" class="fw-bold text-primary" column_invisible="not parent.is_customer_base_monetary"/>
-                                    <field name="annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total" class="fw-bold text-primary" column_invisible="parent.is_customer_base_monetary"/>
-                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" column_invisible="not parent.is_customer_base_monetary"/>
-                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" column_invisible="parent.is_customer_base_monetary"/>
-                                    <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="not parent.is_customer_base_monetary"/>
-                                    <field name="approved_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="parent.is_customer_base_monetary"/>
-                                    <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Variance" string="Variance (+/-)" class="fw-bold" column_invisible="not parent.is_customer_base_monetary" optional="show"/>
-                                    <field name="variance_amount" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Variance" string="Variance (+/-)" class="fw-bold" column_invisible="parent.is_customer_base_monetary" optional="show"/>
+                                    <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" class="fw-bold text-primary" column_invisible="not parent.is_customer_base_monetary"/>
+                                    <field name="annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" class="fw-bold text-primary" column_invisible="parent.is_customer_base_monetary"/>
+                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="not parent.is_customer_base_monetary"/>
+                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="parent.is_customer_base_monetary"/>
+                                    <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="not parent.is_customer_base_monetary"/>
+                                    <field name="approved_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="parent.is_customer_base_monetary"/>
+                                    <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Variance (+/-)" class="fw-bold" column_invisible="not parent.is_customer_base_monetary" optional="show"/>
+                                    <field name="variance_amount" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Variance (+/-)" class="fw-bold" column_invisible="parent.is_customer_base_monetary" optional="show"/>
                                     <field name="variance_percentage" string="Var %" optional="show"/>
                                     <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
                                     <field name="planner_id" widget="many2one_avatar_user" string="Planner" optional="show"/>
@@ -3918,8 +4380,8 @@ action = model.action_planning_categories_menu()
 
                                     <field name="annual_total" widget="float" digits="[16, 2]" options="{'currency_field': 'currency_id', 'no_symbol': True}" sum="Total" class="fw-bold text-primary" column_invisible="not parent.is_fx_monetary"/>
                                     <field name="annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total" class="fw-bold text-primary" column_invisible="parent.is_fx_monetary"/>
-                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'currency_field': 'currency_id', 'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" column_invisible="not parent.is_fx_monetary"/>
-                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" column_invisible="parent.is_fx_monetary"/>
+                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'currency_field': 'currency_id', 'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="not parent.is_fx_monetary"/>
+                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Proposed" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="parent.is_fx_monetary"/>
                                     <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'currency_field': 'currency_id', 'no_symbol': True}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="not parent.is_fx_monetary"/>
                                     <field name="approved_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="parent.is_fx_monetary"/>
                                     <field name="variance_amount" widget="float" digits="[16, 2]" options="{'currency_field': 'currency_id', 'no_symbol': True}" sum="Total Variance" string="Variance (+/-)" class="fw-bold" column_invisible="not parent.is_fx_monetary" optional="show"/>
@@ -3985,8 +4447,8 @@ action = model.action_planning_categories_menu()
                                     <field name="m02" widget="integer" string="Aug" column_invisible="parent.is_digital_banking_monetary"/>
                                     <field name="m03" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Sep" column_invisible="not parent.is_digital_banking_monetary"/>
                                     <field name="m03" widget="integer" string="Sep" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="quarter1_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QI Total" string="QI" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
-                                    <field name="quarter1_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QI Total" string="QI" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter1_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QI" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter1_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QI" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
 
                                     <field name="m04" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Oct" column_invisible="not parent.is_digital_banking_monetary"/>
                                     <field name="m04" widget="integer" string="Oct" column_invisible="parent.is_digital_banking_monetary"/>
@@ -3994,8 +4456,8 @@ action = model.action_planning_categories_menu()
                                     <field name="m05" widget="integer" string="Nov" column_invisible="parent.is_digital_banking_monetary"/>
                                     <field name="m06" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Dec" column_invisible="not parent.is_digital_banking_monetary"/>
                                     <field name="m06" widget="integer" string="Dec" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="quarter2_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QII Total" string="QII" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
-                                    <field name="quarter2_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QII Total" string="QII" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter2_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QII" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter2_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QII" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
 
                                     <field name="m07" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jan" column_invisible="not parent.is_digital_banking_monetary"/>
                                     <field name="m07" widget="integer" string="Jan" column_invisible="parent.is_digital_banking_monetary"/>
@@ -4003,8 +4465,8 @@ action = model.action_planning_categories_menu()
                                     <field name="m08" widget="integer" string="Feb" column_invisible="parent.is_digital_banking_monetary"/>
                                     <field name="m09" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Mar" column_invisible="not parent.is_digital_banking_monetary"/>
                                     <field name="m09" widget="integer" string="Mar" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="quarter3_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QIII Total" string="QIII" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
-                                    <field name="quarter3_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QIII Total" string="QIII" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter3_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QIII" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter3_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QIII" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
 
                                     <field name="m10" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Apr" column_invisible="not parent.is_digital_banking_monetary"/>
                                     <field name="m10" widget="integer" string="Apr" column_invisible="parent.is_digital_banking_monetary"/>
@@ -4012,17 +4474,17 @@ action = model.action_planning_categories_menu()
                                     <field name="m11" widget="integer" string="May" column_invisible="parent.is_digital_banking_monetary"/>
                                     <field name="m12" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jun" column_invisible="not parent.is_digital_banking_monetary"/>
                                     <field name="m12" widget="integer" string="Jun" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="quarter4_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QIV Total" string="QIV" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
-                                    <field name="quarter4_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QIV Total" string="QIV" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter4_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QIV" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" readonly="1"/>
+                                    <field name="quarter4_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="QIV" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" readonly="1"/>
 
-                                    <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total" class="fw-bold text-primary" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total" class="fw-bold text-primary" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="not parent.is_digital_banking_monetary"/>
-                                    <field name="approved_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="parent.is_digital_banking_monetary"/>
-                                    <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Variance" string="Variance (+/-)" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" optional="show"/>
-                                    <field name="variance_amount" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Variance" string="Variance (+/-)" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" optional="show"/>
+                                    <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" class="fw-bold text-primary" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" class="fw-bold text-primary" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="not parent.is_digital_banking_monetary"/>
+                                    <field name="approved_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="parent.is_digital_banking_monetary"/>
+                                    <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Variance (+/-)" class="fw-bold" column_invisible="not parent.is_digital_banking_monetary" optional="show"/>
+                                    <field name="variance_amount" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" string="Variance (+/-)" class="fw-bold" column_invisible="parent.is_digital_banking_monetary" optional="show"/>
                                     <field name="variance_percentage" string="Var %" optional="show"/>
                                     <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
                                     <field name="planner_id" widget="many2one_avatar_user" string="Planner" optional="show"/>
@@ -4074,28 +4536,29 @@ action = model.action_planning_categories_menu()
                                     <field name="sol_id" string="SOL ID" readonly="1" optional="show" options="{'enable_formatting': False}"/>
                                     <field name="source_unit_id" string="Work Unit Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="district_id" string="Districts Name" readonly="1" optional="show" options="{'no_open': True}"/>
-                                    <field name="loan_flow_type" string="Loan Disbursement &amp; Collection"/>
+                                    <field name="loan_disbursement_collection_id" string="Loan Disbursement &amp; Collection" domain="[('id', 'in', parent.available_loan_disbursement_collection_ids), ('id', 'not in', parent.used_loan_disbursement_collection_ids)]" options="{'no_open': True}"/>
+                                    <field name="loan_flow_type" column_invisible="1"/>
                                     <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show"/>
                                     <field name="m01" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jul"/>
                                     <field name="m02" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Aug"/>
                                     <field name="m03" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Sep"/>
-                                    <field name="quarter1_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QI Total" string="QI" class="fw-bold" readonly="1"/>
+                                    <field name="quarter1_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QI" class="fw-bold" readonly="1"/>
                                     <field name="m04" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Oct"/>
                                     <field name="m05" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Nov"/>
                                     <field name="m06" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Dec"/>
-                                    <field name="quarter2_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QII Total" string="QII" class="fw-bold" readonly="1"/>
+                                    <field name="quarter2_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QII" class="fw-bold" readonly="1"/>
                                     <field name="m07" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jan"/>
                                     <field name="m08" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Feb"/>
                                     <field name="m09" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Mar"/>
-                                    <field name="quarter3_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QIII Total" string="QIII" class="fw-bold" readonly="1"/>
+                                    <field name="quarter3_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QIII" class="fw-bold" readonly="1"/>
                                     <field name="m10" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Apr"/>
                                     <field name="m11" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="May"/>
                                     <field name="m12" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jun"/>
-                                    <field name="quarter4_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QIV Total" string="QIV" class="fw-bold" readonly="1"/>
-                                    <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total" class="fw-bold text-primary"/>
-                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" class="fw-bold"/>
-                                    <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success"/>
-                                    <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Variance" string="Variance (+/-)" class="fw-bold" optional="show"/>
+                                    <field name="quarter4_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="QIV" class="fw-bold" readonly="1"/>
+                                    <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" class="fw-bold text-primary"/>
+                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Proposed Plan" readonly="1" class="fw-bold"/>
+                                    <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Approved Plan" readonly="1" class="fw-bold text-success"/>
+                                    <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Variance (+/-)" class="fw-bold" optional="show"/>
                                     <field name="variance_percentage" string="Var %" optional="show"/>
                                     <field name="is_cascaded" string="Cascaded" widget="boolean_toggle" readonly="1" optional="hide"/>
                                     <field name="planner_id" widget="many2one_avatar_user" string="Planner" optional="show"/>
@@ -4166,7 +4629,7 @@ action = model.action_planning_categories_menu()
                                     <field name="quarter4_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QIV Total" string="QIV" class="fw-bold" readonly="1"/>
                                     <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Net Change" class="fw-bold text-primary"/>
                                     <field name="outstanding_year_end" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Closing Balance" string="Closing Balance" class="fw-bold text-info" readonly="1"/>
-                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" class="fw-bold"/>
+                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" readonly="1" class="fw-bold"/>
                                     <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success"/>
                                     <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Variance" string="Variance (+/-)" class="fw-bold" optional="show"/>
                                     <field name="variance_percentage" string="Var %" optional="show"/>
@@ -4263,8 +4726,8 @@ action = model.action_planning_categories_menu()
                                     <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total" class="fw-bold text-primary" column_invisible="not parent.is_expense_monetary"/>
                                     <field name="annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total" class="fw-bold text-primary" column_invisible="parent.is_expense_monetary"/>
                                     <field name="other_justification" string="Justification" optional="show"/>
-                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" column_invisible="not parent.is_expense_monetary"/>
-                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" column_invisible="parent.is_expense_monetary"/>
+                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="not parent.is_expense_monetary"/>
+                                    <field name="proposed_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Proposed" string="Proposed Plan" readonly="1" class="fw-bold" column_invisible="parent.is_expense_monetary"/>
                                     <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="not parent.is_expense_monetary"/>
                                     <field name="approved_annual_total" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" column_invisible="parent.is_expense_monetary"/>
                                     <field name="variance_amount" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Variance" string="Variance (+/-)" class="fw-bold" column_invisible="not parent.is_expense_monetary" optional="show"/>
@@ -4535,8 +4998,9 @@ action = model.action_planning_categories_menu()
                                     <field name="district_id" string="Districts Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
                                     <field name="nature" string="Nature of the Request"/>
-                                    <field name="category_id" string="Fixed Asset Category*" domain="[('id', 'in', parent.available_fa_category_ids), ('id', 'not in', parent.used_fa_category_ids)]"/>
-                                    <field name="item_description" string="Item Description*"/>
+                                    <field name="category_id" string="Fixed Asset Category*" domain="[('id', 'in', parent.available_fa_category_ids)]"/>
+                                    <field name="item_description_id" string="Item Description*" domain="[('category_id', 'in', parent.available_fa_category_ids), ('category_id', '=?', category_id)]" context="{'default_category_id': category_id}" options="{'no_open': True}"/>
+                                    <field name="item_description" column_invisible="1" invisible="1"/>
                                     <field name="purpose" string="Users Position or Purpose of the Item" domain="[('id', 'in', parent.available_job_ids)]" options="{'no_create': True, 'no_open': True}" optional="show"/>
                                     <field name="fa_q1" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QI Total" string="QI" optional="hide"/>
                                     <field name="fa_q2" widget="integer" digits="[16, 0]" options="{'digits': [16, 0]}" sum="QII Total" string="QII" optional="hide"/>
@@ -4567,7 +5031,7 @@ action = model.action_planning_categories_menu()
                                 <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'credit_portfolio'}"/>
                                 <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'credit_portfolio'}"/>
                             </div>
-                            <field name="credit_portfolio_line_ids" string="Income Plan Lines" context="{'default_line_type': 'credit_portfolio', 'default_plan_id': id}" readonly="not can_edit_content">
+                            <field name="credit_portfolio_line_ids" string="Income Plan Lines" context="{'default_line_type': 'credit_portfolio', 'default_plan_id': id}" readonly="not can_edit_content" options="{'create': [('can_add_lines', '=', True)], 'delete': [('can_add_lines', '=', True)]}">
                                 <list editable="bottom">
                                     <field name="line_type" column_invisible="1"/>
                                     <field name="credit_portfolio_item_domain" column_invisible="1"/>
@@ -4575,7 +5039,7 @@ action = model.action_planning_categories_menu()
                                     <field name="source_unit_id" string="Work Units Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="district_id" string="Districts Name" readonly="1" optional="show" options="{'no_open': True}"/>
                                     <field name="broad_category" string="Broad Category" readonly="1" optional="show"/>
-                                    <field name="credit_portfolio_item_id" string="Source of Income" domain="credit_portfolio_item_domain" options="{'no_create': True}" required="1"/>
+                                    <field name="credit_portfolio_item_id" string="Source of Income" domain="[('id', 'in', parent.available_credit_portfolio_item_ids), ('id', 'not in', parent.used_credit_portfolio_item_ids)]" options="{'no_create': True}" required="1"/>
                                     <field name="opening_balance" string="Estimate" widget="float" digits="[16, 2]" options="{'no_symbol': True}" optional="show"/>
                                     <field name="m01" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jul"/>
                                     <field name="m02" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Aug"/>
@@ -4594,7 +5058,7 @@ action = model.action_planning_categories_menu()
                                     <field name="m12" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Jun"/>
                                     <field name="quarter4_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="QIV Total" string="QIV" class="fw-bold" readonly="1"/>
                                     <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Annual Total" string="Annual Target" class="fw-bold text-primary" readonly="1"/>
-                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" optional="show"/>
+                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" readonly="1" class="fw-bold" optional="show"/>
                                     <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" optional="show"/>
                                     <field name="planner_id" widget="many2one_avatar_user" string="Planner" optional="show"/>
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>
@@ -4614,7 +5078,7 @@ action = model.action_planning_categories_menu()
                                 <button name="action_view_branch_details" type="object" string="See Branch Details" icon="fa-building-o" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'initiative_budget'}"/>
                                 <button name="action_view_district_details" type="object" string="See District Details" icon="fa-sitemap" class="btn btn-outline-primary btn-sm" invisible="org_unit_type not in ('head_office', 'district_office', 'regional_office', 'area_office') and not is_district_unit and not is_head_office_unit" groups="bunna_pbms.group_pbms_district_reviewer,bunna_pbms.group_pbms_ho_reviewer,bunna_pbms.group_pbms_people_solutions,bunna_pbms.group_pbms_respective_chief,bunna_pbms.group_pbms_approver,bunna_pbms.group_pbms_ceo,bunna_pbms.group_pbms_manager" context="{'target_category': 'initiative_budget'}"/>
                             </div>
-                            <field name="initiative_budget_line_ids" string="Initiative Budget Lines" context="{'default_line_type': 'initiative_budget', 'default_plan_id': id}" readonly="not can_edit_content">
+                            <field name="initiative_budget_line_ids" string="Initiative Budget Lines" context="{'default_line_type': 'initiative_budget', 'default_plan_id': id}" readonly="not can_edit_content" options="{'create': [('can_add_lines', '=', True)], 'delete': [('can_add_lines', '=', True)]}">
                                 <list editable="bottom">
                                     <field name="line_type" column_invisible="1"/>
                                     <field name="sol_id" string="Sol ID" readonly="1" optional="show" options="{'enable_formatting': False}"/>
@@ -4626,7 +5090,7 @@ action = model.action_planning_categories_menu()
                                     <field name="currency_id" string="Currency" options="{'no_create': True, 'no_open': True}" domain="[('name', 'in', ('ETB', 'USD'))]" optional="show" required="1"/>
                                     <field name="initiative_cost" widget="float" digits="[16, 2]" options="{'no_symbol': True}" string="Initiative Cost" sum="Total Cost" class="fw-bold" required="1"/>
                                     <field name="annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Annual Total" string="Annual Target" class="fw-bold text-primary" readonly="1"/>
-                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" class="fw-bold" optional="show"/>
+                                    <field name="proposed_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Proposed" string="Proposed Plan" readonly="1" class="fw-bold" optional="show"/>
                                     <field name="approved_annual_total" widget="float" digits="[16, 2]" options="{'no_symbol': True}" sum="Total Approved" string="Approved Plan" readonly="1" class="fw-bold text-success" optional="show"/>
                                     <field name="planner_id" widget="many2one_avatar_user" string="Planner" optional="show"/>
                                     <field name="district_reviewer_id" widget="many2one_avatar_user" string="District Reviewer" optional="show"/>

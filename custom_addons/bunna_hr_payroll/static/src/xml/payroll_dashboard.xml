@@ -66,7 +66,7 @@
                                     <option value="" disabled="disabled" selected="selected">No Periods Available</option>
                                 </t>
                                 <t t-foreach="state.allPeriods" t-as="p" t-key="p.id">
-                                    <option t-att-value="p.id">
+                                    <option t-att-value="p.id" t-att-selected="p.id === state.selectedPeriodId ? 'selected' : undefined">
                                         <t t-esc="p.name"/> (<t t-esc="p.state_display || (p.state || 'draft').toUpperCase()"/> - <t t-esc="p.fiscal_year"/>)
                                     </option>
                                 </t>
@@ -118,6 +118,19 @@
                     <div class="bpd-meta-item">
                         <span class="bpd-meta-label">Schedule:</span>
                         <span class="bpd-meta-val"><t t-esc="state.selectedPeriod.schedule_pay"/></span>
+                    </div>
+                    <div class="bpd-meta-item" t-if="state.bankingSplit.total_outlay > 0">
+                        <span class="bpd-meta-label">Banking Split:</span>
+                        <span class="bpd-meta-val">
+                            <span class="badge bg-primary text-white me-1">Conv: <t t-esc="state.bankingSplit.conventional_pct"/>%</span>
+                            <span class="badge bg-success text-white">IFB: <t t-esc="state.bankingSplit.ifb_pct"/>%</span>
+                        </span>
+                    </div>
+                    <div class="bpd-meta-item" t-if="state.transfers.count > 0">
+                        <span class="bpd-meta-label">Branch Transfers:</span>
+                        <span class="bpd-meta-val text-info fw-bold" t-on-click="openTransferredPayslips" style="cursor: pointer;" title="Click to view transferred staff">
+                            <i class="fa fa-exchange me-1"></i> <t t-esc="state.transfers.count"/> Staff (<t t-esc="formatCompact(state.transfers.total_intersol)"/> Intersol)
+                        </span>
                     </div>
                     <div class="bpd-meta-item">
                         <span class="bpd-meta-label">CBS Finacle State:</span>
@@ -236,7 +249,7 @@
                             <div class="bpd-kpi-val"><t t-esc="formatCurrency(state.kpis.total_employer_cost)"/></div>
                             <div class="bpd-kpi-footer">
                                 <span>Employer Pension 11%: <t t-esc="formatCompact(state.kpis.pension_comp)"/></span>
-                                <span>PF 10%: <t t-esc="formatCompact(state.kpis.pf_comp)"/></span>
+                                <span>PF (Bank): <t t-esc="formatCompact(state.kpis.pf_comp)"/></span>
                             </div>
                         </div>
 
@@ -361,6 +374,109 @@
                     </div>
                 </section>
 
+                <!-- 4b. BRANCH TRANSFERS & INTERSOL BALANCING HUB -->
+                <section class="bpd-section bpd-transfers-section" t-if="state.transfers.count > 0">
+                    <div class="bpd-section-header">
+                        <div class="bpd-section-title">
+                            <i class="fa fa-exchange me-2 text-info"></i>
+                            <span>Mid-Period Operating Unit Transfers &amp; Intersol Balancing Hub</span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="badge bg-primary-subtle text-primary border border-primary px-3 py-1">
+                                <i class="fa fa-calculator me-1"></i> Gross Salary Contribution Ratio
+                            </span>
+                            <span t-if="state.transfers.is_balanced" class="badge bg-success px-3 py-1 text-white">
+                                <i class="fa fa-check me-1"></i> Intersol Balanced (0.00 ETB Diff)
+                            </span>
+                            <span t-else="" class="badge bg-danger px-3 py-1 text-white">
+                                <i class="fa fa-exclamation-triangle me-1"></i> Diff: <t t-esc="formatCurrency(state.transfers.difference)"/>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="bpd-card">
+                        <div class="bpd-card-body p-0">
+                            <div class="bpd-transfer-summary-banner">
+                                <div class="bpd-tsb-item">
+                                    <div class="bpd-tsb-label">Transferred Staff</div>
+                                    <div class="bpd-tsb-val text-info"><t t-esc="state.transfers.count"/> Employees</div>
+                                    <div class="bpd-tsb-sub">Multi-OU contract versions</div>
+                                </div>
+                                <div class="bpd-tsb-item">
+                                    <div class="bpd-tsb-label">Intersol Balancing Volume</div>
+                                    <div class="bpd-tsb-val text-primary"><t t-esc="formatCurrency(state.transfers.total_intersol)"/></div>
+                                    <div class="bpd-tsb-sub">Finacle GL Account 0127020021</div>
+                                </div>
+                                <div class="bpd-tsb-item">
+                                    <div class="bpd-tsb-label">Balancing Mechanism</div>
+                                    <div class="bpd-tsb-val text-success">Origin (C) / Dest (D)</div>
+                                    <div class="bpd-tsb-sub">Equal and offsetting postings</div>
+                                </div>
+                                <div class="bpd-tsb-item">
+                                    <div class="bpd-tsb-label">Finacle CBS Discrepancy</div>
+                                    <div class="bpd-tsb-val text-gold">0.00 ETB Difference</div>
+                                    <div class="bpd-tsb-sub">Every SOL and group balanced</div>
+                                </div>
+                            </div>
+
+                            <div class="bpd-table-responsive">
+                                <table class="bpd-table bpd-table-hover mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th>Slip #</th>
+                                            <th>Employee</th>
+                                            <th>Origin Work Unit (SOL)</th>
+                                            <th class="text-center">Transfer Route</th>
+                                            <th>Destination Work Unit (SOL)</th>
+                                            <th class="text-end">Total Gross</th>
+                                            <th class="text-end">Intersol Transfer (0127020021)</th>
+                                            <th class="text-center">Status</th>
+                                            <th class="text-center">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="state.transfers.transferred_employees" t-as="te" t-key="te.slip_id">
+                                            <tr>
+                                                <td class="fw-bold text-primary"><t t-esc="te.slip_number"/></td>
+                                                <td class="fw-bold">
+                                                    <a href="javascript:void(0)" t-on-click="() => this.openEmployeeForm(te.employee_id)">
+                                                        <t t-esc="te.employee_name"/>
+                                                    </a>
+                                                </td>
+                                                <td>
+                                                    <span class="bpd-sol-badge bpd-sol-origin">SOL <t t-esc="te.origin_sol"/></span>
+                                                    <span class="ms-1 fw-bold"><t t-esc="te.origin_ou_name"/></span>
+                                                    <span class="badge bg-secondary text-white ms-1"><t t-esc="te.days_from"/> days</span>
+                                                </td>
+                                                <td class="text-center text-muted">
+                                                    <i class="fa fa-long-arrow-right text-info" style="font-size: 1.2rem;"></i>
+                                                </td>
+                                                <td>
+                                                    <span class="bpd-sol-badge bpd-sol-dest">SOL <t t-esc="te.dest_sol"/></span>
+                                                    <span class="ms-1 fw-bold"><t t-esc="te.dest_ou_name"/></span>
+                                                    <span class="badge bg-secondary text-white ms-1"><t t-esc="te.days_to"/> days</span>
+                                                </td>
+                                                <td class="text-end fw-bold"><t t-esc="formatCurrency(te.gross_amount)"/></td>
+                                                <td class="text-end fw-bold text-primary"><t t-esc="formatCurrency(te.intersol_amount)"/></td>
+                                                <td class="text-center">
+                                                    <span class="bpd-pill-mini bpd-pill-done">
+                                                        <i class="fa fa-check me-1"></i> <t t-esc="te.status"/>
+                                                    </span>
+                                                </td>
+                                                <td class="text-center">
+                                                    <button class="bpd-btn bpd-btn-sm bpd-btn-primary" t-on-click="() => this.openPayslipForm(te.slip_id)">
+                                                        View Slip
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
                 <!-- 5. ANALYTICS & BALANCING AUDIT SECTION -->
                 <div class="bpd-two-col-grid">
 
@@ -422,9 +538,9 @@
                                             <td class="text-end"><t t-esc="state.kpis.gross_salary > 0 ? (state.kpis.pension_emp / state.kpis.gross_salary * 100).toFixed(1) : 0"/>%</td>
                                         </tr>
                                         <tr>
-                                            <td><i class="fa fa-umbrella text-primary me-1"></i> Provident Fund (Emp 5%/2%)</td>
-                                            <td class="text-end"><t t-esc="formatCurrency(state.kpis.pf_emp)"/></td>
-                                            <td class="text-end"><t t-esc="state.kpis.gross_salary > 0 ? (state.kpis.pf_emp / state.kpis.gross_salary * 100).toFixed(1) : 0"/>%</td>
+                                            <td><i class="fa fa-umbrella text-primary me-1"></i> Provident Fund (Bank)</td>
+                                            <td class="text-end"><t t-esc="formatCurrency(state.kpis.pf_comp || state.kpis.pf_emp)"/></td>
+                                            <td class="text-end"><t t-esc="state.kpis.gross_salary > 0 ? ((state.kpis.pf_comp || state.kpis.pf_emp) / state.kpis.gross_salary * 100).toFixed(1) : 0"/>%</td>
                                         </tr>
                                         <tr>
                                             <td><i class="fa fa-cloud text-warning me-1"></i> CBS OD &amp; ASBEZA</td>
@@ -444,78 +560,202 @@
                                     </tbody>
                                 </table>
                             </div>
+
+                            <!-- Cash Indemnity 4-Part Settlement Intelligence -->
+                            <div t-if="state.cashIndemnityIntel.total_adj > 0" class="bpd-cia-box mt-3 p-3 rounded border">
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <div class="fw-bold text-dark d-flex align-items-center gap-2">
+                                        <i class="fa fa-shield text-warning"></i>
+                                        <span>Cash Indemnity 4-Part Settlement</span>
+                                    </div>
+                                    <span t-if="state.cashIndemnityIntel.is_cleared" class="badge bg-success-subtle text-success border border-success">
+                                        <i class="fa fa-check me-1"></i> GL 0127020305 Cleared (0.00 ETB)
+                                    </span>
+                                    <span t-else="" class="badge bg-danger-subtle text-danger border border-danger">
+                                        <i class="fa fa-exclamation-triangle me-1"></i> Diff: <t t-esc="formatCurrency(state.cashIndemnityIntel.clearing_diff)"/>
+                                    </span>
+                                </div>
+                                <div class="row g-2 text-center small mb-2">
+                                    <div class="col-3">
+                                        <div class="p-2 bg-light rounded border">
+                                            <div class="text-muted" style="font-size: 0.72rem;">Bank Expense</div>
+                                            <div class="fw-bold text-primary"><t t-esc="formatCurrency(state.cashIndemnityIntel.total_adj)"/></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-3">
+                                        <div class="p-2 bg-light rounded border">
+                                            <div class="text-muted" style="font-size: 0.72rem;">CI Payout (Group 50)</div>
+                                            <div class="fw-bold text-success"><t t-esc="formatCurrency(state.cashIndemnityIntel.total_cia)"/></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-3">
+                                        <div class="p-2 bg-light rounded border">
+                                            <div class="text-muted" style="font-size: 0.72rem;">Tax Advance</div>
+                                            <div class="fw-bold text-danger"><t t-esc="formatCurrency(state.cashIndemnityIntel.total_tax)"/></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-3">
+                                        <div class="p-2 bg-light rounded border">
+                                            <div class="text-muted" style="font-size: 0.72rem;">Salary Offset</div>
+                                            <div class="fw-bold text-info"><t t-esc="formatCurrency(state.cashIndemnityIntel.total_sal)"/></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="d-flex align-items-center justify-content-between" style="font-size: 0.78rem;">
+                                    <span class="text-muted">Formula: Bank Adj = CI Payout + Tax Settled + Salary Offset</span>
+                                    <a href="javascript:void(0)" class="text-primary fw-bold" t-on-click="openCashIndemnityAdjustments">
+                                        View API Records <i class="fa fa-arrow-right ms-1"></i>
+                                    </a>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- RIGHT COLUMN: CBS Finacle Balancing Matrix -->
+                    <!-- RIGHT COLUMN: Dual Matrix (SOL Multi-Branch & CBS Finacle Groups) -->
                     <div class="bpd-card">
-                        <div class="bpd-card-header">
+                        <div class="bpd-card-header bpd-coverage-header">
                             <div class="bpd-card-title">
                                 <i class="fa fa-balance-scale text-warning me-2"></i>
-                                <span>CBS Finacle Journal Balancing Matrix (Groups 10–90)</span>
+                                <span>Finacle CBS General Ledger Balancing Matrix</span>
                             </div>
-                            <span t-if="state.cbsJournal.is_balanced" class="badge bg-success-subtle text-success border border-success">
-                                <i class="fa fa-check me-1"></i> PERFECTLY BALANCED
-                            </span>
-                            <span t-else="" class="badge bg-danger-subtle text-danger border border-danger">
-                                <i class="fa fa-exclamation-triangle me-1"></i> ACTION REQUIRED
-                            </span>
+                            <div class="bpd-coverage-tabs">
+                                <button class="bpd-tab-btn" 
+                                        t-att-class="state.activeAuditTab === 'sol' ? 'active' : ''"
+                                        t-on-click="() => this.setAuditTab('sol')">
+                                    <i class="fa fa-sitemap me-1"></i> SOL Branches (<t t-esc="state.solMatrix.length"/>)
+                                </button>
+                                <button class="bpd-tab-btn" 
+                                        t-att-class="state.activeAuditTab === 'groups' ? 'active' : ''"
+                                        t-on-click="() => this.setAuditTab('groups')">
+                                    <i class="fa fa-cubes me-1"></i> CBS Groups (10–100)
+                                </button>
+                            </div>
                         </div>
                         <div class="bpd-card-body">
-                            <div t-if="state.cbsJournal.groups.length === 0" class="bpd-no-data-box">
-                                <i class="fa fa-info-circle fa-2x text-muted mb-2"></i>
-                                <p>No CBS Journal Entries generated yet for this period.</p>
-                                <button t-if="state.selectedPeriod.state != 'closed'" class="bpd-btn bpd-btn-sm bpd-btn-primary" t-on-click="openJournalWizard">
-                                    <i class="fa fa-play me-1"></i> Generate Entries
-                                </button>
-                                <span t-else="" class="text-muted small"><i class="fa fa-lock me-1"></i> Closed Period (Locked)</span>
-                            </div>
+                            <!-- TAB 1: SOL / Branch Balancing Matrix -->
+                            <div t-if="state.activeAuditTab === 'sol'">
+                                <div t-if="state.solMatrix.length === 0" class="bpd-no-data-box">
+                                    <i class="fa fa-info-circle fa-2x text-muted mb-2"></i>
+                                    <p>No CBS Journal Entries generated yet for this period.</p>
+                                    <button t-if="state.selectedPeriod.state != 'closed'" class="bpd-btn bpd-btn-sm bpd-btn-primary" t-on-click="openJournalWizard">
+                                        <i class="fa fa-play me-1"></i> Generate Entries
+                                    </button>
+                                    <span t-else="" class="text-muted small"><i class="fa fa-lock me-1"></i> Closed Period (Locked)</span>
+                                </div>
 
-                            <div t-if="state.cbsJournal.groups.length > 0" class="bpd-table-responsive">
-                                <table class="bpd-table bpd-table-hover">
-                                    <thead>
-                                        <tr>
-                                            <th>Group</th>
-                                            <th>Description</th>
-                                            <th class="text-end">Total Debit</th>
-                                            <th class="text-end">Total Credit</th>
-                                            <th class="text-center">Status</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <t t-foreach="state.cbsJournal.groups" t-as="g" t-key="g.group_code">
-                                            <tr class="bpd-clickable-row" t-on-click="() => this.openJournalEntriesList(g.group_code)" title="Click to view Group entries">
-                                                <td><span class="badge bg-dark">Group <t t-esc="g.group_code"/></span></td>
-                                                <td class="fw-bold"><t t-esc="g.group_name"/></td>
-                                                <td class="text-end text-primary"><t t-esc="formatCurrency(g.debit)"/></td>
-                                                <td class="text-end text-success"><t t-esc="formatCurrency(g.credit)"/></td>
+                                <div t-if="state.solMatrix.length > 0" class="bpd-table-responsive">
+                                    <table class="bpd-table bpd-table-hover">
+                                        <thead>
+                                            <tr>
+                                                <th>SOL ID</th>
+                                                <th>Branch / Operating Unit</th>
+                                                <th>Division</th>
+                                                <th class="text-end">Total Debit</th>
+                                                <th class="text-end">Total Credit</th>
+                                                <th class="text-center">Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <t t-foreach="state.solMatrix" t-as="sm" t-key="sm.sol_id">
+                                                <tr class="bpd-clickable-row" t-on-click="() => this.openJournalEntriesForSol(sm.sol_id)" title="Click to view entries for this SOL">
+                                                    <td>
+                                                        <span class="bpd-sol-badge-cell">SOL <t t-esc="sm.sol_id"/></span>
+                                                    </td>
+                                                    <td class="fw-bold"><t t-esc="sm.ou_name"/></td>
+                                                    <td>
+                                                        <span class="badge text-white" t-att-class="sm.is_ifb ? 'bg-success' : 'bg-primary'">
+                                                            <t t-esc="sm.banking_type"/>
+                                                        </span>
+                                                    </td>
+                                                    <td class="text-end text-primary"><t t-esc="formatCurrency(sm.debit)"/></td>
+                                                    <td class="text-end text-success"><t t-esc="formatCurrency(sm.credit)"/></td>
+                                                    <td class="text-center">
+                                                        <span t-if="sm.is_balanced" class="bpd-pill-mini bpd-pill-done">
+                                                            <i class="fa fa-check"></i> Balanced
+                                                        </span>
+                                                        <span t-else="" class="bpd-pill-mini bpd-pill-error">
+                                                            Diff: <t t-esc="formatCurrency(sm.difference)"/>
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            </t>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bpd-tr-total">
+                                                <td colspan="3" class="fw-bold">GRAND TOTAL (ALL SOLs)</td>
+                                                <td class="text-end fw-bold text-primary"><t t-esc="formatCurrency(state.cbsJournal.total_debit)"/></td>
+                                                <td class="text-end fw-bold text-success"><t t-esc="formatCurrency(state.cbsJournal.total_credit)"/></td>
                                                 <td class="text-center">
-                                                    <span t-if="g.is_balanced" class="bpd-pill-mini bpd-pill-done">
-                                                        <i class="fa fa-check"></i> Balanced
+                                                    <span t-if="state.cbsJournal.is_balanced" class="badge bg-success text-white fw-bold">
+                                                        0.00 ETB
                                                     </span>
-                                                    <span t-else="" class="bpd-pill-mini bpd-pill-error">
-                                                        Diff: <t t-esc="formatCurrency(g.difference)"/>
+                                                    <span t-else="" class="badge bg-danger text-white fw-bold">
+                                                        Diff: <t t-esc="formatCurrency(state.cbsJournal.difference)"/>
                                                     </span>
                                                 </td>
                                             </tr>
-                                        </t>
-                                    </tbody>
-                                    <tfoot>
-                                        <tr class="bpd-tr-total">
-                                            <td colspan="2" class="fw-bold">GRAND TOTAL</td>
-                                            <td class="text-end fw-bold text-primary"><t t-esc="formatCurrency(state.cbsJournal.total_debit)"/></td>
-                                            <td class="text-end fw-bold text-success"><t t-esc="formatCurrency(state.cbsJournal.total_credit)"/></td>
-                                            <td class="text-center">
-                                                <span t-if="state.cbsJournal.is_balanced" class="badge bg-success">
-                                                    0.00 ETB
-                                                </span>
-                                                <span t-else="" class="badge bg-danger">
-                                                    Diff: <t t-esc="formatCurrency(state.cbsJournal.difference)"/>
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    </tfoot>
-                                </table>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- TAB 2: CBS Finacle Group Matrix (Groups 10–100) -->
+                            <div t-if="state.activeAuditTab === 'groups'">
+                                <div t-if="state.cbsJournal.groups.length === 0" class="bpd-no-data-box">
+                                    <i class="fa fa-info-circle fa-2x text-muted mb-2"></i>
+                                    <p>No CBS Journal Entries generated yet for this period.</p>
+                                    <button t-if="state.selectedPeriod.state != 'closed'" class="bpd-btn bpd-btn-sm bpd-btn-primary" t-on-click="openJournalWizard">
+                                        <i class="fa fa-play me-1"></i> Generate Entries
+                                    </button>
+                                    <span t-else="" class="text-muted small"><i class="fa fa-lock me-1"></i> Closed Period (Locked)</span>
+                                </div>
+
+                                <div t-if="state.cbsJournal.groups.length > 0" class="bpd-table-responsive">
+                                    <table class="bpd-table bpd-table-hover">
+                                        <thead>
+                                            <tr>
+                                                <th>Group</th>
+                                                <th>Finacle Description</th>
+                                                <th class="text-end">Total Debit</th>
+                                                <th class="text-end">Total Credit</th>
+                                                <th class="text-center">Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <t t-foreach="state.cbsJournal.groups" t-as="g" t-key="g.group_code">
+                                                <tr class="bpd-clickable-row" t-on-click="() => this.openJournalEntriesList(g.group_code)" title="Click to view Group entries">
+                                                    <td><span class="bpd-group-badge">Group <t t-esc="g.group_code"/></span></td>
+                                                    <td class="fw-bold"><t t-esc="g.group_name"/></td>
+                                                    <td class="text-end text-primary"><t t-esc="formatCurrency(g.debit)"/></td>
+                                                    <td class="text-end text-success"><t t-esc="formatCurrency(g.credit)"/></td>
+                                                    <td class="text-center">
+                                                        <span t-if="g.is_balanced" class="bpd-pill-mini bpd-pill-done">
+                                                            <i class="fa fa-check"></i> Balanced
+                                                        </span>
+                                                        <span t-else="" class="bpd-pill-mini bpd-pill-error">
+                                                            Diff: <t t-esc="formatCurrency(g.difference)"/>
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            </t>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="bpd-tr-total">
+                                                <td colspan="2" class="fw-bold">GRAND TOTAL (ALL GROUPS)</td>
+                                                <td class="text-end fw-bold text-primary"><t t-esc="formatCurrency(state.cbsJournal.total_debit)"/></td>
+                                                <td class="text-end fw-bold text-success"><t t-esc="formatCurrency(state.cbsJournal.total_credit)"/></td>
+                                                <td class="text-center">
+                                                    <span t-if="state.cbsJournal.is_balanced" class="badge bg-success text-white fw-bold">
+                                                        0.00 ETB
+                                                    </span>
+                                                    <span t-else="" class="badge bg-danger text-white fw-bold">
+                                                        Diff: <t t-esc="formatCurrency(state.cbsJournal.difference)"/>
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -538,14 +778,14 @@
                                     <i class="fa fa-pie-chart me-1"></i> Summary
                                 </button>
                                 <button class="bpd-tab-btn" 
-                                        t-att-class="state.activeCoverageTab === 'missing' ? 'active' : ''"
-                                        t-on-click="() => this.setCoverageTab('missing')">
-                                    <i class="fa fa-user-times me-1"></i> Missing (<t t-esc="state.coverage.without_slip_count"/>)
+                                        t-att-class="state.activeCoverageTab === 'processed' ? 'active' : ''"
+                                        t-on-click="() => this.setCoverageTab('processed', 'all')">
+                                    <i class="fa fa-check-circle me-1"></i> Processed (<t t-esc="state.coverage.with_slip_count"/>)
                                 </button>
                                 <button class="bpd-tab-btn" 
-                                        t-att-class="state.activeCoverageTab === 'proportional' ? 'active' : ''"
-                                        t-on-click="() => this.setCoverageTab('proportional')">
-                                    <i class="fa fa-adjust me-1"></i> Proportional (<t t-esc="state.coverage.proportional_count"/>)
+                                        t-att-class="state.activeCoverageTab === 'unprocessed' ? 'active' : ''"
+                                        t-on-click="() => this.setCoverageTab('unprocessed')">
+                                    <i class="fa fa-user-times me-1"></i> Unprocessed (<t t-esc="state.coverage.without_slip_count"/>)
                                 </button>
                             </div>
                         </div>
@@ -557,7 +797,10 @@
                                 <!-- Progress Bar of Coverage -->
                                 <div class="bpd-bg-header mb-1">
                                     <span>Payroll Coverage Rate</span>
-                                    <span><strong><t t-esc="state.coverage.with_slip_count"/></strong> of <strong><t t-esc="state.coverage.total_workforce"/></strong> Staff Processed (<t t-esc="state.coverage.with_slip_percentage"/>%)</span>
+                                    <span>
+                                        <strong><t t-esc="state.coverage.with_slip_count"/></strong> of <strong><t t-esc="state.coverage.total_workforce"/></strong> Unarchived Active Staff Processed (<t t-esc="state.coverage.with_slip_percentage"/>%)
+                                        <span t-if="state.coverage.archived_count > 0" class="text-muted ms-1 small">• <t t-esc="state.coverage.archived_count"/> Archived Excluded</span>
+                                    </span>
                                 </div>
                                 <div class="bpd-stacked-bar mb-3">
                                     <div class="bpd-sb-segment bpd-sb-done" 
@@ -568,27 +811,47 @@
                                          title="Without Payslip"></div>
                                 </div>
 
-                                <!-- 4 Key Metric Tiles -->
-                                <div class="bpd-cov-tiles-grid">
-                                    <div class="bpd-cov-tile bpd-cov-tile-done" t-on-click="() => this.openPayslipsList()">
-                                        <div class="bpd-cov-tile-val"><t t-esc="state.coverage.with_slip_count"/></div>
-                                        <div class="bpd-cov-tile-label"><i class="fa fa-check-circle text-success me-1"></i> With Payslip</div>
-                                        <div class="bpd-cov-tile-sub"><t t-esc="state.coverage.with_slip_percentage"/>% of staff</div>
+                                <!-- SECTION A: PROCESSED WORKFORCE BY PAYMENT TYPE -->
+                                <div class="bpd-cov-section-title">
+                                    <i class="fa fa-check-circle text-success me-1"></i> Processed Workforce (<t t-esc="state.coverage.with_slip_count"/> Payslips by Payment Type)
+                                </div>
+                                <div class="bpd-cov-tiles-grid-3 mb-3">
+                                    <div class="bpd-cov-tile bpd-cov-tile-full" t-on-click="() => this.setCoverageTab('processed', 'full')">
+                                        <div class="bpd-cov-tile-val text-success"><t t-esc="state.coverage.full_payment_count"/></div>
+                                        <div class="bpd-cov-tile-label"><i class="fa fa-check-square-o text-success me-1"></i> Full Payment</div>
+                                        <div class="bpd-cov-tile-sub"><t t-esc="state.coverage.full_payment_percentage"/>% • Standard 30/30 Days</div>
                                     </div>
-                                    <div class="bpd-cov-tile bpd-cov-tile-missing" t-on-click="() => this.setCoverageTab('missing')">
-                                        <div class="bpd-cov-tile-val"><t t-esc="state.coverage.without_slip_count"/></div>
-                                        <div class="bpd-cov-tile-label"><i class="fa fa-times-circle text-danger me-1"></i> Without Payslip</div>
-                                        <div class="bpd-cov-tile-sub"><t t-esc="state.coverage.without_slip_percentage"/>% of staff</div>
+                                    <div class="bpd-cov-tile bpd-cov-tile-prop" t-on-click="() => this.setCoverageTab('processed', 'proportional')">
+                                        <div class="bpd-cov-tile-val text-warning"><t t-esc="state.coverage.proportional_count"/></div>
+                                        <div class="bpd-cov-tile-label"><i class="fa fa-adjust text-warning me-1"></i> Proportional Payment</div>
+                                        <div class="bpd-cov-tile-sub"><t t-esc="state.coverage.proportional_percentage"/>% • OU Transfers &amp; Movements</div>
                                     </div>
-                                    <div class="bpd-cov-tile bpd-cov-tile-prop" t-on-click="() => this.setCoverageTab('proportional')">
-                                        <div class="bpd-cov-tile-val"><t t-esc="state.coverage.proportional_count"/></div>
-                                        <div class="bpd-cov-tile-label"><i class="fa fa-adjust text-warning me-1"></i> Proportional Slips</div>
-                                        <div class="bpd-cov-tile-sub">Prorated salaries</div>
+                                    <div class="bpd-cov-tile bpd-cov-tile-partial" t-on-click="() => this.setCoverageTab('processed', 'partial')">
+                                        <div class="bpd-cov-tile-val text-info"><t t-esc="state.coverage.partial_payment_count"/></div>
+                                        <div class="bpd-cov-tile-label"><i class="fa fa-pie-chart text-info me-1"></i> Partial Payment</div>
+                                        <div class="bpd-cov-tile-sub"><t t-esc="state.coverage.partial_payment_percentage"/>% • Partitions &amp; Absences</div>
                                     </div>
-                                    <div class="bpd-cov-tile bpd-cov-tile-unbatched" t-on-click="state.selectedPeriod.state == 'closed' ? (() => this.setCoverageTab('missing')) : openAutoBatchWizard">
-                                        <div class="bpd-cov-tile-val"><t t-esc="state.coverage.missing_breakdown.unbatched_eligible || 0"/></div>
-                                        <div class="bpd-cov-tile-label"><i class="fa fa-exclamation-triangle text-amber me-1"></i> Unbatched Eligible</div>
-                                        <div class="bpd-cov-tile-sub"><t t-esc="state.selectedPeriod.state == 'closed' ? 'Archived snapshot' : 'Ready to batch'"/></div>
+                                </div>
+
+                                <!-- SECTION B: UNPROCESSED WORKFORCE BY STATUS -->
+                                <div class="bpd-cov-section-title">
+                                    <i class="fa fa-user-times text-danger me-1"></i> Unprocessed Workforce (<t t-esc="state.coverage.without_slip_count"/> Staff Without Payslip)
+                                </div>
+                                <div class="bpd-cov-tiles-grid-3 mb-3">
+                                    <div class="bpd-cov-tile bpd-cov-tile-unbatched" t-on-click="state.selectedPeriod.state == 'closed' ? (() => this.setCoverageTab('unprocessed')) : openAutoBatchWizard">
+                                        <div class="bpd-cov-tile-val text-amber"><t t-esc="state.coverage.missing_breakdown.unbatched_eligible || 0"/></div>
+                                        <div class="bpd-cov-tile-label"><i class="fa fa-exclamation-triangle text-amber me-1"></i> Eligible Not in Batch</div>
+                                        <div class="bpd-cov-tile-sub"><t t-esc="state.selectedPeriod.state == 'closed' ? 'Archived snapshot' : 'Omitted / Manually Removed'"/></div>
+                                    </div>
+                                    <div class="bpd-cov-tile bpd-cov-tile-leave" t-on-click="() => this.setCoverageTab('unprocessed')">
+                                        <div class="bpd-cov-tile-val text-purple"><t t-esc="state.coverage.missing_breakdown.on_leave || 0"/></div>
+                                        <div class="bpd-cov-tile-label"><i class="fa fa-pause-circle text-purple me-1"></i> LWOP / Suspense</div>
+                                        <div class="bpd-cov-tile-sub">Leave Without Pay &amp; Suspense</div>
+                                    </div>
+                                    <div class="bpd-cov-tile bpd-cov-tile-nocontract" t-on-click="() => this.setCoverageTab('unprocessed')">
+                                        <div class="bpd-cov-tile-val text-danger"><t t-esc="(state.coverage.missing_breakdown.no_contract || 0) + (state.coverage.missing_breakdown.draft_contract || 0) + (state.coverage.missing_breakdown.future_hire || 0) + (state.coverage.missing_breakdown.contract_ended || 0)"/></div>
+                                        <div class="bpd-cov-tile-label"><i class="fa fa-ban text-danger me-1"></i> No Contract / Excluded</div>
+                                        <div class="bpd-cov-tile-sub">No running contract in period</div>
                                     </div>
                                 </div>
 
@@ -596,21 +859,33 @@
 
                                 <!-- Reasons Distribution for Missing Payslips -->
                                 <div class="bpd-reasons-title">
-                                    <i class="fa fa-question-circle text-muted me-1"></i> Why Staff Members Do Not Have a Payslip:
+                                    <i class="fa fa-question-circle text-muted me-1"></i> Status Breakdown of Staff Without a Payslip:
                                 </div>
                                 <div class="bpd-reasons-list">
                                     <div class="bpd-reason-item" t-if="state.coverage.missing_breakdown.unbatched_eligible > 0">
                                         <div class="bpd-reason-badge bpd-pill-warning">
-                                            <i class="fa fa-exclamation-circle"></i> Eligible but Not in Batch
+                                            <i class="fa fa-exclamation-circle"></i> Eligible (Omitted / Not in Batch)
                                         </div>
                                         <div class="bpd-reason-desc">
-                                            <strong><t t-esc="state.coverage.missing_breakdown.unbatched_eligible"/> employees</strong> have an active, overlapping contract but were not added to any payslip batch yet.
+                                            <strong><t t-esc="state.coverage.missing_breakdown.unbatched_eligible"/> active employees</strong> have an active contract covering period dates but were omitted or manually removed from payslip batches.
                                         </div>
                                         <button t-if="state.selectedPeriod.state != 'closed'" class="bpd-btn bpd-btn-sm bpd-btn-primary ms-auto" t-on-click="openAutoBatchWizard">
                                             Auto-Batch Now
                                         </button>
-                                        <button t-else="" class="bpd-btn bpd-btn-sm bpd-btn-secondary ms-auto" t-on-click="() => this.setCoverageTab('missing')">
+                                        <button t-else="" class="bpd-btn bpd-btn-sm bpd-btn-secondary ms-auto" t-on-click="() => this.setCoverageTab('unprocessed')">
                                             View Staff (Archived)
+                                        </button>
+                                    </div>
+
+                                    <div class="bpd-reason-item" t-if="state.coverage.missing_breakdown.on_leave > 0">
+                                        <div class="bpd-reason-badge bpd-pill-purple">
+                                            <i class="fa fa-pause-circle"></i> Leave Without Pay / Suspense
+                                        </div>
+                                        <div class="bpd-reason-desc">
+                                            <strong><t t-esc="state.coverage.missing_breakdown.on_leave"/> employees</strong> are on approved Leave Without Pay (LWOP) or Suspense Leave during this period (zero salary entitlement).
+                                        </div>
+                                        <button class="bpd-btn bpd-btn-sm bpd-btn-secondary ms-auto" t-on-click="() => this.setCoverageTab('unprocessed')">
+                                            View Staff
                                         </button>
                                     </div>
 
@@ -621,7 +896,7 @@
                                         <div class="bpd-reason-desc">
                                             <strong><t t-esc="state.coverage.missing_breakdown.no_contract"/> employees</strong> have no active contract/version registered in HR.
                                         </div>
-                                        <button class="bpd-btn bpd-btn-sm bpd-btn-secondary ms-auto" t-on-click="() => this.setCoverageTab('missing')">
+                                        <button class="bpd-btn bpd-btn-sm bpd-btn-secondary ms-auto" t-on-click="() => this.setCoverageTab('unprocessed')">
                                             View Staff
                                         </button>
                                     </div>
@@ -646,20 +921,97 @@
 
                                     <div class="bpd-reason-item" t-if="state.coverage.missing_breakdown.draft_contract > 0">
                                         <div class="bpd-reason-badge bpd-pill-error">
-                                            <i class="fa fa-file-text-o"></i> Contract Inactive / Cancelled
+                                            <i class="fa fa-file-text-o"></i> Contract Inactive / Draft
                                         </div>
                                         <div class="bpd-reason-desc">
-                                            <strong><t t-esc="state.coverage.missing_breakdown.draft_contract"/> employees</strong> have a contract that is archived or cancelled.
+                                            <strong><t t-esc="state.coverage.missing_breakdown.draft_contract"/> employees</strong> have a contract that is archived, draft, or cancelled.
                                         </div>
                                     </div>
                                 </div>
                             </div>
 
-                            <!-- TAB 2: MISSING EMPLOYEES LIST -->
-                            <div t-if="state.activeCoverageTab === 'missing'">
+                            <!-- TAB 2: PROCESSED PAYSLIPS LIST (FULL, PROPORTIONAL, PARTIAL) -->
+                            <div t-if="state.activeCoverageTab === 'processed'">
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <div class="bpd-filter-pills">
+                                        <button class="bpd-filter-pill" 
+                                                t-att-class="state.coverageFilter === 'all' ? 'active' : ''"
+                                                t-on-click="() => this.setCoverageFilter('all')">
+                                            All Processed (<t t-esc="state.coverage.with_slip_count"/>)
+                                        </button>
+                                        <button class="bpd-filter-pill text-success" 
+                                                t-att-class="state.coverageFilter === 'full' ? 'active' : ''"
+                                                t-on-click="() => this.setCoverageFilter('full')">
+                                            Full Payment (<t t-esc="state.coverage.full_payment_count"/>)
+                                        </button>
+                                        <button class="bpd-filter-pill text-warning" 
+                                                t-att-class="state.coverageFilter === 'proportional' ? 'active' : ''"
+                                                t-on-click="() => this.setCoverageFilter('proportional')">
+                                            Proportional (<t t-esc="state.coverage.proportional_count"/>)
+                                        </button>
+                                        <button class="bpd-filter-pill text-info" 
+                                                t-att-class="state.coverageFilter === 'partial' ? 'active' : ''"
+                                                t-on-click="() => this.setCoverageFilter('partial')">
+                                            Partial (<t t-esc="state.coverage.partial_payment_count"/>)
+                                        </button>
+                                    </div>
+                                    <button class="bpd-btn bpd-btn-sm bpd-btn-secondary" t-on-click="() => this.openPayslipsList()">
+                                        View in Payslip List <i class="fa fa-external-link ms-1"></i>
+                                    </button>
+                                </div>
+
+                                <div t-if="filteredProcessedSlips.length === 0" class="bpd-no-data-box">
+                                    <i class="fa fa-info-circle fa-2x text-muted mb-2"></i>
+                                    <p>No payslips found matching this payment filter.</p>
+                                </div>
+
+                                <div t-if="filteredProcessedSlips.length > 0" class="bpd-table-responsive bpd-scrollable-table">
+                                    <table class="bpd-table bpd-table-hover">
+                                        <thead>
+                                            <tr>
+                                                <th>Slip #</th>
+                                                <th>Employee</th>
+                                                <th>Department / Branch</th>
+                                                <th>Payment Type</th>
+                                                <th>Days</th>
+                                                <th>Movement / Partition Detail</th>
+                                                <th class="text-end">Net Pay</th>
+                                                <th class="text-center">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <t t-foreach="filteredProcessedSlips" t-as="ps" t-key="ps.id">
+                                                <tr>
+                                                    <td class="fw-bold text-primary"><t t-esc="ps.number"/></td>
+                                                    <td class="fw-bold"><t t-esc="ps.employee_name"/></td>
+                                                    <td><t t-esc="ps.department"/></td>
+                                                    <td>
+                                                        <span class="bpd-pill-mini" t-att-class="ps.badge_class">
+                                                            <t t-esc="ps.category_label"/>
+                                                        </span>
+                                                    </td>
+                                                    <td><strong><t t-esc="ps.worked_days"/></strong>/30</td>
+                                                    <td class="small text-muted"><t t-esc="ps.reason"/></td>
+                                                    <td class="text-end fw-bold text-success"><t t-esc="formatCurrency(ps.net_amount)"/></td>
+                                                    <td class="text-center">
+                                                        <button class="bpd-btn bpd-btn-sm bpd-btn-primary" 
+                                                                t-on-click="() => this.openPayslipForm(ps.id)">
+                                                            View Slip
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            </t>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- TAB 3: UNPROCESSED WORKFORCE LIST -->
+                            <div t-if="state.activeCoverageTab === 'unprocessed'">
                                 <div t-if="state.coverage.missing_employees.length === 0" class="bpd-no-data-box">
                                     <i class="fa fa-check-circle fa-2x text-success mb-2"></i>
-                                    <p>100% Payroll Coverage! All active employees have a payslip in this period.</p>
+                                    <p class="fw-bold">100% Payroll Coverage!</p>
+                                    <span class="small text-muted">All unarchived active employees have a payslip in this period.</span>
                                 </div>
 
                                 <div t-if="state.coverage.missing_employees.length > 0" class="bpd-table-responsive bpd-scrollable-table">
@@ -669,7 +1021,7 @@
                                                 <th>Employee</th>
                                                 <th>Department / Branch</th>
                                                 <th>Job Title</th>
-                                                <th>Reason</th>
+                                                <th>Status</th>
                                                 <th>Details</th>
                                                 <th class="text-center">Action</th>
                                             </tr>
@@ -691,57 +1043,17 @@
                                                     </td>
                                                     <td class="small text-muted"><t t-esc="me.details"/></td>
                                                     <td class="text-center">
-                                                        <button class="bpd-btn bpd-btn-sm bpd-btn-secondary" 
+                                                        <button t-if="me.reason_key === 'unbatched_eligible' and state.selectedPeriod.state != 'closed'" 
+                                                                class="bpd-btn bpd-btn-sm bpd-btn-primary"
+                                                                t-on-click="openAutoBatchWizard"
+                                                                title="Generate Payslip in Batch">
+                                                            <i class="fa fa-plus me-1"></i> Auto-Batch
+                                                        </button>
+                                                        <button t-else="" 
+                                                                class="bpd-btn bpd-btn-sm bpd-btn-secondary" 
                                                                 t-on-click="() => this.openContractForm(me.id)"
                                                                 title="Open / Create Contract">
                                                             <i class="fa fa-file-text-o me-1"></i> Contract
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            </t>
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-
-                            <!-- TAB 3: PROPORTIONAL PAYSLIPS LIST -->
-                            <div t-if="state.activeCoverageTab === 'proportional'">
-                                <div t-if="state.coverage.proportional_slips.length === 0" class="bpd-no-data-box">
-                                    <i class="fa fa-info-circle fa-2x text-info mb-2"></i>
-                                    <p class="mb-1"><strong>No Proportional Payslips Detected</strong></p>
-                                    <span class="small text-muted">All current payslips cover the full payroll cycle without mid-month hires, mid-month exits, or partial worked days.</span>
-                                </div>
-
-                                <div t-if="state.coverage.proportional_slips.length > 0" class="bpd-table-responsive bpd-scrollable-table">
-                                    <table class="bpd-table bpd-table-hover">
-                                        <thead>
-                                            <tr>
-                                                <th>Slip #</th>
-                                                <th>Employee</th>
-                                                <th>Branch / Department</th>
-                                                <th>Proration Reason</th>
-                                                <th>Days</th>
-                                                <th class="text-end">Net Pay</th>
-                                                <th class="text-center">Action</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            <t t-foreach="state.coverage.proportional_slips" t-as="ps" t-key="ps.id">
-                                                <tr>
-                                                    <td class="fw-bold text-primary"><t t-esc="ps.number"/></td>
-                                                    <td class="fw-bold"><t t-esc="ps.employee_name"/></td>
-                                                    <td><t t-esc="ps.department"/></td>
-                                                    <td>
-                                                        <span class="badge bg-warning-subtle text-warning border border-warning">
-                                                            <t t-esc="ps.reason"/>
-                                                        </span>
-                                                    </td>
-                                                    <td><t t-esc="ps.worked_days"/></td>
-                                                    <td class="text-end fw-bold"><t t-esc="formatCurrency(ps.net_amount)"/></td>
-                                                    <td class="text-center">
-                                                        <button class="bpd-btn bpd-btn-sm bpd-btn-primary" 
-                                                                t-on-click="() => this.openPayslipForm(ps.id)">
-                                                            View Slip
                                                         </button>
                                                     </td>
                                                 </tr>
@@ -803,6 +1115,254 @@
                     </div>
                 </div>
 
+            </div>
+
+            <!-- =================================================================
+                 INTERACTIVE CBS API EXECUTION & RESPONSE MODAL (SCREEN-LOCKED)
+                 ================================================================= -->
+            <div t-if="state.apiModal.isOpen" class="bpd-api-backdrop" t-att-class="state.apiModal.status === 'processing' ? 'bpd-api-locked' : ''">
+                <div class="bpd-api-modal" role="dialog" aria-modal="true">
+
+                    <!-- MODAL TOP BANNER -->
+                    <div t-attf-class="bpd-api-modal-header bpd-api-header-{{ state.apiModal.status }}">
+                        <div class="bpd-api-brand-row">
+                            <span class="bpd-api-brand-pill">
+                                <span t-if="state.apiModal.status === 'processing'" class="bpd-live-dot"></span>
+                                <i t-else="" class="fa fa-shield me-1"></i>
+                                <t t-esc="state.apiModal.subtitle"/>
+                            </span>
+                            <button t-if="state.apiModal.status !== 'processing'"
+                                    class="bpd-api-close-btn"
+                                    t-on-click="closeApiModal"
+                                    title="Close">
+                                <i class="fa fa-times"></i>
+                            </button>
+                            <span t-else="" class="bpd-api-lock-badge">
+                                <i class="fa fa-lock me-1"></i> SCREEN LOCKED
+                            </span>
+                        </div>
+                        <h3 class="bpd-api-modal-title">
+                            <i t-attf-class="fa {{ state.apiModal.icon }} me-2"></i>
+                            <t t-esc="state.apiModal.title"/>
+                        </h3>
+                    </div>
+
+                    <!-- BODY: STATE 1 - INPUT (CASH INDEMNITY PARAMETERS) -->
+                    <div t-if="state.apiModal.status === 'input'" class="bpd-api-modal-body">
+                        <p class="bpd-api-desc">
+                            Configure the Cash Indemnity Allowance (CIAB) date window and working days before connecting to the Finacle CBS Gateway.
+                        </p>
+                        <div class="bpd-api-form-grid">
+                            <div class="bpd-api-field">
+                                <label>From Date</label>
+                                <input type="date" class="form-control" t-model="state.apiModal.inputs.fromDate"/>
+                            </div>
+                            <div class="bpd-api-field">
+                                <label>To Date</label>
+                                <input type="date" class="form-control" t-model="state.apiModal.inputs.toDate"/>
+                            </div>
+                            <div class="bpd-api-field">
+                                <label>Working Days</label>
+                                <input type="number" min="1" max="31" class="form-control" t-model="state.apiModal.inputs.workingDays"/>
+                            </div>
+                        </div>
+                        <div class="bpd-api-info-note mt-3">
+                            <i class="fa fa-info-circle me-2"></i>
+                            <span>Once started, dashboard controls will be locked until the CBS Finacle Gateway responds.</span>
+                        </div>
+                        <div class="bpd-api-modal-footer">
+                            <button class="bpd-btn bpd-btn-secondary" t-on-click="closeApiModal">
+                                Cancel
+                            </button>
+                            <button class="bpd-btn bpd-btn-primary" t-on-click="confirmFetchCashIndemnity">
+                                <i class="fa fa-cloud-download me-2"></i> Execute CBS Fetch
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- BODY: STATE 2 - CONFIRMATION (CLOSE PERIOD) -->
+                    <div t-if="state.apiModal.status === 'confirm'" class="bpd-api-modal-body">
+                        <div class="bpd-api-confirm-banner">
+                            <div class="bpd-api-confirm-icon">
+                                <i class="fa fa-exclamation-triangle"></i>
+                            </div>
+                            <div>
+                                <div class="fw-bold mb-1"><t t-esc="state.apiModal.responseTitle"/></div>
+                                <div class="small"><t t-esc="state.apiModal.responseMessage"/></div>
+                            </div>
+                        </div>
+                        <div class="bpd-api-modal-footer">
+                            <button class="bpd-btn bpd-btn-secondary" t-on-click="closeApiModal">
+                                Cancel
+                            </button>
+                            <button class="bpd-btn bpd-btn-warning" t-on-click="confirmClosePeriod">
+                                <i class="fa fa-lock me-2"></i> Confirm &amp; Close Period
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- BODY: STATE 3 - PROCESSING (SCREEN LOCKED) -->
+                    <div t-if="state.apiModal.status === 'processing'" class="bpd-api-modal-body">
+                        <div class="bpd-api-loader-stage">
+                            <div class="bpd-orbital-spinner">
+                                <div class="bpd-orbit-outer"></div>
+                                <div class="bpd-orbit-inner"></div>
+                                <div class="bpd-orbit-center">
+                                    <i t-attf-class="fa {{ state.apiModal.icon }}"></i>
+                                </div>
+                            </div>
+                            <div class="bpd-api-timer-pill">
+                                <i class="fa fa-clock-o me-1"></i> Elapsed: <strong><t t-esc="state.apiModal.elapsedSeconds"/>s</strong>
+                            </div>
+                        </div>
+
+                        <!-- Progress Bar -->
+                        <div class="bpd-api-progress-wrap">
+                            <div class="bpd-api-progress-track">
+                                <div class="bpd-api-progress-fill bpd-progress-shimmer"
+                                     t-attf-style="width: {{ state.apiModal.progressPercent }}%;"></div>
+                            </div>
+                            <div class="bpd-api-progress-meta">
+                                <span>Executing Transaction...</span>
+                                <strong><t t-esc="state.apiModal.progressPercent"/>%</strong>
+                            </div>
+                        </div>
+
+                        <!-- Live Execution Pipeline -->
+                        <div class="bpd-api-pipeline">
+                            <t t-foreach="state.apiModal.steps" t-as="stepText" t-key="stepText_index">
+                                <div class="bpd-api-pipe-step"
+                                     t-att-class="stepText_index &lt; state.apiModal.currentStepIndex ? 'done' : (stepText_index === state.apiModal.currentStepIndex ? 'active' : 'pending')">
+                                    <span class="bpd-pipe-icon">
+                                        <i t-if="stepText_index &lt; state.apiModal.currentStepIndex" class="fa fa-check-circle text-success"></i>
+                                        <i t-elif="stepText_index === state.apiModal.currentStepIndex" class="fa fa-spinner fa-spin text-amber"></i>
+                                        <i t-else="" class="fa fa-circle-o text-muted"></i>
+                                    </span>
+                                    <span class="bpd-pipe-label"><t t-esc="stepText"/></span>
+                                </div>
+                            </t>
+                        </div>
+
+                        <div class="bpd-api-lock-notice">
+                            <i class="fa fa-lock me-2"></i>
+                            <span>Access is temporarily locked until the API process finishes to safeguard transactional integrity.</span>
+                        </div>
+                    </div>
+
+                    <!-- BODY: STATE 4 - SUCCESS OR WARNING RESPONSE -->
+                    <div t-if="state.apiModal.status === 'success' or state.apiModal.status === 'warning'" class="bpd-api-modal-body">
+                        <div class="bpd-api-result-hero" t-att-class="state.apiModal.status === 'warning' ? 'bpd-hero-warning' : 'bpd-hero-success'">
+                            <div t-att-class="state.apiModal.status === 'warning' ? 'bpd-warning-circle' : 'bpd-success-circle'">
+                                <i t-att-class="state.apiModal.status === 'warning' ? 'fa fa-exclamation-circle' : 'fa fa-check'"></i>
+                            </div>
+                            <span class="bpd-api-status-badge" t-att-class="state.apiModal.status === 'warning' ? 'bpd-badge-warn' : 'bpd-badge-ok'">
+                                <t t-esc="state.apiModal.responseBadge"/>
+                            </span>
+                            <h4 class="bpd-api-result-title"><t t-esc="state.apiModal.responseTitle"/></h4>
+                        </div>
+
+                        <!-- Metrics Strip -->
+                        <div t-if="state.apiModal.metrics.length > 0" class="bpd-api-metrics-grid">
+                            <t t-foreach="state.apiModal.metrics" t-as="m" t-key="m.label">
+                                <div t-attf-class="bpd-api-metric-card bpd-am-{{ m.color }}">
+                                    <div class="bpd-am-label">
+                                        <i t-attf-class="fa {{ m.icon }} me-1"></i> <t t-esc="m.label"/>
+                                    </div>
+                                    <div class="bpd-am-val"><t t-esc="m.value"/></div>
+                                </div>
+                            </t>
+                        </div>
+
+                        <!-- Structured Summary Box -->
+                        <div class="bpd-api-response-box" t-att-class="state.apiModal.status === 'warning' ? 'bpd-resp-warning' : 'bpd-resp-success'">
+                            <div class="bpd-resp-box-title">
+                                <i t-att-class="state.apiModal.status === 'warning' ? 'fa fa-info-circle me-1' : 'fa fa-check-square-o me-1'"></i>
+                                <t t-if="state.apiModal.status === 'warning'">Response Summary &amp; Action Notes</t>
+                                <t t-else="">Response Summary</t>
+                            </div>
+                            <div t-if="state.apiModal.responseSummary" class="bpd-resp-summary-headline">
+                                <t t-esc="state.apiModal.responseSummary"/>
+                            </div>
+                            <div t-if="state.apiModal.responseRows and state.apiModal.responseRows.length > 0" class="bpd-resp-kv-grid">
+                                <t t-foreach="state.apiModal.responseRows" t-as="row" t-key="row_index">
+                                    <div class="bpd-resp-kv-item">
+                                        <span class="bpd-resp-kv-label"><t t-esc="row.label"/></span>
+                                        <span t-attf-class="bpd-resp-kv-value bpd-kv-{{ row.tone || 'neutral' }}"><t t-esc="row.value"/></span>
+                                    </div>
+                                </t>
+                            </div>
+                            <div t-if="state.apiModal.responseIssues and state.apiModal.responseIssues.length > 0" class="bpd-resp-issue-strip">
+                                <t t-foreach="state.apiModal.responseIssues" t-as="iss" t-key="iss_index">
+                                    <span t-attf-class="bpd-resp-issue-pill bpd-issue-{{ iss.tone || 'neutral' }}">
+                                        <t t-esc="iss.label"/>: <strong><t t-esc="iss.count"/></strong>
+                                    </span>
+                                </t>
+                            </div>
+                            <div t-if="!state.apiModal.responseSummary and (!state.apiModal.responseRows or state.apiModal.responseRows.length === 0)" class="bpd-resp-box-content">
+                                <t t-esc="state.apiModal.responseMessage"/>
+                            </div>
+                        </div>
+
+                        <div class="bpd-api-modal-footer">
+                            <button t-if="state.apiModal.secondaryActionLabel"
+                                    class="bpd-btn bpd-btn-secondary"
+                                    t-on-click="onApiModalSecondaryAction">
+                                <i class="fa fa-external-link me-1"></i> <t t-esc="state.apiModal.secondaryActionLabel"/>
+                            </button>
+                            <button class="bpd-btn bpd-btn-primary ms-auto" t-on-click="closeApiModal">
+                                <i class="fa fa-check me-2"></i> Done &amp; Continue
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- BODY: STATE 5 - ERROR RESPONSE -->
+                    <div t-if="state.apiModal.status === 'error'" class="bpd-api-modal-body">
+                        <div class="bpd-api-result-hero bpd-hero-error">
+                            <div class="bpd-error-circle">
+                                <i class="fa fa-exclamation-triangle"></i>
+                            </div>
+                            <span class="bpd-api-status-badge bpd-badge-err">
+                                <t t-esc="state.apiModal.responseBadge"/>
+                            </span>
+                            <h4 class="bpd-api-result-title"><t t-esc="state.apiModal.responseTitle"/></h4>
+                        </div>
+
+                        <div class="bpd-api-response-box bpd-resp-error">
+                            <div class="bpd-resp-box-title">
+                                <i class="fa fa-exclamation-circle me-1"></i> Error Details
+                            </div>
+                            <div t-if="state.apiModal.responseSummary" class="bpd-resp-summary-headline">
+                                <t t-esc="state.apiModal.responseSummary"/>
+                            </div>
+                            <div t-if="state.apiModal.responseRows and state.apiModal.responseRows.length > 0" class="bpd-resp-kv-grid">
+                                <t t-foreach="state.apiModal.responseRows" t-as="row" t-key="row_index">
+                                    <div class="bpd-resp-kv-item">
+                                        <span class="bpd-resp-kv-label"><t t-esc="row.label"/></span>
+                                        <span t-attf-class="bpd-resp-kv-value bpd-kv-{{ row.tone || 'neutral' }}"><t t-esc="row.value"/></span>
+                                    </div>
+                                </t>
+                            </div>
+                            <div t-if="!state.apiModal.responseSummary and (!state.apiModal.responseRows or state.apiModal.responseRows.length === 0)" class="bpd-resp-box-content">
+                                <t t-esc="state.apiModal.responseMessage"/>
+                            </div>
+                        </div>
+
+                        <div class="bpd-api-info-note mt-2">
+                            <i class="fa fa-lightbulb-o me-2 text-amber"></i>
+                            <span>Tip: Verify CBS Integration credentials, active period configuration, or network connectivity before retrying.</span>
+                        </div>
+
+                        <div class="bpd-api-modal-footer">
+                            <button class="bpd-btn bpd-btn-secondary" t-on-click="closeApiModal">
+                                Close &amp; Unlock
+                            </button>
+                            <button class="bpd-btn bpd-btn-warning ms-auto" t-on-click="retryApiModal">
+                                <i class="fa fa-refresh me-2"></i> Retry Operation
+                            </button>
+                        </div>
+                    </div>
+
+                </div>
             </div>
         </div>
     </t>

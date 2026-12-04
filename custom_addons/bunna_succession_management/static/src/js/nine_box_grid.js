@@ -118,7 +118,7 @@ export class NineBoxGrid extends Component {
         // 4. Fetch candidates from Odoo model succession.candidate
         const candidates = await this.orm.searchRead(
             "succession.candidate",
-            [],
+            [["state", "not in", ["placed", "promoted_other", "resigned", "demoted", "rejected"]]],
             [
                 "id", "display_name", "job_id", "performance_rating", "potential_rating",
                 "readiness_level_id", "critical_position_id", "competency_match_percent",

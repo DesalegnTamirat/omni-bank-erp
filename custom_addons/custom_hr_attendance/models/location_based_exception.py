@@ -1,5 +1,5 @@
 from odoo import models, fields, api, _
-from odoo.exceptions import ValidationError
+from odoo.exceptions import ValidationError, UserError
 
 
 class LocationBasedException(models.Model):
@@ -366,8 +366,9 @@ class LocationBasedException(models.Model):
                 rec.afternoon_window = "N/A"
                 rec.time_range = f"{start_str} - {end_str}"
 
-    def unlink(self):
-        """ Soft delete: Archive records instead of removing from DB with live checkin guard """
+    def _check_archive_or_unlink_guards(self):
+        if not self.env.user.has_group('hr_attendance.group_hr_attendance_manager') and not self.env.is_superuser():
+            raise UserError(_("Only Attendance Administrators can delete or archive Location-Based Shift Exceptions."))
         for rec in self:
             if not self.env.context.get('bypass_checkin_guard'):
                 open_atts = rec._get_active_checked_in_attendances()
@@ -382,7 +383,15 @@ class LocationBasedException(models.Model):
                         'count': len(open_atts),
                         'emps': emp_sample,
                     })
-            rec.write({'active': False, 'state': 'cancelled'})
+
+    def action_archive(self):
+        self._check_archive_or_unlink_guards()
+        return super().action_archive()
+
+    def unlink(self):
+        """ Soft delete: Archive records instead of removing from DB with live checkin guard """
+        self._check_archive_or_unlink_guards()
+        self.write({'active': False, 'state': 'cancelled'})
         return True
 
     @api.depends('operating_unit', 'operating_unit_ids')

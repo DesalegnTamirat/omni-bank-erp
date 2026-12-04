@@ -10,9 +10,8 @@
                 <form string="Scan Attendance Violations">
                     <group>
                         <field name="skip_existing_active_cases" invisible="1"/>
-                        <field name="period_preset" widget="radio"/>
-                        <field name="date_from" readonly="period_preset != 'custom'" force_save="1"/>
-                        <field name="date_to" readonly="period_preset != 'custom'" force_save="1"/>
+                        <field name="date_from" required="1"/>
+                        <field name="date_to" required="1"/>
                     </group>
 
                     <footer>

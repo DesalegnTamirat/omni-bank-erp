@@ -1,10 +1,41 @@
 import re
+import logging
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
+
+_logger = logging.getLogger(__name__)
 
 
 class HrDepartment(models.Model):
     _inherit = 'hr.department'
+
+    def init(self):
+        super().init()
+        self._ensure_parent_path()
+
+    def _register_hook(self):
+        super()._register_hook()
+        self._ensure_parent_path()
+
+    @api.model
+    def _ensure_parent_path(self):
+        """
+        Self-healing routine for hierarchical parent_path in hr_department.
+        Fixes migrated databases (e.g. from Odoo 14) where parent_path is NULL or empty,
+        preventing 'AttributeError: bool object has no attribute split' in search_panel.
+        """
+        try:
+            self.env.cr.execute("""
+                SELECT 1 FROM hr_department 
+                WHERE parent_path IS NULL OR parent_path = '' 
+                LIMIT 1;
+            """)
+            if self.env.cr.fetchone():
+                _logger.info("Computing missing parent_path for hr_department...")
+                self._parent_store_compute()
+                self.env.cr.commit()
+        except Exception as e:
+            _logger.warning("Could not compute parent_path for hr_department: %s", e)
 
     # ─── Fields ───────────────────────────────────────────────────────────────
     manager_id = fields.Many2one(

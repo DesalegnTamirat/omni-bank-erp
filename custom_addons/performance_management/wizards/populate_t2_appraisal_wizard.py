@@ -82,7 +82,14 @@ class PopulateT2AppraisalWizard(models.TransientModel):
                 'start_date': fyl.date_start,
                 'end_date': fyl.date_end,
                 'appraisal_date': fields.Date.context_today(self),
-                'manager_id': scorecard.manager_id.id if scorecard.manager_id else False,
+                'manager_id': (
+                    scorecard.manager_id.id if scorecard.manager_id else (
+                        (scorecard.operating_unit_id.parent_unit.manager_id.id if scorecard.operating_unit_id and scorecard.operating_unit_id.work_unit_type in ('branch', 'sub_branch', 'service_center') and scorecard.operating_unit_id.parent_unit and scorecard.operating_unit_id.parent_unit.manager_id else False)
+                        or (scorecard.employee_id.sudo().planning_parent_id.id if hasattr(scorecard.employee_id.sudo(), 'planning_parent_id') and scorecard.employee_id.sudo().planning_parent_id else False)
+                        or (scorecard.employee_id.parent_id.id if scorecard.employee_id.parent_id else False)
+                        or (scorecard.employee_id.coach_id.id if scorecard.employee_id.coach_id else False)
+                    )
+                ),
                 'state': 'draft',
             })
 

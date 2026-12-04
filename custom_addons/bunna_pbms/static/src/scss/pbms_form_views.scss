@@ -508,6 +508,8 @@ body.o_pbms_app,
     }
 }
 
+
+
 /* ========================================================================= */
 /* Bunna Bank PBMS Kanban View & Card Styling (Scoped to PBMS)               */
 /* ========================================================================= */
@@ -664,6 +666,8 @@ body.o_pbms_app,
     }
 }
 
+
+
 /* ========================================================================= */
 /* Bunna Bank PBMS Controls, Toggles & Typography Colors (Scoped to PBMS)    */
 /* ========================================================================= */
@@ -697,6 +701,8 @@ body.o_pbms_app,
         }
     }
 }
+
+
 
 // Standard Checkbox & Radio Buttons
 body.o_pbms_app,
@@ -852,6 +858,8 @@ body.o_pbms_app,
     }
 }
 
+
+
 // -------------------------------------------------------------------------
 // 6. PBMS Text Selection & Focus Styling (Bunna Primary Maroon #541718)
 // -------------------------------------------------------------------------
@@ -923,6 +931,8 @@ body.o_pbms_app,
     }
 }
 
+
+
 // -------------------------------------------------------------------------
 // 7. Modal & Wizard Action Buttons (Primary Maroon #541718)
 // -------------------------------------------------------------------------
@@ -970,6 +980,8 @@ body.o_pbms_app footer,
     }
 }
 
+
+
 // -------------------------------------------------------------------------
 // 8. Alert Boxes & Callouts (Bunna Bank Palette)
 // -------------------------------------------------------------------------
@@ -1016,6 +1028,8 @@ body.o_pbms_app,
         }
     }
 }
+
+
 
 // -------------------------------------------------------------------------
 // 9. Global State Badges (Kanban, List, Form, and Line Tables)
@@ -1132,6 +1146,8 @@ body.o_pbms_app,
         }
     }
 }
+
+
 
 // -------------------------------------------------------------------------
 // Top Navigation Bar (Bunna Deep Slate Navy #1D2B32 - Exact match to user screenshot)
@@ -1256,6 +1272,8 @@ body.o_pbms_app header.o_navbar,
     }
 }
 
+
+
 // -------------------------------------------------------------------------
 // Top Navbar Dropdown Menus & Submenus (Exact match to user screenshot)
 // Scoped to PBMS app and PBMS menu items so other modules are NEVER affected
@@ -1317,6 +1335,8 @@ body.o_pbms_app .o-dropdown--menu,
         }
     }
 }
+
+
 
 // Normalize button colors across ALL PBMS list view rows and tables
 .o_pbms_view .o_data_row,
@@ -1454,6 +1474,8 @@ body.o_pbms_app,
     }
 }
 
+
+
 // Search Dropdown Menu (Filters, Group By, Favorites)
 .o_search_bar_menu,
 .o_filter_menu,
@@ -1550,6 +1572,8 @@ body.o_pbms_app,
     }
 }
 
+
+
 body.o_pbms_app,
 .o_pbms_view,
 .o_pbms_list,
@@ -1570,6 +1594,8 @@ body.o_pbms_app,
         }
     }
 }
+
+
 
 // -------------------------------------------------------------------------
 // 12. List View Group Headers & Row Highlights
@@ -1645,6 +1671,8 @@ body.o_pbms_app,
         }
     }
 }
+
+
 
 // -------------------------------------------------------------------------
 // 13. Kanban Group Columns, Headers & Progressbars (Bunna Brand Colors)
@@ -1817,6 +1845,8 @@ body.o_pbms_app,
     }
 }
 
+
+
 // Global Progress Bar Fallback (No Blue in Any PBMS Progress Bar)
 .progress-bar {
     &.bg-maroon,
@@ -1951,6 +1981,8 @@ body.o_pbms_app,
         }
     }
 }
+
+
 
 // -------------------------------------------------------------------------
 // 15. Graph View Styling (PBMS Analytics & Charts)
@@ -2160,6 +2192,8 @@ body.o_pbms_app .o_control_panel,
     }
 }
 
+
+
 // =========================================================================
 // Reactive Header Save Button Show/Hide Rules:
 // Appear when editing or creating, disappear when saved or clean
@@ -2175,6 +2209,8 @@ body.o_pbms_app .o_control_panel,
         }
     }
 }
+
+
 
 /* ========================================================================= */
 /* Bunna Brand List View Row Action Buttons                                   */
@@ -2539,6 +2575,8 @@ body.o_pbms_app .o_action_manager {
     }
 }
 
+
+
 // ── Bunna Brand Stage Badges ────────────────────────────────────────────────
 .badge-pbms-approved {
     background-color: #425727 !important;
@@ -2603,4 +2641,6 @@ body.o_pbms_app .o_action_manager {
         }
     }
 }
+
+
 

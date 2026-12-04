@@ -124,7 +124,7 @@ flowchart TD
 3. Clicks **Submit Self-Assessment**.
 
 #### C. SPMC Committee Consensus
-1. Assigned SPMC members review individual inputs and record consensus ratings and deliberation notes.
+1. Assigned SPMC members review individual inputs and record consensus ratings and evaluation notes.
 2. SPMC clicks **Submit Evaluation**.
 
 #### D. Score Aggregation
@@ -154,7 +154,7 @@ The system executes a multi-factor algorithm synthesizing:
 1. PPDD Officer opens the candidate and clicks **Set Official Readiness**.
 2. Selects the official readiness tier:
    - **Ready Now (0–6 Months):** Immediate successor.
-   - **Ready in 1–2 Years:** Medium-term bench successor.
+   - **Ready in 1–2 Years:** Medium-term pool successor.
    - **Ready in 3–5 Years:** Long-term pipeline successor.
 3. SPMC reviews the calibration and clicks **Approve Candidate (SPMC)**.
 4. Candidate status advances to **`SPMC Approved`**.
@@ -200,7 +200,7 @@ Any competency where the candidate scored below the benchmark is automatically l
 4. Select the **Discussion Outcome**:
    - *On Track with IDP*
    - *Needs Further Development*
-   - *Ready for Promotion / Bench Advancement*
+   - *Ready for Promotion / Talent Pool Advancement*
    - *Career Direction Change Recommended*
 5. Discussion outcomes feed directly into subsequent readiness calibration cycles.
 
@@ -233,7 +233,7 @@ sequenceDiagram
 3. **System Outcome:**
    - Candidate status updates to **`Placed / Deployed`**.
    - The Critical Position record is updated to reflect the successor in place.
-   - Position vulnerability, bench strength, and vacancy risk metrics recalculate automatically across the bank.
+   - Position vulnerability, talent pool strength, and vacancy risk metrics recalculate automatically across the bank.
 
 ---
 
@@ -241,7 +241,7 @@ sequenceDiagram
 
 - **Succession Executive Dashboard (`Succession Management` &rarr; `Dashboard`):**
   - **Coverage Ratio:** Percentage of critical positions backed by active successors.
-  - **Bench Strength:** Ratio of *Ready Now* successors vs total critical positions.
+  - **Talent Pool Strength:** Ratio of *Ready Now* successors vs total critical positions.
   - **High-Risk Roles:** Critical positions lacking identified successors.
   - **Pipeline Health:** Funnel breakdown from Nomination &rarr; Assessed &rarr; Approved &rarr; Placed.
 - **Succession Reports Hub (`Reporting` &rarr; `Succession Reports Hub`):**

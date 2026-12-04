@@ -22,12 +22,12 @@ class InternalJobPosition(models.Model):
     recruitment_reference = fields.Char(string="Recruitment Reference", readonly=True)
     employee_applicant = fields.Char("Employee Applicant", readonly=True)
     operating_unit = fields.Char("Operating Unit", readonly=True)
-    job_location = fields.Char("Work Unit")
+    job_location = fields.Char("Work Unit", readonly=True)
     job_position = fields.Char("Job Position", readonly=True)
     employee_grade = fields.Char("Grade", readonly=True)
     employee_category = fields.Char("Employee Category", readonly=True)
-    type_of_employment = fields.Char("Type of Employment")
-    number_of_vacancies = fields.Integer("Number of Vacancies")
+    type_of_employment = fields.Char("Type of Employment", readonly=True)
+    number_of_vacancies = fields.Integer("Number of Vacancies", readonly=True)
     vacancy_announced_on = fields.Date("Vacancy Announced On", readonly=True)
     last_date_to_apply = fields.Date("Last Date to Apply", readonly=True)
     is_expired = fields.Boolean("Is Expired", compute="_compute_is_expired", store=False)
@@ -41,6 +41,217 @@ class InternalJobPosition(models.Model):
     application_status = fields.Char("Application Status", default='New' , readonly=True)
     employee_vacancy_ids = fields.One2many('employee.vacancy.available', 'vacancy_id', 'Vacancy Info')
     rejection_reason = fields.Text("Rejection Reason")
+
+    job_vacancy_id = fields.Many2one('job.vacancy', string="Job Vacancy", compute="_compute_job_vacancy", store=True)
+    allowed_hiring_operating_unit_ids = fields.Many2many(
+        'operating.unit',
+        string="Allowed Hiring Work Units",
+        compute="_compute_hiring_work_units"
+    )
+    hiring_work_unit_count = fields.Integer(
+        string="Hiring Work Unit Count",
+        compute="_compute_hiring_work_units"
+    )
+
+    preference_1_work_unit_id = fields.Many2one('operating.unit', string="1st Preference Work Unit", domain="[('id', 'in', allowed_hiring_operating_unit_ids)]")
+    preference_2_work_unit_id = fields.Many2one('operating.unit', string="2nd Preference Work Unit", domain="[('id', 'in', allowed_hiring_operating_unit_ids)]")
+    preference_3_work_unit_id = fields.Many2one('operating.unit', string="3rd Preference Work Unit", domain="[('id', 'in', allowed_hiring_operating_unit_ids)]")
+    preference_4_work_unit_id = fields.Many2one('operating.unit', string="4th Preference Work Unit", domain="[('id', 'in', allowed_hiring_operating_unit_ids)]")
+    preference_5_work_unit_id = fields.Many2one('operating.unit', string="5th Preference Work Unit", domain="[('id', 'in', allowed_hiring_operating_unit_ids)]")
+    preference_6_work_unit_id = fields.Many2one('operating.unit', string="6th Preference Work Unit", domain="[('id', 'in', allowed_hiring_operating_unit_ids)]")
+    preference_7_work_unit_id = fields.Many2one('operating.unit', string="7th Preference Work Unit", domain="[('id', 'in', allowed_hiring_operating_unit_ids)]")
+    preference_8_work_unit_id = fields.Many2one('operating.unit', string="8th Preference Work Unit", domain="[('id', 'in', allowed_hiring_operating_unit_ids)]")
+    preference_9_work_unit_id = fields.Many2one('operating.unit', string="9th Preference Work Unit", domain="[('id', 'in', allowed_hiring_operating_unit_ids)]")
+    preference_10_work_unit_id = fields.Many2one('operating.unit', string="10th Preference Work Unit", domain="[('id', 'in', allowed_hiring_operating_unit_ids)]")
+    preference_summary = fields.Char(string="Work Unit Preferences Summary", compute="_compute_preference_summary", store=True)
+
+    @api.depends('vacancy_id', 'vacancy_reference')
+    def _compute_job_vacancy(self):
+        for rec in self:
+            vac = False
+            if rec.vacancy_id:
+                vac = self.env['job.vacancy'].browse(rec.vacancy_id)
+            if not vac and rec.vacancy_reference:
+                vac = self.env['job.vacancy'].search([('reference', '=', rec.vacancy_reference)], limit=1)
+            rec.job_vacancy_id = vac
+
+    @api.depends('job_vacancy_id', 'job_vacancy_id.hiring_operating_unit_ids', 'job_vacancy_id.operating_unit_id', 'job_vacancy_id.hiring_details.work_unit', 'vacancy_reference', 'vacancy_id')
+    def _compute_hiring_work_units(self):
+        for rec in self:
+            vac = rec.job_vacancy_id
+            if not vac:
+                if rec.vacancy_id:
+                    vac = self.env['job.vacancy'].browse(rec.vacancy_id)
+                if not vac and rec.vacancy_reference:
+                    vac = self.env['job.vacancy'].search([('reference', '=', rec.vacancy_reference)], limit=1)
+            if vac:
+                ous = vac.get_hiring_operating_units()
+            else:
+                ous = self.env['operating.unit']
+            rec.allowed_hiring_operating_unit_ids = ous
+            rec.hiring_work_unit_count = len(ous)
+            if ous:
+                rec.job_location = ", ".join(ous.mapped('name'))
+
+    @api.depends(
+        'preference_1_work_unit_id', 'preference_2_work_unit_id', 'preference_3_work_unit_id',
+        'preference_4_work_unit_id', 'preference_5_work_unit_id', 'preference_6_work_unit_id',
+        'preference_7_work_unit_id', 'preference_8_work_unit_id', 'preference_9_work_unit_id',
+        'preference_10_work_unit_id'
+    )
+    def _compute_preference_summary(self):
+        ORDINAL = {
+            1: '1st', 2: '2nd', 3: '3rd', 4: '4th', 5: '5th',
+            6: '6th', 7: '7th', 8: '8th', 9: '9th', 10: '10th'
+        }
+        for rec in self:
+            prefs = [
+                rec.preference_1_work_unit_id, rec.preference_2_work_unit_id,
+                rec.preference_3_work_unit_id, rec.preference_4_work_unit_id,
+                rec.preference_5_work_unit_id, rec.preference_6_work_unit_id,
+                rec.preference_7_work_unit_id, rec.preference_8_work_unit_id,
+                rec.preference_9_work_unit_id, rec.preference_10_work_unit_id,
+            ]
+            parts = [f"{ORDINAL[i + 1]}: {ou.name}" for i, ou in enumerate(prefs) if ou]
+            rec.preference_summary = ", ".join(parts) if parts else False
+
+    @api.constrains(
+        'preference_1_work_unit_id', 'preference_2_work_unit_id', 'preference_3_work_unit_id',
+        'preference_4_work_unit_id', 'preference_5_work_unit_id', 'preference_6_work_unit_id',
+        'preference_7_work_unit_id', 'preference_8_work_unit_id', 'preference_9_work_unit_id',
+        'preference_10_work_unit_id'
+    )
+    def _check_work_unit_preferences_unique(self):
+        for rec in self:
+            prefs = [
+                rec.preference_1_work_unit_id.id, rec.preference_2_work_unit_id.id,
+                rec.preference_3_work_unit_id.id, rec.preference_4_work_unit_id.id,
+                rec.preference_5_work_unit_id.id, rec.preference_6_work_unit_id.id,
+                rec.preference_7_work_unit_id.id, rec.preference_8_work_unit_id.id,
+                rec.preference_9_work_unit_id.id, rec.preference_10_work_unit_id.id,
+            ]
+            chosen = [p for p in prefs if p]
+            if len(chosen) != len(set(chosen)):
+                raise ValidationError(_("Duplicate Work Unit Preference detected! Each preference dropdown must select a distinct hiring work unit."))
+
+    @api.onchange(
+        'preference_1_work_unit_id', 'preference_2_work_unit_id', 'preference_3_work_unit_id',
+        'preference_4_work_unit_id', 'preference_5_work_unit_id', 'preference_6_work_unit_id',
+        'preference_7_work_unit_id', 'preference_8_work_unit_id', 'preference_9_work_unit_id',
+        'preference_10_work_unit_id'
+    )
+    def _onchange_work_unit_preferences(self):
+        pref_list = [
+            (1, self.preference_1_work_unit_id), (2, self.preference_2_work_unit_id),
+            (3, self.preference_3_work_unit_id), (4, self.preference_4_work_unit_id),
+            (5, self.preference_5_work_unit_id), (6, self.preference_6_work_unit_id),
+            (7, self.preference_7_work_unit_id), (8, self.preference_8_work_unit_id),
+            (9, self.preference_9_work_unit_id), (10, self.preference_10_work_unit_id),
+        ]
+        seen = {}
+        for rank, ou in pref_list:
+            if ou:
+                if ou.id in seen:
+                    return {
+                        'warning': {
+                            'title': _("Duplicate Preference"),
+                            'message': _("Work Unit '%s' is already selected as your %s. Please choose a different work unit.") % (ou.name, seen[ou.id])
+                        }
+                    }
+                label = f"{rank}th Preference" if rank > 3 else ('1st Preference' if rank == 1 else ('2nd Preference' if rank == 2 else '3rd Preference'))
+                seen[ou.id] = label
+        if self.preference_1_work_unit_id:
+            self.preferred_location = self.preference_1_work_unit_id
+
+    def _sync_preferences_to_vacancy_lines(self):
+        for rec in self:
+            pref_fields = [
+                (1, rec.preference_1_work_unit_id), (2, rec.preference_2_work_unit_id),
+                (3, rec.preference_3_work_unit_id), (4, rec.preference_4_work_unit_id),
+                (5, rec.preference_5_work_unit_id), (6, rec.preference_6_work_unit_id),
+                (7, rec.preference_7_work_unit_id), (8, rec.preference_8_work_unit_id),
+                (9, rec.preference_9_work_unit_id), (10, rec.preference_10_work_unit_id),
+            ]
+            pref_map = {}
+            for rank, ou in pref_fields:
+                if ou:
+                    pref_map[ou.name.strip().lower()] = rank
+
+            # Clean up empty lines, ghost lines, and duplicate work unit lines
+            ghosts = rec.employee_vacancy_ids.filtered(lambda l: not l.operating_unit)
+            if ghosts:
+                ghosts.unlink()
+
+            seen_units = set()
+            duplicates = self.env['employee.vacancy.available']
+            for line in rec.employee_vacancy_ids:
+                if line.operating_unit:
+                    ou_key = line.operating_unit.strip().lower()
+                    if ou_key in seen_units:
+                        duplicates |= line
+                    else:
+                        seen_units.add(ou_key)
+                        line.location_preference = pref_map.get(ou_key, 0)
+            if duplicates:
+                duplicates.unlink()
+
+            # Ensure all selected preferences have a line in employee_vacancy_ids
+            existing_names = set(seen_units)
+            new_lines = []
+            for rank, ou in pref_fields:
+                if ou and ou.name.strip().lower() not in existing_names:
+                    openings = 1
+                    if rec.job_vacancy_id:
+                        h = rec.job_vacancy_id.hiring_details.filtered(lambda d: d.work_unit.id == ou.id)
+                        if h:
+                            openings = h[0].number_of_openings or 1
+                    new_lines.append((0, 0, {
+                        'operating_unit': ou.name,
+                        'number_of_vacancies': openings,
+                        'location_preference': rank,
+                    }))
+                    existing_names.add(ou.name.strip().lower())
+            if new_lines:
+                rec.write({'employee_vacancy_ids': new_lines})
+
+            if rec.preference_1_work_unit_id:
+                rec.preferred_location = rec.preference_1_work_unit_id
+                vac = rec.job_vacancy_id or (self.env['job.vacancy'].browse(rec.vacancy_id) if rec.vacancy_id else False)
+                emp = False
+                if rec.employee_id:
+                    emp = self.env['hr.employee'].sudo().browse(rec.employee_id) if isinstance(rec.employee_id, int) else rec.employee_id
+                elif rec.employee_user_id:
+                    emp = self.env['hr.employee'].sudo().search([('user_id', '=', rec.employee_user_id)], limit=1)
+                if emp and vac:
+                    cand_domain = [
+                        ('emp_name', '=', emp.id),
+                        '|',
+                        ('vacancy_id', '=', vac.id),
+                        ('new_int_sel_cand.vacancy_id', '=', vac.id),
+                    ]
+                    cands = self.env['new.internal.recruitment.selected.candidates'].sudo().search(cand_domain)
+                    if cands:
+                        cands.write({
+                            'assigned_work_unit_id': rec.preference_1_work_unit_id.id,
+                            'preferred_location': rec.preference_1_work_unit_id.name,
+                        })
+
+    def write(self, vals):
+        res = super().write(vals)
+        pref_keys = [f'preference_{i}_work_unit_id' for i in range(1, 11)]
+        if any(k in vals for k in pref_keys):
+            for rec in self:
+                rec._sync_preferences_to_vacancy_lines()
+        return res
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        for rec in records:
+            if rec.hiring_work_unit_count == 1 and not rec.preference_1_work_unit_id and rec.allowed_hiring_operating_unit_ids:
+                rec.preference_1_work_unit_id = rec.allowed_hiring_operating_unit_ids[0]
+            rec._sync_preferences_to_vacancy_lines()
+        return records
 
     def _get_employee_active_discipline_cases(self, employee):
         case_names = []
@@ -192,8 +403,61 @@ class InternalJobPosition(models.Model):
                             "Current location tenure: %.2f years (since %s)."
                         ) % (loc_years, loc_date))
 
+        # Validate required and unique work unit preferences based on hiring work unit count
+        for rec in self:
+            count = rec.hiring_work_unit_count or len(rec.allowed_hiring_operating_unit_ids)
+            pref_fields = [
+                (1, rec.preference_1_work_unit_id, _("1st Preference")),
+                (2, rec.preference_2_work_unit_id, _("2nd Preference")),
+                (3, rec.preference_3_work_unit_id, _("3rd Preference")),
+                (4, rec.preference_4_work_unit_id, _("4th Preference")),
+                (5, rec.preference_5_work_unit_id, _("5th Preference")),
+                (6, rec.preference_6_work_unit_id, _("6th Preference")),
+                (7, rec.preference_7_work_unit_id, _("7th Preference")),
+                (8, rec.preference_8_work_unit_id, _("8th Preference")),
+                (9, rec.preference_9_work_unit_id, _("9th Preference")),
+                (10, rec.preference_10_work_unit_id, _("10th Preference")),
+            ]
+            for rank, ou_val, label in pref_fields[:min(count, 10)]:
+                if not ou_val:
+                    raise ValidationError(_("Please select your %s Work Unit before submitting your application.") % label)
+
+            chosen_ous = [f[1].id for f in pref_fields if f[1]]
+            if len(chosen_ous) != len(set(chosen_ous)):
+                raise ValidationError(_("Duplicate Work Unit Preference detected! Each preference dropdown must select a distinct hiring work unit."))
+
+            # Synchronize preferences into employee_vacancy_ids for internal_application SQL
+            rec._sync_preferences_to_vacancy_lines()
+
         self.env.cr.execute('SELECT internal_application(%s)', (p_id,))
         self.env.invalidate_all()
+
+        # Link candidate.workunit.preference records to the newly created hr.applicant
+        if 'candidate.workunit.preference' in self.env:
+            for rec in self:
+                emp_id = rec.employee_id or self.env['hr.employee'].search([('user_id', '=', self.env.uid)], limit=1).id
+                app = self.env['hr.applicant'].search([
+                    ('internal_employee_id', '=', emp_id),
+                    '|', ('vacancy_reference', '=', rec.vacancy_reference),
+                         ('app_reference.reference', '=', rec.vacancy_reference)
+                ], order='id desc', limit=1)
+                if app:
+                    self.env['candidate.workunit.preference'].search([('applicant_id', '=', app.id)]).unlink()
+                    pref_list = [
+                        rec.preference_1_work_unit_id, rec.preference_2_work_unit_id,
+                        rec.preference_3_work_unit_id, rec.preference_4_work_unit_id,
+                        rec.preference_5_work_unit_id, rec.preference_6_work_unit_id,
+                        rec.preference_7_work_unit_id, rec.preference_8_work_unit_id,
+                        rec.preference_9_work_unit_id, rec.preference_10_work_unit_id,
+                    ]
+                    for idx, ou in enumerate(pref_list, start=1):
+                        if ou:
+                            self.env['candidate.workunit.preference'].create({
+                                'applicant_id': app.id,
+                                'operating_unit_id': ou.id,
+                                'preference_rank': idx,
+                                'vacancy_id': rec.job_vacancy_id.id if rec.job_vacancy_id else False,
+                            })
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -205,6 +469,25 @@ class InternalJobPosition(models.Model):
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }
+
+    def _find_selected_candidate_record(self):
+        self.ensure_one()
+        if not self.employee_id:
+            return self.env['new.internal.recruitment.selected.candidates']
+        return self.env['new.internal.recruitment.selected.candidates'].sudo().search([
+            ('emp_name', '=', self.employee_id),
+            '|', ('new_int_sel_cand.vacancy_reference', '=', self.vacancy_reference),
+                 ('new_int_sel_cand.vacancy_id', '=', self.vacancy_id)
+        ], limit=1)
+
+    def action_open_offer_response_wizard(self):
+        """Opens the interactive Offer Response Wizard (Accept / Decline) for the selected candidate."""
+        self.ensure_one()
+        cand = self._find_selected_candidate_record()
+        if not cand:
+            raise UserError(_("No selection offer record was found for this vacancy."))
+        cand._check_current_user_is_candidate()
+        return cand.action_open_offer_response_wizard()
 
     def accept_promotion(self):
         for rec in self:

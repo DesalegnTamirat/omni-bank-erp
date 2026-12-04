@@ -75,15 +75,18 @@ from . import employee_profile
 from . import hr_career_path
 from . import hr_career_aspiration
 from . import hr_career_development_plan
+from .  import hr_career_discussion
 from . import hr_employee_career
 from . import hr_employee_career_plan
 from . import hr_employee_change_config
 from . import hr_employee_change_request
 from . import hr_employee_change_history
 from . import hr_reporting_wizard
+from . import hr_career_excel_export
 from . import hr_insurance_notification
 from . import user_active_session
 from . import report_font_utils
+from . import hr_experience_letter_restriction
 
 
 

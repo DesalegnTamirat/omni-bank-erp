@@ -81,6 +81,8 @@
                                            sum="Total Vacant"
                                            readonly="1"
                                            class="fw-bold text-danger"/>
+                                    <field name="pending_outgoing_count" string="Pending Out" sum="Total Pending Out" readonly="1" optional="show"/>
+                                    <field name="pending_incoming_count" string="Pending In" sum="Total Pending In" readonly="1" optional="show"/>
                                     <field name="lateral_count" string="Lateral" readonly="1" optional="show"/>
                                     <field name="replacement_count" string="Replacement" readonly="1" optional="show"/>
                                     <field name="promotion_count" string="Promotion" readonly="1" optional="show"/>

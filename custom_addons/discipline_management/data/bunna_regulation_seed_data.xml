@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <data noupdate="0">
+    <data noupdate="1">
 
         <!-- ======================================================== -->
         <!-- 1. POLICY VERSION DOCUMENTS                              -->
@@ -205,7 +205,7 @@
             <field name="sequence">10</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.1(ሀ)</field>
-            <field name="name">ስርቆትና ዘረፋ</field>
+            <field name="name">የባንኩን፣ የሥራ ባልደረባውን ወይም የደንበኞችን ንብረት የሰረቀ፤</field>
             <field name="title">ስርቆትና ዘረፋ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -221,7 +221,7 @@
             <field name="sequence">20</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.1(ለ)</field>
-            <field name="name">ስርቆትና ዘረፋ</field>
+            <field name="name">በኮምፒውተር እና ሌሎች ተመሳሳይ ኤሌክትሮኒክስ መሳሪያዎች በመረዳት ወይም በሌሎች  ሰዎች እና ቁሳቁሶች በመጠቀም ለግሉ ወይም ለሌላ ሶስተኛ ወገን ጥቅም ለማዋል የባንኩን  ንብረት፣ ገንዘብ፣ መረጃ፣ ወይም ስትራቴጂክ ዶክመንት የሰረቀ ወይም እንዲሰረቅ የተባበረ፤</field>
             <field name="title">ስርቆትና ዘረፋ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -237,7 +237,7 @@
             <field name="sequence">30</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.1(ሐ)</field>
-            <field name="name">ስርቆትና ዘረፋ</field>
+            <field name="name">ማናቸውንም ሃይል በመጠቀም የባንኩን ገንዘብ፣ ንብረት ዋጋ ያላቸው ሰነዶችና መረጃዎችን  የዘረፈ፤ ለመዝረፍ ሙከራ ያደረገ፤ ለዘራፊዎች መረጃ ያቀበለ፣ ባንኩ እንዲዘረፍ የተባበረ፤  ባንኩ እንዳይዘረፍ በቂ መከላከል የማድረግ ችሎታና ብቃት ላይ ሆኖ እያለና የመከላከል  አቅሙን ባለመጠቀሙ ባንኩ እንዲዘረፍ ያደረገ ወይም ለአደጋ ያጋለጠ፤</field>
             <field name="title">ስርቆትና ዘረፋ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -253,7 +253,7 @@
             <field name="sequence">40</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.2(ሀ)</field>
-            <field name="name">ማጭበርበር (ማታለል )</field>
+            <field name="name">የባንኩን ወይም ለባንኩ የቀረበን ማንኛውንም ሰነድ ሆን ብሎ የቀደደ፣ የደበቀ፣ እንዲጠፋ  ያደረገ፣ ያጠፋ ወይም የደለዘ ወይም ሃሰተኛ ሰነድ ያዘጋጀ፣ ወይም እንዲዘጋጅ ያደረገ፣ ወይም  እውነተኛውን ሰነድ በማናቸውም ሁኔታ ወደ ሃሰት የቀየረ፤</field>
             <field name="title">ማጭበርበር (ማታለል )</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -269,7 +269,7 @@
             <field name="sequence">50</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.2(ለ)</field>
-            <field name="name">ማጭበርበር (ማታለል )</field>
+            <field name="name">ለራሱ ወይም ለሶስተኛ ወገን ጥቅም በባንኩ ሰነድ ላይ የሌላ ሰው ፊርማ አስመስሎ ስራ ላይ  ያዋለ ወይም ለማዋል የሞከረ ወይም ለራሱ ወይም ለሌላ ሶስተኛ ወገን ጥቅም ሲል የባንኩን  አርማና ማህተም ከተገቢው አገልግሎት ውጪ የተጠቀመ፤</field>
             <field name="title">ማጭበርበር (ማታለል )</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -285,7 +285,7 @@
             <field name="sequence">60</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.2(ሐ)</field>
-            <field name="name">ማጭበርበር (ማታለል )</field>
+            <field name="name">በባንኩ ሲቀጠር ወይም ከተቀጠረ በኋላ ሃሰተኛ ሰነድ ለባንኩ የሰጠ፣ ሃሰተኛና የባንኩን  ጥቅም የሚጎዳ መግለጫ ወይም መረጃ ለባንኩም ሆነ በባንኩ ስምና ማህተም ለሌላ ሰው  ወይም መስሪያ ቤት በመስጠት ያታለለ ወይም ያጭበረበረ፤</field>
             <field name="title">ማጭበርበር (ማታለል )</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -301,7 +301,7 @@
             <field name="sequence">70</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.2(መ)</field>
-            <field name="name">ማጭበርበር (ማታለል )</field>
+            <field name="name">ስራውን በሚያከናውንበት ጊዜ ሆን ብሎ ጉዳት በሚያደርስ ሁኔታ ወይም ለራሱ ወይም ለሌላ  ሰው ጥቅም ለማስገኘት የባንኩን ሠራተኞች፣ የሥራ ኃላፊዎች፣ ደንበኞች በማናቸውም ሁኔታ  እውነቱን ሃሰት፣ ሃሰተኛው ን እውነት በማድረግ ያሳሳተ፣ ያታለለ፣ ያጭበረበረና በባንኩ ወይም  በሌሎች ላይ ጉዳት እንዲደርስ ያደረገ ወይም የሞከረ፣</field>
             <field name="title">ማጭበርበር (ማታለል )</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -317,7 +317,7 @@
             <field name="sequence">80</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.2(ሠ)</field>
-            <field name="name">ማጭበርበር (ማታለል )</field>
+            <field name="name">በባንኩ ላይ ጉዳት ባይደርስም እንኳን ለራሱ ብቻ ለሥራ እንዲጠቀ ምበት የተሰጠውን  የኮምፒውተር የሚስጥር ቁልፎችን ወይም የይለፍ ኮዶችን በአግባቡ ያልያዘ ወይም ለሌላ  ላልተፈቀደለት ሰው አሳልፎ የሰጠ ወይም አስገዳጅ የሥራ ሁኔታና ሌላ አማራጭ እያለ  ሳይፈቀድለት በራሱ ቁጥጥር እና አገልግሎት ሥር ያልሆነውን ሌላ ኮምፒውተር የከፈተ፣  በኮምፒውተሩ የተጠቀመ፣ ወደ ባንኩ የመረጃ ክፍል ወይም ለሌላ ሰው/ሰራተኛ ያለ ፈቃድ  መግባት በተከለከለበት ቦታና ክፍል አግባብ ባለው ኃላፊ ሳይፈቀድለት ገብቶ የተገኘ፤</field>
             <field name="title">ማጭበርበር (ማታለል )</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -333,7 +333,7 @@
             <field name="sequence">90</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.3</field>
-            <field name="name">መማለጃ (ጉቦ)መጠየቅ ወይም መቀበል</field>
+            <field name="name">የተሰጠውን የሥራ ኃላፊነት ሽፋንና መገልገያ በማድረግ አንድን ጉዳይ ለመፈጸም አስቀድሞም ይሁን ጉዳይ እየተፈጸመ እያለ ወይም ከተፈጸመ በኋላ ከሠራተኛ፣ ከደንበኛም ሆነ ከባንኩና ከሥራው ጋር በቀጥታም ሆነ በተዘዋዋሪ ግንኙነት ካለው ሰው ወይም ይኸው ሰው ከላከው ሌላ ሰው መማለጃ ጉቦ በጥሬ ገንዘብ፣ በዓይነት ወይም ጥቅም በሚመስል ወይም በስጦታ መልክ በማናቸውም ሁኔታ ለራሱ እንዲሰጠው የጠየቀ፤ ያስጠየቀ፣ የተቀበለ፣ ያቀባበለ፣ በእጅ አዙር የተቀበለ፤ ወይም ለሌላ ሰው ጥቅም እንዲውል ያደረገ፤ ወይም ራሱ መማለጃ ጉቦ የሰጠ፣</field>
             <field name="title">መማለጃ (ጉቦ)መጠየቅ ወይም መቀበል</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -349,7 +349,7 @@
             <field name="sequence">100</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.4</field>
-            <field name="name">ከባድ የእምነት ማጉደል ጥፋት</field>
+            <field name="name">በዚህ የዲስፕሊን ጥፋት ተብሎ በግልጽ ከተጠቀሰው ውጪ በኃላፊነትና በአደራ እንዲያስቀምጥ፣ እንዲጠብቅ ወይም ለባንኩ ጥቅም እንዲሰራበት የተሰጠውንና የተረከበውን ንብረትና ገንዘብ፣ የሚተላለፉ የንግድ ወረቀቶች፣ ዋጋ ያላቸው ሠነዶችን የመዘበረ፣ ያጎደለ፣ ያባከነ፣ ያጠፋ ወይም ለራሱ ወይም ለሌላ ሶስተኛ ወገን ጥቅም እንዲውል ያደረገ እና በባንኩ ላይ ከባድ ጉዳት ያስከተለና የእምነት ማጉደል ጥፋት የፈጸመ፣</field>
             <field name="title">ከባድ የእምነት ማጉደል ጥፋት</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -365,7 +365,7 @@
             <field name="sequence">110</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.5(ሀ)</field>
-            <field name="name">በሰው ህይወትና አካል ላይ ጉዳት ማድረስ</field>
+            <field name="name">የባንኩን ደንበኞች፤ የሥራ ባልደረባውን ወይም የሥራ ኃላፊውን፣ ወይም ሌላ ማንኛውንም  ሰው በጦር መሳሪያ፣ እንደ ጩቤ ባሉ ስለታም ነገሮች፣ አደገኛ መርዛማ ኬሚካሎች ወይም  በሌላ በማንኛውም ጉዳት ሊያደርሱ በሚችሉ ነገሮች በመጠቀም በባንኩ ቅጥር ግቢ ውስጥ  ሰው የገደለ ወይም የአካል መጉደል ጉዳት ያደረሰ፣ ወይም ለመግደል የሞከረ፣</field>
             <field name="title">በሰው ህይወትና አካል ላይ ጉዳት ማድረስ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -381,7 +381,7 @@
             <field name="sequence">120</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.5(ለ)</field>
-            <field name="name">በሰው ህይወትና አካል ላይ ጉዳት ማድረስ</field>
+            <field name="name">ባንኩንም ሆነ ራስን ለመከላከል ከሚያስፈልገው የሃይል መጠን በላይ አልፎ በቀላሉ  መቆጣጠር እየቻለ ሆን ብሎ የባንኩን ደንበኞች፣ የስራ ባልደረባ ውን ወይም የስራ ሃላፊውን  በማናቸውም ነገር በመምታት ጉዳት ያደረሰ ወይም በሌላ ሰው እንዲመታ ያደረገ፣ በራሱም  ሆነ በማናቸውም የመምቻ ነገሮች በመጠቀም የደበደበ፤</field>
             <field name="title">በሰው ህይወትና አካል ላይ ጉዳት ማድረስ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -397,7 +397,7 @@
             <field name="sequence">130</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.6(ሀ)</field>
-            <field name="name">በንብረትና በሃብት ወይም በመረጃ ላይ ጉዳት ማድረስ</field>
+            <field name="name">በባንኩ ዋና የመረጃ ቋት ወይም ክፍል (data center) ወይም ሌሎች የመረጃ ክፍሎችና  ቋቶች ላይ ሙሉ ለሙሉ ወይም በከፊል መረጃ ወይም የመረጃ ማቀናበሪያ መሣሪያ  እንዲጠፋ ወይም ሆን ብሎ ወይም በከባድ ቸልተኛነት እንዳይሰራ ያደረገ፣ ጥቃት ያደረሰ  ወይም ለማጥቃት የሞከረ፤ አግባብ ባለው የባንኩ ባለሥልጣን ሳይፈቀድለት ከመረጃ ቋት  (data base) የመውሰድ ስልጣን ሳይኖረው መረጃ የወሰደ ወይም ለመውሰድ የሞከረ፤  የይለፍ ቃል (pass word) የሰበረ ወይም ለመስበር የሞከረ፤ የባንኩን ንብረትም ሆነ መረጃ  ለራሱም ሆነ ለሌላ ሶስተኛ ወገን ጥቅምና አገልግሎት ያዋለ፤</field>
             <field name="title">በንብረትና በሃብት ወይም በመረጃ ላይ ጉዳት ማድረስ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -413,7 +413,7 @@
             <field name="sequence">140</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.6(ለ)</field>
-            <field name="name">በንብረትና በሃብት ወይም በመረጃ ላይ ጉዳት ማድረስ</field>
+            <field name="name">በባንኩ፣ በሰራተኛ ወይም በደንበኞች ንብረት(ገንዘብን ሳይጨምር )፣ መረጃ ወይም ማስረጃ  ሠነድ ላይ ሆን ብሎ ከፍተኛ ጉዳት በማድረስ ንብረቱ፣ መረጃው ወይም ማስረጃ ሠነዱ  ከጥቅም ውጪ እንዲሆን ወይም እንዲበላሽ ወይም እንዲጠፋ ያደረገ፤</field>
             <field name="title">በንብረትና በሃብት ወይም በመረጃ ላይ ጉዳት ማድረስ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -429,7 +429,7 @@
             <field name="sequence">150</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.6(ሐ)</field>
-            <field name="name">በንብረትና በሃብት ወይም በመረጃ ላይ ጉዳት ማድረስ</field>
+            <field name="name">ንብረቱን ለመተካት ወይም ለማስጠገን ከብር 10,000.00 (አስር ሺህ)በላይ የሚገመትና  የሚያስጠይቅ የንብረት ጉዳት በባንኩ፣ በሠራተኛ ወይም በባንኩ ደንበኛ ንብረት ላይ  በቸልተኛነት ወይም ተገቢውን ጥንቃቄ ባለማድረጉ ጉዳት ያደረሰ፤</field>
             <field name="title">በንብረትና በሃብት ወይም በመረጃ ላይ ጉዳት ማድረስ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -445,7 +445,7 @@
             <field name="sequence">160</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.7</field>
-            <field name="name">ሚስጥር ማባከን</field>
+            <field name="name">በሥራው አጋጣሚ ያወቀውንና ያገኘውን የባንኩን፣ የደንበኞችንና የሌሎች ሠራተኞችንና ተያያዥ መረጃዎችንና ማስረጃዎችን ለራሱ ወይም ለሌላ ሰው ወይም ተቋም ጥቅም ሲል ሆን ብሎ ህግ ከሚደነገገው ውጪ ያላግባብ አሳልፎ የሰጠ ወይም የገለጸ፣ እንዲሰጥ ያደረገ፣ ወይም እንዲሰጥ ያዘዘ፤</field>
             <field name="title">ሚስጥር ማባከን</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -461,7 +461,7 @@
             <field name="sequence">170</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.8(ሀ)</field>
-            <field name="name">አላግባብ የገንዘብ ክፍያ መክፈልና የገንዘብ ጉድለት</field>
+            <field name="name">ሆነ ብሎ ራሱን ወይም ሌላውን ሰው ለመጥቀም በማሰብ ከደንበኛ ሂሳብ ውስጥ  ከተቀመጠውና ከሚታየው ገንዘብ በላይ በብልጫ ወጪ አድርጎ የከፈለ ወይም እንዲከፈል  ያዘዘ ወይም ሆነ ብሎ በወጪ ሰነዶች ላይ እያወቀ ወይም ማወቅ ሲገባው ወጪ እንዲሆን  የተስማማ ወይም የፈረመ፣</field>
             <field name="title">አላግባብ የገንዘብ ክፍያ መክፈልና የገንዘብ ጉድለት</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -477,7 +477,7 @@
             <field name="sequence">180</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.8(ለ)</field>
-            <field name="name">አላግባብ የገንዘብ ክፍያ መክፈልና የገንዘብ ጉድለት</field>
+            <field name="name">የደንበኛውን ወይም የክፍያ ትዕዛዝ ሰጪውን ፊርማ ባንኩ ዘንድ ከሚገኘው የፊርማ ናሙና  ጋር በተገቢው መንገድ ትክክል መሆኑን ሳያመሳክር፣ ሳያጣራ ሳያረጋግጥ፣ ገንዘብ ወይም  የክፍያ ሠነድ መቀበል ለማይገባውና ወጪ ለማድረግ በህግ ስልጣን ለሌለው ሰው ወይም  ተቋም ወይም ማኅበር ክፍያ የፈጸመ ወይም እንዲፈጸም ያደረገ፤</field>
             <field name="title">አላግባብ የገንዘብ ክፍያ መክፈልና የገንዘብ ጉድለት</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -493,7 +493,7 @@
             <field name="sequence">190</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.8(ሐ)</field>
-            <field name="name">አላግባብ የገንዘብ ክፍያ መክፈልና የገንዘብ ጉድለት</field>
+            <field name="name">ለደንበኞች የገንዘብ ክፍያ ለመፈጸም ወይም ለባንኩ ሥራ መሥሪያ በተለያየ ምክንያት በእጁ  የገባውንና የተረከበውን ወይም ከደንበኞች ሆነ ወደ ደንበኞች ወይም ወደ ባንኩ ሂሳብ ገቢ  ማድረግ የሚገባውንና የሰበሰበውን ገንዘብ ለባንኩ በተገቢው ጊዜ ማስረከብና መመለስ  የሚገባውን ገንዘብ ሳያስገባ የቀረና በማስረከቢያው ቀንና ሰዓት ጊዜ አሟልቶ ያላስረከበ፤</field>
             <field name="title">አላግባብ የገንዘብ ክፍያ መክፈልና የገንዘብ ጉድለት</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -509,8 +509,8 @@
             <field name="sequence">200</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.9</field>
-            <field name="name">ከሥራ ስለመቅረት</field>
-            <field name="title">ከሥራ ስለመቅረት</field>
+            <field name="name">በህግ ከተፈቀደለት ልዩ ልዩ ፈቃዶች ውጭ ሠራተኛው የጽሁፍ ማስጠንቀቂያ እየተሰጠው በስድስት ወር ውስጥ ለአምስት ቀናት ከስራ የቀረ እንደሆነ ፤</field>
+            <field name="title">ከሥራ ስለመቅረት (5 ተከታታይ ወይም በ6 ወር ውስጥ 5 ቀናት መቅረት)</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
             <field name="staff_category">non_managerial</field>
@@ -525,7 +525,7 @@
             <field name="sequence">210</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.10</field>
-            <field name="name">በመሣሪያ ያለአግባብ መጠቀም</field>
+            <field name="name">ለጥበቃ ስራ በተሰጠው የጦር መሣሪያ ከጥበቃ ጋር ባልተገናኘና የባንኩን ጥቅም ከዘራፊዎች ለመታደግና ህጋዊ በሆነ መንገድ ለመከላከል ሳይሆን ሆን ብሎ ያለ በቂ ሕጋዊ ምክንያት የጦር መሣሪያ በመደገን ሰው ያስፈራራ፣በጦር መሳሪያ የጎሸመ፣ለመግደል የሞከረ (ተኩሶ የሳተ ወይም የከሸፈበት )፣ያቆሰለ ወይም የገደለ ወይም በባንኩ የጦር መሣሪያ አስፈራርቶና አስገድዶ ሕገ-ወጥ በሆነ መንገድ አንድ ድርጊት እንዲፈጸም ወይም እንዳይፈጸም ጫና ያደረገ፣ የጦር መሣሪያ ይዞ በአድማ ውስጥ የተቀላቀለ፤</field>
             <field name="title">በመሣሪያ ያለአግባብ መጠቀም</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -541,7 +541,7 @@
             <field name="sequence">220</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.11</field>
-            <field name="name">ቼክ ማንሳፈፍ</field>
+            <field name="name">በሂሳቡ ውስጥ በቂ ገንዘብ አለመኖሩን እያወቀ ለግሉ ወይም ለሶስተኛ ሰው ቼክ የሰጠ ወይም ያሳለፈ ወይም ያንሳፈፈ ወይም የተቀበለና በሂሳብ ውስጥ ገንዘብ የሌለ መሆኑን እያወቀ ወይም ማወቅ ሲገባው የሌለውን እንዳለ አድርጎ ማረጋገጫ የሰጠ፤ በዚህም አድራጎቱ ራሱም ሆነ ሌላ ሶስተኛ ወገን እንዲጠቀም ያደረገ፤</field>
             <field name="title">ቼክ ማንሳፈፍ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -557,7 +557,7 @@
             <field name="sequence">230</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.12(ሀ)</field>
-            <field name="name">ወንጀል</field>
+            <field name="name">የታሰረበት ጊዜ መጠን ምንም ይሁን ምን በስርቆት፣በእምነት ማጉደል፣በማታለል ወይም  ማጭበርበር፣ በጉቦ፣ ሙስና፣ በዘረፋ፣ ሃሰተኛ ሰነድ በማዘጋጀት ፣በማስተላለፍ ወይም  ከባንክ ሥራ ጋር በተገናኘ ወይም ከባንክ ሠራተኛ ስነ-ምግባር ጋር ተቃራኒና የማይጠበቅ  በሆኑ ቀላልም ሆነ ከባድ የወንጀል ዓይነቶች ተከሶ የተፈረደበትና የታሰረ ወይም በገደብ  የተለቀቀ፤</field>
             <field name="title">ወንጀል</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -573,7 +573,7 @@
             <field name="sequence">240</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.12(ለ)</field>
-            <field name="name">ወንጀል</field>
+            <field name="name">ከላይ ከተገለጹት ወንጀሎ ች ውጪ በማናቸውም ሌላ የወንጀል ድርጊት ተፈርዶበት አንድ  ዓመት እና ከዚያ በላይ ጊዜ የታሰረ፤</field>
             <field name="title">ወንጀል</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -589,7 +589,7 @@
             <field name="sequence">250</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.13</field>
-            <field name="name">የስራ ዝውውር ወይም ምደባን አለመቀበል</field>
+            <field name="name">የስራ ዝውውርን ወይም ምደባን ያለበቂ ምክንያት አለመቀበሉን የገለጸ፣ ወደተዛወረበት ወይም ወደተመደበበት ቦታ እንዳይሄድ በተገቢው ኃላፊ ዝውውሩ በጽሁፍ ሳይታገድለት ወይም ሳይነሳለት ወይም ለጊዜው ባለበት እንዲቆይ ሳይደረግ፤ ንብረት አስረክቦ እንዲሄድ ታዞ ለማስረከብ እና ወደ ተዛወረበት ለመሄድ ፈቃደኛ ያልሆነ ወይም ካስረከበና በደብዳቤ ከተለቀቀ በኋላ በተገቢው ጊዜ ወደ ተዛወረበት የሥራ ክፍልና ቦታ ሄዶ ሪፖርት ያላደረገ ወይም ሥራ ያልጀመረ፤</field>
             <field name="title">የስራ ዝውውር ወይም ምደባን አለመቀበል</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -605,7 +605,7 @@
             <field name="sequence">260</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.14</field>
-            <field name="name">የክፍያ መጠየቂያ መልስ ማዘግየት</field>
+            <field name="name">ሆን ብሎና በተደጋጋሚ ከሌላ ቅርንጫፍ ክፍያ የተፈጸመበት ቼክ እና የቁጠባ ሂሳብ ቫውቸር (claim) እና ሌሎች የክፍያ ሰነዶች ደብቆ የክፍያ መጠየቂያውን መልስ ያዘገየ፣ ያላከ፤</field>
             <field name="title">የክፍያ መጠየቂያ መልስ ማዘግየት</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -621,7 +621,7 @@
             <field name="sequence">270</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.15(ሀ)</field>
-            <field name="name">ሐሰተኛ ማረጋገጫ መስጠት</field>
+            <field name="name">ሆን ብሎ ወይም በቸልተኛነት የራሱ ወይም የሶስተኛ ወገን የብድር ሂሳብ በተገቢው ጊዜ  ሳይከፈል እንደተከፈለ አድርጎ መግለጫ ወይም ማረጋገጫ የሰጠ ወይም ብድሩ ሳይዘጋ  የተዘጋ በማስመሰል ማረጋገጫ የሰጠ፣በዚህም ምክንያት መያዣ የነበረውን ንብረትና  ሰነዶቹን ለአስያዡ እንዲመለስ ያደረገና ባንኩን ለጉዳት ያጋለጠ ወይም ሌሎች ማናቸውንም  የሃሰት መግለጫና ማረጋገጫ የሰጠ፤</field>
             <field name="title">ሐሰተኛ ማረጋገጫ መስጠት</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -637,7 +637,7 @@
             <field name="sequence">280</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.15(ለ)</field>
-            <field name="name">ሐሰተኛ ማረጋገጫ መስጠት</field>
+            <field name="name">ሆን ብሎ ሃሰተኛ መረጃና ሪፖርት በማቅረብ ባንኩ ለውጪ አካላት የተሳሳተ መረጃና  ሪፖርት እንዲያቀርብ መንስኤና ምክንያት የሆነና በዚህም ምክንያት ከባድ ጉዳት  እንዲደርስ ያደረገ፤</field>
             <field name="title">ሐሰተኛ ማረጋገጫ መስጠት</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -653,7 +653,7 @@
             <field name="sequence">290</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.16</field>
-            <field name="name">ባንኩ ሊያገኝ የሚገባውን ተጨባጭ ጥቅም ያስቀረ</field>
+            <field name="name">ሕገ-ወጥ በሆነ ሁኔታ ሰዎች ወደ ባንኩ ገንዘብ እንዳያስቀምጡ ወይም ያስቀመጡትን እንዲያወጡ፣ ከባንኩ እንዳይበደሩ፣ ብድራቸው ን እንዳይከፍሉ፣ ወይም ከባንኩ ጋር እንዳይሰሩ ወይም ደንበኛ ሆነው እንዳይቀጥሉ በግልጽ የመከረ፣ ያግባባ፣ ያስፈራራ ወይም ባንኩ ሊያገኝ የሚችለውን ተጨባጭ ጥቅም ያስቀረ ወይም ሆን ብሎ ያበላሸ፤</field>
             <field name="title">ባንኩ ሊያገኝ የሚገባውን ተጨባጭ ጥቅም ያስቀረ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -669,7 +669,7 @@
             <field name="sequence">300</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.17</field>
-            <field name="name">የባንኩን መልካም ስምና ዝና ማጉደፍ</field>
+            <field name="name">ሆን ብሎ በባንኩ መልካም ስምና ዝና ላይ ጉዳት ያደረሰ፤</field>
             <field name="title">የባንኩን መልካም ስምና ዝና ማጉደፍ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -685,7 +685,7 @@
             <field name="sequence">310</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.18</field>
-            <field name="name">ተጨማሪ ስራ በሌላ ቦታ ስለመስራት</field>
+            <field name="name">የባንኩ ቋሚ ሠራተኛ ሆኖ ሳለ የባንኩን ዋና ሥራ አስፈፃሚ የቅድሚያ ፈቃድ ሳያገኝ/ሳታገኝ በባንኩ መደበኛ የሥራ ሰዓት በሌላ ድርጅት በቋሚነትም ይሁን በጊዜያዊነት ተቀጥሮ የሠራ፣ ወይም ከባንኩ የሥራ ሰዓት ውጪም ቢሆን የባንኩን ገጽታ በሚያበላሽ ለሥራ ደረጃው በማይመጥንና አስነዋሪና ህገ-ወጥ ሥራዎች ላይ ከተሰማራ፤</field>
             <field name="title">ተጨማሪ ስራ በሌላ ቦታ ስለመስራት</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -701,7 +701,7 @@
             <field name="sequence">320</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.19</field>
-            <field name="name">የጾታ ጥቃት መፈጸም</field>
+            <field name="name">በሥራ ቦታ ላይ ከባድ የፆታ ጥቃትን ወይም ወሲባዊ ድርጊትን የፈጸመ፤</field>
             <field name="title">የጾታ ጥቃት መፈጸም</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -717,7 +717,7 @@
             <field name="sequence">330</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.20</field>
-            <field name="name">መሳደብና ማዋረድ</field>
+            <field name="name">የባንኩን ሠራተኛ፣ የሥራ ሃላፊ ወይም ደንበኛን የተሳደበ፣ ሰብዓዊ ክብሩን የደፈረና ያዋረደ፣ ወይም መልካም ስሙንና ዝናውን ያለበቂ ማስረጃ ያጠፋ፤</field>
             <field name="title">መሳደብና ማዋረድ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -733,7 +733,7 @@
             <field name="sequence">340</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.21</field>
-            <field name="name">የቀድሞ አሰሪ ላይ የተፈፀሙ የዲሲፕሊን ጥፋቶች ወይም ወንጀሎች ስለመኖራቸው</field>
+            <field name="name">አለማሳወቅ፤ አንድ ሠራተኛ በባንኩ ሲቀጠር፤የሙከራ ጊዜውን የጨረሰ ሠራተኛም ጨምሮ፤ በባንኩ ከመቀጠሩ በፊት ከሥራው ባህሪ ጋር ግንኙነት ያላቸው የዲሲፕሊን ጥፋቶች/ወንጀሎች ስለመኖራቸው እንዲገልጽ ተጠይቆ ለባንኩ ሳያሳውቅ ከቀረና ፤ የዲሲፕሊን የጥፋት/የወንጀል ተግባሩ ቀደም ባሉት አሠሪዎች ጋር እያለ መፈፀሙ በማንኛውም መንገድ እና ጊዜ ከተረጋገጠ፤</field>
             <field name="title">የቀድሞ አሰሪ ላይ የተፈፀሙ የዲሲፕሊን ጥፋቶች ወይም ወንጀሎች ስለመኖራቸው</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -749,7 +749,7 @@
             <field name="sequence">350</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.22</field>
-            <field name="name">ሐሰተኛ ማስረጃ ማቅረብ</field>
+            <field name="name">አንድ ሠራተኛ በባንኩ ሲቀጠር ያቀረበው የትምህርት ማስረጃ፣ የስራ ልምድ እንዲሁም ከቅጥር ቅድመ ሁኔታ ጋር በተያያዘ ያቀረባቸው ማስረጃዎች ሐሰተኛ፤ የተጭበረበረ፤ ወይም እውነቱ ተሰርዞ የተደለዘና የተሻሻለ መሆኑን ባንኩ በማንኛውም ጊዜ እና በማንኛውም መንገድ ካረጋገጠ፤</field>
             <field name="title">ሐሰተኛ ማስረጃ ማቅረብ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -765,7 +765,7 @@
             <field name="sequence">360</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.23</field>
-            <field name="name">የትምህርት ማስረጃን መደበቅ</field>
+            <field name="name">አንድ ሠራተኛ በባንኩ ሲቀጠር በዋናው መ/ቤትም ሆነ በቅርንጫፍ የተዘጋጀውን ፎርም በሚሞላበት ጊዜ በባንኩ ለሥራ መደቡ ከተቀመጠው የትምህርት ደረጃ በላይ እያለው፤ ይህንን ሳያሳውቅ ደብቆ ባነሰ የትምህርት ደረጃ መወዳደሩ በማንኛውም ወቅትና ሁኔታ በባንኩ ከታወቀ፤</field>
             <field name="title">የትምህርት ማስረጃን መደበቅ</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -781,7 +781,7 @@
             <field name="sequence">370</field>
             <field name="article_id" ref="art_cba_33_4"/>
             <field name="sub_article_code">33.4.24</field>
-            <field name="name">የቅጥር ዋስ አለመተካት</field>
+            <field name="name">አንድ ሠራተኛ ሲቀጠር ያስፈረመው የቅጥር ዋስ በማንኛውም ምክንያት የዋሱ የሥራ ውል ከተቋረጠ ወይም ከዚህ ዓለም በሞት ከተለየ ወይም ይህ ሁኔታ በባንኩ እንደታወቀ፤ ሠራተኛው ምትክ ዋስ በ15 ተከታታይ ቀናት ውስጥ በማቅረብ አስፈላጊውን በማሟላት ባንኩ ያዘጋጀውን የቅጥር ዋስትና አቅርቦ ያላስፈረመ እንደሆነ ፤</field>
             <field name="title">የቅጥር ዋስ አለመተካት</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_fraud"/>
@@ -797,7 +797,7 @@
             <field name="sequence">380</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.1</field>
-            <field name="name">ያለበቂ ምክንያት ሆነ ብሎ ደንበኞችን ወይም የባንኩን ሰራተኞች በጦር መሣሪያ፣ እንደ ጩቤ...</field>
+            <field name="name">ያለበቂ ምክንያት ሆነ ብሎ ደንበኞችን ወይም የባንኩን ሰራተኞች በጦር መሣሪያ፣ እንደ ጩቤ ባሉ ስለታም  ነገሮች እንዲሁም በሰው ህይወትና ጤንነት ላይ ጉዳት ሊያደርሱ በሚችሉ መርዛማ ኬሚካሎች ጉዳት አደርሳለሁ  ብሎ የዛተና የተናገረ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -812,7 +812,7 @@
             <field name="sequence">390</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.2</field>
-            <field name="name">በባንኩ ሳይፈቀድለት በባንኩ ቅጥር ግቢም ሆነ በቢሮ ውስጥ የጦር መሳሪያ፣ እንደ ጩቤ...</field>
+            <field name="name">በባንኩ ሳይፈቀድለት በባንኩ ቅጥር ግቢም ሆነ በቢሮ ውስጥ የጦር መሳሪያ፣ እንደ ጩቤ ያሉ ስለታም ነገሮች  እንዲሁም በሰው ህይወትና ጤንነት ላይ ጉዳት ሊያደርሱ በሚችሉ መርዛማ ኬሚካሎች ይዞ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -827,7 +827,7 @@
             <field name="sequence">400</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.3</field>
-            <field name="name">ያለበቂ ምክንያት ለሶስት የስራ ቀናት በተከታታይ ከስራ የቀረ</field>
+            <field name="name">ያለበቂ ምክንያት ለሶስት የስራ ቀናት በተከታታይ ከስራ የቀረ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -842,7 +842,7 @@
             <field name="sequence">410</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.4</field>
-            <field name="name">ባንኩ ሳይፈቅድለት የተረከበውን የባንኩን ንብረት ለግሉ ወይም ላልተፈቀደለት የባንኩ ሰራተኛ ወይም ለሌላ  ሶስተኛ ወገን ጥቅም ያዋለ</field>
+            <field name="name">ባንኩ ሳይፈቅድለት የተረከበውን የባንኩን ንብረት ለግሉ ወይም ላልተፈቀደለት የባንኩ ሰራተኛ ወይም ለሌላ  ሶስተኛ ወገን ጥቅም ያዋለ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -857,7 +857,7 @@
             <field name="sequence">420</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.5</field>
-            <field name="name">የአልኮል መጠጥ ጠጥቶ ወይም በጫት ወይም በአደንዛዥ ዕጽ ተመርዞ ወይም ወስዶ ተጠቅሞ በሥራ ቦታ ላይ  የተገኘ</field>
+            <field name="name">የአልኮል መጠጥ ጠጥቶ ወይም በጫት ወይም በአደንዛዥ ዕጽ ተመርዞ ወይም ወስዶ ተጠቅሞ በሥራ ቦታ ላይ  የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -872,7 +872,7 @@
             <field name="sequence">430</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.6</field>
-            <field name="name">በቢሮ ወይም በባንኩ ቅጥር ግቢ ውስጥ በጠብ አጫሪነት ለመደባደብ መጋበዝ፣በአካሉም ወይም መምቻ...</field>
+            <field name="name">በቢሮ ወይም በባንኩ ቅጥር ግቢ ውስጥ በጠብ አጫሪነት ለመደባደብ መጋበዝ፣በአካሉም ወይም መምቻ  ነገሮችን በመያዝ፣ በመቃጣት ለመጣላት የተጋበዘ ወይም በመዛትና በመትፋት ሌላ ወገን ለጠብ እንዲነሳሳ  የተጋበዘ፣ የሞከረ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -887,7 +887,7 @@
             <field name="sequence">440</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.7</field>
-            <field name="name">በሂሳብ ውስጥ በቂ ገንዘብ ቢኖረውም በቼኩ ላይ ከሚታየው ቀን በፊት (post dated)...</field>
+            <field name="name">በሂሳብ ውስጥ በቂ ገንዘብ ቢኖረውም በቼኩ ላይ ከሚታየው ቀን በፊት (post dated) ቼክ ለሶስተኛ ሰው  የሰጠ ወይም ለራሱ ያዘጋጀ ወይም ለሌላ ሰው ያስተላለፈ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -902,7 +902,7 @@
             <field name="sequence">450</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.8</field>
-            <field name="name">ሆን ብሎ ወይም በከባድ ቸልተኛነት በባንኩ፣ በደንበኞችና በሰራተኞች ተንቀሳቃሽና የማይንቀሳቀስ ንብረት ላይ...</field>
+            <field name="name">ሆን ብሎ ወይም በከባድ ቸልተኛነት በባንኩ፣ በደንበኞችና በሰራተኞች ተንቀሳቃሽና የማይንቀሳቀስ ንብረት ላይ  ከብር 10,000.00 (አስር ሺህ)በታች የሚደርስ ጉዳት ያደረሰ፣ ወይም እንዲደርስ ያደረገ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -917,7 +917,7 @@
             <field name="sequence">460</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.9</field>
-            <field name="name">ሆን ብሎ ለራሱም ሆነ ለሶስተኛ ወገን ተባባሪ በመሆን የብድር ክፍያ እንዲታለፍ ያደረገ</field>
+            <field name="name">ሆን ብሎ ለራሱም ሆነ ለሶስተኛ ወገን ተባባሪ በመሆን የብድር ክፍያ እንዲታለፍ ያደረገ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -932,7 +932,7 @@
             <field name="sequence">470</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.10</field>
-            <field name="name">በስራ ላይ ሆነ ብሎ ደንበኞችን ያመናጨቀ፣ በትዕቢት እና ተገቢ ባልሆነና ባልተለመደ በንቀት አነጋገርና መንገድ  ያስተናገደ፣ ያጉላላ</field>
+            <field name="name">በስራ ላይ ሆነ ብሎ ደንበኞችን ያመናጨቀ፣ በትዕቢት እና ተገቢ ባልሆነና ባልተለመደ በንቀት አነጋገርና መንገድ  ያስተናገደ፣ ያጉላላ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -947,7 +947,7 @@
             <field name="sequence">480</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.11</field>
-            <field name="name">ያወቃቸውን በባንኩ ላይ ከፍተኛ ጉዳት የሚያደርሱ ሕገ-ወጥ ድርጊቶች ለሚመለከተው ኃላፊ ወይም ለባንኩ...</field>
+            <field name="name">ያወቃቸውን በባንኩ ላይ ከፍተኛ ጉዳት የሚያደርሱ ሕገ-ወጥ ድርጊቶች ለሚመለከተው ኃላፊ ወይም ለባንኩ  የበላይ አስተዳደር በተገቢው ጊዜ ያላሳወቀ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -962,7 +962,7 @@
             <field name="sequence">490</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.12</field>
-            <field name="name">ከደንበኛም ሆነ ከባንኩ ሂሳብ ገንዘብ ወጪ ከመደረጉ በፊት በትክክል የደንበኛው ወይም ወጪ...</field>
+            <field name="name">ከደንበኛም ሆነ ከባንኩ ሂሳብ ገንዘብ ወጪ ከመደረጉ በፊት በትክክል የደንበኛው ወይም ወጪ ትዕዛዝ  የሰጠው ሰው ፊርማ መሆኑን ከናሙናው ጋር ሳያመሳክር፣ ወይም የባንኩን የውስጥ አሰራር መመሪያ በመጣስ  በቸልተኝነት ከብር 10,000.00 ያልበለጠ ገንዘብ ያለአግባብ እንዲከፈል ያደረገ፣</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -977,7 +977,7 @@
             <field name="sequence">500</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.13</field>
-            <field name="name">በቸልተኝነት ከሌላ ቅርንጫፍ ክፍያ የተፈፀመበት ቼክና የቁጠባ ቫውቸር ወይም ክሌይም (claim) ከደረሰው...</field>
+            <field name="name">በቸልተኝነት ከሌላ ቅርንጫፍ ክፍያ የተፈፀመበት ቼክና የቁጠባ ቫውቸር ወይም ክሌይም (claim) ከደረሰው  በኋላ የክፍያ መጠየቂያውን ወይም መልሱን ያዘገየ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -992,7 +992,7 @@
             <field name="sequence">510</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.14</field>
-            <field name="name">ከዚህ በላይ በግልጽ ከተቀመጡት ጥፋቶች ውጪ በየጊዜው ከባንኩ የሚሰጡት ወይም የሚወጡት የሥራ...</field>
+            <field name="name">ከዚህ በላይ በግልጽ ከተቀመጡት ጥፋቶች ውጪ በየጊዜው ከባንኩ የሚሰጡት ወይም የሚወጡት የሥራ  ደንቦችና መመሪያዎች ወይም የሥራ መዘርዝር ወይም ከዚህ በፊት የተጠቀሱት በማይኖሩበት ጊዜ በባንኩ  ውስጥ በተለመደውና በጣም በሰፊው በሚሰራበት የዳበረ የሥራ ልምድ መሠረት የሥራ ሃላፊነቱንና ተግባሩን  ሆን ብሎ ባለመወጣቱ ወይም ባለመፈፀሙ ወይም የሥራ ደንብና መመሪያዎችን በመጣሱ በባንኩ ላይ ጉዳት  እንዲደርስ ያደረገ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1007,7 +1007,7 @@
             <field name="sequence">520</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.15</field>
-            <field name="name">በተመደበበት ሥራ ላይ የሚፈለግበትን የሥራ ድርሻ በተገቢው ጊዜ ውስጥ ያልተወጣ፣ ሥራን ሆን ብሎ ያዘገየ  ወይም በሥራ ላይ የለገመ</field>
+            <field name="name">በተመደበበት ሥራ ላይ የሚፈለግበትን የሥራ ድርሻ በተገቢው ጊዜ ውስጥ ያልተወጣ፣ ሥራን ሆን ብሎ ያዘገየ  ወይም በሥራ ላይ የለገመ፤ በቸልተኛነት እውነተኛውን መረጃ በመደበቅ ወይም በዝምታ በማለፍ የተሳሳተ የስራ  አፈፃፀም ሪፖርት ወይም መረጃ የሰጠ ወይም እንዲደርስ ያደረገ፣</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1022,7 +1022,7 @@
             <field name="sequence">530</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.16</field>
-            <field name="name">በባንኩ ላይ ጉዳት ባይደርስም እንኳን ለራሱ ብቻ ለሥራ እንዲጠቀምበት የተሰጠውን የኮምፒውተር የሚስጥር...</field>
+            <field name="name">በባንኩ ላይ ጉዳት ባይደርስም እንኳን ለራሱ ብቻ ለሥራ እንዲጠቀምበት የተሰጠውን የኮምፒውተር የሚስጥር  ቁልፎችን ወይም የይለፍ ኮዶችን በአግባቡ ያልያዘ ወይም ለሌላ ላልተፈቀደለት ሰው አሳልፎ የሰጠ ወይም  አስገዳጅ የሥራ ሁኔታና ሌላ አማራጭ እያለ ሳይፈቀድለት በራሱ ቁጥጥርና አገልግሎት ሥር ያልሆነውን ሌላ  ኮምፒውተር የከፈተ፣ በኮምፒውተሩ የተጠቀመ፣ ወደ ባንኩ የመረጃ ክፍል (data center) ወይ ለሌላ  ሰው/ሰራተኛ ያለፈቃድ መግባት በተከለከተለበት ቦታና ክፍል አግባብ ባለው ሃላፊ ሳይፈቀድለት ገብቶ የተገኘ፣</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1037,7 +1037,7 @@
             <field name="sequence">540</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.17</field>
-            <field name="name">ከሕግና ከባንኩ መመሪያዎች ውጪ ሆን ብሎ በባንኩ ደንበኞች መካከል ማናቸውንም ዓይነት መድሎ...</field>
+            <field name="name">ከሕግና ከባንኩ መመሪያዎች ውጪ ሆን ብሎ በባንኩ ደንበኞች መካከል ማናቸውንም ዓይነት መድሎ በማድረግ  አንዱ እንዲጠቀም ሌላው እንዲጎዳ ያደረገ፣</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1052,7 +1052,7 @@
             <field name="sequence">550</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.18</field>
-            <field name="name">በባንኩ ፖሊሲዎችና የሥራ መመሪያዎች ለባንኩ የቢዝነስ ሥራ አገልግሎት አሰጣጥ በግልጽ ለልዩ ልዩ...</field>
+            <field name="name">በባንኩ ፖሊሲዎችና የሥራ መመሪያዎች ለባንኩ የቢዝነስ ሥራ አገልግሎት አሰጣጥ በግልጽ ለልዩ ልዩ ደንበኞች  በመስፈርት ከወጣውና እንዲስተናገዱ ከተቀመጠው አሠራር ውጪ በደንበኞች መካከል ሌላ ማናቸውንም ልዩነት  በማድረግ የባንክ ሥራ አገልግሎት የሰጠ፣ የስራ ኃላፊነቱን በዚህ መንገድ ያከናወነ፣</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1067,7 +1067,7 @@
             <field name="sequence">560</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.19</field>
-            <field name="name">በመተዳደሪያ ደንብ/ቃለ ጉባኤ ወይም በውክልና የደንበኛ ሂሳብ እንዲከፍት፣ እንዲያንቀሳቅስ፣ ቼክ እንዲቀበል ...</field>
+            <field name="name">በመተዳደሪያ ደንብ/ቃለ ጉባኤ ወይም በውክልና የደንበኛ ሂሳብ እንዲከፍት፣ እንዲያንቀሳቅስ፣ ቼክ እንዲቀበል  ስልጣን ከተሰጠው ግለሰብ ውጪ አገልግሎት ሰጥቶ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ ሠራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1082,7 +1082,7 @@
             <field name="sequence">570</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.20</field>
-            <field name="name">የደንበኛው የተንቀሳቃሽ ስልክ ቁጥር ከዲጂታል የባንክ አገልግሎትና መልዕክት ማሳወቂያ (SMS) ጋር ሂሳቡ...</field>
+            <field name="name">የደንበኛው የተንቀሳቃሽ ስልክ ቁጥር ከዲጂታል የባንክ አገልግሎትና መልዕክት ማሳወቂያ (SMS) ጋር ሂሳቡ  ሲያያዝ ስልክ ቁጥሩ የደንበኛው መሆኑን ወይም በደንበኛው ጥያቄ መሰረት መሆኑ ሳያረጋግጥ ያስተሳሰረ፣  አፅድቆ የተገኘ ወይም ሌሎች ሰራተኞችን አሳስቶ የተገኘ ሠራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1097,7 +1097,7 @@
             <field name="sequence">580</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.21</field>
-            <field name="name">ደንበኞች በቅርንጫፉ ሊመነዝሩ ያመጡትን የውጭ ሃገር ገንዘብ ለግል ጥቅም ወይም ከባንኩ እውቅና...</field>
+            <field name="name">ደንበኞች በቅርንጫፉ ሊመነዝሩ ያመጡትን የውጭ ሃገር ገንዘብ ለግል ጥቅም ወይም ከባንኩ እውቅና / ፈቃድ  ውጪ ተጠቅሞ ወይም ለሶስተኛ ወገን ጥቅም አውሎ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1112,7 +1112,7 @@
             <field name="sequence">590</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.22</field>
-            <field name="name">ከማይንቀሳቀስ (Inactive) ሂሳብ ከመመሪያ ውጪ ክፍያ የፈፀመ፣ያፀደቀ ወይም በባንኩ ላይ ጉዳት እንዲደርስ...</field>
+            <field name="name">ከማይንቀሳቀስ (Inactive) ሂሳብ ከመመሪያ ውጪ ክፍያ የፈፀመ፣ያፀደቀ ወይም በባንኩ ላይ ጉዳት እንዲደርስ  ያደረገ እና ሌሎች ሠራተኞችን አሳስቶ የተገኘ ሠራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1127,7 +1127,7 @@
             <field name="sequence">600</field>
             <field name="article_id" ref="art_cba_33_5"/>
             <field name="sub_article_code">33.5.23</field>
-            <field name="name">ትራንዛክሸን ለማሳለፍ ከተሰጠው ፈቃድ ጣራ በላይ (Tra nsaction Authorization Limit) ክፍያ/  የፈፀመ ወይም ገቢ ያደረገ</field>
+            <field name="name">ትራንዛክሸን ለማሳለፍ ከተሰጠው ፈቃድ ጣራ በላይ (Tra nsaction Authorization Limit) ክፍያ/  የፈፀመ ወይም ገቢ ያደረገ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1142,7 +1142,7 @@
             <field name="sequence">610</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.1</field>
-            <field name="name">ለሥራ የተሰጡትን ንብረቶች /መሳሪያዎች /የጽህፈት መሣሪያዎች፣ሰነዶች ያባከነ ወይም ለግል ጥቅሙ ወይም ...</field>
+            <field name="name">ለሥራ የተሰጡትን ንብረቶች /መሳሪያዎች /የጽህፈት መሣሪያዎች፣ሰነዶች ያባከነ ወይም ለግል ጥቅሙ ወይም  ለሌላ ሰው ጥቅም እንዲውል ያደረገ እንዲሁም ከተለመደውና ከመደበኛው አጠቃቀም ውጭ በመጠቀም ቀላል  ጉዳት ያደረሰ/ያበላሸ/፣</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1157,7 +1157,7 @@
             <field name="sequence">620</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.2</field>
-            <field name="name">በባንኩና በሰራተኛ ማህበሩ ወይም በባንኩና በሰራተኛው መካከል አለመግባባት የሚፈጥር ሐሰተኛ ወሬ ያሰራጨ፣...</field>
+            <field name="name">በባንኩና በሰራተኛ ማህበሩ ወይም በባንኩና በሰራተኛው መካከል አለመግባባት የሚፈጥር ሐሰተኛ ወሬ ያሰራጨ፣  ሁከት ወይም ጠብ እንዲፈጠር ያደረገ ወይም የሞከረ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1172,7 +1172,7 @@
             <field name="sequence">630</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.3</field>
-            <field name="name">በዚህ የዲስፕሊን ቅጣት መመሪያ ውስጥ በግልጽ ከተቀመጡት ጥፋቶች ውጪ በየጊዜው ከባንኩ በሚሰጡት...</field>
+            <field name="name">በዚህ የዲስፕሊን ቅጣት መመሪያ ውስጥ በግልጽ ከተቀመጡት ጥፋቶች ውጪ በየጊዜው ከባንኩ በሚሰጡት  ወይም በሚወጡት የሥራ ደንቦችና መመሪያዎች ወይም የስራ መዘርዝር ወይም ከዚህ በፊት የተጠቀሱት  በማይኖሩበት ጊዜ በባንኩ ውስጥ በተለመደውና በጣም በሰፊው በሚሠራበት የዳበረና ከሕግና ከመመሪያ ጋር  ተቃራኒ ባልሆነ የሥራ ልምድ መሠረት የስራ ኃላፊነቱንና ተግባሩን በቸልተኛነት ያልተወጣ ወይም ያልፈጸመ ወይም  የሥራ ደንብና መመሪያዎችን የጣሰ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1187,7 +1187,7 @@
             <field name="sequence">640</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.4</field>
-            <field name="name">ከሥራ ጋር ብቻ በተያያዘ የሥራ ኃላፊውን ትዕዛዝ ያለበቂ ምክንያት ያልተቀበለ</field>
+            <field name="name">ከሥራ ጋር ብቻ በተያያዘ የሥራ ኃላፊውን ትዕዛዝ ያለበቂ ምክንያት ያልተቀበለ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1202,7 +1202,7 @@
             <field name="sequence">650</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.5</field>
-            <field name="name">በብድር አሰጣጥ ጊዜ በባንኩ የብድር አሰጣጥ ደንብ መሠረት ተገቢ ጥናትና ጥንቃቄ ያላደረገ...</field>
+            <field name="name">በብድር አሰጣጥ ጊዜ በባንኩ የብድር አሰጣጥ ደንብ መሠረት ተገቢ ጥናትና ጥንቃቄ ያላደረገ ወይም ተገቢውን  ማስጠንቀቂያ ለደንበኛው ወይም ለዋሱ ያልሰጠ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1217,7 +1217,7 @@
             <field name="sequence">660</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.6</field>
-            <field name="name">በኮምፒውተርም ሆነ በሌላ መንገድ በባንኩ ቅጥር ግቢ ወይም ቢሮ ውስጥ ቁማር ወይም...</field>
+            <field name="name">በኮምፒውተርም ሆነ በሌላ መንገድ በባንኩ ቅጥር ግቢ ወይም ቢሮ ውስጥ ቁማር ወይም በስራ ገበታ ላይ  ኮምፒውተር ጌም ወይም ፊልምና ዘፈን የመሳሰሉትን የሆኑትን የተጠቀመ ወይም የተጫወተ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1232,7 +1232,7 @@
             <field name="sequence">670</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.7</field>
-            <field name="name">ከባንኩ በአድራሻ በስሙ የተጻፈለትን ደብዳቤ በእምቢተኛት ያልተቀበለ፣ በሥራ ኃላፊው ፊት በትዕቢት መንፈስ  የቀደደ</field>
+            <field name="name">ከባንኩ በአድራሻ በስሙ የተጻፈለትን ደብዳቤ በእምቢተኛት ያልተቀበለ፣ በሥራ ኃላፊው ፊት በትዕቢት መንፈስ  የቀደደ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1247,7 +1247,7 @@
             <field name="sequence">680</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.8</field>
-            <field name="name">የገንዘብ ቤት ወይም የካዝና ወይም የኤ.ቲ.ኤም ቁልፍ የጣለ ወይም ያጠፋ</field>
+            <field name="name">የገንዘብ ቤት ወይም የካዝና ወይም የኤ.ቲ.ኤም ቁልፍ የጣለ ወይም ያጠፋ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1262,7 +1262,7 @@
             <field name="sequence">690</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.9</field>
-            <field name="name">በስራ ሰዓት ሳያስፈቅድ ከስራው ጋር ያልተያያዙ ወይም የራሱን ወይም የሌሎችን የግል ጉዳይ በባንኩ ውስጥ  ያከናወነ</field>
+            <field name="name">በስራ ሰዓት ሳያስፈቅድ ከስራው ጋር ያልተያያዙ ወይም የራሱን ወይም የሌሎችን የግል ጉዳይ በባንኩ ውስጥ  ያከናወነ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1277,7 +1277,7 @@
             <field name="sequence">700</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.10</field>
-            <field name="name">በስራ ገበታው ላይ ሆኖ ከባንኩ ሥራ ጋር የማይገናኙ የኢንተርኔትና ሌሎች ዌብሳይቶችን የከፈተ ወይም  የተጠቀመ</field>
+            <field name="name">በስራ ገበታው ላይ ሆኖ ከባንኩ ሥራ ጋር የማይገናኙ የኢንተርኔትና ሌሎች ዌብሳይቶችን የከፈተ ወይም  የተጠቀመ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1292,7 +1292,7 @@
             <field name="sequence">710</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.11</field>
-            <field name="name">ሌሎች ሰራተኞችን በተለይም ጀማሪ ሰራተኞችን በማዋከብና ሆነ ብሎ ስህተት እንዲሰሩ ማድረግ ወይም...</field>
+            <field name="name">ሌሎች ሰራተኞችን በተለይም ጀማሪ ሰራተኞችን በማዋከብና ሆነ ብሎ ስህተት እንዲሰሩ ማድረግ ወይም ለስህተት  የሚዳርጉ መረጃዎችን ሆነ ብሎ የሰጠ፣</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1307,7 +1307,7 @@
             <field name="sequence">720</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.12</field>
-            <field name="name">የግል ንጽህናን ባለመጠበቅ መጥፎ ወይም ለጤና ጠንቅ ለሆነ በሽታ መንስኤ በመሆን የሥራ...</field>
+            <field name="name">የግል ንጽህናን ባለመጠበቅ መጥፎ ወይም ለጤና ጠንቅ ለሆነ በሽታ መንስኤ በመሆን የሥራ አከባቢ ንጹህ  አየርን የበከለ፡፡ የሥራ አካባቢውን ባልተለመደ ሁኔታ ያቆሸሸ፣ የተቀዳደደና ከጥቅም ውጪ የሆነ ለሥራ ቦታው  የማይመጥንና ለሌላ ለማንኛውም ሰው ያልተለመደ ወይም አስቀያሚ ሆኖ የሚታይ ልብስና ጫማ ለብሶ በሥራ  ቦታ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1322,7 +1322,7 @@
             <field name="sequence">730</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.13</field>
-            <field name="name">ሕገ-ወጥ በሆነ መንገድ ሠራተኞች ለአመጽ እንዲነሳሱ እንዲያድሙ እና በዚህም ምክንያት ሥራ እንዲስተጓጎል፣...</field>
+            <field name="name">ሕገ-ወጥ በሆነ መንገድ ሠራተኞች ለአመጽ እንዲነሳሱ እንዲያድሙ እና በዚህም ምክንያት ሥራ እንዲስተጓጎል፣  የእዝ ሥርዓት እንዲጠፋ ያነሳሳ ወይም ያሳደመ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1337,7 +1337,7 @@
             <field name="sequence">740</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.14</field>
-            <field name="name">በትንፋሽና በንኪኪ ተላላፊ የሆነ ለሌሎች ጠንቅ የሆነ በሽታ የያዘው መሆኑን ያወቀ ሆን...</field>
+            <field name="name">በትንፋሽና በንኪኪ ተላላፊ የሆነ ለሌሎች ጠንቅ የሆነ በሽታ የያዘው መሆኑን ያወቀ ሆን ብሎ ወይም በከባድ  ቸልተኝነት ለሌሎች ሠራተኞች በበሽታው እንዳይያዙ ተገቢውን ጥንቃቄ ያላደረገ ወይም ባንኩ ተገቢውን ጥንቃቄ  እንዲያደርግ ያላስታወቀ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1352,7 +1352,7 @@
             <field name="sequence">750</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.15</field>
-            <field name="name">ሆን ብሎ አላግባብና በመጥፎ ልቦና ሰራተኛን ከሰራተኛ ወይም ከሥራ ኃላፊው ጋር እንዲጣላ ሀሰት ወሬ በመናገር  ያነሳሳና ምክንያት የሆነ</field>
+            <field name="name">ሆን ብሎ አላግባብና በመጥፎ ልቦና ሰራተኛን ከሰራተኛ ወይም ከሥራ ኃላፊው ጋር እንዲጣላ ሀሰት ወሬ በመናገር  ያነሳሳና ምክንያት የሆነ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1367,7 +1367,7 @@
             <field name="sequence">760</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.16</field>
-            <field name="name">በዚህ የዲስፕሊን መመሪያ በሌላ አንቀጽ የተጠቀሰው ቢኖርም በጠቅላላ የደቂቃዎች ድምር በሳምንት ቢያንስ...</field>
+            <field name="name">በዚህ የዲስፕሊን መመሪያ በሌላ አንቀጽ የተጠቀሰው ቢኖርም በጠቅላላ የደቂቃዎች ድምር በሳምንት ቢያንስ  240 ደቂቃ(አራት ሰዓት)ወይም በወር ውስጥ ቢያንስ 480 ደቂቃ(ስምንት ሰዓት)ከሥራ መግቢያ ሰዓት  አሳልፎ/ዘይግቶ ወደ ሥራ የመጣ እና/ወይም የሥራ መውጫ ሰዓት ሳይደርስ በፊት ከተሰማራበት ሥራ ወይም  ከቢሮ ያለ በቂ ምክንያት ሳያስፈቅድ ጥሎ የወጣ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1382,7 +1382,7 @@
             <field name="sequence">770</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.17</field>
-            <field name="name">በተከታታይ ግማሽ የሥራ ቀንና ከግማሽ የሥራ ቀን በላይ እስከ ሁለት ሙሉ የሥራ ቀናት በሥራ ገበታው ላይ  ያልተገኘ</field>
+            <field name="name">በተከታታይ ግማሽ የሥራ ቀንና ከግማሽ የሥራ ቀን በላይ እስከ ሁለት ሙሉ የሥራ ቀናት በሥራ ገበታው ላይ  ያልተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1397,7 +1397,7 @@
             <field name="sequence">780</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.18</field>
-            <field name="name">ወጪ ለማድረግ ከተፈቀደው በላይ ደንበኛው ከሂሳቡ ገንዘብ ወጪ እንዲያደርግ መፍቀድ ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ</field>
+            <field name="name">ወጪ ለማድረግ ከተፈቀደው በላይ ደንበኛው ከሂሳቡ ገንዘብ ወጪ እንዲያደርግ መፍቀድ ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1412,7 +1412,7 @@
             <field name="sequence">790</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.19</field>
-            <field name="name">የደንበኛ መረጃ ሳይሟላ ሂሳቡን ከኢንአክቲቭ ወደ አክቲቭ መቀየር ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ</field>
+            <field name="name">የደንበኛ መረጃ ሳይሟላ ሂሳቡን ከኢንአክቲቭ ወደ አክቲቭ መቀየር ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1427,7 +1427,7 @@
             <field name="sequence">800</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.20</field>
-            <field name="name">በቂ ስንቅ ሳይኖረው ተመላሸ የተደረገን ቼክ ለ1ኛ፣ 2ኛ እና 3ኛ ጊዜ በቂ...</field>
+            <field name="name">በቂ ስንቅ ሳይኖረው ተመላሸ የተደረገን ቼክ ለ1ኛ፣ 2ኛ እና 3ኛ ጊዜ በቂ ሰንቅ ሳይኖረው ቼክ ለጻፈ ደንበኛ  በመመሪያው መሰረት ቅጣት እና የጽሁፍ ማስጠንቀቂያ ሳይሰጥ ቀርቶ የተገኘ ወይም ሌሎች ሠራተኞችን አሳስቶ  የተገኘ ሠራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1442,7 +1442,7 @@
             <field name="sequence">810</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.21</field>
-            <field name="name">በቂ ስንቅ ሳይኖረው ተመላሸ የተደረገን ቼክ ለሶስተኛ ጊዜ ለክፍያ ሲቀርብ የተንቀሳቃሽ ሂሳቡን...</field>
+            <field name="name">በቂ ስንቅ ሳይኖረው ተመላሸ የተደረገን ቼክ ለሶስተኛ ጊዜ ለክፍያ ሲቀርብ የተንቀሳቃሽ ሂሳቡን አለመዝጋትና  ለብራንች ባንኪንግ ዳይክቶሬት ወይም ለኢትዮጵያ ብሔራዊ ባንክ ከቀነ ገደቡ አሳልፎ ሪፖርት አድርጎ የተገኘ  ሠራተኛ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1457,7 +1457,7 @@
             <field name="sequence">820</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.22</field>
-            <field name="name">ደንበኛ ቼክ እንዳይከፈል የማስቆሚያ ትእዛዝ (stop payment order) ሲሰጥና ሲሰረዝ ከመመሪያው ውጪ...</field>
+            <field name="name">ደንበኛ ቼክ እንዳይከፈል የማስቆሚያ ትእዛዝ (stop payment order) ሲሰጥና ሲሰረዝ ከመመሪያው ውጪ  ደንበኛ አስተናግዶ የተገኘ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ ሠራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1472,7 +1472,7 @@
             <field name="sequence">830</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.23</field>
-            <field name="name">መረጃ እያለው ወይም በቸልተኝነት ሂሳብ ለመክፈት ወይም ሂሳብ ለማንቀሳቀስ ሶስተኛ ወገን ለመጥቀም...</field>
+            <field name="name">መረጃ እያለው ወይም በቸልተኝነት ሂሳብ ለመክፈት ወይም ሂሳብ ለማንቀሳቀስ ሶስተኛ ወገን ለመጥቀም ሲባል  በተጭበረበረ መታወቂያ /ሰነድ በመቀበል ደንበኛ አስተናግዶ የተገኘ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ  ሰራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1487,7 +1487,7 @@
             <field name="sequence">840</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.24</field>
-            <field name="name">በሕግ ስልጣን በተሰጠው አካል ያልተመዘገበ እና ማህተም ያላረፈበት የመተዳደሪያ ደንብ በመቀበል ሂሳብ  እንዲከፈት</field>
+            <field name="name">በሕግ ስልጣን በተሰጠው አካል ያልተመዘገበ እና ማህተም ያላረፈበት የመተዳደሪያ ደንብ በመቀበል ሂሳብ  እንዲከፈት፤ እንዲንቀሳቀስ፤ ቼክ እንዲሰጥ ያደረገ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ ሠራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1502,7 +1502,7 @@
             <field name="sequence">850</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.25</field>
-            <field name="name">ከፍርድ ቤት፣ ከተፈቀደለት የመንግስት አካል እና ከደንበኛ ጥያቄ ወይም ትዕዛዝ በላይ/በታች የገንዘብ...</field>
+            <field name="name">ከፍርድ ቤት፣ ከተፈቀደለት የመንግስት አካል እና ከደንበኛ ጥያቄ ወይም ትዕዛዝ በላይ/በታች የገንዘብ መጠን  እግድ ያከናወነ ወይም ከታዘዘው ትዕዛዝ ውጪ ያገደ፣ ያፀደቀ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ ሠራተኛ  ወይም በባንኩ ላይ ጉዳት ያደረሰ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1517,7 +1517,7 @@
             <field name="sequence">860</field>
             <field name="article_id" ref="art_cba_33_6"/>
             <field name="sub_article_code">33.6.26</field>
-            <field name="name">የጥሬ ገንዘብ ኖቶች መዝገብ ወይም ጥሬ ገንዘብ ማስቀመጫ ካዝና ከተፈቀደለት ሰራተኛ ውጪ...</field>
+            <field name="name">የጥሬ ገንዘብ ኖቶች መዝገብ ወይም ጥሬ ገንዘብ ማስቀመጫ ካዝና ከተፈቀደለት ሰራተኛ ውጪ በመዝገብ ላይ  የፈረመ፣ ቁልፍ ይዞ የተገኘ ወይም ለብቻው ሁሉንም የገንዘብ ቤት ቁልፍ ይዞ ካዝና የከፈተ፣ የዘጋ ወይም  በባንክ ላይ አደጋ ያደረሰ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1532,7 +1532,7 @@
             <field name="sequence">870</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.1</field>
-            <field name="name">በስራ ሰዓት የቅርብ ኃላፊውን ሳያስፈቅድ በተደጋጋሚ ከስራ ገበታው ላይ ተነስቶ ከስራ ቦታው...</field>
+            <field name="name">በስራ ሰዓት የቅርብ ኃላፊውን ሳያስፈቅድ በተደጋጋሚ ከስራ ገበታው ላይ ተነስቶ ከስራ ቦታው ውጪ መሔድ  ወይም ያለስራና ያለበቂ ምክንያት የስራ ቦታን ትቶ የሌሎችን ሠራተኞች የስራ ጊዜ ያባከነ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1547,7 +1547,7 @@
             <field name="sequence">880</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.2</field>
-            <field name="name">በስራ ቦታ ላይ በንግግርና በምልክት ቀላል ፆታዊ ትንኮሳ ማድረግ</field>
+            <field name="name">በስራ ቦታ ላይ በንግግርና በምልክት ቀላል ፆታዊ ትንኮሳ ማድረግ ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1562,7 +1562,7 @@
             <field name="sequence">890</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.3</field>
-            <field name="name">የባንኩ ሠራተኛ ሕገ-ወጥ ድርጊት ሲፈጽምና ብልሹ የሥነ ምግባር ጉድለት መፈፀሙን እያወቀ ወይም...</field>
+            <field name="name">የባንኩ ሠራተኛ ሕገ-ወጥ ድርጊት ሲፈጽምና ብልሹ የሥነ ምግባር ጉድለት መፈፀሙን እያወቀ ወይም  ለሚመለከተው የባንኩ አካል ያላስታወቀ፣ ወይም በምስክርነት እንዲቀርብ ተጠይቆ ሆን ብሎ ያልቀረበ ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1577,7 +1577,7 @@
             <field name="sequence">900</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.4</field>
-            <field name="name">በውሳኔ ላይ ተፅዕኖ የሚያሳድር ወይም ከኃላፊነት ጋር የሚጋጭ ስጦታና ግብዣ እንዲደረግለት የጠየቀ ወይም  ያስፈራራ</field>
+            <field name="name">በውሳኔ ላይ ተፅዕኖ የሚያሳድር ወይም ከኃላፊነት ጋር የሚጋጭ ስጦታና ግብዣ እንዲደረግለት የጠየቀ ወይም  ያስፈራራ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1592,7 +1592,7 @@
             <field name="sequence">910</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.5</field>
-            <field name="name">በአንድ ዓመት ውስጥ ለሁለት ተከታታይ ጊዜ የቢሮ ወይም የጠረጴዛ ቁልፍ በቸልተኛነት የጣለ</field>
+            <field name="name">በአንድ ዓመት ውስጥ ለሁለት ተከታታይ ጊዜ የቢሮ ወይም የጠረጴዛ ቁልፍ በቸልተኛነት የጣለ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1607,7 +1607,7 @@
             <field name="sequence">920</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.6</field>
-            <field name="name">የባንኩን የአለባበስ ሰርዓት ጠብቆ ባለመልበሱ ምክንያት የቃል ማስጠንቀቂያ ተሰጥቶት እያለ በድጋሚ የአለባበስ...</field>
+            <field name="name">የባንኩን የአለባበስ ሰርዓት ጠብቆ ባለመልበሱ ምክንያት የቃል ማስጠንቀቂያ ተሰጥቶት እያለ በድጋሚ የአለባበስ  ስርዓቱን ሳይጠብቅ ስራ ላይ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1622,7 +1622,7 @@
             <field name="sequence">930</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.7</field>
-            <field name="name">በጠቅላላ የደቂቃዎች ድምር በሰባት ተከታታይ የስራ ቀናት ውስጥ ቢያንስ 45 ደቂቃ ወይም...</field>
+            <field name="name">በጠቅላላ የደቂቃዎች ድምር በሰባት ተከታታይ የስራ ቀናት ውስጥ ቢያንስ 45 ደቂቃ ወይም በተለያየ ጊዜያት  በወር ውስጥ በድምሩ ቢያንስ 60 ደቂቃ ከሥራ መግቢያ ሰዓት አሳልፎ ወይም ወደ ሥራ ዘግይቶ የመጣ  እና/ወይም የሥራ መውጫ ሰዓት ሳይደርስ በፊት ከሥራ ገበታው ላይ የወጣ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1637,7 +1637,7 @@
             <field name="sequence">940</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.8</field>
-            <field name="name">አንድ ጊዜ የቃል ማስጠንቀቂያ የተሰጠውና ጥፋቱን ያላረመ</field>
+            <field name="name">አንድ ጊዜ የቃል ማስጠንቀቂያ የተሰጠውና ጥፋቱን ያላረመ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1667,7 +1667,7 @@
             <field name="sequence">960</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.10</field>
-            <field name="name">ከባንክ ወደ ባንክ በሪል ታይም ጠቅላላ መክፈያ ስርዓት (RTGS) የደንበኞቹን ጥያቄ ሲቀርብ...</field>
+            <field name="name">ከባንክ ወደ ባንክ በሪል ታይም ጠቅላላ መክፈያ ስርዓት (RTGS) የደንበኞቹን ጥያቄ ሲቀርብ ያለ በቂ ምክንያት  ማዘግየት ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1682,7 +1682,7 @@
             <field name="sequence">970</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.11</field>
-            <field name="name">ሂሳብ መክፈቻ ቅጽ ላይ አጠቃላይ የደንበኞችን መረጃ በትክክል ሳይመዘግብ አዲስ ሂሳብ ከፍቶ የተገኘ ወይም  ሌሎች ሠራተኞችን አሳስቶ የተገኘ</field>
+            <field name="name">ሂሳብ መክፈቻ ቅጽ ላይ አጠቃላይ የደንበኞችን መረጃ በትክክል ሳይመዘግብ አዲስ ሂሳብ ከፍቶ የተገኘ ወይም  ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1697,7 +1697,7 @@
             <field name="sequence">980</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.12</field>
-            <field name="name">የደንበኛ ሂሳብ በሚከፈትበት ጊዜ ሂሳብ ለመክፈቻ የሚያስፈልግ ማስረጃ በትክክል ሳይሟላ ሂሳብ ከፍቶ...</field>
+            <field name="name">የደንበኛ ሂሳብ በሚከፈትበት ጊዜ ሂሳብ ለመክፈቻ የሚያስፈልግ ማስረጃ በትክክል ሳይሟላ ሂሳብ ከፍቶ የተገኘ  ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1712,7 +1712,7 @@
             <field name="sequence">990</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.13</field>
-            <field name="name">አዲሰ የደንበኛ ሂሳብ በማዕከል (KYC unit) ወይም ሌላ ሂሳብ ማፅደቅ ከተፈቀደለት ሠራተኛ...</field>
+            <field name="name">አዲሰ የደንበኛ ሂሳብ በማዕከል (KYC unit) ወይም ሌላ ሂሳብ ማፅደቅ ከተፈቀደለት ሠራተኛ ውጪ የሂሳብ  ከፈታ ማፅደቅ ስራ ሠርቶ የተገኘ ሠራተኛ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1727,7 +1727,7 @@
             <field name="sequence">1000</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.14</field>
-            <field name="name">አጠራጣሪ ትራንዛክሸን (suspicious transaction) በአግባቡ ለይቶና ለሚመለከታቸው አካላት ሪፖርት  አለማድረግ ወይም...</field>
+            <field name="name">አጠራጣሪ ትራንዛክሸን (suspicious transaction) በአግባቡ ለይቶና ለሚመለከታቸው አካላት ሪፖርት  አለማድረግ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1742,7 +1742,7 @@
             <field name="sequence">1010</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.15</field>
-            <field name="name">በቂ ሰንቅ ሳይኖረው ተመላሸ የተደረገን ቼክ በተዘጋጀው መዝገብ ላይ ሳይመዘግብ ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ</field>
+            <field name="name">በቂ ሰንቅ ሳይኖረው ተመላሸ የተደረገን ቼክ በተዘጋጀው መዝገብ ላይ ሳይመዘግብ ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1757,7 +1757,7 @@
             <field name="sequence">1020</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.16</field>
-            <field name="name">በቂ ስንቅ ሳይኖረው ተመላሸ የተደረገን ቼክ ገንዘቡ ሙሉ በሙሉ መከፈሉ እስኪረጋገጥ ድረስ...</field>
+            <field name="name">በቂ ስንቅ ሳይኖረው ተመላሸ የተደረገን ቼክ ገንዘቡ ሙሉ በሙሉ መከፈሉ እስኪረጋገጥ ድረስ ከሂሳቡ ወጪ  እንዳይደረግ የወጪ ገደብ (Account lien) ሳያደርግ የተገኘ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ ሠራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1772,7 +1772,7 @@
             <field name="sequence">1030</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.17</field>
-            <field name="name">በሚመለከተው ኃላፊ ፈቃድ ሳይገኝ ከጥሬ ገንዘብ መጠባበቂያ ሂሳብ (Cash Indemni ty Account)...</field>
+            <field name="name">በሚመለከተው ኃላፊ ፈቃድ ሳይገኝ ከጥሬ ገንዘብ መጠባበቂያ ሂሳብ (Cash Indemni ty Account) ውስጥ  ወጪ አድርጎ ወይም ወጪ እንዳይደረግ የወጪ ገደብ ሳያደርግ የተገኘ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1787,7 +1787,7 @@
             <field name="sequence">1040</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.18</field>
-            <field name="name">አግባብነት ባለው የባንኩ መመሪያ መሰረት ከቅርንጫፍ ውጭ ከደንበኞች ጥሬ ገንዘብ ተቀብሎ እንደሁኔታው...</field>
+            <field name="name">አግባብነት ባለው የባንኩ መመሪያ መሰረት ከቅርንጫፍ ውጭ ከደንበኞች ጥሬ ገንዘብ ተቀብሎ እንደሁኔታው ወደ  ባንኩ ካዝና እና ወይም ሲስተም በወቅቱ ገቢ ሳያደርግ የቀረ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1802,7 +1802,7 @@
             <field name="sequence">1050</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.19</field>
-            <field name="name">ከደንበኛ እና ከባንኩ ሂሳብ ለይ በየቀኑ ትራንዛክሸን የተካሄደበትን ሰነድ በማየት ትክክለኛነቱ ሳይጣራ...</field>
+            <field name="name">ከደንበኛ እና ከባንኩ ሂሳብ ለይ በየቀኑ ትራንዛክሸን የተካሄደበትን ሰነድ በማየት ትክክለኛነቱ ሳይጣራ ወይም  ከሲስተም ጋር ካለው መረጃ ጋር ተናቦ ተመሳሳይ እና እኩል መሆኑን ሳይረጋግጥ ያሳለፈ ወይም ፋይል አድርጎ  ያስቀመጠ እንዲሁም በስህተት የተከናወነ ትራንዛክሽን እንዳለ እያወቀ ወዲያውኑ ማስተካከያ ሳይደረግለት  በቸልተኝነት በባንኩ ላይ ጉዳት ያደረሰ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1817,7 +1817,7 @@
             <field name="sequence">1060</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.20</field>
-            <field name="name">በባንኩ መመሪያ መሰረት ከአንድ ቅርንጫፍ ወደ ሌላ ቅርንጫፍ ለማከናወን የተከለከሉ ተግባራትን (Inter...</field>
+            <field name="name">በባንኩ መመሪያ መሰረት ከአንድ ቅርንጫፍ ወደ ሌላ ቅርንጫፍ ለማከናወን የተከለከሉ ተግባራትን (Inter  branch) በቸልተኝነት ያከናወነ፣ ያፀደቀ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1832,7 +1832,7 @@
             <field name="sequence">1070</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.21</field>
-            <field name="name">ቋሚ ንብረቶችን፣ ቼክ፣ ሲፒኦ፣ የዋስትና ሰነድ፣ የቢሮ ቁልፍ ወይም ማህተም በአግባቡ ያልያዘ፣ ያልጠበቀ ወይም  በባንክ ላይ ጉዳት ያደረሰ</field>
+            <field name="name">ቋሚ ንብረቶችን፣ ቼክ፣ ሲፒኦ፣ የዋስትና ሰነድ፣ የቢሮ ቁልፍ ወይም ማህተም በአግባቡ ያልያዘ፣ ያልጠበቀ ወይም  በባንክ ላይ ጉዳት ያደረሰ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1847,7 +1847,7 @@
             <field name="sequence">1080</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.22</field>
-            <field name="name">ሃሰተኛ የገንዘብ ኖት መሆኑን እያወቀ ወይም ማወቅ ሲገባው ከትክክለኛው የገንዘብ ኖት ጋር ሆን ብሎ ቀላቅሎ  የተገኘ ወይም አሽጎ ያስቀመጠ</field>
+            <field name="name">ሃሰተኛ የገንዘብ ኖት መሆኑን እያወቀ ወይም ማወቅ ሲገባው ከትክክለኛው የገንዘብ ኖት ጋር ሆን ብሎ ቀላቅሎ  የተገኘ ወይም አሽጎ ያስቀመጠ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1862,7 +1862,7 @@
             <field name="sequence">1090</field>
             <field name="article_id" ref="art_cba_33_7"/>
             <field name="sub_article_code">33.7.23</field>
-            <field name="name">የጥሬ ገንዘብ ያዢ/ተወካይ የቀኑ ስራ ሲጠናቀቅ የቅርንጫፉ ጥሬ ገንዘብ ከእለቱ ትራንዛክሽን ገቢ...</field>
+            <field name="name">የጥሬ ገንዘብ ያዢ/ተወካይ የቀኑ ስራ ሲጠናቀቅ የቅርንጫፉ ጥሬ ገንዘብ ከእለቱ ትራንዛክሽን ገቢ ወጪ ቀሪ ሂሳብ  ከጠቅላላ ትኬት ድምር፣ ከሲሰተም ጋር አንድ መሆኑን (Balance) ሳይረጋገጥ ሂሳብ ዘግቶ የወጣ ወይም  የገንዘብ ልዩነትን ሲገኝ በመመሪያው መሰረት ለስራ አስኪያጅ ሪፖርት ሳያደርግ የቀረ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1877,7 +1877,7 @@
             <field name="sequence">1100</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.1</field>
-            <field name="name">በዚህ የአስተዳደራዊ ዲስፕሊን እርምጃ አወሳሰድ ድንጋጌ ውስጥ የተጠቀሰው እንደተጠበቀ ሆኖ በተለያየ ጊዜ...</field>
+            <field name="name">በዚህ የአስተዳደራዊ ዲስፕሊን እርምጃ አወሳሰድ ድንጋጌ ውስጥ የተጠቀሰው እንደተጠበቀ ሆኖ በተለያየ ጊዜ  በጠቅላላ የደቂቃዎች ድምር ሰባት (7) ተከታታይ የስራ ቀናት ውስጥ ከ45 ደቂቃ በታች፣ ወይም በወር ውስጥ  በድምሩ ከ60 ደቂቃ በታች ከሥራ መግቢያ ሰዓት አሳልፎ ወይም ወደ ሥራ ዘግይቶ የመጣ እና/ወይም የሥራ  መውጫ ሰዓት ሳይደርስ በፊት ከሥራ ገበታው ላይ የወጣ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1892,7 +1892,7 @@
             <field name="sequence">1110</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.2</field>
-            <field name="name">በመደጋገም አሟልቶ እንዲለብስ ከሁለት ጊዜ በላይ በሥራ ሃላፊው ተነግሮትና ተመክሮ የባንኩን የአለባበስ...</field>
+            <field name="name">በመደጋገም አሟልቶ እንዲለብስ ከሁለት ጊዜ በላይ በሥራ ሃላፊው ተነግሮትና ተመክሮ የባንኩን የአለባበስ ሥርዓት  አሟልቶ በሥራ ገበታው ላይ ያልተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1907,7 +1907,7 @@
             <field name="sequence">1120</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.3</field>
-            <field name="name">የተጋነነና የሌሎችን የሥራ ትኩረት በሚረብሽ ና በጣም በሚያውክ ሁኔታ ለሥራው ቦታና ባህሪ የማይመጥን ከፍ ባለ  ድምጽ በመጮህ የሚናገር</field>
+            <field name="name">የተጋነነና የሌሎችን የሥራ ትኩረት በሚረብሽ ና በጣም በሚያውክ ሁኔታ ለሥራው ቦታና ባህሪ የማይመጥን ከፍ ባለ  ድምጽ በመጮህ የሚናገር፤ የሚስቅ፤ አላስፈላጊ ድምጽ የሚያሰማ እንዲያርም ተነግሮትም ይህንኑ ባህሪ  የሚደጋግም፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1922,7 +1922,7 @@
             <field name="sequence">1130</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.4</field>
-            <field name="name">ለሰራተኞች (ለሥራ ኃላፊዎች )ሰብዓዊ አክብሮት ባለመስጠት የመናቅና የማንቋሸሽ ባህሪ ያሳየ</field>
+            <field name="name">ለሰራተኞች (ለሥራ ኃላፊዎች )ሰብዓዊ አክብሮት ባለመስጠት የመናቅና የማንቋሸሽ ባህሪ ያሳየ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1937,7 +1937,7 @@
             <field name="sequence">1140</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.5</field>
-            <field name="name">በሥራ ቦታና በሥራ ሰዓት የሃይማኖት፣ የፖለቲካ ወይም ሌላ አመለካከትና እምነት ሰበካ ያደረገ</field>
+            <field name="name">በሥራ ቦታና በሥራ ሰዓት የሃይማኖት፣ የፖለቲካ ወይም ሌላ አመለካከትና እምነት ሰበካ ያደረገ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1952,7 +1952,7 @@
             <field name="sequence">1150</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.6</field>
-            <field name="name">የስብሰባ ሥነ-ሥርዓትን በመጣስ በመጥፎ ልቦና ሆን ብሎ ስብሰባው እንዳይካሄድ ያወከ፣ ያስተባበረ፣ ሠራተኞች  ሃሳባቸውን እንዳይገልጹ ያደረገ</field>
+            <field name="name">የስብሰባ ሥነ-ሥርዓትን በመጣስ በመጥፎ ልቦና ሆን ብሎ ስብሰባው እንዳይካሄድ ያወከ፣ ያስተባበረ፣ ሠራተኞች  ሃሳባቸውን እንዳይገልጹ ያደረገ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1967,7 +1967,7 @@
             <field name="sequence">1160</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.7</field>
-            <field name="name">በቸልተኝነት የሚጠበቅበትን የስራ ኃላፊነት ድርሻ ያልተወጣ</field>
+            <field name="name">በቸልተኝነት የሚጠበቅበትን የስራ ኃላፊነት ድርሻ ያልተወጣ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1982,7 +1982,7 @@
             <field name="sequence">1170</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.8</field>
-            <field name="name">በስራ ዕቅድም ሆነ አፈፃፀም ውጤት ፈርሞ ለመቀበል ፈቃደኛ ያልሆነ</field>
+            <field name="name">በስራ ዕቅድም ሆነ አፈፃፀም ውጤት ፈርሞ ለመቀበል ፈቃደኛ ያልሆነ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -1997,7 +1997,7 @@
             <field name="sequence">1180</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.9</field>
-            <field name="name">በተደጋጋሚ የስራ አካባቢውንም ሆነ የግል ንፅህናንውን ያልጠበቀ</field>
+            <field name="name">በተደጋጋሚ የስራ አካባቢውንም ሆነ የግል ንፅህናንውን ያልጠበቀ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2012,7 +2012,7 @@
             <field name="sequence">1190</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.10</field>
-            <field name="name">በዚህ አስተዳደራዊ ዲሲፕሊን እርምጃ በግልጽ ጥፋት ተብለው ከተጠቀሱት ውጪ ነገር ግን ወደ...</field>
+            <field name="name">በዚህ አስተዳደራዊ ዲሲፕሊን እርምጃ በግልጽ ጥፋት ተብለው ከተጠቀሱት ውጪ ነገር ግን ወደ ተጠቀሱት ጥፋቶች  ደረጃ ሊያመራ የሚችልንና ከዳበረ፣ በግልጽ በሁሉም ዘንድ ከታወቀ እንዲሁም ከሕግ ጋር ተቃራኒ ካልሆነ የባንኩ  የአሰራር ልምድ፣ የሞራል ወይም ሥነ-ምግባር፣ የሥራ ባህልን የሚጥስ ማንኛውንም ቀላል የሚባል የጥፋት  ድርጊት የፈጸመ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2027,7 +2027,7 @@
             <field name="sequence">1200</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.11</field>
-            <field name="name">ከባንኩ አሰራር እና መመሪያ ውጭ ስራ መስራት ወይም የደንበኝነት ግንኙነት መመስረት ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ</field>
+            <field name="name">ከባንኩ አሰራር እና መመሪያ ውጭ ስራ መስራት ወይም የደንበኝነት ግንኙነት መመስረት ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2042,7 +2042,7 @@
             <field name="sequence">1210</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.12</field>
-            <field name="name">ለአንድ ደንበኛ ከአንድ በላይ የደንበኛ መረጃ መመዝገቢያ ቋት (CIF ID) መፍጠር ወይም ሌሎች ሠራተኞችን አሳስቶ  የተገኘ</field>
+            <field name="name">ለአንድ ደንበኛ ከአንድ በላይ የደንበኛ መረጃ መመዝገቢያ ቋት (CIF ID) መፍጠር ወይም ሌሎች ሠራተኞችን አሳስቶ  የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2057,7 +2057,7 @@
             <field name="sequence">1220</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.13</field>
-            <field name="name">KYCን በትክክል አለመፈፀም ወይም የደንበኞቹን በተጨማሪም የድርጅቶች ተጠቃሚ ባለቤቶችን (beneficial  owners)...</field>
+            <field name="name">KYCን በትክክል አለመፈፀም ወይም የደንበኞቹን በተጨማሪም የድርጅቶች ተጠቃሚ ባለቤቶችን (beneficial  owners) እውነተኛ ማንነት በትክክል አለማረጋገጥ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2072,7 +2072,7 @@
             <field name="sequence">1230</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.14</field>
-            <field name="name">በባንክ ሲሰተም ውስጥ የደንበኞችን መረጃ በአግባቡ እና በተገቢ ሁኔታ አለመመዝገብ ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ</field>
+            <field name="name">በባንክ ሲሰተም ውስጥ የደንበኞችን መረጃ በአግባቡ እና በተገቢ ሁኔታ አለመመዝገብ ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2087,7 +2087,7 @@
             <field name="sequence">1240</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.15</field>
-            <field name="name">የደንበኞችን መረጃ በየጊዜው ከስጋት አንፃር መገምገም ወይም ወቅታዊ መረጃ መሰብሰብ አለመቻል ወይም ሌሎች  ሠራተኞችን አሳስቶ የተገኘ</field>
+            <field name="name">የደንበኞችን መረጃ በየጊዜው ከስጋት አንፃር መገምገም ወይም ወቅታዊ መረጃ መሰብሰብ አለመቻል ወይም ሌሎች  ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2102,7 +2102,7 @@
             <field name="sequence">1250</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.16</field>
-            <field name="name">ያልተሟላ የደንበኛ መረጃ ያለውን ሂሳብ በመለየት ሂሳቡን ዲአክቲቬት አለማድረግ ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ</field>
+            <field name="name">ያልተሟላ የደንበኛ መረጃ ያለውን ሂሳብ በመለየት ሂሳቡን ዲአክቲቬት አለማድረግ ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2117,7 +2117,7 @@
             <field name="sequence">1260</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.17</field>
-            <field name="name">ጥሬ ገንዘብ ወደ ደንበኛ ሂሳብ ገቢ እንዲያደርግ ከተፈቀደለት ግለሰብ ውጪ ለሶስተኛ ወገን...</field>
+            <field name="name">ጥሬ ገንዘብ ወደ ደንበኛ ሂሳብ ገቢ እንዲያደርግ ከተፈቀደለት ግለሰብ ውጪ ለሶስተኛ ወገን አገልግሎት ሰጥቶ ወይም  ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2132,7 +2132,7 @@
             <field name="sequence">1270</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.18</field>
-            <field name="name">በቼክ የሚንቀ ሳቀስ ሂሳብ ለመክፈት ሲጠየቅ የደንበኛው ስም የተንቀሳቃሽ ሂሳብ እንዳይከፍቱ ከተቀመጠዉ...</field>
+            <field name="name">በቼክ የሚንቀ ሳቀስ ሂሳብ ለመክፈት ሲጠየቅ የደንበኛው ስም የተንቀሳቃሽ ሂሳብ እንዳይከፍቱ ከተቀመጠዉ  ዝርዝር (delinquent list) ውስጥ አለመኖሩ ሳይረጋገጥ ሂሳብ ከፍቶ፣ አፅድቆ የተገኘ ወይም ሌሎች ሠራተኞችን  አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2147,7 +2147,7 @@
             <field name="sequence">1280</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.19</field>
-            <field name="name">የደንበኛ መታወቂያ ወይም ሰነድ ላይ የመረጃ ለውጥ አድርጎ ሂሳብ መክፈት ወይም ለመክፈት...</field>
+            <field name="name">የደንበኛ መታወቂያ ወይም ሰነድ ላይ የመረጃ ለውጥ አድርጎ ሂሳብ መክፈት ወይም ለመክፈት ሙከራ አድርጎ  የተገኘ ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2162,7 +2162,7 @@
             <field name="sequence">1290</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.20</field>
-            <field name="name">በመረጃ መረብ (online ) ወይም QR ኮድ ወይም ማንኛውንም የቴክኖሎጂ ውጤት በመጠቀም...</field>
+            <field name="name">በመረጃ መረብ (online ) ወይም QR ኮድ ወይም ማንኛውንም የቴክኖሎጂ ውጤት በመጠቀም የደንበኛን መረጃ  ትክክለኛነት ማረጋገጥ እየተቻለ ሳያረጋግጥ ሂሳብ እንዲከፈት ወይም እንዲፀድቅ፣ገንዘብ ወጪ ገቢ ያደረገ ሌሎች  ሠራተኞችን አሳስቶ የተገኘ ሠራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2177,7 +2177,7 @@
             <field name="sequence">1300</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.21</field>
-            <field name="name">በመመሪያው መሠረት በውጪ ሃገር ገንዘቦች የሚንቀሳቀስ FCY ሂሳብ ለመክፈት ከሚያስፈልግ የመጀመሪያ ...</field>
+            <field name="name">በመመሪያው መሠረት በውጪ ሃገር ገንዘቦች የሚንቀሳቀስ FCY ሂሳብ ለመክፈት ከሚያስፈልግ የመጀመሪያ  ተቀማጭ ገንዘብ በታች ተቀብሎ ወይም ሰነዶች ሳይሟሉ ሂሳብ እንዲከፈት ያደረገ ወይም ሌሎች ሠራተኞችን አሳስቶ  የተገኘ ሠራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2192,7 +2192,7 @@
             <field name="sequence">1310</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.22</field>
-            <field name="name">እለታዊ የስራ ሰነድ፣ ትራንዛክሸን የተከናወነበት እና ሌሎች ተዛማጅ ሰነዶች በኃላፊነት የተሰጠው ሠራተኛ...</field>
+            <field name="name">እለታዊ የስራ ሰነድ፣ ትራንዛክሸን የተከናወነበት እና ሌሎች ተዛማጅ ሰነዶች በኃላፊነት የተሰጠው ሠራተኛ በጥንቃቄ  እና ደህንነቱ በተጠበቀ ሁኔታ ሳይዝ/ሳያከናውን የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2207,7 +2207,7 @@
             <field name="sequence">1320</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.23</field>
-            <field name="name">አዲስ ሂሳብ ለደንበኛ ሲከፈት መሟላት የነበረበት ማሰረጃ እንደ የፊርማ ናሙና፣ መታወቂያ ካርድ፣...</field>
+            <field name="name">አዲስ ሂሳብ ለደንበኛ ሲከፈት መሟላት የነበረበት ማሰረጃ እንደ የፊርማ ናሙና፣ መታወቂያ ካርድ፣ ፎቶግራፍና  ሌሎች ዶክመንቶች ሳይቀበልና በሲስተሙ ውስጥ ሳይጭን ወይም ሌሎች ሠራተኞችን አሳስቶ የተገኘ ሠራተኛ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2222,7 +2222,7 @@
             <field name="sequence">1330</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.24</field>
-            <field name="name">ማንኛውንም አይነት የባንክ አገልግሎት ለማግኘት የመጣን ደንበኛ መታወቂያ በትክክል አመሳክሮ እና መስተንግዶ...</field>
+            <field name="name">ማንኛውንም አይነት የባንክ አገልግሎት ለማግኘት የመጣን ደንበኛ መታወቂያ በትክክል አመሳክሮ እና መስተንግዶ  ፈላጊው ጋር ተመሳሳይ መሆኑን ሳያረጋገጥ ወይም ከባንኩ መመሪያ ውጭ ክፍያ የፈፀመ ወይም አገልግሎት የሰጠ  እና ክፍያ አፅድቆ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2237,7 +2237,7 @@
             <field name="sequence">1340</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.25</field>
-            <field name="name">በቅርንጫፉ የሚገኘውን ጥሬ ገንዘብ በመመሪያው መሰረት ቆጥሮ ወይም አሽጎ ወይም መዝግቦ ወይም...</field>
+            <field name="name">በቅርንጫፉ የሚገኘውን ጥሬ ገንዘብ በመመሪያው መሰረት ቆጥሮ ወይም አሽጎ ወይም መዝግቦ ወይም ለዝውውር  ብቁ ያልሆነውን ከሆነው ጋር ለይቶ በጥንቃቄ ሳያስቀምጥና ሳይጠብቅ የተገኘ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2252,7 +2252,7 @@
             <field name="sequence">1350</field>
             <field name="article_id" ref="art_cba_33_8"/>
             <field name="sub_article_code">33.8.26</field>
-            <field name="name">የገንዘብ ኖቶች እሽግ ጥራት እና በማሸጊያ ወረቀቱ ላይ ማህተም፣የቆጣሪ እና አረጋጋጭ አጭር ፊርማ ያላደረገ  እንዲሁም ገንዘብ ያጎደለ</field>
+            <field name="name">የገንዘብ ኖቶች እሽግ ጥራት እና በማሸጊያ ወረቀቱ ላይ ማህተም፣የቆጣሪ እና አረጋጋጭ አጭር ፊርማ ያላደረገ  እንዲሁም ገንዘብ ያጎደለ፤</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">non_managerial</field>
@@ -2267,7 +2267,7 @@
             <field name="sequence">1360</field>
             <field name="article_id" ref="art_cba_33_9"/>
             <field name="sub_article_code">33.9.1</field>
-            <field name="name">እስከ 500.00 ብር የጥሬ ገንዘብ ጉድለት</field>
+            <field name="name">እስከ 500.00 ብር የሚደርስ የጥሬ ገንዘብ ጉድለት ወይም የቆጠራ ልዩነት መፍጠር። 1ኛ ጥፋት፡ የቃል ማስጠንቀቂያ በጽሁፍ፣ 2ኛ ጥፋት፡ የመጀመሪያ ደረጃ የጽሁፍ ማስጠንቀቂያና የ5% ደመወዝ ቅጣት፣ 3ኛ ጥፋት፡ ሁለተኛ ደረጃ የጽሁፍ ማስጠንቀቂያና የ10% ደመወዝ ቅጣት፣ 4ኛ ጥፋት፡ የመጨረሻ ደረጃ የጽሁፍ ማስጠንቀቂያና የ20% ደመወዝ ቅጣት።</field>
             <field name="title">እስከ 500.00 ብር የጥሬ ገንዘብ ጉድለት (Cash Shortage up to 500 ETB)</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_operational"/>
@@ -2283,7 +2283,7 @@
             <field name="sequence">1370</field>
             <field name="article_id" ref="art_cba_33_9"/>
             <field name="sub_article_code">33.9.2</field>
-            <field name="name">ከ501.00 እስከ 1,000.00 ብር የጥሬ ገንዘብ ጉድለት</field>
+            <field name="name">ከ501.00 እስከ 1,000.00 ብር የሚደርስ የጥሬ ገንዘብ ጉድለት ወይም የቆጠራ ልዩነት መፍጠር። 1ኛ ጥፋት፡ የመጀመሪያ ደረጃ የጽሁፍ ማስጠንቀቂያና የ5% ደመወዝ ቅጣት፣ 2ኛ ጥፋት፡ ሁለተኛ ደረጃ የጽሁፍ ማስጠንቀቂያና የ10% ደመወዝ ቅጣት፣ 3ኛ ጥፋት፡ የመጨረሻ ደረጃ የጽሁፍ ማስጠንቀቂያና የ20% ደመወዝ ቅጣት።</field>
             <field name="title">ከ501.00 እስከ 1,000.00 ብር የጥሬ ገንዘብ ጉድለት (Cash Shortage 501 to 1,000 ETB)</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_operational"/>
@@ -2299,7 +2299,7 @@
             <field name="sequence">1380</field>
             <field name="article_id" ref="art_cba_33_9"/>
             <field name="sub_article_code">33.9.3</field>
-            <field name="name">ከ1,001.00 እስከ 5,000.00 ብር የጥሬ ገንዘብ ጉድለት</field>
+            <field name="name">ከ1,001.00 እስከ 5,000.00 ብር የሚደርስ የጥሬ ገንዘብ ጉድለት ወይም የቆጠራ ልዩነት መፍጠር። 1ኛ ጥፋት፡ የመጀመሪያ ደረጃ የጽሁፍ ማስጠንቀቂያና የ5% ደመወዝ ቅጣት፣ 2ኛ ጥፋት፡ ሁለተኛ ደረጃ የጽሁፍ ማስጠንቀቂያና የ10% ደመወዝ ቅጣት፣ 3ኛ ጥፋት፡ የመጨረሻ ደረጃ የጽሁፍ ማስጠንቀቂያና የ20% ደመወዝ ቅጣት።</field>
             <field name="title">ከ1,001.00 እስከ 5,000.00 ብር የጥሬ ገንዘብ ጉድለት (Cash Shortage 1,001 to 5,000 ETB)</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_operational"/>
@@ -2315,7 +2315,7 @@
             <field name="sequence">1390</field>
             <field name="article_id" ref="art_cba_33_9"/>
             <field name="sub_article_code">33.9.4</field>
-            <field name="name">ከ5,001.00 እስከ 10,000.00 ብር የጥሬ ገንዘብ ጉድለት</field>
+            <field name="name">ከ5,001.00 እስከ 10,000.00 ብር የሚደርስ የጥሬ ገንዘብ ጉድለት ወይም የቆጠራ ልዩነት መፍጠር። 1ኛ ጥፋት፡ ሁለተኛ የጽሁፍ ማስጠንቀቂያና የ10% ደመወዝ ቅጣት፣ 2ኛ ጥፋት፡ የመጨረሻ የጽሁፍ ማስጠንቀቂያና የ20% ደመወዝ ቅጣት፣ 3ኛ ጥፋት፡ ሠራተኛውን ከደረጃ ዝቅ አድርጎ ከገንዘብ ነክ ሥራ ማንሳት (Demotion)።</field>
             <field name="title">ከ5,001.00 እስከ 10,000.00 ብር የጥሬ ገንዘብ ጉድለት (Cash Shortage 5,001 to 10,000 ETB)</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_operational"/>
@@ -2331,7 +2331,7 @@
             <field name="sequence">1400</field>
             <field name="article_id" ref="art_cba_33_9"/>
             <field name="sub_article_code">33.9.5</field>
-            <field name="name">ከ10,001.00 እስከ 20,000.00 ብር የጥሬ ገንዘብ ጉድለት</field>
+            <field name="name">ከ10,001.00 እስከ 20,000.00 ብር የሚደርስ የጥሬ ገንዘብ ጉድለት ወይም የቆጠራ ልዩነት መፍጠር። 1ኛ ጥፋት፡ የመጨረሻ ደረጃ የጽሁፍ ማስጠንቀቂያና የ20% ደመወዝ ቅጣት፣ 2ኛ ጥፋት፡ ሠራተኛውን ከደረጃ ዝቅ አድርጎ ከገንዘብ ነክ ሥራ ማንሳት (Demotion)።</field>
             <field name="title">ከ10,001.00 እስከ 20,000.00 ብር የጥሬ ገንዘብ ጉድለት (Cash Shortage 10,001 to 20,000 ETB)</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_operational"/>
@@ -2347,7 +2347,7 @@
             <field name="sequence">1410</field>
             <field name="article_id" ref="art_cba_33_9"/>
             <field name="sub_article_code">33.9.6</field>
-            <field name="name">ከ20,001.00 ብር በላይ የጥሬ ገንዘብ ጉድለት</field>
+            <field name="name">ከ20,001.00 ብር በላይ የጥሬ ገንዘብ ጉድለት ወይም የቆጠራ ልዩነት መፍጠር። 1ኛ ጥፋት፡ ከሥራ ማሰናበት (Dismissal)።</field>
             <field name="title">ከ20,001.00 ብር በላይ የጥሬ ገንዘብ ጉድለት (Cash Shortage Above 20,000 ETB)</field>
             <field name="has_distinct_title">True</field>
             <field name="category_id" ref="cat_operational"/>
@@ -2368,7 +2368,7 @@
             <field name="sequence">1420</field>
             <field name="article_id" ref="art_mgr_10_4_1"/>
             <field name="sub_article_code">10.4.1(a)</field>
-            <field name="name">Absence from work without good cause</field>
+            <field name="name">Absence from work without good cause;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2383,7 +2383,7 @@
             <field name="sequence">1430</field>
             <field name="article_id" ref="art_mgr_10_4_1"/>
             <field name="sub_article_code">10.4.1(b)</field>
-            <field name="name">Failure to maintain a reasonable degree of personal hygiene and appropriate attire</field>
+            <field name="name">Failure to maintain a reasonable degree of personal hygiene and appropriate attire;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2413,7 +2413,7 @@
             <field name="sequence">1450</field>
             <field name="article_id" ref="art_mgr_10_4_1"/>
             <field name="sub_article_code">10.4.1(d)</field>
-            <field name="name">Unauthorized utilization of the bank’s property</field>
+            <field name="name">Unauthorized utilization of the bank’s property;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2428,7 +2428,7 @@
             <field name="sequence">1460</field>
             <field name="article_id" ref="art_mgr_10_4_1"/>
             <field name="sub_article_code">10.4.1(e)</field>
-            <field name="name">Failure to report accidents or damages to the Bank&apos;s property</field>
+            <field name="name">Failure to report accidents or damages to the Bank&apos;s property;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2443,7 +2443,7 @@
             <field name="sequence">1470</field>
             <field name="article_id" ref="art_mgr_10_4_1"/>
             <field name="sub_article_code">10.4.1(f)</field>
-            <field name="name">Negligent performance of duties</field>
+            <field name="name">Negligent performance of duties;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2473,7 +2473,7 @@
             <field name="sequence">1490</field>
             <field name="article_id" ref="art_mgr_10_4_2"/>
             <field name="sub_article_code">10.4.2(a)</field>
-            <field name="name">Spreading rumors that can create misunderstanding between Management and other staff of the Bank</field>
+            <field name="name">Spreading rumors that can create misunderstanding between Management and other staff of the Bank;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2488,7 +2488,7 @@
             <field name="sequence">1500</field>
             <field name="article_id" ref="art_mgr_10_4_2"/>
             <field name="sub_article_code">10.4.2(b)</field>
-            <field name="name">Gambling or playing cards or doing similar things within the premises of the Bank</field>
+            <field name="name">Gambling or playing cards or doing similar things within the premises of the Bank;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2503,7 +2503,7 @@
             <field name="sequence">1510</field>
             <field name="article_id" ref="art_mgr_10_4_2"/>
             <field name="sub_article_code">10.4.2(c)</field>
-            <field name="name">Violation of the established working rules and Regulations issued from time to time by the Bank</field>
+            <field name="name">Violation of the established working rules and Regulations issued from time to time by the Bank;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2518,7 +2518,7 @@
             <field name="sequence">1520</field>
             <field name="article_id" ref="art_mgr_10_4_2"/>
             <field name="sub_article_code">10.4.2(d)</field>
-            <field name="name">Absence from work without good cause for three working days in one month, or ten working days in a year</field>
+            <field name="name">Absence from work without good cause for three working days in one month, or ten working days in a year;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2548,7 +2548,7 @@
             <field name="sequence">1540</field>
             <field name="article_id" ref="art_mgr_10_4_3"/>
             <field name="sub_article_code">10.4.3(a)</field>
-            <field name="name">Preparing post-dated cheque for oneself or endorsing such cheque to a third person</field>
+            <field name="name">Preparing post-dated cheque for oneself or endorsing such cheque to a third person;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2563,7 +2563,7 @@
             <field name="sequence">1550</field>
             <field name="article_id" ref="art_mgr_10_4_3"/>
             <field name="sub_article_code">10.4.3(b)</field>
-            <field name="name">Unauthorized rescheduling of loan or postponement of repayment of loans</field>
+            <field name="name">Unauthorized rescheduling of loan or postponement of repayment of loans;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2578,7 +2578,7 @@
             <field name="sequence">1560</field>
             <field name="article_id" ref="art_mgr_10_4_3"/>
             <field name="sub_article_code">10.4.3(c)</field>
-            <field name="name">Using or allowing a third person to use the Bank’s property without permission</field>
+            <field name="name">Using or allowing a third person to use the Bank’s property without permission;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2593,7 +2593,7 @@
             <field name="sequence">1570</field>
             <field name="article_id" ref="art_mgr_10_4_3"/>
             <field name="sub_article_code">10.4.3(d)</field>
-            <field name="name">Performing below the expected standard or performance level</field>
+            <field name="name">Performing below the expected standard or performance level;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2608,7 +2608,7 @@
             <field name="sequence">1580</field>
             <field name="article_id" ref="art_mgr_10_4_3"/>
             <field name="sub_article_code">10.4.3(e)</field>
-            <field name="name">Intentional mistreating/mishandling of customers or subordinates while on duty</field>
+            <field name="name">Intentional mistreating/mishandling of customers or subordinates while on duty;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2623,7 +2623,7 @@
             <field name="sequence">1590</field>
             <field name="article_id" ref="art_mgr_10_4_3"/>
             <field name="sub_article_code">10.4.3(f)</field>
-            <field name="name">Failure to inform the President about illegal activities, which may cause serious damage to the Bank</field>
+            <field name="name">Failure to inform the President about illegal activities, which may cause serious damage to the Bank;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2638,7 +2638,7 @@
             <field name="sequence">1600</field>
             <field name="article_id" ref="art_mgr_10_4_3"/>
             <field name="sub_article_code">10.4.3(g)</field>
-            <field name="name">Reporting to work in a state of intoxication</field>
+            <field name="name">Reporting to work in a state of intoxication;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2668,7 +2668,7 @@
             <field name="sequence">1620</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(a)</field>
-            <field name="name">Absents himself from work for three working days in a week or five working days in one month or fifteen working days in a year without justification</field>
+            <field name="name">Absents himself from work for three working days in a week or five working days in one month or fifteen working days in a year without justification;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2683,7 +2683,7 @@
             <field name="sequence">1630</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(b)</field>
-            <field name="name">Engages in deceitful or fraudulent conduct while carrying out ones duties</field>
+            <field name="name">Engages in deceitful or fraudulent conduct while carrying out ones duties;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2698,7 +2698,7 @@
             <field name="sequence">1640</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(c)</field>
-            <field name="name">Falsifies certificates, documents or commits fraudulent misrepresentation</field>
+            <field name="name">Falsifies certificates, documents or commits fraudulent misrepresentation;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2713,7 +2713,7 @@
             <field name="sequence">1650</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(d)</field>
-            <field name="name">Produces a false statement for own or a third party’s loan account as if it is closed</field>
+            <field name="name">Produces a false statement for own or a third party’s loan account as if it is closed;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2728,7 +2728,7 @@
             <field name="sequence">1660</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(e)</field>
-            <field name="name">Breaches the lending procedures of the Bank and disburses a loan or fails to collect monthly repayments in time or neglects to give the required notice to a defaulter or his guarantor</field>
+            <field name="name">Breaches the lending procedures of the Bank and disburses a loan or fails to collect monthly repayments in time or neglects to give the required notice to a defaulter or his guarantor;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2743,7 +2743,7 @@
             <field name="sequence">1670</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(f)</field>
-            <field name="name">Initiates or causes physical attack against an employee of the Bank or its customer</field>
+            <field name="name">Initiates or causes physical attack against an employee of the Bank or its customer;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2758,7 +2758,7 @@
             <field name="sequence">1680</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(g)</field>
-            <field name="name">Commits breach of trust, misrepresentation or fraudulent act and embezzles the property or funds of the Bank</field>
+            <field name="name">Commits breach of trust, misrepresentation or fraudulent act and embezzles the property or funds of the Bank;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2773,7 +2773,7 @@
             <field name="sequence">1690</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(h)</field>
-            <field name="name">Secures or attempts to secure unjustifiable benefit to him or to a third party to the prejudice of the Bank or its customers</field>
+            <field name="name">Secures or attempts to secure unjustifiable benefit to him or to a third party to the prejudice of the Bank or its customers;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2788,7 +2788,7 @@
             <field name="sequence">1700</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(i)</field>
-            <field name="name">Commits theft in the work place</field>
+            <field name="name">Commits theft in the work place;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2803,7 +2803,7 @@
             <field name="sequence">1710</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(j)</field>
-            <field name="name">Causes willful damage to the Bank’s property</field>
+            <field name="name">Causes willful damage to the Bank’s property;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2818,7 +2818,7 @@
             <field name="sequence">1720</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(k)</field>
-            <field name="name">Causes serious financial harm to the Bank due to gross negligence of duties</field>
+            <field name="name">Causes serious financial harm to the Bank due to gross negligence of duties;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2833,7 +2833,7 @@
             <field name="sequence">1730</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(l)</field>
-            <field name="name">Accepts or demands bribes</field>
+            <field name="name">Accepts or demands bribes;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2848,7 +2848,7 @@
             <field name="sequence">1740</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(m)</field>
-            <field name="name">Refuses to accept the lawful instructions of his supervisors</field>
+            <field name="name">Refuses to accept the lawful instructions of his supervisors;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2863,7 +2863,7 @@
             <field name="sequence">1750</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(n)</field>
-            <field name="name">Refuses to accept assignment or transfer without good cause</field>
+            <field name="name">Refuses to accept assignment or transfer without good cause;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2878,7 +2878,7 @@
             <field name="sequence">1760</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(o)</field>
-            <field name="name">Neglects his duty by being alcoholic or drug addict</field>
+            <field name="name">Neglects his duty by being alcoholic or drug addict;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2893,7 +2893,7 @@
             <field name="sequence">1770</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(p)</field>
-            <field name="name">Intentionally causes damage to the Bank’s good name and reputation</field>
+            <field name="name">Intentionally causes damage to the Bank’s good name and reputation;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2908,7 +2908,7 @@
             <field name="sequence">1780</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(q)</field>
-            <field name="name">Commits a criminal offence and is convicted and sentenced to at least thirty days imprisonment</field>
+            <field name="name">Commits a criminal offence and is convicted and sentenced to at least thirty days imprisonment;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2923,7 +2923,7 @@
             <field name="sequence">1790</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(r)</field>
-            <field name="name">Discloses the Bank’s confidential information without permission</field>
+            <field name="name">Discloses the Bank’s confidential information without permission;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2938,7 +2938,7 @@
             <field name="sequence">1800</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(s)</field>
-            <field name="name">Allows unauthorized personnel to use the Bank’s property</field>
+            <field name="name">Allows unauthorized personnel to use the Bank’s property;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2953,7 +2953,7 @@
             <field name="sequence">1810</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(t)</field>
-            <field name="name">Forges another person&apos;s signature and/or uses the Bank&apos;s official stamp with intent to procure undue advantage for him or to a third person</field>
+            <field name="name">Forges another person&apos;s signature and/or uses the Bank&apos;s official stamp with intent to procure undue advantage for him or to a third person;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2968,7 +2968,7 @@
             <field name="sequence">1820</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(u)</field>
-            <field name="name">Allows overdrawal without authority or pays to a customer or to a third person from a customer&apos;s account while there is no enough fund in the customer&apos;s account</field>
+            <field name="name">Allows overdrawal without authority or pays to a customer or to a third person from a customer&apos;s account while there is no enough fund in the customer&apos;s account;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2983,7 +2983,7 @@
             <field name="sequence">1830</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(v)</field>
-            <field name="name">Writes a cheque or other payment instrument knowing that there is no enough funds in his account</field>
+            <field name="name">Writes a cheque or other payment instrument knowing that there is no enough funds in his account;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>
@@ -2998,7 +2998,7 @@
             <field name="sequence">1840</field>
             <field name="article_id" ref="art_mgr_10_5_1"/>
             <field name="sub_article_code">10.5.1(w)</field>
-            <field name="name">Commits any immoral act, including sexual harassment, at the place of work</field>
+            <field name="name">Commits any immoral act, including sexual harassment, at the place of work;</field>
             <field name="has_distinct_title">False</field>
             <field name="category_id" ref="cat_conduct"/>
             <field name="staff_category">managerial</field>

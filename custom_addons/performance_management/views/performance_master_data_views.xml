@@ -422,6 +422,22 @@
         <field name="view_mode">list,form</field>
     </record>
 
+    <!-- Operating Unit Form Inheritance for District Cascading Directorates -->
+    <record id="view_operating_unit_form_inherit_district_cascade" model="ir.ui.view">
+        <field name="name">operating.unit.form.inherit.district.cascade</field>
+        <field name="model">operating.unit</field>
+        <field name="inherit_id" ref="hr_employee_custom.view_hr_operating_unit_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='parent_unit']" position="after">
+                <field name="allowed_directorate_ids"
+                       widget="many2many_tags"
+                       placeholder="All Directorates (or select specific ones)..."
+                       invisible="work_unit_type not in ('district_office', 'district', 'area_office', 'area')"
+                       options="{'no_create': True}"/>
+            </xpath>
+        </field>
+    </record>
+
     <!-- Menus Performance Configuration -->
     <!-- Scorecard Configurations-->
     <menuitem id="menu_scorecard_config"
@@ -466,6 +482,12 @@
               action="action_performance_job_template"
               groups="performance_management.group_performance_manager,performance_management.group_performance_hr,performance_management.group_performance_admin"
               sequence="65"/>
+    <menuitem id="menu_branch_position_assignment"
+              name="Branch Position Assignments"
+              parent="menu_scorecard_config"
+              action="action_branch_position_assignment"
+              groups="performance_management.group_performance_manager,performance_management.group_performance_planning,performance_management.group_performance_hr,performance_management.group_performance_admin"
+              sequence="70"/>
 
     <!-- Appraisal Configurations-->
     <menuitem id="menu_appraisal_config"

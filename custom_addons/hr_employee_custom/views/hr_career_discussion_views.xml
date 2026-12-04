@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+
+        <!-- =====================================================
+             1. CAREER DISCUSSION - SEARCH VIEW
+        ====================================================== -->
+        <record id="view_hr_career_discussion_search" model="ir.ui.view">
+            <field name="name">hr.career.discussion.search</field>
+            <field name="model">hr.career.discussion</field>
+            <field name="arch" type="xml">
+                <search string="Career Discussions">
+                    <field name="name" string="Reference"/>
+                    <field name="employee_id" string="Employee"/>
+                    <field name="manager_id" string="Conducting Manager"/>
+                    <field name="department_id" string="Department"/>
+                    <field name="discussion_date"/>
+
+                    <filter string="My Discussions" name="filter_my_discussions"
+                            domain="['|', '|', '|', '|', ('employee_id.user_id', '=', uid), ('manager_id.user_id', '=', uid), ('create_uid', '=', uid), ('employee_id.parent_id.user_id', '=', uid), ('employee_id.coach_id.user_id', '=', uid)]"/>
+                    <filter string="My Team Discussions" name="filter_team_discussions"
+                            domain="['|', ('employee_id.parent_id.user_id', '=', uid), ('employee_id.coach_id.user_id', '=', uid)]"/>
+                    <separator/>
+                    <filter string="Draft" name="filter_draft"
+                            domain="[('state', '=', 'draft')]"/>
+                    <filter string="Confirmed &amp; Signed Off" name="filter_confirmed"
+                            domain="[('state', '=', 'confirmed')]"/>
+                    <separator/>
+                    <filter string="Employee Acknowledged" name="filter_acknowledged"
+                            domain="[('employee_acknowledged', '=', True)]"/>
+                    <filter string="Pending Acknowledgment" name="filter_not_acknowledged"
+                            domain="[('employee_acknowledged', '=', False)]"/>
+                    <separator/>
+                    <filter string="Discussion Date" name="filter_discussion_date" date="discussion_date"/>
+                    <separator/>
+                    <filter string="Archived" name="inactive" domain="[('active', '=', False)]"/>
+
+                    <group>
+                        <filter string="Employee" name="group_employee" context="{'group_by': 'employee_id'}"/>
+                        <filter string="Conducting Manager" name="group_manager" context="{'group_by': 'manager_id'}"/>
+                        <filter string="Department" name="group_department" context="{'group_by': 'department_id'}"/>
+                        <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
+                        <filter string="Discussion Date" name="group_date" context="{'group_by': 'discussion_date'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+        <!-- =====================================================
+             2. CAREER DISCUSSION - LIST VIEW (MANAGERS & ADMINS)
+        ====================================================== -->
+        <record id="view_hr_career_discussion_list" model="ir.ui.view">
+            <field name="name">hr.career.discussion.list</field>
+            <field name="model">hr.career.discussion</field>
+            <field name="arch" type="xml">
+                <list string="Career Discussions" sample="1" decoration-muted="state == 'draft'" decoration-success="state == 'confirmed'">
+                    <field name="name" string="Reference"/>
+                    <field name="employee_id" string="Employee"/>
+                    <field name="department_id" string="Department" optional="show"/>
+                    <field name="job_id" string="Current Position" optional="show"/>
+                    <field name="manager_id" string="Conducting Manager"/>
+                    <field name="discussion_date" string="Date"/>
+                    <field name="employee_acknowledged" string="Employee Acknowledged" widget="boolean" optional="show"/>
+                    <field name="target_job_id" string="Target Role" optional="hide"/>
+                    <field name="state" string="Status" widget="badge"
+                           decoration-muted="state == 'draft'"
+                           decoration-success="state == 'confirmed'"/>
+                </list>
+            </field>
+        </record>
+
+        <!-- List View for Employees (Read-Only) -->
+        <record id="view_hr_career_discussion_list_employee" model="ir.ui.view">
+            <field name="name">hr.career.discussion.list.employee</field>
+            <field name="model">hr.career.discussion</field>
+            <field name="inherit_id" ref="view_hr_career_discussion_list"/>
+            <field name="mode">primary</field>
+            <field name="arch" type="xml">
+                <list position="attributes">
+                    <attribute name="create">0</attribute>
+                    <attribute name="edit">0</attribute>
+                    <attribute name="delete">0</attribute>
+                </list>
+            </field>
+        </record>
+
+        <!-- List View for All Career Discussions (With Excel Export & Date Filter Tools) -->
+        <record id="view_hr_career_discussion_list_all" model="ir.ui.view">
+            <field name="name">hr.career.discussion.list.all</field>
+            <field name="model">hr.career.discussion</field>
+            <field name="inherit_id" ref="view_hr_career_discussion_list"/>
+            <field name="mode">primary</field>
+            <field name="arch" type="xml">
+                <list position="attributes">
+                    <attribute name="js_class">career_discussion_list</attribute>
+                </list>
+            </field>
+        </record>
+
+
+        <!-- =====================================================
+             3. CAREER DISCUSSION - FORM VIEW (SIMPLIFIED, NO TABS)
+        ====================================================== -->
+        <record id="view_hr_career_discussion_form" model="ir.ui.view">
+            <field name="name">hr.career.discussion.form</field>
+            <field name="model">hr.career.discussion</field>
+            <field name="arch" type="xml">
+                <form string="Career Discussion">
+                    <header>
+                        <!-- Only show Confirm & Sign Off when still in Draft state -->
+                        <button name="action_confirm_and_sign_off" string="Confirm &amp; Sign Off"
+                                type="object" class="oe_highlight btn-primary"
+                                invisible="state != 'draft' or not is_manager"/>
+                        <field name="state" widget="statusbar"
+                               statusbar_visible="draft,confirmed"
+                               readonly="1"/>
+                    </header>
+                    <sheet>
+                        <field name="active" invisible="1"/>
+                        <field name="is_manager" invisible="1"/>
+                        <field name="is_employee" invisible="1"/>
+                        <field name="allowed_employee_ids" invisible="1"/>
+                        <!-- Green ribbon when signed off -->
+                        <widget name="web_ribbon" title="Confirmed &amp; Signed Off" bg_color="text-bg-success" invisible="state != 'confirmed'"/>
+
+                        <div class="oe_title">
+                            <span class="o_form_label text-muted">Career Discussion</span>
+                            <h1>
+                                <field name="name" readonly="1"/>
+                            </h1>
+                        </div>
+
+                        <!-- Top Information: Employee & Session -->
+                        <group>
+                            <group string="Employee Information">
+                                <field name="employee_id"
+                                       domain="[('id', 'in', allowed_employee_ids)]"
+                                       options="{'no_create': True}"
+                                       readonly="state != 'draft' or not is_manager"/>
+                                <field name="job_id"/>
+                                <field name="department_id"/>
+                                <field name="job_grade_id"/>
+                            </group>
+                            <group string="Session Information">
+                                <field name="manager_id" string="Coach / Manager"
+                                       options="{'no_create': True}"
+                                       readonly="state != 'draft' or not is_manager"/>
+                                <field name="discussion_date"
+                                       readonly="state != 'draft' or not is_manager"/>
+                                <field name="employee_acknowledged"
+                                       string="Employee Acknowledged"
+                                       required="1"
+                                       readonly="state == 'confirmed'"/>
+                            </group>
+                        </group>
+
+                        <!-- Career Discussion & Guidance Section (NO TABS) -->
+                        <group string="Discussion &amp; Guidance">
+                            <field name="strengths_discussed"
+                                   string="Key Strengths Discussed"
+                                   placeholder="Key strengths, achievements, and positive contributions demonstrated by the employee..."
+                                   readonly="state != 'draft' or not is_manager"/>
+                            <field name="development_areas"
+                                   string="Development Areas &amp; Gaps Identified"
+                                   placeholder="Specific functional skills, development areas, or leadership capabilities requiring targeted intervention..."
+                                   readonly="state != 'draft' or not is_manager"/>
+                            <field name="manager_guidance"
+                                   string="Coach Guidance &amp; Recommendations"
+                                   placeholder="Constructive feedback, coaching advice, organizational context, and suggested pathways..."
+                                   readonly="state != 'draft' or not is_manager"/>
+                        </group>
+
+                        <!-- Sign-Off Audit (Visible when signed) -->
+                        <group string="Sign-Off Details" invisible="not manager_signed_off">
+                            <group>
+                                <field name="manager_sign_user_id" string="Signed By Coach" readonly="1"/>
+                            </group>
+                            <group>
+                                <field name="manager_sign_date" string="Sign-Off Date" readonly="1"/>
+                            </group>
+                        </group>
+
+
+                    </sheet>
+                    <chatter/>
+                </form>
+            </field>
+        </record>
+
+        <!-- Form View for Employees (Read-Only) -->
+        <record id="view_hr_career_discussion_form_employee" model="ir.ui.view">
+            <field name="name">hr.career.discussion.form.employee</field>
+            <field name="model">hr.career.discussion</field>
+            <field name="inherit_id" ref="view_hr_career_discussion_form"/>
+            <field name="mode">primary</field>
+            <field name="arch" type="xml">
+                <form position="attributes">
+                    <attribute name="create">0</attribute>
+                    <attribute name="edit">0</attribute>
+                    <attribute name="delete">0</attribute>
+                </form>
+            </field>
+        </record>
+
+        <!-- =====================================================
+             4. ACTIONS
+        ====================================================== -->
+
+        <!-- 4.1 Team Career Discussions (For Coaches & Managers) -->
+               <record id="action_team_career_discussion" model="ir.actions.act_window">
+            <field name="name">Team Career Discussions</field>
+            <field name="res_model">hr.career.discussion</field>
+            <field name="view_mode">list,form</field>
+            <field name="domain">['|', ('employee_id.parent_id.user_id', '=', uid), ('employee_id.coach_id.user_id', '=', uid)]</field>
+            <field name="context">{'is_team_discussion': 1}</field>
+            <field name="search_view_id" ref="view_hr_career_discussion_search"/>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    Record your first Career Discussion with a team member!
+                </p>
+                <p>
+                    Select an employee you manage or coach to document their aspirations, discussion feedback, and guidance.
+                </p>
+            </field>
+        </record>
+
+        <!-- View Bindings for Team Career Discussions -->
+        <record id="action_team_career_discussion_view_list" model="ir.actions.act_window.view">
+            <field name="sequence" eval="1"/>
+            <field name="view_mode">list</field>
+            <field name="view_id" ref="view_hr_career_discussion_list"/>
+            <field name="act_window_id" ref="action_team_career_discussion"/>
+        </record>
+        <record id="action_team_career_discussion_view_form" model="ir.actions.act_window.view">
+            <field name="sequence" eval="2"/>
+            <field name="view_mode">form</field>
+            <field name="view_id" ref="view_hr_career_discussion_form"/>
+            <field name="act_window_id" ref="action_team_career_discussion"/>
+        </record>
+
+        <!-- 4.2 My Career Discussions (Employee View - Strictly Read-Only) -->
+        <record id="action_my_career_discussion" model="ir.actions.act_window">
+            <field name="name">My Career Discussions</field>
+            <field name="res_model">hr.career.discussion</field>
+            <field name="view_mode">list,form</field>
+            <field name="domain">[('employee_id.user_id', '=', uid)]</field>
+            <field name="context">{'create': False, 'edit': False, 'delete': False, 'search_default_filter_my_discussions': 1}</field>
+            <field name="search_view_id" ref="view_hr_career_discussion_search"/>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    No Career Discussions recorded yet.
+                </p>
+                <p>
+                    Your line manager or assigned coach will conduct and sign off on your 1-on-1 career discussions here.
+                </p>
+            </field>
+        </record>
+
+        <!-- View Bindings for My Career Discussions (View Only) -->
+        <record id="action_my_career_discussion_view_list" model="ir.actions.act_window.view">
+            <field name="sequence" eval="1"/>
+            <field name="view_mode">list</field>
+            <field name="view_id" ref="view_hr_career_discussion_list_employee"/>
+            <field name="act_window_id" ref="action_my_career_discussion"/>
+        </record>
+        <record id="action_my_career_discussion_view_form" model="ir.actions.act_window.view">
+            <field name="sequence" eval="2"/>
+            <field name="view_mode">form</field>
+            <field name="view_id" ref="view_hr_career_discussion_form_employee"/>
+            <field name="act_window_id" ref="action_my_career_discussion"/>
+        </record>
+
+        <!-- 4.3 All Career Discussions (For HR Admins & Officers) -->
+        <record id="action_all_career_discussion" model="ir.actions.act_window">
+            <field name="name">All Career Discussions</field>
+            <field name="res_model">hr.career.discussion</field>
+            <field name="view_mode">list,form</field>
+            <field name="domain">[]</field>
+            <field name="context">{'is_all_career_discussions': 1}</field>
+            <field name="search_view_id" ref="view_hr_career_discussion_search"/>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    No Career Discussions found.
+                </p>
+                <p>
+                    Bank-wide career discussions conducted across all departments will be tracked here.
+                </p>
+            </field>
+        </record>
+
+        <!-- View Bindings for All Career Discussions -->
+        <record id="action_all_career_discussion_view_list" model="ir.actions.act_window.view">
+            <field name="sequence" eval="1"/>
+            <field name="view_mode">list</field>
+            <field name="view_id" ref="view_hr_career_discussion_list_all"/>
+            <field name="act_window_id" ref="action_all_career_discussion"/>
+        </record>
+        <record id="action_all_career_discussion_view_form" model="ir.actions.act_window.view">
+            <field name="sequence" eval="2"/>
+            <field name="view_mode" >form</field>
+            <field name="view_id" ref="view_hr_career_discussion_form"/>
+            <field name="act_window_id" ref="action_all_career_discussion"/>
+        </record>
+
+    </data>
+</odoo>

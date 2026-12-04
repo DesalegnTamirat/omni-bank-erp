@@ -60,7 +60,7 @@
                         <button name="action_auto_match_candidates"
                                 string="Auto-Match Candidates"
                                 type="object" class="oe_highlight btn-primary"
-                                invisible="state != 'approved'"
+                                invisible="not can_auto_match_candidates"
                                 groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_spmc,bunna_succession_management.group_succession_admin"/>
 
                         <field name="state" widget="statusbar"
@@ -68,6 +68,7 @@
                     </header>
                     <sheet>
                         <field name="active" invisible="1"/>
+                        <field name="can_auto_match_candidates" invisible="1"/>
                         <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
                         <widget name="web_ribbon" title="Approved" bg_color="text-bg-success" invisible="state != 'approved' or not active"/>
                         <widget name="web_ribbon" title="Placed" bg_color="text-bg-primary" invisible="state != 'placed' or not active"/>
@@ -443,23 +444,38 @@
             <field name="arch" type="xml">
                 <form string="Assessment &amp; Exam Plan">
                     <header>
+                        <!-- Draft State: Initial Lock & Sync -->
                         <button name="action_lock_assessment_plan" type="object"
                                 string="Lock &amp; Sync to Employees" class="oe_highlight btn-success"
-                                invisible="plan_status == 'active'"
+                                invisible="plan_status != 'draft'"
                                 confirm="Locking will freeze this assessment plan and automatically synchronize it to all nominated employees. Proceed?"/>
+
+                        <!-- Reopened State: Re-Sync to Employees (Activated once Reopen Plan is clicked) -->
                         <button name="action_apply_plan_to_candidates" type="object"
-                                string="Re-Sync to Employees" class="btn-primary"
-                                invisible="plan_status != 'active' or unsynced_candidate_count == 0"
-                                confirm="This will push the latest assessment components to all nominated employees. Proceed?"/>
-                        <button name="action_apply_plan_to_candidates" type="object"
-                                string="Re-Sync to Employees" class="btn-secondary"
-                                invisible="plan_status != 'active' or unsynced_candidate_count &gt; 0"
-                                confirm="This will refresh assessment components and weights for all nominated employees. Existing scores will NOT be erased. Proceed?"/>
+                                string="Re-Sync to Employees" class="oe_highlight btn-success"
+                                invisible="plan_status != 'reopened'"
+                                confirm="This will synchronize the updated assessment plan to all nominated employees and lock the plan. Existing candidate scores will NOT be erased. Proceed?"/>
+
+                        <!-- Reopened State: Return to Locked without re-syncing employees -->
+                        <button name="action_back_to_locked_plan" type="object"
+                                string="Back to Locked" class="btn-secondary"
+                                invisible="plan_status != 'reopened'"
+                                confirm="Return this assessment plan to Locked status without re-syncing to existing employees? Existing candidate scorecards will remain unchanged."
+                                groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+
+                        <!-- Active State: Reopen Plan button (Unlocks plan and activates Re-Sync to Employees) -->
                         <button name="action_unlock_assessment_plan" type="object"
                                 string="Reopen Plan" class="btn-warning"
                                 invisible="plan_status != 'active'"
-                                confirm="Reopening will unlock this assessment plan for revisions. Proceed?"
+                                confirm="Reopening will unlock this assessment plan for revisions and activate 'Re-Sync to Employees'. Proceed?"
                                 groups="bunna_succession_management.group_succession_ppdd,bunna_succession_management.group_succession_ppdd_manager,bunna_succession_management.group_succession_admin"/>
+
+                        <!-- Active State with New Candidates: Only visible if newly nominated candidates are waiting for scorecards -->
+                        <button name="action_apply_plan_to_candidates" type="object"
+                                string="Sync New Nominees" class="btn-primary"
+                                invisible="plan_status != 'active' or unsynced_candidate_count == 0"
+                                confirm="This will push the assessment plan to newly nominated employees who do not have scorecards yet. Proceed?"/>
+
                         <button name="action_enable_assessment_plan" type="object"
                                 string="Re-Enable Plan" class="btn-secondary"
                                 invisible="plan_status != 'disabled'"/>
@@ -548,7 +564,7 @@
                                 <label for="spmc_assessor_ids" string="Designated SPMC Committee Assessors" class="fw-bold text-dark"/>
                                 <field name="spmc_assessor_ids" widget="many2many_tags"
                                        options="{'no_create': True, 'color_field': 'color'}"
-                                       domain="[('all_group_ids', 'in', [%(bunna_succession_management.group_succession_spmc)d])]"
+                                       domain="[('group_ids', 'in', [%(bunna_succession_management.group_succession_spmc)d])]"
                                        placeholder="Select designated SPMC committee members..."
                                        required="plan_include_spmc"
                                        readonly="plan_locked or state == 'deactivated'"/>

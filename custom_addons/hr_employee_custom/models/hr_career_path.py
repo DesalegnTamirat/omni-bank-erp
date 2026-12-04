@@ -12,7 +12,7 @@ class HrCareerPath(models.Model):
     _name = 'hr.career.path'
     _description = 'Career Path'
     _inherit = ['mail.thread']
-    _order = 'track_type, name'
+    _order = 'create_date desc, id desc'
     _rec_name = 'name'
 
     name = fields.Char(string='Career Path Name', required=True, translate=True)
@@ -45,6 +45,7 @@ class HrCareerPath(models.Model):
     node_ids = fields.One2many('hr.career.path.node', 'career_path_id', string='Career Steps')
     node_count = fields.Integer(string='Steps', compute='_compute_node_count')
     is_creator = fields.Boolean(string='Is Creator', compute='_compute_is_creator')
+    is_approver = fields.Boolean(string='Is Approver', compute='_compute_is_approver')
 
     @api.constrains('anchor_job_id', 'track_type', 'active')
     def _check_unique_career_path(self):
@@ -90,10 +91,27 @@ class HrCareerPath(models.Model):
 
     @api.depends_context('uid')
     def _compute_is_creator(self):
-        is_admin = self.env.is_superuser() or self.env.is_admin() or self.env.user._is_admin() or self.env.user.id in (1, 2)
         for rec in self:
-            # System Administrators / Superusers are not restricted by Maker-Checker for testing and administration
-            rec.is_creator = False if is_admin else bool(rec.create_uid and rec.create_uid == self.env.user)
+            rec.is_creator = bool(rec.create_uid and rec.create_uid == self.env.user)
+
+    @api.model
+    def _is_career_path_approver(self):
+        return bool(
+            self.env.is_superuser()
+            or self.env.su
+            or self.env.is_admin()
+            or self.env.user._is_admin()
+            or self.env.user.id in (1, 2)
+            or self.env.user.has_group('hr_employee_custom.group_career_path_admin')
+            or self.env.user.has_group('base.group_system')
+            or self.env.user.has_group('hr.group_hr_manager')
+        )
+
+    @api.depends_context('uid')
+    def _compute_is_approver(self):
+        is_approver = self._is_career_path_approver()
+        for rec in self:
+            rec.is_approver = is_approver
 
     def action_view_visualizer(self):
         self.ensure_one()
@@ -131,12 +149,23 @@ class HrCareerPath(models.Model):
                 ) % (existing_approved.name, rec.anchor_job_id.name))
             rec.with_context(force_write=True).write({'state': 'submitted'})
             rec.message_post(body=_('Career Path %s submitted for approval.') % rec.name)
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Submitted Successfully'),
+                    'message': _('Career Path "%s" has been submitted for PPDD approval.') % self.name,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
 
     def action_approve(self):
         for rec in self:
-            # Maker-Checker Rule: creator cannot self-approve (System Admins / Superusers can override)
-            is_admin = self.env.is_superuser() or self.env.is_admin() or self.env.user._is_admin() or self.env.user.id in (1, 2)
-            if rec.create_uid == self.env.user and not is_admin:
+            # Maker-Checker Rule: creator cannot self-approve
+            if rec.create_uid == self.env.user and not self.env.su:
                 raise ValidationError(
                     _("Maker-Checker Violation: You cannot approve a Career Path that you created. "
                       "Another PPDD Manager must review and approve it.")
@@ -160,37 +189,63 @@ class HrCareerPath(models.Model):
                 'approval_date': fields.Datetime.now(),
             })
             rec.message_post(body=_('Career Path %s approved by %s.') % (rec.name, self.env.user.name))
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Approved Successfully'),
+                    'message': _('Career Path "%s" has been approved and published to the Career Map.') % self.name,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
 
     def action_reset_to_draft(self):
         for rec in self:
             if rec.state == 'approved':
-                raise ValidationError(_("You cannot reset an approved Career Path to draft."))
+                raise ValidationError(_("An approved Career Path cannot be reset to draft."))
             rec.with_context(force_write=True).write({
                 'state': 'draft',
                 'approved_by_id': False,
                 'approval_date': False,
             })
             rec.message_post(body=_('Career Path %s reset to draft.') % rec.name)
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Reset to Draft'),
+                    'message': _('Career Path "%s" has been reset to draft.') % self.name,
+                    'type': 'info',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
 
     def _get_career_map_job_ids(self):
-        """Return the set of hr.job IDs referenced by these career paths or their nodes."""
+        """Return the set of hr.job IDs referenced by these career paths (anchor job only)."""
         job_ids = set()
         for rec in self:
             if rec.anchor_job_id:
                 job_ids.add(rec.anchor_job_id.id)
-            job_ids.update(rec.node_ids._get_career_map_job_ids())
         return job_ids
 
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
+        for rec in records:
+            rec.message_post(body=_("Career Path '%s' created in Draft.") % rec.name)
         self.env['hr.job']._recompute_career_map_status(records._get_career_map_job_ids())
         return records
 
     def write(self, vals):
         force_write = self.env.context.get('force_write')
+        is_approver = self._is_career_path_approver()
         for rec in self:
-            if rec.state == 'approved' and not force_write and not self.env.su:
+            if rec.state == 'approved' and not force_write and not self.env.su and not is_approver:
                 locked_fields = {'anchor_job_id', 'track_type', 'node_ids'}
                 if set(vals.keys()) & locked_fields:
                     raise ValidationError(
@@ -281,10 +336,6 @@ class HrCareerPathNode(models.Model):
                     # Lateral: ONLY positions with the EXACT SAME GRADE as From Role (target_lvl == from_lvl).
                     if job_lvl == from_lvl:
                         valid_ids.append(job.id)
-                elif rec.movement_type == 'dual':
-                    # Dual-Career: same grade or higher
-                    if job_lvl >= from_lvl:
-                        valid_ids.append(job.id)
                 else:
                     if job_lvl >= from_lvl:
                         valid_ids.append(job.id)
@@ -306,16 +357,13 @@ class HrCareerPathNode(models.Model):
     movement_type = fields.Selection([
         ('vertical', 'Promotion'),
         ('lateral', 'Lateral Transfer'),
-        ('dual', 'Dual-Career (Expert Track)'),
     ], string='Movement Type', default='vertical', required=True)
 
     # --- Reused Job Profile Data ---
     job_description = fields.Html(related='target_job_id.description', string="Job Description", readonly=True)
-    competencies_id = fields.One2many(related='target_job_id.competencies_id', string="Required Competencies", readonly=True)
-    experiance_id = fields.One2many(related='target_job_id.experiance_id', string="Experience Required", readonly=True)
 
     # --- Progression Rules / Gates ---
-    inherited_competencies_html = fields.Html(string='Inherited Required Competencies', compute='_compute_inherited_competencies', store=False)
+    inherited_competencies_html = fields.Html(string='Required Competencies', compute='_compute_inherited_competencies', store=False)
 
     @api.depends('target_job_id')
     def _compute_inherited_competencies(self):
@@ -364,7 +412,7 @@ class HrCareerPathNode(models.Model):
 
     min_tenure_years = fields.Float(string='Required Experience', compute='_compute_target_job_reqs', store=True, readonly=False,
                                        help='Minimum time required in the previous role before moving to this node.')
-    min_pms_score = fields.Float(string='Minimum PMS Score', compute='_compute_target_job_reqs', store=True, readonly=False,
+    min_pms_score = fields.Float(string='Minimum PMS Score', compute='_compute_target_job_reqs', store=True, readonly=True,
                                  help='Minimum performance score required to move to this node (from HR Policies on Job Position).')
     required_qualification = fields.Char(string='Required Qualification', compute='_compute_target_job_reqs', store=True, readonly=True)
     def _default_previous_job_id(self):
@@ -383,7 +431,7 @@ class HrCareerPathNode(models.Model):
         domain="[('grade', '!=', False)]",
         compute='_compute_previous_job_id',
         store=True,
-        readonly=False,
+        readonly=True,
         precompute=True,
         default=_default_previous_job_id,
         help='The starting job position that the employee moves from for this career step.')
@@ -440,6 +488,7 @@ class HrCareerPathNode(models.Model):
             if not rec.target_job_id:
                 rec.required_qualification = ''
                 rec.min_tenure_years = 0.0
+                rec.min_pms_score = 0.0
                 continue
                 
             # 1. Qualification
@@ -453,7 +502,7 @@ class HrCareerPathNode(models.Model):
             else:
                 rec.required_qualification = ''
                 
-            # 2. Experience
+            # 2. Experience: strictly from Job Position's Experience tab (experiance_id)
             if rec.target_job_id.experiance_id:
                 total_exp = 0.0
                 for exp in rec.target_job_id.experiance_id:
@@ -467,8 +516,6 @@ class HrCareerPathNode(models.Model):
                             if match:
                                 total_exp += float(match.group())
                 rec.min_tenure_years = total_exp
-            elif hasattr(rec.target_job_id, 'minimum_number_years_in_company') and rec.target_job_id.minimum_number_years_in_company:
-                rec.min_tenure_years = rec.target_job_id.minimum_number_years_in_company
             else:
                 rec.min_tenure_years = 0.0
 
@@ -568,20 +615,19 @@ class HrCareerPathNode(models.Model):
                     ))
 
     def _get_career_map_job_ids(self):
-        """Return the set of hr.job IDs referenced by these career step nodes."""
-        job_ids = set()
-        for rec in self:
-            if rec.target_job_id:
-                job_ids.add(rec.target_job_id.id)
-            if rec.previous_job_id:
-                job_ids.add(rec.previous_job_id.id)
-            if rec.parent_id and rec.parent_id.target_job_id:
-                job_ids.add(rec.parent_id.target_job_id.id)
-        return job_ids
+        """Step nodes are progression steps inside a path and do not define separate job career maps."""
+        return set()
 
     def _check_parent_approved(self):
+        is_approver = self.env['hr.career.path']._is_career_path_approver()
         for rec in self:
-            if rec.career_path_id and rec.career_path_id.state == 'approved' and not self.env.context.get('force_write') and not self.env.su:
+            if (
+                rec.career_path_id
+                and rec.career_path_id.state == 'approved'
+                and not self.env.context.get('force_write')
+                and not self.env.su
+                and not is_approver
+            ):
                 raise ValidationError(_("You cannot modify a step on an Approved/Active Career Path."))
 
     def write(self, vals):

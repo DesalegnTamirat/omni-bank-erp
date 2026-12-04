@@ -24,16 +24,16 @@ _logger = logging.getLogger(__name__)
 # tier -> [(role, source, allow_self_disburse, default job positions)]
 UNIT_ROLES = {
     'district': [
-        ('approver', 'district', False, ['District Director']),
-        ('director_approver', 'branch', False, ['Branch Support and Compliance Officer']),
-        ('disbursor', 'branch', False, ['Branch Sales and Relationship Officer']),
-        ('disbursor_backup', 'branch', False, ['Branch Manager - I']),
+        ('approver', 'district', False, ['Manager-Branch Support and Compliance Division', 'Team Leader - Branch Support and Compliance', 'Senior Branch Support and Compliance Officer']),
+        ('director_approver', 'district', False, ['Director I', 'Director II', 'Director III']),
+        ('disbursor', 'district', False, ['Manager-Branch Support and Compliance Division', 'Team Leader - Branch Support and Compliance', 'Senior Branch Support and Compliance Officer']),
+        ('disbursor_backup', 'district', False, ['Director I', 'Director II', 'Director III']),
     ],
     'branch': [
-        ('approver', 'branch', False, ['Branch Manager - I']),
-        ('manager_approver', 'district', False, ['District Director']),
-        ('disbursor', 'branch', False, ['Branch Sales and Relationship Officer']),
-        ('disbursor_backup', 'branch', False, ['Branch Manager - I']),
+        ('approver', 'branch', False, ['Branch Manager - I', 'Branch Manager - II', 'Branch Manager - III']),
+        ('manager_approver', 'district', False, ['Manager-Branch Support and Compliance Division', 'Team Leader - Branch Support and Compliance', 'Senior Branch Support and Compliance Officer']),
+        ('disbursor', 'branch', False, ['Branch Manager - I', 'Branch Manager - II', 'Branch Manager - III']),
+        ('disbursor_backup', 'district', False, ['Manager-Branch Support and Compliance Division', 'Team Leader - Branch Support and Compliance', 'Senior Branch Support and Compliance Officer']),
     ],
 }
 

@@ -201,13 +201,14 @@ async function post(path,fd){
   return r.json();
 }
 /* "Agree and continue": tell the server this person agreed */
+const agreeLabel=()=>role==="guarantor"?"Accept and Agree":role==="approver"?"Approve and Agree":"Agree and continue";
 let AGREEING=false;
 const setBusy=on=>{
   AGREEING=on;
   document.querySelectorAll("button.p").forEach(b=>{
     if(b.dataset.agree==null)return;
     b.classList.toggle("busy",on);
-    b.textContent=on?"Saving…":"Agree and continue";
+    b.textContent=on?"Saving…":agreeLabel();
   });
   document.querySelectorAll(".sig.todo").forEach(d=>d.classList.toggle("busy",on));
 };
@@ -531,6 +532,7 @@ function renderRoles(){
 }
 function renderForm(){
   const c=$("#formCard");
+  if(CFG.viewOnly){c.style.display="none";c.innerHTML="";return}
   if(role==="viewer"){c.innerHTML="<h2>View only</h2><p style='margin:0;color:var(--muted)'>You can read this agreement and its documents. Only the requester, the guarantor and the bank approver can agree to it.</p>"+(CFG.why?"<p style='margin:10px 0 0;color:var(--bad)'>"+esc(CFG.why)+"</p>":"");return}
   c.innerHTML=`<h2>${esc(whoName(role))} – details</h2>`;
   const note=document.createElement("p");note.style.cssText="margin:0 0 8px;color:var(--muted);font-size:12px";
@@ -553,7 +555,7 @@ function renderForm(){
       c.append(ok);
     }else{
       const sb=document.createElement("button");sb.className="p";
-      sb.textContent="Agree and continue";sb.dataset.agree="1";
+      sb.textContent=agreeLabel();sb.dataset.agree="1";
       sb.onclick=()=>agree();
       row.append(sb);c.append(row);
     }

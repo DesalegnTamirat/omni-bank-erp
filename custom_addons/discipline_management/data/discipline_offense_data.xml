@@ -74,6 +74,8 @@
         <!-- Official Attendance & Timekeeping Misconduct Seeds -->
         <record id="offense_repeated_lateness" model="discipline.offense">
             <field name="name">Repeated Lateness Violation (ተደጋጋሚ የማርፈድ ጥፋት)</field>
+            <field name="sub_article_code">33.7.7</field>
+            <field name="staff_category">non_managerial</field>
             <field name="category_id" ref="offense_cat_attendance"/>
             <field name="severity_level_id" ref="severity_level_4"/>
             <field name="punishment_type">first_warning_penalty</field>
@@ -84,6 +86,8 @@
 
         <record id="offense_repeated_absence" model="discipline.offense">
             <field name="name">Prolonged Unexcused Absence (3+ Consecutive Days) (ያለፈቃድ ከስራ መቅረት)</field>
+            <field name="sub_article_code">33.5.3</field>
+            <field name="staff_category">non_managerial</field>
             <field name="category_id" ref="offense_cat_attendance"/>
             <field name="severity_level_id" ref="severity_level_2"/>
             <field name="punishment_type">final_warning_penalty</field>
@@ -94,6 +98,8 @@
 
         <record id="offense_job_abandonment" model="discipline.offense">
             <field name="name">Unexcused Absence Exceeding 5 Consecutive Days (Job Abandonment / የስራ መልቀቅ)</field>
+            <field name="sub_article_code">33.4 (Abandonment)</field>
+            <field name="staff_category">non_managerial</field>
             <field name="category_id" ref="offense_cat_attendance"/>
             <field name="severity_level_id" ref="severity_level_1"/>
             <field name="punishment_type">dismissal</field>
@@ -104,6 +110,8 @@
 
         <record id="offense_repeated_force_checkout" model="discipline.offense">
             <field name="name">Repeated Force Checkout / Attendance Irregularity</field>
+            <field name="sub_article_code">33.6.16</field>
+            <field name="staff_category">non_managerial</field>
             <field name="category_id" ref="offense_cat_attendance"/>
             <field name="severity_level_id" ref="severity_level_3"/>
             <field name="punishment_type">second_warning_penalty</field>

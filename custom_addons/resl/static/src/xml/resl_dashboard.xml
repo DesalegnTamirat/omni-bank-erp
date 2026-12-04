@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="resl.Dashboard">
+        <div class="o_resl_dash">
+            <div class="o_resl_dash_inner">
+                <div class="rd_topbar">
+                    <button type="button" class="btn btn-primary rd_new" t-on-click="newRequest">
+                        <i class="fa fa-plus me-1"/>New
+                    </button>
+                </div>
+                <div class="rd_head">
+                    <div>
+                        <div class="rd_title">Staff Loan Dashboard</div>
+                        <div class="rd_sub">
+                            <t t-if="state.data and (state.data.date_from or state.data.date_to)">
+                                <t t-esc="state.data.date_from or '…'"/> → <t t-esc="state.data.date_to or '…'"/>
+                            </t>
+                            <t t-else="">All dates</t>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="rd_filters">
+                    <div class="rd_seg">
+                        <button t-att-class="state.level == 'all' ? 'on' : ''" t-on-click="() => this.setLevel('all')">All</button>
+                        <button t-att-class="state.level == 'head_office' ? 'on' : ''" t-on-click="() => this.setLevel('head_office')">Head Office</button>
+                        <button t-att-class="state.level == 'district' ? 'on' : ''" t-on-click="() => this.setLevel('district')">District</button>
+                        <button t-att-class="state.level == 'branch' ? 'on' : ''" t-on-click="() => this.setLevel('branch')">Branch</button>
+                    </div>
+                    <div class="rd_seg">
+                        <button t-att-class="state.period == 'today' ? 'on' : ''" t-on-click="() => this.setPeriod('today')">Today</button>
+                        <button t-att-class="state.period == 'week' ? 'on' : ''" t-on-click="() => this.setPeriod('week')">This Week</button>
+                        <button t-att-class="state.period == 'month' ? 'on' : ''" t-on-click="() => this.setPeriod('month')">This Month</button>
+                        <button t-att-class="state.period == 'year' ? 'on' : ''" t-on-click="() => this.setPeriod('year')">This Year</button>
+                        <button t-att-class="state.period == 'all' ? 'on' : ''" t-on-click="() => this.setPeriod('all')">All Time</button>
+                        <button t-att-class="state.period == 'range' ? 'on' : ''" t-on-click="() => this.setPeriod('range')">Date Range</button>
+                    </div>
+                    <div class="rd_range" t-if="state.period == 'range'">
+                        <input type="date" t-att-value="state.date_from" t-on-change="(ev) => this.onDate(ev, 'date_from')"/>
+                        <span>to</span>
+                        <input type="date" t-att-value="state.date_to" t-on-change="(ev) => this.onDate(ev, 'date_to')"/>
+                    </div>
+                    <t t-if="state.data">
+                        <select class="rd_select" t-on-change="onDistrict">
+                            <option value="0">All districts</option>
+                            <t t-foreach="state.data.districts" t-as="d" t-key="d.id">
+                                <option t-att-value="d.id" t-att-selected="d.id == state.district_id"><t t-esc="d.name"/></option>
+                            </t>
+                        </select>
+                        <select class="rd_select" t-on-change="onBranch">
+                            <option value="0">All branches</option>
+                            <t t-foreach="state.data.branches" t-as="b" t-key="b.id">
+                                <option t-att-value="b.id" t-att-selected="b.id == state.branch_id"><t t-esc="b.name"/></option>
+                            </t>
+                        </select>
+                    </t>
+                </div>
+
+                <t t-if="state.data">
+                    <div class="rd_cards">
+                        <div class="rd_card" t-on-click="openAll">
+                            <div class="rd_icon rd_dark"><i class="fa fa-list-alt"/></div>
+                            <div class="rd_label">Total requests</div>
+                            <div class="rd_value"><t t-esc="fmt(state.data.totals.total_count)"/></div>
+                            <div class="rd_note">All requests in the period</div>
+                        </div>
+                        <div class="rd_card" t-on-click="openDisbursed">
+                            <div class="rd_icon rd_green"><i class="fa fa-bank"/></div>
+                            <div class="rd_label">Disbursed amount</div>
+                            <div class="rd_value"><t t-esc="fmt(state.data.totals.disbursed_amount)"/></div>
+                            <div class="rd_note"><t t-esc="state.data.currency"/> disbursed</div>
+                        </div>
+                    </div>
+
+                    <div class="rd_panel">
+                        <div class="rd_panel_head">
+                            <div class="rd_panel_title">Requests by stage</div>
+                        </div>
+                        <div class="rd_stages">
+                            <t t-foreach="stages" t-as="st" t-key="st.key">
+                                <div t-attf-class="rd_stage #{st.alert ? 'rd_stage_alert' : ''} #{st.alert and state.data.totals[st.count] ? 'rd_stage_hot' : ''}" t-on-click="() => this.openStage(st)">
+                                    <div t-attf-class="rd_stage_icon #{st.color}"><i t-attf-class="fa #{st.icon}"/></div>
+                                    <div>
+                                        <div class="rd_stage_val"><t t-esc="fmt(state.data.totals[st.count])"/></div>
+                                        <div class="rd_stage_label"><t t-esc="st.label"/></div>
+                                        <div class="rd_note"><t t-esc="st.note"/></div>
+                                    </div>
+                                </div>
+                            </t>
+                        </div>
+                    </div>
+
+                    <div class="rd_panel">
+                        <div class="rd_panel_head">
+                            <div class="rd_panel_title">Breakdown</div>
+                            <select class="rd_select" t-on-change="onGroup">
+                                <option value="level" t-att-selected="state.group == 'level'">All</option>
+                                <option value="head_office" t-att-selected="state.group == 'head_office'">By Head Office</option>
+                                <option value="district" t-att-selected="state.group == 'district'">By district</option>
+                                <option value="branch" t-att-selected="state.group == 'branch'">By branch</option>
+                            </select>
+                        </div>
+                        <table class="rd_table">
+                            <thead>
+                                <tr>
+                                    <th></th>
+                                    <th class="n">Requested</th>
+                                    <th class="n">Not accepted</th>
+                                    <th class="n">Accepted</th>
+                                    <th class="n">Submitted</th>
+                                    <th class="n">Approved</th>
+                                    <th class="n">Disbursed</th>
+                                    <th class="n">Disbursed amount</th>
+                                    <th class="n">Rejected</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-foreach="state.data.breakdown" t-as="r" t-key="r_index">
+                                    <tr>
+                                        <td><t t-esc="r.label"/></td>
+                                        <td class="n rd_link" t-on-click="() => this.openBreakdown(r, 'Requested', [['stage', '=', 'ongoing']])"><t t-esc="fmt(r.ongoing_count)"/></td>
+                                        <td class="n rd_link" t-on-click="() => this.openBreakdown(r, 'Not accepted', [['progress_status', '=', 'requested']])"><t t-esc="fmt(r.requested_count)"/></td>
+                                        <td class="n rd_link" t-on-click="() => this.openBreakdown(r, 'Accepted', [['progress_status', '=', 'accepted']])"><t t-esc="fmt(r.accepted_count)"/></td>
+                                        <td class="n rd_link" t-on-click="() => this.openBreakdown(r, 'Submitted', [['progress_status', '=', 'submitted']])"><t t-esc="fmt(r.submitted_count)"/></td>
+                                        <td class="n rd_link" t-on-click="() => this.openBreakdown(r, 'Approved', [['progress_status', '=', 'approved']])"><t t-esc="fmt(r.approved_count)"/></td>
+                                        <td class="n rd_link" t-on-click="() => this.openBreakdown(r, 'Disbursed', [['progress_status', '=', 'disbursed']])"><t t-esc="fmt(r.disbursed_count)"/></td>
+                                        <td class="n rd_link" t-on-click="() => this.openBreakdown(r, 'Disbursed', [['progress_status', '=', 'disbursed']])"><t t-esc="fmt(r.disbursed_amount)"/></td>
+                                        <td class="n rd_link" t-on-click="() => this.openBreakdown(r, 'Rejected', [['progress_status', '=', 'rejected']])"><t t-esc="fmt(r.rejected_count)"/></td>
+                                    </tr>
+                                </t>
+                                <tr t-if="!state.data.breakdown.length"><td colspan="9" class="rd_empty">No requests for this selection.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="rd_panel">
+                        <div class="rd_panel_head">
+                            <div class="rd_panel_title">Trend over time</div>
+                            <select class="rd_select" t-on-change="onBucket">
+                                <option value="day" t-att-selected="state.bucket == 'day'">By day</option>
+                                <option value="week" t-att-selected="state.bucket == 'week'">By week</option>
+                                <option value="month" t-att-selected="state.bucket == 'month'">By month</option>
+                                <option value="year" t-att-selected="state.bucket == 'year'">By year</option>
+                            </select>
+                        </div>
+                        <div class="rd_legend">
+                            <span><i class="rd_dot rd_amber"/> Ongoing requests (number)</span>
+                            <span><i class="rd_dot rd_green"/> Disbursed amount (number of requests)</span>
+                        </div>
+                        <t t-foreach="state.data.trend" t-as="t" t-key="t_index">
+                            <div class="rd_bar_row">
+                                <div class="rd_bar_label"><t t-esc="t.label"/></div>
+                                <div class="rd_bar_col">
+                                    <div class="rd_bar rd_amber" t-attf-style="width: #{barWidth(t.ongoing_count, 'ongoing_count')}%"/>
+                                    <div class="rd_bar rd_green" t-attf-style="width: #{barWidth(t.disbursed_amount, 'disbursed_amount')}%"/>
+                                </div>
+                                <div class="rd_bar_val">
+                                    <div><t t-esc="fmt(t.ongoing_count)"/> ongoing</div>
+                                    <div><t t-esc="fmt(t.disbursed_amount)"/> (<t t-esc="t.disbursed_count"/>)</div>
+                                </div>
+                            </div>
+                        </t>
+                        <div t-if="!state.data.trend.length" class="rd_empty">No requests for this selection.</div>
+                    </div>
+                </t>
+                <div t-else="" class="rd_empty">Loading…</div>
+            </div>
+        </div>
+    </t>
+</templates>

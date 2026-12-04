@@ -33,9 +33,9 @@
              <field name="implied_ids" eval="[(4, ref('base.group_user')), (4, ref('hr.group_hr_user'))]"/>
              <field name="user_ids" eval="[(4, ref('base.user_root')), (4, ref('base.user_admin'))]"/>
          </record>
-      CAREER PATH GROUPS
-   ====================================================== -->
-   <record id="module_category_career_path" model="ir.module.category">
+<!--      CAREER PATH GROUPS-->
+<!--   ====================================================== &ndash;&gt;-->
+    <record id="module_category_career_path" model="ir.module.category">
        <field name="name">Career Path</field>
        <field name="description">Helps you manage employee career paths.</field>
        <field name="sequence">15</field>
@@ -84,6 +84,11 @@
         <field name="implied_ids" eval="[(4, ref('group_career_path_officer'))]"/>
         <field name="user_ids" eval="[(4, ref('base.user_root')), (4, ref('base.user_admin'))]"/>
         <field name="sequence">40</field>
+    </record>
+
+    <!-- System Administrator automatically inherits Career Path Admin -->
+    <record id="base.group_system" model="res.groups">
+        <field name="implied_ids" eval="[(4, ref('group_career_path_admin'))]"/>
     </record>
 </data>
 

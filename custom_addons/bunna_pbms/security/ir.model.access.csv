@@ -9,12 +9,16 @@ access_pbms_expense_account_user,pbms.expense.account user,model_pbms_expense_ac
 access_pbms_expense_account_manager,pbms.expense.account manager,model_pbms_expense_account,group_pbms_manager,1,1,1,1
 access_pbms_fixed_asset_category_user,pbms.fixed.asset.category user,model_pbms_fixed_asset_category,base.group_user,1,0,0,0
 access_pbms_fixed_asset_category_manager,pbms.fixed.asset.category manager,model_pbms_fixed_asset_category,group_pbms_manager,1,1,1,1
+access_pbms_fixed_asset_subcategory_user,pbms.fixed.asset.subcategory user,model_pbms_fixed_asset_subcategory,base.group_user,1,0,0,0
+access_pbms_fixed_asset_subcategory_manager,pbms.fixed.asset.subcategory manager,model_pbms_fixed_asset_subcategory,group_pbms_manager,1,1,1,1
 access_pbms_digital_channel_user,pbms.digital.channel user,model_pbms_digital_channel,base.group_user,1,0,0,0
 access_pbms_digital_channel_manager,pbms.digital.channel manager,model_pbms_digital_channel,group_pbms_manager,1,1,1,1
 access_pbms_fx_source_type_user,pbms.fx.source.type user,model_pbms_fx_source_type,base.group_user,1,0,0,0
 access_pbms_fx_source_type_manager,pbms.fx.source.type manager,model_pbms_fx_source_type,group_pbms_manager,1,1,1,1
 access_pbms_loan_product_user,pbms.loan.product user,model_pbms_loan_product,base.group_user,1,0,0,0
 access_pbms_loan_product_manager,pbms.loan.product manager,model_pbms_loan_product,group_pbms_manager,1,1,1,1
+access_pbms_loan_disb_coll_user,pbms.loan.disbursement.collection user,model_pbms_loan_disbursement_collection,base.group_user,1,0,0,0
+access_pbms_loan_disb_coll_manager,pbms.loan.disbursement.collection manager,model_pbms_loan_disbursement_collection,group_pbms_manager,1,1,1,1
 access_pbms_credit_portfolio_item_user,pbms.credit.portfolio.item user,model_pbms_credit_portfolio_item,base.group_user,1,0,0,0
 access_pbms_credit_portfolio_item_manager,pbms.credit.portfolio.item manager,model_pbms_credit_portfolio_item,group_pbms_manager,1,1,1,1
 

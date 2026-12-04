@@ -78,37 +78,43 @@
                 <!-- ── SECTION 1: Workforce Establishment Overview ── -->
                 <div class="o_dashboard_section_title mb-2">Workforce Establishment</div>
                 <div class="row g-3 mb-4">
-                    <div class="col-6 col-sm-4 col-md-2">
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
                         <div class="o_stat_card o_stat_total" t-on-click="onClickAuthorized" title="Total Authorized Establishment">
                             <div class="o_stat_label">Total Authorized</div>
                             <div class="o_stat_value v-total"><t t-esc="state.summary.total_authorized"/></div>
                         </div>
                     </div>
-                    <div class="col-6 col-sm-4 col-md-2">
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
                         <div class="o_stat_card" t-on-click="onClickBaseline" title="Baseline Headcount">
                             <div class="o_stat_label">Baseline Count</div>
                             <div class="o_stat_value v-draft"><t t-esc="state.summary.total_baseline"/></div>
                         </div>
                     </div>
-                    <div class="col-6 col-sm-4 col-md-2">
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
                         <div class="o_stat_card o_stat_total" t-on-click="onClickActiveStaff" title="Active Staff on Duty">
                             <div class="o_stat_label">Active Staff</div>
                             <div class="o_stat_value v-internal"><t t-esc="state.summary.total_active"/></div>
                         </div>
                     </div>
-                    <div class="col-6 col-sm-4 col-md-2">
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
                         <div class="o_stat_card" t-on-click="onClickApprovedPlan" title="Approved PBMS Plan Additions">
                             <div class="o_stat_label">Approved Plan</div>
                             <div class="o_stat_value v-published"><t t-esc="state.summary.total_approved_plan"/></div>
                         </div>
                     </div>
-                    <div class="col-6 col-sm-4 col-md-2">
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
+                        <div class="o_stat_card" t-on-click="onClickExceptionalApproved" title="Approved Exceptional Workforce Positions">
+                            <div class="o_stat_label">Exceptional Approved</div>
+                            <div class="o_stat_value v-published"><t t-esc="state.summary.total_exceptional_approved ?? 0"/></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
                         <div class="o_stat_card o_stat_positive" t-on-click="onClickVacantPosts" title="Vacant Posts Gap">
                             <div class="o_stat_label">Vacant Posts (Gap)</div>
                             <div class="o_stat_value v-closed"><t t-esc="state.summary.total_vacant"/></div>
                         </div>
                     </div>
-                    <div class="col-6 col-sm-4 col-md-2">
+                    <div class="col-6 col-sm-4 col-md-3 col-xl">
                         <div class="o_stat_card" t-on-click="onClickInFlight" title="In-Flight Recruitment Requests">
                             <div class="o_stat_label">In-Flight Requests</div>
                             <div class="o_stat_value v-progress"><t t-esc="state.summary.total_inflight"/></div>
@@ -217,17 +223,33 @@
                         <table class="table table-hover align-middle mb-0" style="font-size: 0.86rem;">
                             <thead class="text-uppercase" style="font-size: 0.76rem; letter-spacing: 0.5px; background-color: #f7f9f5;">
                                 <tr>
-                                    <th class="ps-3">Work Unit</th>
-                                    <th>District / Directorate</th>
-                                    <th>Job Position</th>
+                                    <th class="ps-3" role="button" style="cursor: pointer; user-select: none;" t-on-click="() => this.sortBy('operating_unit_name')" title="Sort by Work Unit">
+                                        Work Unit <i t-if="state.sortField === 'operating_unit_name'" t-att-class="state.sortAsc ? 'fa fa-sort-asc text-primary ms-1' : 'fa fa-sort-desc text-primary ms-1'"/>
+                                    </th>
+                                    <th role="button" style="cursor: pointer; user-select: none;" t-on-click="() => this.sortBy('district_name')" title="Sort by District/Directorate">
+                                        District / Directorate <i t-if="state.sortField === 'district_name'" t-att-class="state.sortAsc ? 'fa fa-sort-asc text-primary ms-1' : 'fa fa-sort-desc text-primary ms-1'"/>
+                                    </th>
+                                    <th role="button" style="cursor: pointer; user-select: none;" t-on-click="() => this.sortBy('job_position_name')" title="Sort by Job Position">
+                                        Job Position <i t-if="state.sortField === 'job_position_name'" t-att-class="state.sortAsc ? 'fa fa-sort-asc text-primary ms-1' : 'fa fa-sort-desc text-primary ms-1'"/>
+                                    </th>
                                     <th>Grade</th>
-                                    <th class="text-center">Total</th>
+                                    <th class="text-center" role="button" style="cursor: pointer; user-select: none;" t-on-click="() => this.sortBy('total_headcount')" title="Sort by Total Headcount">
+                                        Total <i t-if="state.sortField === 'total_headcount'" t-att-class="state.sortAsc ? 'fa fa-sort-asc text-primary ms-1' : 'fa fa-sort-desc text-primary ms-1'"/>
+                                    </th>
                                     <th class="text-center">Baseline</th>
-                                    <th class="text-center">Active</th>
-                                    <th class="text-center">Plan</th>
-                                    <th class="text-center">Vacant</th>
+                                    <th class="text-center" role="button" style="cursor: pointer; user-select: none;" t-on-click="() => this.sortBy('active_employee_count')" title="Sort by Active Staff">
+                                        Active <i t-if="state.sortField === 'active_employee_count'" t-att-class="state.sortAsc ? 'fa fa-sort-asc text-primary ms-1' : 'fa fa-sort-desc text-primary ms-1'"/>
+                                    </th>
+                                    <th class="text-center" role="button" style="cursor: pointer; user-select: none;" t-on-click="() => this.sortBy('approved_plan_count')" title="Sort by Approved Plan">
+                                        Plan <i t-if="state.sortField === 'approved_plan_count'" t-att-class="state.sortAsc ? 'fa fa-sort-asc text-primary ms-1' : 'fa fa-sort-desc text-primary ms-1'"/>
+                                    </th>
+                                    <th class="text-center" role="button" style="cursor: pointer; user-select: none;" t-on-click="() => this.sortBy('vacant_position_count')" title="Sort by Vacant Positions (Vacant Posts First)">
+                                        Vacant <i t-if="state.sortField === 'vacant_position_count'" t-att-class="state.sortAsc ? 'fa fa-sort-numeric-asc text-danger ms-1' : 'fa fa-sort-numeric-desc text-danger ms-1'"/>
+                                    </th>
                                     <th class="text-center">Movements (L/R/P/D)</th>
-                                    <th class="text-center">In-Flight</th>
+                                    <th class="text-center" role="button" style="cursor: pointer; user-select: none;" t-on-click="() => this.sortBy('inflight_recruitment')" title="Sort by In-Flight Recruitment">
+                                        In-Flight <i t-if="state.sortField === 'inflight_recruitment'" t-att-class="state.sortAsc ? 'fa fa-sort-asc text-primary ms-1' : 'fa fa-sort-desc text-primary ms-1'"/>
+                                    </th>
                                     <th class="text-end pe-3">Actions</th>
                                 </tr>
                             </thead>

@@ -451,13 +451,13 @@ class JobPositionRosterException(models.Model):
                 rec.generate_roster_lines()
         return res
 
-    def unlink(self):
+    def _check_archive_or_unlink_guards(self):
         if not (self.env.user.has_group('custom_hr_attendance.group_hr_attendance_job_position_user') or
                 self.env.user.has_group('hr_attendance.group_hr_attendance_manager') or
                 self.env.is_superuser()):
-            raise UserError(_("Only Job Position Officers or Attendance Administrators can delete Roster Exceptions."))
+            raise UserError(_("Only Job Position Officers or Attendance Administrators can delete or archive Roster Exceptions."))
         for rec in self:
-            if rec.active and rec.status == 'active' and rec.employee_id:
+            if rec.active and rec.status == 'active' and rec.employee_id and not self.env.context.get('bypass_checkin_guard'):
                 open_att = self.env['hr.attendance'].sudo().search([
                     ('employee_id', '=', rec.employee_id.id),
                     ('check_out', '=', False)
@@ -467,6 +467,14 @@ class JobPositionRosterException(models.Model):
                         "Cannot delete or archive roster exception for '%s' while they have an active open attendance session.\n\n"
                         "Employee checked in at %s. Please wait until the employee checks out before deleting their roster schedule."
                     ) % (rec.employee_id.name, open_att.check_in))
+
+    def action_archive(self):
+        self._check_archive_or_unlink_guards()
+        return super().action_archive()
+
+    def unlink(self):
+        self._check_archive_or_unlink_guards()
+        for rec in self:
             rec.write({'active': False})
         return True
 

@@ -56,66 +56,78 @@ class SuccessionPlanExtensionWizard(models.TransientModel):
 
     @api.onchange('proposed_end_date')
     def _onchange_proposed_end_date(self):
-        if self.proposed_end_date:
-            today = fields.Date.today()
-            current_end = self.plan_id.end_date or self.current_end_date
-            if self.proposed_end_date <= today:
-                return {
-                    'warning': {
-                        'title': _('Invalid Proposed End Date'),
-                        'message': _('Proposed Revised End Date must be a future date (after today %s). Back dates or current date are not allowed.') % today,
-                    }
+        if not self.proposed_end_date:
+            return
+        current_end = self.current_end_date or self.plan_id.end_date
+        if current_end and self.proposed_end_date <= current_end:
+            return {
+                'warning': {
+                    'title': _('Date Cannot Be Backdated'),
+                    'message': _('Proposed Revised End Date (%(proposed)s) cannot be on or earlier than Current End Date (%(current)s). An extension must extend beyond the current end date.') % {
+                        'proposed': self.proposed_end_date,
+                        'current': current_end,
+                    },
                 }
-            if current_end and self.proposed_end_date <= current_end:
-                return {
-                    'warning': {
-                        'title': _('Date Not Extended'),
-                        'message': _('Proposed Revised End Date (%s) must be strictly after the Current End Date (%s). You cannot extend without increasing the plan timeline.') % (
-                            self.proposed_end_date, current_end
-                        ),
-                    }
+            }
+        today = fields.Date.today()
+        if self.proposed_end_date <= today:
+            return {
+                'warning': {
+                    'title': _('Invalid Proposed End Date'),
+                    'message': _('Proposed Revised End Date (%s) must be a future date.') % self.proposed_end_date,
                 }
+            }
+        if self.plan_id.start_date and self.proposed_end_date < self.plan_id.start_date:
+            return {
+                'warning': {
+                    'title': _('Invalid Proposed End Date'),
+                    'message': _('Proposed Revised End Date (%s) cannot be earlier than Plan Start Date (%s).') % (
+                        self.proposed_end_date, self.plan_id.start_date
+                    ),
+                }
+            }
 
     @api.depends('proposed_end_date', 'current_end_date')
     def _compute_days_extended(self):
         for rec in self:
             if rec.proposed_end_date and rec.current_end_date:
-                rec.days_extended = max((rec.proposed_end_date - rec.current_end_date).days, 0)
+                rec.days_extended = (rec.proposed_end_date - rec.current_end_date).days
             else:
                 rec.days_extended = 0
 
     @api.constrains('proposed_end_date', 'justification', 'plan_id')
     def _check_extension_constraints(self):
-        today = fields.Date.today()
         for rec in self:
             if not rec.proposed_end_date:
                 raise ValidationError(_('Please specify a Proposed Revised End Date.'))
-            if rec.proposed_end_date <= today:
-                raise ValidationError(_(
-                    'Invalid Date: Proposed Revised End Date (%s) must be a future date (after today %s). Back dates are not allowed.'
-                ) % (rec.proposed_end_date, today))
-            current_end = rec.plan_id.end_date or rec.current_end_date
+            current_end = rec.current_end_date or rec.plan_id.end_date
             if current_end and rec.proposed_end_date <= current_end:
                 raise ValidationError(_(
-                    'Date Not Extended: Proposed Revised End Date (%s) must be strictly after the Current End Date (%s). You cannot apply an extension without extending the plan duration.'
-                ) % (rec.proposed_end_date, current_end))
+                    'Invalid Proposed End Date: Proposed Revised End Date (%(proposed)s) cannot be on or earlier than Current End Date (%(current)s). An extension must extend beyond the current end date.'
+                ) % {'proposed': rec.proposed_end_date, 'current': current_end})
+            today = fields.Date.today()
+            if rec.proposed_end_date <= today:
+                raise ValidationError(_(
+                    'Invalid Proposed End Date: Proposed Revised End Date (%s) must be a future date.'
+                ) % rec.proposed_end_date)
+            if rec.plan_id.start_date and rec.proposed_end_date < rec.plan_id.start_date:
+                raise ValidationError(_(
+                    'Invalid Date: Proposed Revised End Date (%(end)s) cannot be earlier than Plan Start Date (%(start)s).'
+                ) % {'end': rec.proposed_end_date, 'start': rec.plan_id.start_date})
             if not rec.justification or len(rec.justification.strip()) < 15:
                 raise ValidationError(_(
                     'Please provide a substantive justification (at least 15 characters) explaining why an extension is necessary.'
                 ))
 
     def _validate_manager_or_ppdd_access(self):
-        """Allow PPDD, Admin, or the candidate's direct Manager."""
+        """Allow PPDD or Admin."""
         self.ensure_one()
         user = self.env.user
-        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd')
-        is_admin = user.has_group('bunna_succession_management.group_succession_admin')
-        is_manager = (
-            self.plan_id.employee_id.parent_id.user_id == user
-        )
-        if not (is_ppdd or is_admin or is_manager):
+        is_ppdd = user.has_group('bunna_succession_management.group_succession_ppdd') or user.has_group('bunna_succession_management.group_succession_ppdd_manager')
+        is_admin = user.has_group('bunna_succession_management.group_succession_admin') or user._is_admin()
+        if not (is_ppdd or is_admin):
             raise AccessError(_(
-                'Only the candidate\'s direct Manager or a PPDD Officer can '
+                'Only a PPDD Officer or Talent Management Administrator can '
                 'apply a development plan extension.'))
 
     def action_apply_extension(self):
@@ -126,31 +138,42 @@ class SuccessionPlanExtensionWizard(models.TransientModel):
         if plan.state not in ('active', 'extended', 'extension_pending'):
             raise UserError(_('Only active or extended development plans can be extended.'))
 
-        today = fields.Date.today()
         if not self.proposed_end_date:
             raise ValidationError(_('Please specify a Proposed Revised End Date.'))
+        current_end = self.current_end_date or plan.end_date
+        if current_end and self.proposed_end_date <= current_end:
+            raise ValidationError(_(
+                'Invalid Proposed End Date: Proposed Revised End Date (%(proposed)s) cannot be on or earlier than Current End Date (%(current)s). An extension must extend beyond the current end date.'
+            ) % {'proposed': self.proposed_end_date, 'current': current_end})
+        today = fields.Date.today()
         if self.proposed_end_date <= today:
             raise ValidationError(_(
-                'Invalid Date: Proposed Revised End Date (%s) must be a future date (after today %s). Back dates are not allowed.'
-            ) % (self.proposed_end_date, today))
-
-        prev_end = plan.end_date or self.current_end_date
-        if prev_end and self.proposed_end_date <= prev_end:
+                'Invalid Proposed End Date: Proposed Revised End Date (%s) must be a future date.'
+            ) % self.proposed_end_date)
+        if plan.start_date and self.proposed_end_date < plan.start_date:
             raise ValidationError(_(
-                'Date Not Extended: Proposed Revised End Date (%s) must be strictly after the Current End Date (%s). You cannot apply an extension without extending the plan duration.'
-            ) % (self.proposed_end_date, prev_end))
+                'Invalid Date: Proposed Revised End Date (%(end)s) cannot be earlier than Plan Start Date (%(start)s).'
+            ) % {'end': self.proposed_end_date, 'start': plan.start_date})
 
         if not self.justification or len(self.justification.strip()) < 15:
             raise ValidationError(_(
                 'Please provide a substantive justification (at least 15 characters) explaining why an extension is necessary.'
             ))
 
+        prev_end = plan.end_date or self.current_end_date
         if not plan.original_end_date:
             plan.original_end_date = prev_end
 
         new_count = plan.extension_count + 1
-        days_added = (self.proposed_end_date - prev_end).days
+        days_added = (self.proposed_end_date - prev_end).days if prev_end else 0
+        days_str = f"+{days_added}" if days_added >= 0 else str(days_added)
         submitted_by = self.env.user
+
+        # Adjust any activity target dates that exceed the new end date
+        overdue_acts = plan.development_activity_ids.filtered(
+            lambda a: a.target_date and a.target_date > self.proposed_end_date)
+        for act in overdue_acts:
+            act.sudo().write({'target_date': self.proposed_end_date})
 
         # Create history log
         self.env['succession.development.plan.extension.log'].create({
@@ -169,7 +192,7 @@ class SuccessionPlanExtensionWizard(models.TransientModel):
         })
 
         # Update plan
-        plan.with_context(force_write=True).write({
+        plan.sudo().with_context(force_write=True).write({
             'end_date': self.proposed_end_date,
             'extension_count': new_count,
             'state': 'extended',
@@ -181,7 +204,7 @@ class SuccessionPlanExtensionWizard(models.TransientModel):
         msg_lines = [
             '<b>%s</b><br/>' % _('Successor Development Plan Extended'),
             '<ul>',
-            '<li><b>%s:</b> %s (+%d days)</li>' % (_('Revised End Date'), self.proposed_end_date, days_added),
+            '<li><b>%s:</b> %s (%s days)</li>' % (_('Revised End Date'), self.proposed_end_date, days_str),
             '<li><b>%s:</b> #%d</li>' % (_('Extension Cycle'), new_count),
             '<li><b>%s:</b> %s (%s)</li>' % (
                 _('Applied By'),
@@ -199,8 +222,8 @@ class SuccessionPlanExtensionWizard(models.TransientModel):
         if hasattr(plan.candidate_id, '_log_candidate_event'):
             plan.candidate_id._log_candidate_event(
                 'development_extended',
-                'Development Plan %s extended to %s (+%d days). Submitted by: %s. Reason: %s' % (
-                    plan.name, self.proposed_end_date, days_added, submitted_by.name, self.justification)
+                'Development Plan %s extended to %s (%s days, cycle #%d). Submitted by: %s. Reason: %s' % (
+                    plan.name, self.proposed_end_date, days_str, new_count, submitted_by.name, self.justification)
             )
 
         return {
@@ -208,9 +231,9 @@ class SuccessionPlanExtensionWizard(models.TransientModel):
             'tag': 'display_notification',
             'params': {
                 'title': _('Plan Extension Applied'),
-                'message': _('Development Plan %s extension applied. Revised End Date: %s (+%d days).') % (plan.name, self.proposed_end_date, days_added),
+                'message': _('Development Plan %s extension applied. Revised End Date: %s (%s days).') % (plan.name, self.proposed_end_date, days_str),
                 'type': 'success',
                 'sticky': False,
-                'next': {'type': 'ir.actions.act_window_close'},
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }

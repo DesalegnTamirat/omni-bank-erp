@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ── Policy Configuration Form View (HR Configuration Only) ─────────────────────── -->
+    <record id="view_hr_experience_letter_config_form" model="ir.ui.view">
+        <field name="name">hr.experience.letter.config.form</field>
+        <field name="model">hr.experience.letter.config</field>
+        <field name="arch" type="xml">
+            <form string="Experience Letter Print Policy" create="0" delete="0">
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_print_history"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-history">
+                            <field name="total_print_count" widget="statinfo" string="Print History"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Printing Restriction Policy">
+                            <field name="restriction_enabled" widget="boolean_toggle"/>
+                            <field name="max_print_limit" invisible="not restriction_enabled"/>
+                            <field name="restriction_period" invisible="not restriction_enabled"/>
+                        </group>
+                        <group string="Scope">
+                            <field name="company_id" options="{'no_open': True, 'no_create': True}" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info mt-3" role="status">
+                        <strong>Policy Behavior:</strong>
+                        <ul class="mb-0 mt-1">
+                            <li>When enabled, each employee can generate or print at most the configured <strong>Maximum Print Limit</strong> within the selected calendar period (<strong>Monthly</strong>, <strong>Quarterly</strong>, or <strong>Yearly</strong>).</li>
+                            <li>The allowance automatically resets at the start of the next period.</li>
+                            <li>Failed generation attempts do not consume an employee's allowance, and concurrent print requests are serialized safely.</li>
+                        </ul>
+                    </div>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- Server Action to open the single active HR policy form directly -->
+    <record id="action_hr_experience_letter_config" model="ir.actions.server">
+        <field name="name">Experience Letter Print Policy</field>
+        <field name="model_id" ref="model_hr_experience_letter_config"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open_policy()</field>
+    </record>
+
+    <!-- ── Print History Views (Immutable Audit Trail) ──────────────────────────────────── -->
+    <record id="view_hr_experience_letter_print_log_list" model="ir.ui.view">
+        <field name="name">hr.experience.letter.print.log.list</field>
+        <field name="model">hr.experience.letter.print.log</field>
+        <field name="arch" type="xml">
+            <list string="Experience Letter Print History" create="0" edit="0" delete="0" sample="1">
+                <field name="print_date"/>
+                <field name="employee_id"/>
+                <field name="employee_code" optional="show"/>
+                <field name="department_id" optional="show"/>
+                <field name="job_id" optional="hide"/>
+                <field name="operating_unit_id" optional="show"/>
+                <field name="letter_reference"/>
+                <field name="printed_by_id"/>
+                <field name="period_type" widget="badge"/>
+                <field name="period_label"/>
+                <field name="print_sequence_in_period" string="Print #"/>
+                <field name="applied_max_limit" string="Limit"/>
+                <field name="print_count" string="Successful Prints" sum="Total Prints"/>
+                <field name="restriction_enabled" optional="hide"/>
+                <field name="report_format" optional="show"/>
+                <field name="entry_point" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_hr_experience_letter_print_log_form" model="ir.ui.view">
+        <field name="name">hr.experience.letter.print.log.form</field>
+        <field name="model">hr.experience.letter.print.log</field>
+        <field name="arch" type="xml">
+            <form string="Experience Letter Print Record" create="0" edit="0" delete="0">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="letter_reference"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Employee Details">
+                            <field name="employee_id"/>
+                            <field name="employee_name"/>
+                            <field name="employee_code"/>
+                            <field name="department_id"/>
+                            <field name="job_id"/>
+                            <field name="operating_unit_id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                        <group string="Print &amp; Restriction Audit">
+                            <field name="print_date"/>
+                            <field name="printed_by_id"/>
+                            <field name="period_type"/>
+                            <field name="period_label"/>
+                            <field name="period_start"/>
+                            <field name="period_end"/>
+                            <field name="print_sequence_in_period"/>
+                            <field name="applied_max_limit"/>
+                            <field name="restriction_enabled"/>
+                            <field name="report_format"/>
+                            <field name="entry_point"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_hr_experience_letter_print_log_pivot" model="ir.ui.view">
+        <field name="name">hr.experience.letter.print.log.pivot</field>
+        <field name="model">hr.experience.letter.print.log</field>
+        <field name="arch" type="xml">
+            <pivot string="Experience Letter Print Summary">
+                <field name="employee_id" type="row"/>
+                <field name="period_label" type="col"/>
+                <field name="print_count" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_hr_experience_letter_print_log_search" model="ir.ui.view">
+        <field name="name">hr.experience.letter.print.log.search</field>
+        <field name="model">hr.experience.letter.print.log</field>
+        <field name="arch" type="xml">
+            <search string="Search Experience Letter Print History">
+                <field name="employee_id"/>
+                <field name="employee_name"/>
+                <field name="employee_code"/>
+                <field name="letter_reference"/>
+                <field name="printed_by_id"/>
+                <field name="period_label"/>
+                <field name="department_id"/>
+                <filter name="filter_restriction_active" string="Restriction Active" domain="[('restriction_enabled', '=', True)]"/>
+                <separator/>
+                <filter name="filter_monthly" string="Monthly" domain="[('period_type', '=', 'monthly')]"/>
+                <filter name="filter_quarterly" string="Quarterly" domain="[('period_type', '=', 'quarterly')]"/>
+                <filter name="filter_yearly" string="Yearly" domain="[('period_type', '=', 'yearly')]"/>
+                <group>
+                    <filter name="group_by_employee" string="Employee" context="{'group_by': 'employee_id'}"/>
+                    <filter name="group_by_period_label" string="Period" context="{'group_by': 'period_label'}"/>
+                    <filter name="group_by_period_type" string="Restriction Period Type" context="{'group_by': 'period_type'}"/>
+                    <filter name="group_by_printed_by" string="Initiated By" context="{'group_by': 'printed_by_id'}"/>
+                    <filter name="group_by_department" string="Department" context="{'group_by': 'department_id'}"/>
+                    <filter name="group_by_print_date" string="Print Date" context="{'group_by': 'print_date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_hr_experience_letter_print_log" model="ir.actions.act_window">
+        <field name="name">Experience Letter Print History</field>
+        <field name="res_model">hr.experience.letter.print.log</field>
+        <field name="view_mode">list,pivot,form</field>
+        <field name="search_view_id" ref="view_hr_experience_letter_print_log_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No Experience Letter print operations recorded yet.
+            </p>
+            <p>
+                Every successful Experience Letter generation or print is automatically logged here for auditing and quota tracking.
+            </p>
+        </field>
+    </record>
+
+    <!-- ── HR Configuration & Reporting Menus (NOT exposed in Administrative Settings) ──── -->
+    <menuitem id="menu_hr_experience_letter_config"
+              name="Experience Letter Print Policy"
+              parent="hr.menu_human_resources_configuration"
+              action="action_hr_experience_letter_config"
+              sequence="10"
+              groups="hr.group_hr_manager,base.group_system"/>
+
+    <menuitem id="menu_hr_experience_letter_print_log"
+              name="Experience Letter Print History"
+              parent="hr.hr_menu_hr_reports"
+              action="action_hr_experience_letter_print_log"
+              sequence="4"
+              groups="hr.group_hr_manager,hr.group_hr_user,base.group_system"/>
+</odoo>

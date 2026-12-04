@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Grant all internal employees (base.group_user) Surveys: User privilege by default (runs on install & upgrade) -->
+    <function model="res.groups" name="write">
+        <value eval="[ref('base.group_user')]"/>
+        <value eval="{'implied_ids': [(4, ref('survey.group_survey_user'))]}"/>
+    </function>
+
+    <!-- Grant System Administrators full Bunna Survey & Anonymous Feedback Manager privileges -->
+    <function model="res.groups" name="write">
+        <value eval="[ref('base.group_system')]"/>
+        <value eval="{'implied_ids': [(4, ref('custom_bunna_survey.group_bunna_survey_admin')), (4, ref('custom_bunna_survey.group_bunna_feedback_manager'))]}"/>
+    </function>
+
+    <!-- Groups -->
+    <record id="group_bunna_survey_owner" model="res.groups">
+        <field name="name">Survey Owner</field>
+        <field name="implied_ids" eval="[(4, ref('survey.group_survey_user'))]"/>
+        <field name="comment">Can create and manage own surveys and view results of assigned surveys.</field>
+    </record>
+
+    <record id="group_bunna_hr_admin" model="res.groups">
+        <field name="name">HR Survey Admin</field>
+        <field name="implied_ids" eval="[(4, ref('survey.group_survey_manager')), (4, ref('group_bunna_survey_owner')), (4, ref('group_bunna_feedback_manager'))]"/>
+        <field name="comment">Full HR administration of surveys, question bank, cycles, anonymous feedback, and exports.</field>
+    </record>
+
+    <record id="group_bunna_survey_admin" model="res.groups">
+        <field name="name">Survey Closure Administrator</field>
+        <field name="implied_ids" eval="[(4, ref('group_bunna_hr_admin'))]"/>
+        <field name="comment">Can reopen (unarchive) closed surveys.</field>
+    </record>
+
+    <record id="group_bunna_senior_management" model="res.groups">
+        <field name="name">Senior Management</field>
+        <field name="implied_ids" eval="[(4, ref('base.group_user')), (4, ref('survey.group_survey_user'))]"/>
+        <field name="comment">Executive read-only access to survey dashboards, reports, audit trails, and access logs.</field>
+    </record>
+
+    <record id="group_bunna_feedback_handler" model="res.groups">
+        <field name="name">Anonymous Feedback Handler</field>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+
+    <record id="group_bunna_feedback_manager" model="res.groups">
+        <field name="name">Anonymous Feedback Manager</field>
+        <field name="implied_ids" eval="[(4, ref('group_bunna_feedback_handler'))]"/>
+    </record>
+
+    <!-- Override stock survey user rules so regular Survey Users only see their own assigned surveys/responses -->
+    <record id="survey.survey_survey_rule_survey_user" model="ir.rule">
+        <field name="domain_force">['|', ('create_uid', '=', user.id), '|', ('user_input_ids.partner_id', '=', user.partner_id.id), ('bunna_participation_ids.employee_id.user_id', '=', user.id)]</field>
+    </record>
+    <record id="survey.survey_user_input_rule_survey_user" model="ir.rule">
+        <field name="domain_force">[('partner_id', '=', user.partner_id.id)]</field>
+    </record>
+    <record id="rule_survey_senior_management" model="ir.rule">
+        <field name="name">Survey: Senior Management read-only executive access</field>
+        <field name="model_id" ref="survey.model_survey_survey"/>
+        <field name="groups" eval="[(4, ref('group_bunna_senior_management'))]"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+    <record id="rule_participation_own_user" model="ir.rule">
+        <field name="name">Participation: employees see only their own assigned surveys</field>
+        <field name="model_id" ref="model_bunna_survey_participation"/>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+        <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+    </record>
+    <record id="rule_participation_manager" model="ir.rule">
+        <field name="name">Participation: survey managers see all</field>
+        <field name="model_id" ref="model_bunna_survey_participation"/>
+        <field name="groups" eval="[(4, ref('survey.group_survey_manager'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+
+    <!-- Closed surveys: nobody (managers included) can read progress/results -->
+    <record id="rule_user_input_hide_closed" model="ir.rule">
+        <field name="name">Survey responses: hidden once the survey is closed</field>
+        <field name="model_id" ref="survey.model_survey_user_input"/>
+        <field name="domain_force">[('survey_id.bunna_state', '!=', 'closed')]</field>
+    </record>
+
+    <record id="rule_user_input_line_hide_closed" model="ir.rule">
+        <field name="name">Survey answers: hidden once the survey is closed</field>
+        <field name="model_id" ref="survey.model_survey_user_input_line"/>
+        <field name="domain_force">[('survey_id.bunna_state', '!=', 'closed')]</field>
+    </record>
+
+    <!-- Feedback: handlers see their own categories / assignments, managers see all -->
+    <record id="rule_feedback_handler" model="ir.rule">
+        <field name="name">Feedback: handlers see assigned or own-category items</field>
+        <field name="model_id" ref="model_bunna_feedback"/>
+        <field name="groups" eval="[(4, ref('group_bunna_feedback_handler'))]"/>
+        <field name="domain_force">['|', ('handler_id', '=', user.id), ('category_id.handler_user_ids', 'in', [user.id])]</field>
+    </record>
+    <record id="rule_feedback_manager" model="ir.rule">
+        <field name="name">Feedback: managers see everything</field>
+        <field name="model_id" ref="model_bunna_feedback"/>
+        <field name="groups" eval="[(4, ref('group_bunna_feedback_manager'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+    <record id="rule_feedback_status_log_handler" model="ir.rule">
+        <field name="name">Feedback status log: follow feedback visibility</field>
+        <field name="model_id" ref="model_bunna_feedback_status_log"/>
+        <field name="groups" eval="[(4, ref('group_bunna_feedback_handler'))]"/>
+        <field name="domain_force">['|', ('feedback_id.handler_id', '=', user.id), ('feedback_id.category_id.handler_user_ids', 'in', [user.id])]</field>
+    </record>
+    <record id="rule_feedback_status_log_manager" model="ir.rule">
+        <field name="name">Feedback status log: managers see everything</field>
+        <field name="model_id" ref="model_bunna_feedback_status_log"/>
+        <field name="groups" eval="[(4, ref('group_bunna_feedback_manager'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+</odoo>

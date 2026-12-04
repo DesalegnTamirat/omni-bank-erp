@@ -408,13 +408,65 @@ class ATSPortalController(http.Controller):
         if existing_app:
             return request.redirect('/my/candidate/applications')
 
+        hiring_work_units = vacancy.get_hiring_operating_units()
+        hiring_units_count = len(hiring_work_units)
+
         if request.httprequest.method == 'POST':
             cover_letter = kwargs.get('cover_letter', '')
             expected_salary = float(kwargs.get('expected_salary', 0.0) or 0.0)
             notice_period_days = int(kwargs.get('notice_period_days', 0) or 0)
 
-            applicant = request.env['hr.applicant'].sudo().create({
-                                'job_id': vacancy.job_id.id if vacancy.job_id else False,
+            # Validate and collect dynamic work unit preferences
+            selected_ou_ids = []
+            pref_line_vals = []
+            if hiring_units_count > 0:
+                allowed_ou_ids = set(hiring_work_units.ids)
+                for rank in range(1, hiring_units_count + 1):
+                    val = kwargs.get(f'preference_{rank}')
+                    if not val:
+                        values = {
+                            'vacancy': vacancy,
+                            'candidate': candidate,
+                            'hiring_work_units': hiring_work_units,
+                            'hiring_units_count': hiring_units_count,
+                            'error_msg': _("Please select your preferred work unit for Preference #%d.") % rank,
+                            'is_internal_employee': self._is_hired_or_employee_candidate(candidate),
+                        }
+                        return request.render('custom_recruitment.ats_job_apply_template', values)
+                    try:
+                        ou_id = int(val)
+                    except (ValueError, TypeError):
+                        ou_id = False
+                    if not ou_id or ou_id not in allowed_ou_ids:
+                        values = {
+                            'vacancy': vacancy,
+                            'candidate': candidate,
+                            'hiring_work_units': hiring_work_units,
+                            'hiring_units_count': hiring_units_count,
+                            'error_msg': _("Invalid work unit chosen for Preference #%d.") % rank,
+                            'is_internal_employee': self._is_hired_or_employee_candidate(candidate),
+                        }
+                        return request.render('custom_recruitment.ats_job_apply_template', values)
+                    if ou_id in selected_ou_ids:
+                        values = {
+                            'vacancy': vacancy,
+                            'candidate': candidate,
+                            'hiring_work_units': hiring_work_units,
+                            'hiring_units_count': hiring_units_count,
+                            'error_msg': _("Duplicate work unit selected! You cannot select the same work unit more than once."),
+                            'is_internal_employee': self._is_hired_or_employee_candidate(candidate),
+                        }
+                        return request.render('custom_recruitment.ats_job_apply_template', values)
+                    selected_ou_ids.append(ou_id)
+                    pref_line_vals.append((0, 0, {
+                        'vacancy_id': vacancy.id,
+                        'candidate_profile_id': candidate.id,
+                        'operating_unit_id': ou_id,
+                        'preference_rank': rank,
+                    }))
+
+            applicant_vals = {
+                'job_id': vacancy.job_id.id if vacancy.job_id else False,
                 'app_reference': vacancy.id,
                 'application_type': 'External',
                 'partner_name': candidate.name,
@@ -423,7 +475,12 @@ class ATSPortalController(http.Controller):
                 'cover_letter': cover_letter,
                 'expected_salary': expected_salary,
                 'notice_period_days': notice_period_days,
-            })
+            }
+            if pref_line_vals:
+                applicant_vals['workunit_preference_ids'] = pref_line_vals
+
+            applicant = request.env['hr.applicant'].sudo().create(applicant_vals)
+            applicant._compute_workunit_preferences()
 
             candidate.sync_to_application(applicant)
             return request.redirect('/my/candidate/applications?submitted=1')
@@ -431,6 +488,8 @@ class ATSPortalController(http.Controller):
         values = {
             'vacancy': vacancy,
             'candidate': candidate,
+            'hiring_work_units': hiring_work_units,
+            'hiring_units_count': hiring_units_count,
             'is_internal_employee': self._is_hired_or_employee_candidate(candidate),
         }
         return request.render('custom_recruitment.ats_job_apply_template', values)

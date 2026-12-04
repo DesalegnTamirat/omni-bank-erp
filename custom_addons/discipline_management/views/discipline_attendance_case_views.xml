@@ -106,6 +106,59 @@
         </record>
 
         <!-- ========================================================================= -->
+        <!-- 1B. WIZARD VIEW: Enforce Sanction & Digital Signature Modal               -->
+        <!-- ========================================================================= -->
+        <record id="view_discipline_attendance_enforce_wizard_form" model="ir.ui.view">
+            <field name="name">discipline.attendance.enforce.wizard.form</field>
+            <field name="model">discipline.attendance.enforce.wizard</field>
+            <field name="arch" type="xml">
+                <form string="Enforce Attendance Disciplinary Sanction">
+                    <field name="case_id" invisible="1"/>
+                    <field name="has_financial_deduction" invisible="1"/>
+
+                    <div class="alert alert-warning mb-3" role="alert">
+                        <strong><i class="fa fa-gavel me-2"/>Enforce Disciplinary Sanction &amp; Sign Official Notice:</strong><br/>
+                        Please review the breach details, verify or draw your digital signature, and confirm.
+                        The signed notice letter will be generated and automatically dispatched to the employee, Personal File, and POMD.
+                    </div>
+
+                    <group>
+                        <group string="Subject Employee &amp; Breach">
+                            <field name="employee_id"/>
+                            <field name="department_id"/>
+                            <field name="job_id"/>
+                            <field name="violation_type"/>
+                            <field name="occurrence_count" string="Occurrence / Tier"/>
+                        </group>
+                        <group string="Prescribed Sanction &amp; Deductions">
+                            <field name="prescribed_measure_display" string="Prescribed Sanction" class="fw-bold text-danger"/>
+                            <field name="penalty_percentage" string="Salary Deduction (%)" invisible="not has_financial_deduction or penalty_percentage == 0.0"/>
+                            <field name="fine_days" string="Fine Days" invisible="not has_financial_deduction or fine_days == 0.0"/>
+                            <field name="signature_date"/>
+                        </group>
+                    </group>
+
+                    <group string="Mandatory Digital Authorization">
+                        <field name="signature" widget="signature" required="1"/>
+                        <field name="save_as_master_signature"/>
+                    </group>
+
+                    <group string="Coach Counseling / Hearing Remarks">
+                        <field name="coach_hearing_notes" nolabel="1" placeholder="Record employee verbal counseling summary, hearing remarks, or operational context..."/>
+                    </group>
+
+                    <footer>
+                        <button name="action_confirm_enforce"
+                                string="✍️ Confirm, Enforce &amp; Notify"
+                                type="object"
+                                class="btn-primary"/>
+                        <button string="Cancel" class="btn-secondary" special="cancel"/>
+                    </footer>
+                </form>
+            </field>
+        </record>
+
+        <!-- ========================================================================= -->
         <!-- 2. LIST VIEW: Dedicated Attendance Disciplinary Cases                     -->
         <!-- ========================================================================= -->
         <record id="view_discipline_attendance_case_list" model="ir.ui.view">
@@ -113,6 +166,7 @@
             <field name="model">discipline.attendance.case</field>
             <field name="arch" type="xml">
                 <list string="Attendance Disciplinary Cases"
+                      create="false"
                       decoration-danger="violation_type == 'absence_dismissal' and state in ('director_review', 'pomd_review')"
                       decoration-warning="state == 'coach_review'"
                       decoration-success="state in ('leave_adjusted', 'exonerated')"
@@ -125,7 +179,7 @@
                                 class="btn-success"
                                 groups="discipline_management.group_discipline_pomd,discipline_management.group_discipline_cpco,discipline_management.group_discipline_admin"/>
                         <button name="action_coach_enforce"
-                                string="Batch Enforce (Coach)"
+                                string="Batch Enforce"
                                 type="object"
                                 class="btn-primary"/>
                         <button name="action_recheck_leave_coverage"
@@ -152,6 +206,8 @@
                     <field name="is_shift_worker" optional="show"/>
                     <field name="absent_days_count" optional="show"/>
                     <field name="max_consecutive_days" optional="show"/>
+                    <field name="absence_pattern" optional="hide"/>
+                    <field name="has_prior_warning" optional="hide"/>
                     <field name="late_minutes_total" optional="show"/>
                     <field name="punishment_type" optional="show"/>
                     <field name="coach_id" optional="show"/>
@@ -178,11 +234,11 @@
             <field name="name">discipline.attendance.case.form</field>
             <field name="model">discipline.attendance.case</field>
             <field name="arch" type="xml">
-                <form string="Attendance Disciplinary Case">
+                <form string="Attendance Disciplinary Case" create="false">
                     <header>
                         <!-- Coach Approval of Submitted Leave Adjustment -->
                         <button name="action_coach_approve_leave_adjustment"
-                                string="Approve Leave Adjustment (Coach)"
+                                string="Approve Leave Adjustment"
                                 type="object"
                                 class="oe_highlight btn-success"
                                 invisible="not can_coach_approve_leave"
@@ -190,24 +246,29 @@
 
                         <!-- Direct Coach Actions (Minor / Prolonged Track) -->
                         <button name="action_coach_enforce"
-                                string="Enforce Penalty (Coach)"
+                                string="Enforce Penalty"
                                 type="object"
-                                class="btn-primary"
+                                class="oe_highlight btn-primary"
                                 invisible="not can_coach_act or violation_type == 'absence_dismissal'"
                                 confirm="Enforce this attendance disciplinary sanction and schedule any applicable salary penalty?"/>
-                        <!-- Pre-Enforcement Leave Conversion & Attendance Re-Verification (Available to Employee, Coach, Director, POMD before enforcement) -->
-                        <button name="action_open_leave_adjustment_wizard"
-                                string="Adjust / Convert Absence to Leave"
+
+                        <!-- Coach Acknowledgment / Exoneration (Operational Reason, Manual Attendance) -->
+                        <button name="action_open_exonerate_wizard"
+                                string="Excuse / Acknowledge"
                                 type="object"
                                 class="btn-success"
+                                icon="fa-check-circle"
+                                invisible="not can_coach_act or violation_type == 'absence_dismissal'"
+                                help="Record operational justification (manual browser attendance logged, authorized branch duty, system outage) to close with zero penalty."/>
+
+                        <!-- Pre-Enforcement Leave Conversion -->
+                        <button name="action_open_leave_adjustment_wizard"
+                                string="Convert to Leave"
+                                type="object"
+                                class="btn-outline-secondary"
+                                icon="fa-calendar"
                                 invisible="not can_adjust_by_leave"
                                 help="Convert absent days into approved/submitted Time Off (Leave) prior to enforcement."/>
-                        <button name="action_recheck_leave_coverage"
-                                string="Re-Verify Attendance &amp; Leave Coverage"
-                                type="object"
-                                class="btn-secondary"
-                                invisible="not can_adjust_by_leave"
-                                help="Cross-verify whether absent dates are officially acknowledged by the manager in Attendance Management or covered by approved Time Off."/>
 
                         <!-- Dismissal Absence (>= 5 Consecutive Working Days): Director -> POMD -->
                         <button name="action_director_send_to_pomd"
@@ -216,31 +277,40 @@
                                 class="btn-warning"
                                 invisible="not can_director_act"
                                 confirm="Forward this ≥5 consecutive days unexcused absence case to POMD for dismissal enforcement?"/>
-                        <button name="action_pomd_enforce_dismissal"
+                        <button name="action_open_dismissal_signoff_wizard"
                                 string="Enforce Dismissal &amp; Separation (POMD)"
                                 type="object"
                                 class="btn-danger"
-                                invisible="not can_pomd_enforce"
-                                confirm="Enforce summary dismissal for ≥5 consecutive unexcused working days? This will archive the employee and deactivate system access."/>
+                                invisible="not can_pomd_enforce"/>
 
-                        <!-- HR / POMD Refusal -->
+                        <!-- Manual Resend Official Email Notice -->
+                        <button name="action_resend_official_email"
+                                string="Resend Email Notice"
+                                type="object"
+                                class="btn-outline-secondary"
+                                invisible="state not in ('enforced', 'closed', 'leave_adjusted')"
+                                groups="discipline_management.group_discipline_pomd,discipline_management.group_discipline_admin"
+                                help="Manually re-dispatch the official branded email notice and PDF attachment."/>
+
+                        <!-- HR / POMD Refusal: Restrict to HR / POMD groups -->
                         <button name="action_open_hr_refuse_wizard"
                                 string="Refuse Case (HR)"
                                 type="object"
-                                class="btn-danger"
-                                invisible="not can_hr_refuse"/>
+                                class="btn-outline-danger"
+                                invisible="not can_hr_refuse"
+                                groups="discipline_management.group_discipline_admin,discipline_management.group_discipline_pomd"/>
 
-                        <!-- Official Notice / Warning Letter Print -->
+                        <!-- Official Notice / Warning Letter Print: ONLY visible after enforcement -->
                         <button name="action_print_notice_letter"
                                 string="Print Notice Letter"
                                 type="object"
                                 class="btn-outline-primary"
                                 icon="fa-print"
-                                invisible="state in ('draft', 'leave_adjusted', 'exonerated', 'hr_refused')"
+                                invisible="state not in ('enforced', 'closed')"
                                 help="Download and print the official Bunna Bank Disciplinary Notice / Warning Letter PDF."/>
 
                         <field name="state" widget="statusbar"
-                               statusbar_visible="coach_review,director_review,pomd_review,enforced,leave_adjusted,exonerated"/>
+                               statusbar_visible="coach_review,enforced,leave_adjusted,exonerated"/>
                     </header>
                     <sheet>
                         <field name="active" invisible="1"/>
@@ -257,8 +327,11 @@
                         <field name="can_hr_refuse" invisible="1"/>
                         <field name="has_pending_leave_approval" invisible="1"/>
                         <field name="can_coach_approve_leave" invisible="1"/>
+                        <field name="has_attendance_or_leave_cleared" invisible="1"/>
+                        <field name="coverage_clearance_message" invisible="1"/>
                         <field name="coach_id" invisible="1"/>
                         <field name="director_id" invisible="1"/>
+                        <field name="max_consecutive_days" invisible="1"/>
                         <field name="payroll_penalty_count" invisible="1"/>
 
                         <widget name="web_ribbon" title="Adjusted by Leave" bg_color="text-bg-success" invisible="state != 'leave_adjusted'"/>
@@ -268,10 +341,10 @@
 
                         <div class="oe_button_box" name="button_box">
                             <button type="object"
-                                    name="action_view_payroll_penalties"
-                                    class="oe_stat_button"
-                                    icon="fa-money"
-                                    invisible="payroll_penalty_count == 0">
+                                     name="action_view_payroll_penalties"
+                                     class="oe_stat_button"
+                                     icon="fa-money"
+                                     invisible="payroll_penalty_count == 0">
                                 <field name="payroll_penalty_count" widget="statinfo" string="Payroll Penalties"/>
                             </button>
                         </div>
@@ -282,7 +355,19 @@
                             </h1>
                         </div>
 
-                        <!-- Guidance Banners -->
+                        <!-- Guidance & Auto-Clearance Banners -->
+                        <div class="alert alert-success d-flex align-items-center mb-3" role="alert"
+                             invisible="not has_attendance_or_leave_cleared or state in ('enforced', 'leave_adjusted', 'exonerated', 'hr_refused')">
+                            <i class="fa fa-check-circle fa-2x me-3 text-success"/>
+                            <div>
+                                <h5 class="mb-1 font-weight-bold">Attendance / Leave Clearance Detected</h5>
+                                <p class="mb-0">
+                                    <field name="coverage_clearance_message" readonly="1" class="d-inline fw-bold text-success"/>
+                                    You can click <strong>Excuse / Acknowledge</strong> above to record remarks and close with zero penalty, or convert to leave.
+                                </p>
+                            </div>
+                        </div>
+
                         <div class="alert alert-info d-flex align-items-center mb-3" role="alert"
                              invisible="not has_pending_leave_approval">
                             <i class="fa fa-clock-o fa-2x me-3 text-info" title="Pending Approval"/>
@@ -290,7 +375,7 @@
                                 <h5 class="mb-1 font-weight-bold">Leave Adjustment Pending Coach Approval</h5>
                                 <p class="mb-0">
                                     The subject employee submitted Leave Request <strong><field name="leave_id" readonly="1" class="d-inline fw-bold"/></strong> to cover the unexcused absence.
-                                    The Direct Coach / Line Manager can click <strong>Approve Leave Adjustment (Coach)</strong> above to deduct the leave and close this case.
+                                    The Direct Coach / Line Manager can click <strong>Approve Leave Adjustment</strong> above to deduct the leave and close this case.
                                 </p>
                             </div>
                         </div>
@@ -303,7 +388,7 @@
                                 <p class="mb-0">
                                     This employee has <strong><field name="max_consecutive_days" readonly="1" class="d-inline"/> consecutive unexcused working days</strong>.
                                     The <strong>Directorate Director</strong> is notified and forwards to <strong>POMD</strong> for dismissal enforcement.
-                                    <strong>Before POMD enforces</strong>, the employee (or Coach/Director) may click <strong>Adjust / Convert Absence to Leave</strong> if the absence is covered by valid leave.
+                                    <strong>Before POMD enforces</strong>, the employee (or Coach/Director) may click <strong>Convert to Leave</strong> if the absence is covered by valid leave.
                                 </p>
                             </div>
                         </div>
@@ -320,11 +405,15 @@
 
                             <group string="Attendance Breach &amp; Sanction Details">
                                 <field name="violation_type" readonly="state != 'draft'"/>
+                                <field name="legal_article_display" string="Governing Statutory Clause" readonly="1" invisible="not legal_article_display"/>
                                 <field name="incident_date" readonly="state in ('enforced', 'leave_adjusted', 'exonerated', 'hr_refused')"/>
                                 <field name="date_from" readonly="state != 'draft'"/>
                                 <field name="date_to" readonly="state != 'draft'"/>
                                 <field name="absent_days_count" invisible="violation_type in ('late', 'force_checkout')" readonly="1"/>
-                                <field name="max_consecutive_days" invisible="violation_type in ('late', 'force_checkout')" readonly="1"/>
+                                <field name="absence_pattern" invisible="violation_type in ('late', 'force_checkout')" readonly="1"/>
+                                <field name="has_prior_warning" invisible="violation_type in ('late', 'force_checkout')" readonly="1"/>
+                                <field name="prior_warning_reference" invisible="not has_prior_warning" readonly="1"/>
+                                <field name="prior_warning_date" invisible="not has_prior_warning" readonly="1"/>
                                 <field name="late_minutes_total" invisible="violation_type != 'late'" readonly="1"/>
                                 <field name="late_occurrences_count" invisible="violation_type != 'late'" readonly="1"/>
                                 <field name="force_checkout_count" invisible="violation_type != 'force_checkout'" readonly="1"/>
@@ -332,47 +421,66 @@
                                 <field name="penalty_percentage" invisible="staff_category == 'managerial' or violation_type == 'absence_dismissal' or penalty_percentage == 0" readonly="1"/>
                                 <field name="fine_days" invisible="staff_category != 'managerial' or violation_type == 'absence_dismissal' or fine_days == 0" readonly="1"/>
                                 <field name="occurrence_count" readonly="1"/>
-                                <field name="deduction_status" readonly="1"/>
+                                <field name="deduction_status" widget="badge"
+                                       decoration-warning="deduction_status in ('pending_enforcement', 'scheduled')"
+                                       decoration-info="deduction_status == 'transferred'"
+                                       decoration-danger="deduction_status == 'deducted'"
+                                       decoration-success="deduction_status == 'cancelled'"
+                                       decoration-muted="deduction_status == 'not_applicable'"/>
                                 <field name="active_penalty_end_date" invisible="not active_penalty_end_date" readonly="1"/>
-                                <field name="notice_language"/>
                             </group>
                         </group>
 
                         <notebook>
-                            <page string="Violation Details &amp; Leave / Justification">
+                            <page string="Governance &amp; Notice Regulatory Details" name="governance_details">
                                 <group>
-                                    <group string="Leave Adjustment &amp; Coach Justification">
-                                        <field name="leave_id" readonly="1"/>
-                                        <field name="covered_leave_days" readonly="1"/>
+                                    <group string="Statutory Misconduct Offense">
+                                        <field name="offense_id" readonly="state != 'draft'"/>
+                                        <field name="legal_article_display" string="Statutory Legal Citation" readonly="1" invisible="not legal_article_display"/>
+                                        <field name="article_id" readonly="1" invisible="not article_id"/>
+                                        <field name="sub_article_code" readonly="1" invisible="not sub_article_code"/>
+                                        <field name="severity_level_id" readonly="state != 'draft'"/>
+                                        <field name="active_duration_days" readonly="1"/>
+                                        <field name="active_penalty_end_date" readonly="1"/>
+                                    </group>
+                                    <group string="Signatory &amp; Digital Authorization" invisible="state not in ('enforced', 'closed')">
+                                        <field name="signatory_id" readonly="1"/>
+                                        <field name="signatory_signature" widget="signature" class="w-100" readonly="1"/>
+                                        <div class="mt-2 text-success fw-bold" invisible="not signatory_signature">
+                                            <i class="fa fa-lock me-1"/> Digital signature authenticated and locked upon decision enforcement.
+                                        </div>
+                                    </group>
+                                </group>
+                            </page>
+                            <page string="Absence Details &amp; Coach Remarks" name="absence_details">
+                                <group>
+                                    <group string="Leave Adjustment &amp; Justification">
+                                        <field name="leave_id" readonly="1" invisible="not leave_id"/>
+                                        <field name="covered_leave_days" readonly="1" invisible="not leave_id"/>
                                         <field name="remaining_unexcused_days" readonly="1"/>
-                                        <field name="justification_reason" readonly="state in ('enforced', 'hr_refused')"/>
+                                        <field name="justification_reason" readonly="state in ('enforced', 'hr_refused')" invisible="not justification_reason"/>
                                         <field name="exonerated_by_id" invisible="not exonerated_by_id"/>
                                         <field name="exonerated_date" invisible="not exonerated_date"/>
                                     </group>
-                                    <group string="Enforcement &amp; HR Refusal Audit">
+                                    <group string="Coach Counseling &amp; Hearing Remarks">
+                                        <field name="coach_hearing_notes"
+                                               readonly="state in ('enforced', 'leave_adjusted', 'exonerated', 'hr_refused')"
+                                               placeholder="Record notes from employee verbal counseling, discussion, or operational reasons..."/>
+                                    </group>
+                                </group>
+                                <group string="Enforcement &amp; HR Refusal Audit" invisible="not enforced_by_id and not refused_by_id">
+                                    <group>
                                         <field name="enforced_by_id" invisible="not enforced_by_id"/>
                                         <field name="enforced_date" invisible="not enforced_date"/>
+                                    </group>
+                                    <group>
                                         <field name="hr_refusal_reason" invisible="not hr_refusal_reason" readonly="1"/>
                                         <field name="refused_by_id" invisible="not refused_by_id"/>
                                         <field name="refused_date" invisible="not refused_date"/>
                                     </group>
                                 </group>
                                 <group string="Unexcused Absent Dates" invisible="violation_type in ('late', 'force_checkout')">
-                                    <field name="absent_dates_summary" readonly="1" nolabel="1"/>
-                                </group>
-                            </page>
-                            <page string="Governance &amp; Notice Regulatory Details" name="governance_details">
-                                <group>
-                                    <group string="Statutory Misconduct Offense">
-                                        <field name="offense_id" readonly="state != 'draft'"/>
-                                        <field name="severity_level_id" readonly="state != 'draft'"/>
-                                        <field name="active_duration_days" readonly="1"/>
-                                        <field name="active_penalty_end_date" readonly="1"/>
-                                    </group>
-                                    <group string="Signatory &amp; Digital Authorization">
-                                        <field name="signatory_id" readonly="1"/>
-                                        <field name="signatory_signature" widget="image" class="oe_avatar" readonly="1" invisible="not signatory_signature"/>
-                                    </group>
+                                    <field name="absent_dates_badge_html" readonly="1" nolabel="1"/>
                                 </group>
                             </page>
                         </notebook>
@@ -426,7 +534,7 @@
                 (0, 0, {'view_mode': 'list', 'view_id': ref('view_discipline_attendance_case_list')}),
                 (0, 0, {'view_mode': 'form', 'view_id': ref('view_discipline_attendance_case_form')})
             ]"/>
-            <field name="context">{'discipline_scope': True}</field>
+            <field name="context">{'discipline_scope': True, 'create': False}</field>
             <field name="search_view_id" ref="view_discipline_attendance_case_search"/>
             <field name="help" type="html">
                 <p class="o_view_nocontent_smiling_face">

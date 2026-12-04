@@ -14,9 +14,7 @@
                     <field name="employee_id"/>
                     <field name="current_job_id" optional="show"/>
                     <field name="target_job_id"/>
-                    <field name="career_interest_type" optional="hide"/>
-                    <field name="target_timeframe" optional="hide"/>
-                    <field name="submission_date"/>
+                    <field name="submission_date" optional="hide"/>
                     <field name="manager_id" optional="hide"/>
                     <field name="state" widget="badge"
                            decoration-success="state == 'approved'"
@@ -56,10 +54,6 @@
                                 type="object" class="btn-secondary"
                                 invisible="state != 'submitted' or not is_manager_user"
                                 groups="hr_employee_custom.group_career_path_manager"/>
-                        <button name="action_mark_achieved" string="Mark as Achieved"
-                                type="object" class="btn-success"
-                                invisible="state != 'approved' or not is_manager_user"
-                                groups="hr_employee_custom.group_career_path_admin"/>
 
                         <field name="state" widget="statusbar"
                                statusbar_visible="draft,submitted,approved"/>
@@ -72,6 +66,7 @@
                         <widget name="web_ribbon" title="Cancelled" bg_color="text-bg-danger" invisible="state != 'cancelled' or not active"/>
                         <field name="is_owner" invisible="1"/>
                         <field name="is_manager_user" invisible="1"/>
+                        <field name="is_ppdd_user" invisible="1"/>
                         <div class="oe_button_box" name="button_box">
                             <button name="action_view_idp" type="object" class="oe_stat_button" icon="fa-tasks">
                                 <field name="idp_count" widget="statinfo" string="IDP Plans"/>
@@ -101,7 +96,7 @@
                         <!-- Core Fields Section: Current Role vs. Target Aspiration -->
                         <group>
                             <group string="Current Employee Profile">
-                                <field name="employee_id" readonly="state != 'draft' and not is_manager_user"/>
+                                <field name="employee_id" readonly="state != 'draft' or is_manager_user"/>
                                 <field name="current_job_id"/>
                                 <field name="current_department_id"/>
                                 <field name="current_grade_id"/>
@@ -139,7 +134,7 @@
                                     <!-- Performance Benchmark -->
                                     <group string="Performance (PMS Rating)">
                                         <field name="latest_pms_score" string="Latest PMS Rating"/>
-                                        <field name="required_pms_score" string="Benchmark Required PMS"/>
+                                        <field name="required_pms_score" string="Required PMS"/>
                                     </group>
                                 </group>
 
@@ -153,10 +148,37 @@
                                 </group>
                             </page>
 
-                            <!-- ===== TAB 2: CAREER MOTIVATION & GOALS ===== -->
+                            <!-- ===== TAB 2: REQUIRED COMPETENCIES ===== -->
+                            <page string="Required Competencies" name="required_competencies">
+                                <field name="required_competency_ids" readonly="1" nolabel="1">
+                                    <list string="Required Competencies" create="0" delete="0" edit="0">
+                                        <field name="competency_name" string="Competency"/>
+                                        <field name="pillar" string="Pillar"/>
+                                        <field name="required_proficiency" string="Required Proficiency"/>
+                                        <field name="weight" string="Weight"/>
+                                    </list>
+                                    <form string="Required Competency">
+                                        <sheet>
+                                            <group>
+                                                <group>
+                                                    <field name="competency_name" string="Competency" readonly="1"/>
+                                                    <field name="pillar" string="Pillar" readonly="1"/>
+                                                </group>
+                                                <group>
+                                                    <field name="required_proficiency" string="Required Proficiency" readonly="1"/>
+                                                    <field name="weight" string="Weight" readonly="1"/>
+                                                </group>
+                                            </group>
+                                        </sheet>
+                                    </form>
+                                </field>
+                            </page>
+
+                            <!-- ===== TAB 3: CAREER MOTIVATION & GOALS ===== -->
                             <page string="Career Motivation &amp; Goals" name="notes">
                                 <group>
                                     <field name="notes" string="Career Motivation &amp; Goals" required="1"
+                                           readonly="state != 'draft'"
                                            placeholder="Describe why you are interested in this target role, your professional goals, and key achievements you want to highlight..."/>
                                 </group>
                             </page>
@@ -178,25 +200,45 @@
                 <search>
                     <field name="name"/>
                     <field name="employee_id"/>
-                                        <field name="target_job_id"/>
+                    <field name="target_job_id"/>
+                    <field name="current_department_id" string="Department"/>
+                    <field name="submission_date"/>
                     <filter string="My Aspirations" name="my_aspirations"
                             domain="[('employee_id.user_id', '=', uid)]"/>
                     <filter string="My Team" name="my_team"
-                            domain="[('employee_id.parent_id.user_id', '=', uid)]"/>
+                            domain="['|', ('employee_id.parent_id.user_id', '=', uid), ('employee_id.coach_id.user_id', '=', uid)]"/>
+                    <filter string="Draft" name="aspiration_draft" domain="[('state', '=', 'draft')]"/>
+                    <filter string="Pending Review" name="aspiration_pending" domain="[('state', 'in', ['submitted','manager_review'])]"/>
+                    <filter string="Approved / Active" name="aspiration_approved" domain="[('state', '=', 'approved')]"/>
+                    <filter string="Cancelled" name="aspiration_cancelled" domain="[('state', 'in', ['cancelled', 'withdrawn'])]"/>
+                    <separator/>
+                    <filter string="Submission Date" name="submission_date" date="submission_date"/>
+                    <separator/>
                     <filter string="Active" name="active"
                             domain="[('state', 'in', ['submitted','approved'])]"/>
                     <filter string="Eligible" name="eligible"
                             domain="[('overall_eligible', '=', 'eligible')]"/>
-                    <filter string="Pending Review" name="pending_review"
-                            domain="[('state', '=', 'submitted')]"/>
-                    <filter string="Cancelled" name="cancelled" domain="[('state', '=', 'cancelled')]"/>
                     <filter string="Archived" name="inactive" domain="[('active', '=', False)]"/>
                     <separator/>
-                    <group name="group_by">
+                    <filter string="Matched to Career Path" name="filter_path_matched"
+                            domain="[('is_path_matched', '=', True)]"/>
+                    <filter string="Unmatched Aspirations (No Path)" name="filter_path_unmatched"
+                            domain="[('is_path_matched', '=', False)]"/>
+                    <filter string="Missing Grade" name="filter_missing_grade"
+                            domain="[('current_grade_id', '=', False)]"/>
+                    <filter string="Missing Department" name="filter_missing_dept"
+                            domain="[('current_department_id', '=', False)]"/>
+                    <separator/>
+                    <group>
                         <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
+                        <filter string="Department" name="group_department" context="{'group_by': 'current_department_id'}"/>
                         <filter string="Target Role" name="group_target" context="{'group_by': 'target_job_id'}"/>
+                        <filter string="Target Directorate" name="group_target_department" context="{'group_by': 'target_department_id'}"/>
+                        <filter string="Career Path Matched" name="group_path_matched" context="{'group_by': 'is_path_matched'}"/>
+                        <filter string="Eligibility Status" name="group_eligibility" context="{'group_by': 'overall_eligible'}"/>
                         <filter string="Time Horizon" name="group_timeframe" context="{'group_by': 'target_timeframe'}"/>
                         <filter string="Aspiration Track" name="group_track" context="{'group_by': 'career_interest_type'}"/>
+                        <filter string="Submission Date" name="group_submission_date" context="{'group_by': 'submission_date'}"/>
                     </group>
                 </search>
             </field>
@@ -211,8 +253,6 @@
             <field name="arch" type="xml">
                 <kanban default_group_by="state" class="o_kanban_small_column">
                     <field name="name"/>
-                    <field name="employee_id"/>
-                    <field name="target_job_id"/>
                     <field name="career_interest_type"/>
                     <field name="target_timeframe"/>
                     <field name="state"/>
@@ -239,14 +279,46 @@
         </record>
 
         <!-- =====================================================
+             CAREER ASPIRATION - PIVOT VIEW (Aspiration Analytics)
+        ====================================================== -->
+        <record id="view_career_aspiration_pivot" model="ir.ui.view">
+            <field name="name">hr.career.aspiration.pivot</field>
+            <field name="model">hr.career.aspiration</field>
+            <field name="arch" type="xml">
+                <pivot string="Multidimensional Aspiration Analytics" sample="1">
+                    <field name="current_department_id" type="row"/>
+                    <field name="target_department_id" type="row"/>
+                    <field name="career_interest_type" type="col"/>
+                    <field name="current_tenure_years" type="measure"/>
+                    <field name="latest_pms_score" type="measure"/>
+                </pivot>
+            </field>
+        </record>
+
+        <!-- =====================================================
+             CAREER ASPIRATION - GRAPH VIEW
+        ====================================================== -->
+        <record id="view_career_aspiration_graph" model="ir.ui.view">
+            <field name="name">hr.career.aspiration.graph</field>
+            <field name="model">hr.career.aspiration</field>
+            <field name="arch" type="xml">
+                <graph string="Aspirations by Target Directorate" type="bar" sample="1">
+                    <field name="target_department_id"/>
+                    <field name="career_interest_type"/>
+                </graph>
+            </field>
+        </record>
+
+        <!-- =====================================================
              ACTIONS
         ====================================================== -->
         <record id="action_career_aspiration_all" model="ir.actions.act_window">
             <field name="name">All Career Aspirations</field>
             <field name="res_model">hr.career.aspiration</field>
-            <field name="view_mode">list,kanban,form</field>
+            <field name="view_mode">list,kanban,pivot,graph,form</field>
+            <field name="domain">[]</field>
             <field name="search_view_id" ref="view_career_aspiration_search"/>
-            <field name="context">{'search_default_active': 1, 'create': False, 'edit': False}</field>
+            <field name="context">{'create': False}</field>
         </record>
 
         <record id="action_my_career_aspiration" model="ir.actions.act_window">
@@ -263,8 +335,13 @@
             <field name="res_model">hr.career.aspiration</field>
             <field name="view_mode">list,kanban,form</field>
             <field name="domain">['|', ('employee_id.parent_id.user_id', '=', uid), ('employee_id.coach_id.user_id', '=', uid)]</field>
-            <field name="context">{'search_default_my_team': 1, 'create': False}</field>
+            <field name="context">{'create': False}</field>
             <field name="search_view_id" ref="view_career_aspiration_search"/>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">
+                    No Team Career Aspirations found.
+                </p>
+            </field>
         </record>
 
 
@@ -277,7 +354,11 @@
         <field name="arch" type="xml">
             <list position="attributes">
                 <attribute name="create">0</attribute>
+                <attribute name="js_class">career_aspiration_list</attribute>
             </list>
+            <xpath expr="//field[@name='employee_id']" position="after">
+                <field name="current_department_id" string="Department" optional="show"/>
+            </xpath>
         </field>
     </record>
 
@@ -291,6 +372,9 @@
             <form position="attributes">
                 <attribute name="create">0</attribute>
             </form>
+            <xpath expr="//field[@name='employee_id']" position="attributes">
+                <attribute name="readonly">1</attribute>
+            </xpath>
             <xpath expr="//button[@name='action_submit']" position="attributes">
                 <attribute name="invisible">1</attribute>
             </xpath>
@@ -313,11 +397,27 @@
         </field>
     </record>
 
+    <!-- List View for Team Aspiration (No custom filter bar) -->
+    <record id="view_career_aspiration_list_team" model="ir.ui.view">
+        <field name="name">hr.career.aspiration.list.team</field>
+        <field name="model">hr.career.aspiration</field>
+        <field name="inherit_id" ref="hr_employee_custom.view_career_aspiration_list"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <list position="attributes">
+                <attribute name="create">0</attribute>
+            </list>
+            <xpath expr="//field[@name='employee_id']" position="after">
+                <field name="current_department_id" string="Department" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
     <!-- Bindings for Team Aspiration -->
     <record id="action_team_career_aspiration_view_list" model="ir.actions.act_window.view">
         <field name="sequence" eval="1"/>
         <field name="view_mode">list</field>
-        <field name="view_id" ref="view_career_aspiration_list_readonly"/>
+        <field name="view_id" ref="view_career_aspiration_list_team"/>
         <field name="act_window_id" ref="hr_employee_custom.action_team_career_aspiration"/>
     </record>
     <record id="action_team_career_aspiration_view_kanban" model="ir.actions.act_window.view">
@@ -346,8 +446,20 @@
         <field name="view_id" ref="view_career_aspiration_kanban_readonly"/>
         <field name="act_window_id" ref="hr_employee_custom.action_career_aspiration_all"/>
     </record>
-    <record id="action_career_aspiration_all_view_form" model="ir.actions.act_window.view">
+    <record id="action_career_aspiration_all_view_pivot" model="ir.actions.act_window.view">
         <field name="sequence" eval="3"/>
+        <field name="view_mode">pivot</field>
+        <field name="view_id" ref="view_career_aspiration_pivot"/>
+        <field name="act_window_id" ref="hr_employee_custom.action_career_aspiration_all"/>
+    </record>
+    <record id="action_career_aspiration_all_view_graph" model="ir.actions.act_window.view">
+        <field name="sequence" eval="4"/>
+        <field name="view_mode">graph</field>
+        <field name="view_id" ref="view_career_aspiration_graph"/>
+        <field name="act_window_id" ref="hr_employee_custom.action_career_aspiration_all"/>
+    </record>
+    <record id="action_career_aspiration_all_view_form" model="ir.actions.act_window.view">
+        <field name="sequence" eval="5"/>
         <field name="view_mode">form</field>
         <field name="view_id" ref="view_career_aspiration_form_readonly"/>
         <field name="act_window_id" ref="hr_employee_custom.action_career_aspiration_all"/>

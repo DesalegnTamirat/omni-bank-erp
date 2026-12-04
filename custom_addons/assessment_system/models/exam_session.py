@@ -221,6 +221,7 @@ class ExamSession(models.Model):
     candidate_count = fields.Integer(string="Total Candidates", compute="_compute_candidate_stats", store=True)
     completed_count = fields.Integer(string="Completed", compute="_compute_candidate_stats", store=True)
     disqualified_count = fields.Integer(string="Disqualified", compute="_compute_candidate_stats", store=True)
+    interrupted_count = fields.Integer(string="Interrupted", compute="_compute_candidate_stats", store=True)
     passed_count = fields.Integer(string="Passed", compute="_compute_candidate_stats", store=True)
 
     state = fields.Selection([
@@ -272,14 +273,26 @@ class ExamSession(models.Model):
                     vals["end_datetime"] = start_dt + timedelta(minutes=duration)
         return super().write(vals)
 
-    @api.depends("attempt_ids.state", "attempt_ids.is_passed")
+    @api.depends("attempt_ids.state", "attempt_ids.is_passed", "attempt_ids.is_interrupted")
     def _compute_candidate_stats(self):
         for rec in self:
             attempts = rec.attempt_ids
             rec.candidate_count = len(attempts)
             rec.completed_count = len(attempts.filtered(lambda a: a.state == "completed"))
             rec.disqualified_count = len(attempts.filtered(lambda a: a.state == "disqualified"))
+            rec.interrupted_count = len(attempts.filtered(lambda a: a.state == "interrupted" or a.is_interrupted))
             rec.passed_count = len(attempts.filtered(lambda a: a.state == "completed" and a.is_passed))
+
+    def action_view_interruptions(self):
+        self.ensure_one()
+        return {
+            "name": _("Interrupted Examinations - %s") % self.name,
+            "type": "ir.actions.act_window",
+            "res_model": "exam.interruption.log",
+            "view_mode": "list,form",
+            "domain": [("session_id", "=", self.id)],
+            "context": {"default_session_id": self.id},
+        }
 
     def action_schedule(self):
         now = fields.Datetime.now()
@@ -788,6 +801,62 @@ class ExamCandidateAttempt(models.Model):
     candidate_email = fields.Char(string="Candidate Email", compute="_compute_candidate_details", store=True)
     candidate_phone = fields.Char(string="Candidate Phone", compute="_compute_candidate_details", store=True)
 
+    target_work_unit_id = fields.Many2one(
+        "operating.unit",
+        string="Hiring Work Unit",
+        compute="_compute_target_work_unit",
+        store=True,
+        readonly=False,
+        help="Target hiring work unit / branch selected by or assigned to this candidate."
+    )
+
+    @api.depends("employee_id", "applicant_id", "vacancy_id", "session_id")
+    def _compute_target_work_unit(self):
+        for rec in self:
+            if rec.target_work_unit_id:
+                continue
+            vac = rec.vacancy_id or (rec.session_id.vacancy_id if rec.session_id else False)
+            chosen_ou = False
+            if rec.employee_id and "employee.recruitment.available" in self.env:
+                era_domain = [
+                    "|",
+                    ("employee_id", "=", rec.employee_id.id),
+                    ("employee_user_id", "=", rec.employee_id.user_id.id if rec.employee_id.user_id else 0),
+                ]
+                if vac:
+                    era_domain = ["&"] + era_domain + [
+                        "|",
+                        ("vacancy_id", "=", vac.id),
+                        ("job_vacancy_id", "=", vac.id),
+                    ]
+                era = self.env["employee.recruitment.available"].sudo().search(era_domain, order="id desc", limit=1)
+                if era:
+                    if era.preference_1_work_unit_id:
+                        chosen_ou = era.preference_1_work_unit_id
+                    elif getattr(era, "preferred_location", False):
+                        pref_loc = str(era.preferred_location).strip()
+                        if pref_loc.isdigit():
+                            ou_by_id = self.env["operating.unit"].sudo().browse(int(pref_loc))
+                            if ou_by_id.exists():
+                                chosen_ou = ou_by_id
+                        else:
+                            ou_search = self.env["operating.unit"].sudo().search([("name", "=ilike", pref_loc)], limit=1)
+                            if ou_search:
+                                chosen_ou = ou_search
+
+            if not chosen_ou and rec.applicant_id:
+                if getattr(rec.applicant_id, "first_choice_work_unit_id", False):
+                    chosen_ou = rec.applicant_id.first_choice_work_unit_id
+                elif getattr(rec.applicant_id, "operating_unit_id", False):
+                    chosen_ou = rec.applicant_id.operating_unit_id
+
+            if not chosen_ou and vac:
+                allowed = vac.get_hiring_operating_units() if hasattr(vac, "get_hiring_operating_units") else (vac.operating_unit_id or self.env["operating.unit"])
+                if len(allowed) == 1:
+                    chosen_ou = allowed[0]
+
+            rec.target_work_unit_id = chosen_ou or False
+
     @api.depends("employee_id.user_id", "applicant_id", "candidate_email")
     def _compute_user_id(self):
         for rec in self:
@@ -875,9 +944,44 @@ class ExamCandidateAttempt(models.Model):
         ("assigned", "Assigned / Pending Invitation"),
         ("invited", "Invited / Not Started"),
         ("in_progress", "Exam In Progress"),
+        ("interrupted", "Interrupted / Under HR Review"),
         ("completed", "Completed / Submitted"),
         ("disqualified", "Disqualified (Anti-Cheating / Late)"),
     ], string="Attempt Status", default="assigned", tracking=True, required=True)
+
+    # Exam Reopening and Resumption Management Fields
+    interruption_ids = fields.One2many("exam.interruption.log", "attempt_id", string="Interruption Records")
+    interruption_count = fields.Integer(string="Interruptions", compute="_compute_interruption_count", store=True)
+    last_heartbeat_datetime = fields.Datetime(string="Last Telemetry Heartbeat", readonly=True)
+    stored_remaining_seconds = fields.Integer(string="Stored Remaining Seconds", default=0, readonly=True)
+    last_active_sequence = fields.Integer(string="Last Active Question No.", default=1, readonly=True)
+    is_interrupted = fields.Boolean(string="Currently Interrupted", default=False, tracking=True)
+    allow_extended_sitting = fields.Boolean(string="Allow Extended Sitting", default=False)
+    extended_end_datetime = fields.Datetime(string="Extended Allowed End Time")
+    attempt_number = fields.Integer(string="Attempt Number", default=1, readonly=True)
+    parent_attempt_id = fields.Many2one("exam.candidate.attempt", string="Previous Attempt", readonly=True)
+    child_attempt_ids = fields.One2many("exam.candidate.attempt", "parent_attempt_id", string="Follow-up Attempts")
+    can_manage_interruption = fields.Boolean(compute="_compute_can_manage_interruption")
+
+    @api.depends("interruption_ids")
+    def _compute_interruption_count(self):
+        for rec in self:
+            rec.interruption_count = len(rec.interruption_ids)
+
+    def _compute_can_manage_interruption(self):
+        is_hr_manager = (
+            self.env.user.has_group("hr.group_hr_user")
+            or self.env.user.has_group("hr.group_hr_manager")
+            or self.env.user.has_group("custom_recruitment.group_recruitment_officer")
+            or self.env.user.has_group("custom_recruitment.group_recruitment_manager")
+            or self.env.user.has_group("custom_recruitment.group_recruitment_administrator")
+            or self.env.user.has_group("assessment_system.group_assessment_officer")
+            or self.env.user.has_group("assessment_system.group_assessment_manager")
+            or self.env.user.has_group("assessment_system.group_assessment_administrator")
+            or self.env.is_admin()
+        )
+        for rec in self:
+            rec.can_manage_interruption = is_hr_manager
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -1163,7 +1267,7 @@ class ExamCandidateAttempt(models.Model):
         # Late arrival check (BR-AMS-10, FR-EXM-020)
         lockout_mins = self.exam_id.late_arrival_lockout_minutes or 15
         cutoff = self.session_id.start_datetime + timedelta(minutes=lockout_mins)
-        if now > cutoff:
+        if not self.allow_extended_sitting and now > cutoff:
             self._disqualify_candidate(
                 reason=_("Late arrival: Attempted to start at %(now)s, exceeding %(mins)d min cutoff (%(cutoff)s).",
                          now=now, mins=lockout_mins, cutoff=cutoff),
@@ -1171,9 +1275,10 @@ class ExamCandidateAttempt(models.Model):
             )
             raise UserError(_("You cannot start this exam because the arrival window has closed (Late Arrival)."))
             
-        if self.state in ["assigned", "invited"]:
+        if self.state in ["assigned", "invited", "interrupted"]:
             self.write({
                 "state": "in_progress",
+                "is_interrupted": False,
                 "start_datetime": now,
                 "login_datetime": self.login_datetime or now,
             })
@@ -1494,6 +1599,201 @@ class ExamCandidateAttempt(models.Model):
         if self.grading_task_ids:
             self.grading_task_ids.unlink()
         self.message_post(body=_("Candidate automatically DISQUALIFIED. Reason: %s") % reason)
+
+    # =========================================================================
+    # Exam Reopening and Resumption Management Methods
+    # =========================================================================
+    def action_record_interruption(self, interruption_type="network_disconnection", details="", source="client_telemetry", remaining_seconds=None, last_sequence=None):
+        """
+        Records an unexpected interruption for this candidate attempt, stores last saved answers,
+        remaining examination time, and moves attempt status to 'interrupted' pending HR review.
+        """
+        self.ensure_one()
+        now = fields.Datetime.now()
+        answered = self.answer_ids.filtered(lambda a: bool(a.selected_option_id or a.selected_option_ids or (a.text_answer and a.text_answer.strip())))
+        ans_count = len(answered)
+        tot_count = len(self.answer_ids)
+
+        # Resolve remaining seconds
+        if remaining_seconds is None or remaining_seconds < 0:
+            if self.stored_remaining_seconds > 0:
+                remaining_seconds = self.stored_remaining_seconds
+            else:
+                session_dur = self.session_id.duration_minutes or (self.exam_id.duration_minutes if self.exam_id else 60)
+                tot_sec = int(session_dur * 60)
+                elapsed = int((now - self.start_datetime).total_seconds()) if self.start_datetime else 0
+                remaining_seconds = max(0, tot_sec - elapsed)
+
+        last_seq = last_sequence or self.last_active_sequence or 1
+        last_saved = self.answer_ids.filtered(lambda a: a.last_saved_datetime).sorted(key=lambda a: a.last_saved_datetime, reverse=True)
+        last_saved_dt = last_saved[0].last_saved_datetime if last_saved else (self.start_datetime or now)
+
+        log_vals = {
+            "attempt_id": self.id,
+            "interruption_datetime": now,
+            "interruption_type": interruption_type,
+            "detection_source": source,
+            "exam_status_at_interruption": self.state,
+            "remaining_time_seconds": remaining_seconds,
+            "total_questions_count": tot_count,
+            "answered_questions_count": ans_count,
+            "last_answered_sequence": last_seq,
+            "last_saved_datetime": last_saved_dt,
+            "details": details,
+            "disqualification_log_id": self.disqualification_log_id.id if self.disqualification_log_id else False,
+        }
+        log = self.env["exam.interruption.log"].create(log_vals)
+
+        self.write({
+            "state": "interrupted",
+            "is_interrupted": True,
+            "stored_remaining_seconds": remaining_seconds,
+            "last_active_sequence": last_seq,
+            "last_heartbeat_datetime": now,
+        })
+
+        self.message_post(
+            body=_(
+                "<b>Exam Interruption Recorded</b> (Ref: %s).<br/>"
+                "<b>Type:</b> %s | <b>Detection Source:</b> %s<br/>"
+                "<b>Remaining Time:</b> %d seconds | <b>Last Active Question:</b> #%d<br/>"
+                "<b>Answered Questions:</b> %d / %d<br/>"
+                "Examination moved to <i>Interrupted</i> status awaiting HR review."
+            ) % (
+                log.name,
+                dict(log._fields["interruption_type"].selection).get(interruption_type, interruption_type),
+                dict(log._fields["detection_source"].selection).get(source, source),
+                remaining_seconds,
+                last_seq,
+                ans_count,
+                tot_count
+            ),
+            subtype_xmlid="mail.mt_comment",
+        )
+
+        self.env["assessment.audit.log"].log_event(
+            event_type="exam_interrupted",
+            model_name="exam.candidate.attempt",
+            res_id=self.id,
+            description=_(
+                "Interruption Detected: Candidate '%(cand)s' (Attempt %(att)s) interrupted. "
+                "Type: %(type)s, Source: %(src)s, Remaining Time: %(secs)ds, Progress: %(ans)d/%(tot)d."
+            ) % {
+                "cand": self.candidate_name,
+                "att": self.name,
+                "type": interruption_type,
+                "src": source,
+                "secs": remaining_seconds,
+                "ans": ans_count,
+                "tot": tot_count,
+            }
+        )
+        return log
+
+    def action_resume_interrupted_exam(self, interruption_log=None, extra_minutes=0, reason=""):
+        """
+        Resumes candidate attempt from last saved question, restores remaining time
+        plus grace minutes, clears false proctoring penalties, and allows portal sitting.
+        """
+        self.ensure_one()
+        now = fields.Datetime.now()
+
+        # Compute restored remaining seconds
+        base_seconds = self.stored_remaining_seconds
+        if not base_seconds or base_seconds <= 0:
+            if interruption_log and interruption_log.remaining_time_seconds > 0:
+                base_seconds = interruption_log.remaining_time_seconds
+            else:
+                session_dur = self.session_id.duration_minutes or (self.exam_id.duration_minutes if self.exam_id else 60)
+                base_seconds = int(session_dur * 60)
+
+        total_restored_seconds = base_seconds + int((extra_minutes or 0) * 60)
+
+        # Reverse false disqualification if present
+        if self.state == "disqualified" or self.disqualification_log_id:
+            if self.disqualification_log_id and not self.disqualification_log_id.is_reversed:
+                self.disqualification_log_id.write({
+                    "is_reversed": True,
+                    "reversal_reason": _("Technical Interruption Disqualification Pardoned by HR: %s") % (reason or "Approved Resumption"),
+                    "reversed_by_user_id": self.env.user.id,
+                    "reversal_date": now,
+                })
+            self.disqualification_reason = False
+            self.tab_switch_count = 0
+
+        # Allow candidate sitting beyond normal session window
+        buffer_window = now + timedelta(seconds=total_restored_seconds + 3600)
+        self.allow_extended_sitting = True
+        self.extended_end_datetime = buffer_window
+        self.token_expiry = buffer_window + timedelta(hours=1)
+
+        self.write({
+            "state": "in_progress",
+            "is_interrupted": False,
+            "start_datetime": now,
+            "stored_remaining_seconds": total_restored_seconds,
+        })
+
+        self.message_post(
+            body=_(
+                "Exam Resumption <b>AUTHORIZED</b> by %s.<br/>"
+                "<b>Restored Time:</b> %d seconds (+%d mins grace).<br/>"
+                "<b>HR Reason:</b> %s"
+            ) % (self.env.user.name, base_seconds, extra_minutes, reason or _("Resumption approved after technical review")),
+            subtype_xmlid="mail.mt_comment",
+        )
+
+    def action_grant_new_attempt(self, interruption_log=None, reason=""):
+        """
+        Grants a new clean attempt for the candidate while archiving the interrupted attempt.
+        """
+        self.ensure_one()
+        now = fields.Datetime.now()
+
+        self.write({
+            "state": "interrupted",
+            "is_interrupted": True,
+        })
+
+        session_dur = self.session_id.duration_minutes or (self.exam_id.duration_minutes if self.exam_id else 60)
+        new_expiry = now + timedelta(minutes=session_dur + 60)
+
+        new_vals = {
+            "session_id": self.session_id.id,
+            "version_exam_id": self.version_exam_id.id if self.version_exam_id else False,
+            "candidate_type": self.candidate_type,
+            "employee_id": self.employee_id.id if self.employee_id else False,
+            "applicant_id": self.applicant_id.id if self.applicant_id else False,
+            "candidate_email": self.candidate_email,
+            "attempt_number": (self.attempt_number or 1) + 1,
+            "parent_attempt_id": self.id,
+            "state": "invited",
+            "allow_extended_sitting": True,
+            "extended_end_datetime": new_expiry,
+        }
+        new_attempt = self.with_context(bypass_session_lock=True).create(new_vals)
+        new_attempt.action_send_invitation_email()
+
+        self.message_post(
+            body=_(
+                "New Exam Attempt <b>GRANTED</b> by %s.<br/>"
+                "New Attempt Reference: <b>%s</b>.<br/>"
+                "<b>HR Reason:</b> %s"
+            ) % (self.env.user.name, new_attempt.name, reason or _("Granted due to technical interruption")),
+            subtype_xmlid="mail.mt_comment",
+        )
+        return new_attempt
+
+    def action_view_interruption_logs(self):
+        self.ensure_one()
+        return {
+            "name": _("Interruption Records - %s") % self.name,
+            "type": "ir.actions.act_window",
+            "res_model": "exam.interruption.log",
+            "view_mode": "list,form",
+            "domain": [("attempt_id", "=", self.id)],
+            "context": {"default_attempt_id": self.id},
+        }
 
     def action_send_invitation_email(self):
         """Sends exam invitation with unique token link via Email, In-App Notification, and Activity (FR-EXM-017, FR-AMS-NOT-01)"""

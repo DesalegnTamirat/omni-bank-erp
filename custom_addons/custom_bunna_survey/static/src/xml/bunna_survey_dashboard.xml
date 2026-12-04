@@ -1,0 +1,560 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="custom_bunna_survey.BunnaSurveyDashboard">
+        <div class="o_bunna_survey_dashboard">
+            <!-- Sticky Bunna Header & Filter Bar -->
+            <div class="bunna-sticky-header">
+                <div class="bunna-header-banner d-flex flex-wrap align-items-center justify-content-between gap-3">
+                    <div class="d-flex align-items-center gap-3">
+                        <img src="/custom_bunna_survey/static/src/img/bunna_logo.png"
+                             alt="Bunna Bank" class="bunna-logo-img"/>
+                        <div>
+                            <h2 class="bunna-title">Bunna Survey &amp; Feedback Hub</h2>
+                            <p class="bunna-subtitle">
+                                Audience Engagement, Response Tracking &amp; Anonymous Feedback Analytics
+                            </p>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button t-if="state.data.permissions.is_survey_manager"
+                                class="btn btn-bunna-action" t-on-click="openNewSurvey">
+                            <i class="fa fa-plus me-1"/>New Survey
+                        </button>
+                        <button t-if="state.data.permissions.is_survey_manager"
+                                class="btn btn-bunna-outline" t-on-click="openExportWizard">
+                            <i class="fa fa-download me-1"/>Export
+                        </button>
+                        <button class="btn btn-bunna-outline" t-on-click="openPublicFeedbackPortal">
+                            <i class="fa fa-commenting-o me-1"/>Feedback Portal
+                        </button>
+                        <button class="btn btn-bunna-outline" t-on-click="onRefresh" title="Refresh Dashboard">
+                            <i t-attf-class="fa fa-refresh #{state.loading ? 'fa-spin' : ''}"/>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Filter Toolbar -->
+                <div class="bunna-filter-bar" t-if="state.data.permissions.is_survey_manager or state.data.permissions.is_feedback_handler">
+                    <div class="d-flex flex-wrap align-items-center gap-3">
+                        <span class="bunna-filter-label"><i class="fa fa-filter me-1"/>Filters</span>
+                        <div t-if="state.data.permissions.is_survey_manager" class="d-flex align-items-center gap-2">
+                            <select class="form-select form-select-sm" t-on-change="onSurveyFilterChange">
+                                <option value="" t-att-selected="state.selectedSurveyId === ''">All Surveys</option>
+                                <t t-foreach="state.data.surveys_list" t-as="sv" t-key="sv.id">
+                                    <option t-att-value="sv.id"
+                                            t-att-selected="('' + sv.id) === state.selectedSurveyId">
+                                        <t t-out="sv.title"/> (<t t-out="sv.bunna_state"/>)
+                                    </option>
+                                </t>
+                            </select>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <select class="form-select form-select-sm" t-on-change="onPeriodChange">
+                                <option value="all" t-att-selected="state.period === 'all'">All Time</option>
+                                <option value="30d" t-att-selected="state.period === '30d'">Last 30 Days</option>
+                                <option value="90d" t-att-selected="state.period === '90d'">Last 90 Days</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="text-muted small">
+                        Bunna Bank S.C. · Live Overview
+                    </div>
+                </div>
+            </div>
+
+            <div class="container-fluid px-4">
+                <!-- Survey & Assignment Analytics (Survey Managers) -->
+                <t t-if="state.data.permissions.is_survey_manager">
+                    <div class="bunna-section-title">
+                        <span class="bunna-section-dot"/>
+                        <span>Survey Engagement &amp; Assignments</span>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-maroon clickable" t-on-click="() => this.openSurveys('open')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Open Surveys</div>
+                                        <div class="kpi-value" t-out="state.data.survey_kpis.open_surveys || 0"/>
+                                        <div class="kpi-sub">
+                                            <t t-out="state.data.survey_kpis.closed_surveys || 0"/> closed
+                                        </div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-maroon">
+                                        <i class="fa fa-clipboard"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-slate clickable" t-on-click="() => this.openAssignments('all')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Assigned</div>
+                                        <div class="kpi-value" t-out="state.data.survey_kpis.total_assigned || 0"/>
+                                        <div class="kpi-sub">Total invitations</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-slate">
+                                        <i class="fa fa-users"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-forest clickable" t-on-click="() => this.openAssignments('done')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Completed</div>
+                                        <div class="kpi-value text-bunna-forest" t-out="state.data.survey_kpis.completed_count || 0"/>
+                                        <div class="kpi-sub">
+                                            <t t-out="state.data.survey_kpis.completion_rate || 0"/>% completion
+                                        </div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-forest">
+                                        <i class="fa fa-check-circle"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-bronze clickable" t-on-click="() => this.openAssignments('in_progress')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">In Progress</div>
+                                        <div class="kpi-value" t-out="state.data.survey_kpis.in_progress_count || 0"/>
+                                        <div class="kpi-sub">
+                                            <t t-out="state.data.survey_kpis.not_started_count || 0"/> not started
+                                        </div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-bronze">
+                                        <i class="fa fa-spinner"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-terracotta clickable" t-on-click="() => this.openAssignments('overdue')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Overdue</div>
+                                        <div class="kpi-value text-bunna-maroon" t-out="state.data.survey_kpis.overdue_count || 0"/>
+                                        <div class="kpi-sub">Past deadline</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-terracotta">
+                                        <i class="fa fa-exclamation-triangle"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-pine">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Response Rate</div>
+                                        <div class="kpi-value text-bunna-forest">
+                                            <t t-out="state.data.survey_kpis.completion_rate || 0"/>%
+                                        </div>
+                                        <div class="bunna-progress mt-2">
+                                            <div class="bunna-progress-bar bg-bunna-forest"
+                                                 t-attf-style="width: #{state.data.survey_kpis.completion_rate || 0}%"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- Anonymous Feedback KPIs (placed right below Survey KPIs for quick executive view) -->
+                <t t-if="state.data.permissions.is_feedback_handler">
+                    <div class="bunna-section-title">
+                        <span class="bunna-section-dot bunna-section-dot-terracotta"/>
+                        <span>Anonymous Feedback Operations</span>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-slate clickable" t-on-click="() => this.openFeedbackList('all')">
+                                <div class="kpi-label">Total Feedback</div>
+                                <div class="kpi-value" t-out="state.data.feedback_kpis.total_feedback || 0"/>
+                                <div class="kpi-sub">All visible items</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-terracotta clickable" t-on-click="() => this.openFeedbackList('new')">
+                                <div class="kpi-label">New</div>
+                                <div class="kpi-value text-bunna-terracotta" t-out="state.data.feedback_kpis.new_count || 0"/>
+                                <div class="kpi-sub">Awaiting triage</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-bronze clickable" t-on-click="() => this.openFeedbackList('open')">
+                                <div class="kpi-label">Open Queue</div>
+                                <div class="kpi-value" t-out="state.data.feedback_kpis.open_feedback || 0"/>
+                                <div class="kpi-sub">
+                                    <t t-out="state.data.feedback_kpis.unassigned_count || 0"/> unassigned
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-maroon clickable" t-on-click="() => this.openFeedbackList('overdue')">
+                                <div class="kpi-label">Overdue</div>
+                                <div class="kpi-value text-bunna-maroon" t-out="state.data.feedback_kpis.overdue_count || 0"/>
+                                <div class="kpi-sub">SLA breached</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-forest clickable" t-on-click="() => this.openFeedbackList('resolved')">
+                                <div class="kpi-label">Resolved / Closed</div>
+                                <div class="kpi-value text-bunna-forest"
+                                     t-out="(state.data.feedback_kpis.resolved_count || 0) + (state.data.feedback_kpis.closed_count || 0)"/>
+                                <div class="kpi-sub">
+                                    <t t-out="state.data.feedback_kpis.resolution_rate || 0"/>% resolution rate
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-pine">
+                                <div class="kpi-label">Resolution Rate</div>
+                                <div class="kpi-value text-bunna-forest">
+                                    <t t-out="state.data.feedback_kpis.resolution_rate || 0"/>%
+                                </div>
+                                <div class="bunna-progress mt-2">
+                                    <div class="bunna-progress-bar bg-bunna-forest"
+                                         t-attf-style="width: #{state.data.feedback_kpis.resolution_rate || 0}%"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- Survey Breakdown & Department Participation -->
+                <t t-if="state.data.permissions.is_survey_manager">
+                    <div class="row g-3 mb-4">
+                        <div class="col-lg-7">
+                            <div class="bunna-panel">
+                                <div class="bunna-panel-header">
+                                    <h5><i class="fa fa-tasks me-2 text-bunna-maroon"/>Active Survey Completion</h5>
+                                    <button class="btn btn-sm btn-link text-bunna-maroon fw-semibold p-0"
+                                            t-on-click="() => this.openSurveys('open')">
+                                        View All
+                                    </button>
+                                </div>
+                                <div class="bunna-panel-body p-0">
+                                    <div class="table-responsive">
+                                        <table class="table table-hover align-middle mb-0">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th>Survey</th>
+                                                    <th>Deadline</th>
+                                                    <th class="text-center">Assigned</th>
+                                                    <th class="text-center">Overdue</th>
+                                                    <th style="width: 170px;">Completion</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <t t-if="!state.data.survey_breakdown.length">
+                                                    <tr>
+                                                        <td colspan="5" class="text-center text-muted py-4">
+                                                            No active surveys found for the selected filter.
+                                                        </td>
+                                                    </tr>
+                                                </t>
+                                                <t t-foreach="state.data.survey_breakdown" t-as="row" t-key="row.id">
+                                                    <tr class="bunna-table-row-click" t-on-click="() => this.openSurveyForm(row.id)">
+                                                        <td class="fw-semibold text-bunna-slate" t-out="row.title"/>
+                                                        <td class="small text-muted" t-out="row.deadline or '—'"/>
+                                                        <td class="text-center" t-out="row.total"/>
+                                                        <td class="text-center">
+                                                            <span t-if="row.overdue > 0" class="badge rounded-pill bg-bunna-maroon" t-out="row.overdue"/>
+                                                            <span t-else="" class="text-muted">0</span>
+                                                        </td>
+                                                        <td>
+                                                            <div class="d-flex align-items-center gap-2">
+                                                                <div class="bunna-progress flex-grow-1">
+                                                                    <div class="bunna-progress-bar bg-bunna-forest"
+                                                                         t-attf-style="width: #{row.rate}%"/>
+                                                                </div>
+                                                                <span class="small fw-bold" t-out="row.rate + '%'"/>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                </t>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-lg-5">
+                            <div class="bunna-panel">
+                                <div class="bunna-panel-header">
+                                    <h5><i class="fa fa-building-o me-2 text-bunna-forest"/>Department Participation</h5>
+                                </div>
+                                <div class="bunna-panel-body">
+                                    <t t-if="!state.data.department_participation.length">
+                                        <p class="text-muted text-center py-4 mb-0">
+                                            No department assignment data yet.
+                                        </p>
+                                    </t>
+                                    <t t-foreach="state.data.department_participation" t-as="dept" t-key="dept.id">
+                                        <div class="mb-3">
+                                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                                <span class="fw-semibold small text-bunna-slate" t-out="dept.name"/>
+                                                <span class="small text-muted">
+                                                    <strong class="text-bunna-forest" t-out="dept.completed"/> / <t t-out="dept.total"/> (<t t-out="dept.rate"/>%)
+                                                </span>
+                                            </div>
+                                            <div class="bunna-progress">
+                                                <div class="bunna-progress-bar bg-bunna-forest"
+                                                     t-attf-style="width: #{dept.rate}%"/>
+                                            </div>
+                                        </div>
+                                    </t>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- Anonymous Feedback Breakdown & Queue (Feedback Handlers & Managers) -->
+                <t t-if="state.data.permissions.is_feedback_handler">
+                    <div class="row g-3 mb-4">
+                        <div class="col-lg-5">
+                            <div class="bunna-panel">
+                                <div class="bunna-panel-header">
+                                    <h5><i class="fa fa-tags me-2 text-bunna-terracotta"/>Feedback by Category</h5>
+                                </div>
+                                <div class="bunna-panel-body">
+                                    <t t-if="!state.data.feedback_by_category.length">
+                                        <p class="text-muted text-center py-4 mb-0">No feedback recorded yet.</p>
+                                    </t>
+                                    <t t-foreach="state.data.feedback_by_category" t-as="cat" t-key="cat.id">
+                                        <div class="d-flex align-items-center justify-content-between py-2 px-2 border-bottom bunna-table-row-click"
+                                             style="cursor: pointer;"
+                                             t-on-click="() => this.openFeedbackByCategory(cat.id, cat.name)">
+                                            <div>
+                                                <div class="fw-semibold text-bunna-slate" t-out="cat.name"/>
+                                                <div class="small text-muted">
+                                                    <t t-out="cat.open"/> open · <t t-out="cat.resolved"/> resolved
+                                                </div>
+                                            </div>
+                                            <span class="badge rounded-pill bg-bunna-slate px-3 py-2" t-out="cat.total"/>
+                                        </div>
+                                    </t>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-lg-7">
+                            <div class="bunna-panel">
+                                <div class="bunna-panel-header">
+                                    <h5><i class="fa fa-inbox me-2 text-bunna-maroon"/>Open &amp; Priority Feedback Queue</h5>
+                                    <button class="btn btn-sm btn-link text-bunna-maroon fw-semibold p-0"
+                                            t-on-click="() => this.openFeedbackList('open')">
+                                        Open Queue
+                                    </button>
+                                </div>
+                                <div class="bunna-panel-body p-0">
+                                    <div class="table-responsive">
+                                        <table class="table table-hover align-middle mb-0">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th>Ref</th>
+                                                    <th>Subject</th>
+                                                    <th>Category</th>
+                                                    <th>Status</th>
+                                                    <th>Due Date</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <t t-if="!state.data.recent_feedback.length">
+                                                    <tr>
+                                                        <td colspan="5" class="text-center text-muted py-4">
+                                                            No open feedback items.
+                                                        </td>
+                                                    </tr>
+                                                </t>
+                                                <t t-foreach="state.data.recent_feedback" t-as="fb" t-key="fb.id">
+                                                    <tr class="bunna-table-row-click" t-on-click="() => this.openFeedbackRecord(fb.id)">
+                                                        <td class="fw-bold text-bunna-maroon" t-out="fb.name"/>
+                                                        <td t-out="fb.subject"/>
+                                                        <td class="small text-muted" t-out="fb.category"/>
+                                                        <td>
+                                                            <span class="badge rounded-pill bg-bunna-bronze" t-out="fb.state_label"/>
+                                                        </td>
+                                                        <td>
+                                                            <span t-if="fb.is_overdue" class="badge bg-bunna-maroon">
+                                                                Overdue (<t t-out="fb.due_date"/>)
+                                                            </span>
+                                                            <span t-else="" class="small text-muted" t-out="fb.due_date or '—'"/>
+                                                        </td>
+                                                    </tr>
+                                                </t>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- Employee Personal Survey KPIs (Non-managers) -->
+                <t t-if="!state.data.permissions.is_survey_manager">
+                    <div class="bunna-section-title">
+                        <span class="bunna-section-dot bunna-section-dot-forest"/>
+                        <span>My Survey Participation</span>
+                    </div>
+                    <div class="row g-3 mb-4">
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-slate clickable" t-on-click="() => this.openMySurveys('all')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Assigned to Me</div>
+                                        <div class="kpi-value" t-out="(state.data.my_kpis and state.data.my_kpis.total_assigned) || 0"/>
+                                        <div class="kpi-sub">Total surveys</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-slate">
+                                        <i class="fa fa-clipboard"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-forest clickable" t-on-click="() => this.openMySurveys('done')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Completed</div>
+                                        <div class="kpi-value text-bunna-forest" t-out="(state.data.my_kpis and state.data.my_kpis.completed_count) || 0"/>
+                                        <div class="kpi-sub">
+                                            <t t-out="(state.data.my_kpis and state.data.my_kpis.completion_rate) || 0"/>% done
+                                        </div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-forest">
+                                        <i class="fa fa-check-circle"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-bronze clickable" t-on-click="() => this.openMySurveys('in_progress')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">In Progress</div>
+                                        <div class="kpi-value" t-out="(state.data.my_kpis and state.data.my_kpis.in_progress_count) || 0"/>
+                                        <div class="kpi-sub">Started</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-bronze">
+                                        <i class="fa fa-spinner"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-maroon clickable" t-on-click="() => this.openMySurveys('not_started')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Not Started</div>
+                                        <div class="kpi-value" t-out="(state.data.my_kpis and state.data.my_kpis.not_started_count) || 0"/>
+                                        <div class="kpi-sub">Pending</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-maroon">
+                                        <i class="fa fa-hourglass-start"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-terracotta clickable" t-on-click="() => this.openMySurveys('overdue')">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="kpi-label">Overdue</div>
+                                        <div class="kpi-value text-bunna-maroon" t-out="(state.data.my_kpis and state.data.my_kpis.overdue_count) || 0"/>
+                                        <div class="kpi-sub">Past deadline</div>
+                                    </div>
+                                    <div class="kpi-icon-box bg-bunna-terracotta">
+                                        <i class="fa fa-exclamation-triangle"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="bunna-kpi-card kpi-pine clickable" t-on-click="() => this.openMySurveys('all')">
+                                <div class="kpi-label">Completion Rate</div>
+                                <div class="kpi-value text-bunna-forest">
+                                    <t t-out="(state.data.my_kpis and state.data.my_kpis.completion_rate) || 0"/>%
+                                </div>
+                                <div class="bunna-progress mt-2">
+                                    <div class="bunna-progress-bar bg-bunna-forest"
+                                         t-attf-style="width: #{(state.data.my_kpis and state.data.my_kpis.completion_rate) || 0}%"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- Empty state for employees with no assigned surveys yet -->
+                <t t-if="!state.data.permissions.is_survey_manager and !state.data.permissions.is_feedback_handler and !state.data.my_surveys.length">
+                    <div class="bunna-panel p-5 text-center">
+                        <h5 class="text-bunna-slate mb-2">Welcome to Bunna Survey &amp; Feedback Hub</h5>
+                        <p class="text-muted mb-3">
+                            You have no pending survey assignments right now. You can still submit confidential
+                            feedback anytime using the Anonymous Feedback Portal.
+                        </p>
+                        <button class="btn bg-bunna-maroon" t-on-click="openPublicFeedbackPortal">
+                            <i class="fa fa-commenting-o me-1"/>Open Anonymous Feedback Portal
+                        </button>
+                    </div>
+                </t>
+
+                <!-- My Assigned Surveys (Visible to all employees with assignments) -->
+                <t t-if="state.data.my_surveys.length">
+                    <div class="bunna-section-title">
+                        <span class="bunna-section-dot bunna-section-dot-forest"/>
+                        <span>My Assigned Surveys</span>
+                    </div>
+                    <div class="row g-3">
+                        <t t-foreach="state.data.my_surveys" t-as="ms" t-key="ms.id">
+                            <div class="col-md-6 col-xl-4">
+                                <div class="bunna-kpi-card kpi-forest clickable d-flex flex-column justify-content-between"
+                                     t-on-click="() => this.openStartUrl(ms.start_url)">
+                                    <div>
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                            <h6 class="fw-bold text-bunna-slate mb-0" t-out="ms.title"/>
+                                            <span t-if="ms.is_overdue" class="badge bg-bunna-maroon">Overdue</span>
+                                            <span t-elif="ms.status === 'completed'" class="badge bg-bunna-forest">Completed</span>
+                                            <span t-else="" class="badge bg-bunna-bronze" t-out="ms.status"/>
+                                        </div>
+                                        <div class="small text-muted mb-2" t-if="ms.deadline">
+                                            Deadline: <strong t-out="ms.deadline"/>
+                                        </div>
+                                        <div class="bunna-progress mb-3">
+                                            <div class="bunna-progress-bar bg-bunna-forest"
+                                                 t-attf-style="width: #{ms.completion}%"/>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span class="small text-muted"><t t-out="ms.completion"/>% complete</span>
+                                        <button t-if="ms.status !== 'completed'"
+                                                class="btn btn-sm bg-bunna-maroon"
+                                                t-on-click.stop="() => this.openStartUrl(ms.start_url)">
+                                            Open Survey
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </t>
+                    </div>
+                </t>
+            </div>
+        </div>
+    </t>
+</templates>

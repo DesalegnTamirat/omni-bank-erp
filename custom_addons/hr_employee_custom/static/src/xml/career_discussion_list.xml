@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="hr_employee_custom.CareerDiscussionListView" t-inherit="web.ListView" t-inherit-mode="primary">
+        <xpath expr="//t[@t-component='props.Renderer']" position="replace">
+            <div class="d-flex flex-column flex-grow-1 min-w-0 h-100 overflow-hidden">
+                <t t-if="permissions.isAuthorized">
+                    <div class="o_career_discussion_top_filters d-flex flex-wrap justify-content-end align-items-center gap-2 px-3 py-2 bg-view border-bottom flex-shrink-0"
+                         role="group"
+                         aria-label="Career Discussion Actions">
+                        <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+                            <select class="form-select form-select-sm"
+                                    style="width: auto;"
+                                    t-model="dateState.preset"
+                                    t-on-change="onPresetDateChange">
+                                <option value="all">📅 All Dates</option>
+                                <option value="today">Today</option>
+                                <option value="this_week">This Week</option>
+                                <option value="this_month">This Month</option>
+                                <option value="this_quarter">This Quarter</option>
+                                <option value="this_year">This Year</option>
+                                <option value="custom">Custom Range...</option>
+                            </select>
+                            <t t-if="dateState.isCustom">
+                                <div class="d-flex align-items-center gap-1 bg-light p-1 rounded border">
+                                    <input type="date"
+                                           class="form-control form-control-sm"
+                                           style="width: 130px;"
+                                           t-model="dateState.dateFrom"/>
+                                    <span class="text-muted small">to</span>
+                                    <input type="date"
+                                           class="form-control form-control-sm"
+                                           style="width: 130px;"
+                                           t-model="dateState.dateTo"/>
+                                    <button type="button"
+                                            class="btn btn-sm btn-primary py-0 px-2"
+                                            t-on-click="applyCustomDateFilter">
+                                        Apply
+                                    </button>
+                                </div>
+                            </t>
+                            <t t-if="dateState.hasActiveDate">
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-danger"
+                                        title="Reset Date Filter"
+                                        t-on-click="clearDateFilter">
+                                    <i class="fa fa-times me-1"/>Reset Date
+                                </button>
+                            </t>
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-success text-nowrap fw-semibold shadow-sm"
+                                    title="Export filtered discussions to formatted Bunna Bank Excel spreadsheet"
+                                    t-on-click="onExportExcel">
+                                <i class="fa fa-file-excel-o me-1 text-success"/>Export to Excel
+                            </button>
+                        </div>
+                    </div>
+                </t>
+                <div class="flex-grow-1 overflow-hidden" style="min-height: 0;">
+                    <t t-component="props.Renderer" t-if="model.isReady"
+                        list="model.root"
+                        activeActions="activeActions"
+                        archInfo="archInfo"
+                        allowSelectors="props.allowSelectors"
+                        editable="editable"
+                        onOpenFormView="onOpenFormView"
+                        hasOpenFormViewButton="hasOpenFormViewButton"
+                        openRecord.bind="openRecord"
+                        noContentHelp="props.info.noContentHelp"
+                        onAdd.bind="createRecord"
+                        optionalActiveFields="optionalActiveFields"
+                        readonly="props.readonly"
+                    />
+                </div>
+            </div>
+        </xpath>
+    </t>
+</templates>

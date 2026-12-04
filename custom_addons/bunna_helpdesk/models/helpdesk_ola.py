@@ -46,6 +46,67 @@ class HelpdeskOLA(models.Model):
         string="Sub Service Provider",
         help="Internal sub-work unit or branch responsible for this OLA commitment.",
     )
+    eligible_sub_service_provider_coach_ids = fields.Many2many(
+        comodel_name="hr.employee.public",
+        string="Eligible Sub-Service Providers (Coaches)",
+        compute="_compute_eligible_sub_service_provider_coach_ids",
+        compute_sudo=True,
+        help="Authorized active Coach employees belonging to the selected Service Provider Operating Unit.",
+    )
+    sub_service_provider_coach_id = fields.Many2one(
+        comodel_name="hr.employee.public",
+        string="Sub-Service Provider (Coach)",
+        domain="[('id', 'in', eligible_sub_service_provider_coach_ids)]",
+        context={"show_sub_service_provider_position": True},
+        index=True,
+        help="Eligible Coach employee serving as Sub-Service Provider for this OLA.",
+    )
+
+    def _get_sub_service_provider_scope_ous(self):
+        self.ensure_one()
+        return self.operating_unit_id or self.providing_team_id
+
+    @api.depends("operating_unit_id", "providing_team_id")
+    def _compute_eligible_sub_service_provider_coach_ids(self):
+        Emp = self.env["hr.employee"].sudo()
+        scope_by_rec = {rec: tuple(sorted(rec._get_sub_service_provider_scope_ous().ids)) for rec in self}
+        coaches_by_scope = Emp._get_eligible_coach_records_map(scope_by_rec.values())
+        for rec, scope_key in scope_by_rec.items():
+            rec.eligible_sub_service_provider_coach_ids = coaches_by_scope[scope_key]
+
+    @api.onchange("sub_service_provider_coach_id")
+    def _onchange_sub_service_provider_coach_id(self):
+        if not self.sub_service_provider_coach_id:
+            return
+        Emp = self.env["hr.employee"].sudo()
+        emp = Emp.browse(self.sub_service_provider_coach_id.id).exists()
+        if not emp:
+            return
+        scope_ou = self._get_sub_service_provider_scope_ous()
+        needs_fill = not self.operating_unit_id
+        if not needs_fill and scope_ou:
+            valid_ids = Emp._get_helpdesk_authorized_coach_ids(operating_unit_ids=scope_ou.ids)
+            needs_fill = emp.id not in valid_ids
+        if needs_fill:
+            target_ou = emp._get_default_helpdesk_service_provider_ou(
+                preferred_parent_ou=self.providing_team_id or None
+            )
+            if target_ou:
+                self.operating_unit_id = target_ou
+                if not self.providing_team_id:
+                    self.providing_team_id = target_ou.parent_unit or target_ou
+                self._compute_eligible_sub_service_provider_coach_ids()
+
+    @api.constrains("sub_service_provider_coach_id", "operating_unit_id", "providing_team_id")
+    def _check_sub_service_provider_coach_id(self):
+        Emp = self.env["hr.employee"].sudo()
+        for rec in self:
+            if rec.sub_service_provider_coach_id:
+                scope_ou = rec._get_sub_service_provider_scope_ous()
+                Emp._validate_helpdesk_sub_service_provider(
+                    rec.sub_service_provider_coach_id,
+                    operating_units=scope_ou or None,
+                )
 
     @api.onchange("sub_category_id")
     def _onchange_sub_category_id(self):
@@ -76,6 +137,14 @@ class HelpdeskOLA(models.Model):
                 self.delivery_time_value = srv.default_sdt_hours
                 self.delivery_time_unit = "hours"
 
+            # 5. Populate Sub-Service Provider (Coach) if configured on Service
+            self._compute_eligible_sub_service_provider_coach_ids()
+            svc_coach = sub.sub_service_provider_id or (srv and srv.sub_service_provider_id)
+            if svc_coach and svc_coach.id in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = svc_coach
+            elif self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = False
+
     @api.onchange("service_id")
     def _onchange_service_id(self):
         if self.service_id:
@@ -96,15 +165,27 @@ class HelpdeskOLA(models.Model):
                 self.delivery_time_value = self.service_id.default_sdt_hours
                 self.delivery_time_unit = "hours"
 
+            self._compute_eligible_sub_service_provider_coach_ids()
+            if self.service_id.sub_service_provider_id and self.service_id.sub_service_provider_id.id in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = self.service_id.sub_service_provider_id
+            elif self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
+                self.sub_service_provider_coach_id = False
+
     @api.onchange("providing_team_id")
     def _onchange_providing_team_id(self):
         if self.providing_team_id and not self.operating_unit_id:
             self.operating_unit_id = self.providing_team_id
+        self._compute_eligible_sub_service_provider_coach_ids()
+        if self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
+            self.sub_service_provider_coach_id = False
 
     @api.onchange("operating_unit_id")
     def _onchange_operating_unit_id(self):
         if self.operating_unit_id and not self.providing_team_id:
             self.providing_team_id = self.operating_unit_id.parent_unit or self.operating_unit_id
+        self._compute_eligible_sub_service_provider_coach_ids()
+        if self.sub_service_provider_coach_id and self.sub_service_provider_coach_id.id not in self.eligible_sub_service_provider_coach_ids.ids:
+            self.sub_service_provider_coach_id = False
 
     delivery_time_unit = fields.Selection(
         selection=[

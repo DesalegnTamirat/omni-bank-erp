@@ -263,17 +263,29 @@ class RecruitmentOfferLetter(models.Model):
         help="Automatically determined from Vacancy Job Category: True if Managerial, False if Non Managerial."
     )
 
-    # Compensation Breakdown (HR Manual Blanks + Smart Computed)
+    # Compensation Breakdown (Auto-computed from view_position_allowances + Editable in Draft)
     salary_figure = fields.Float(string='Base Salary (ETB)', tracking=True)
     salary_words = fields.Char(string='Salary in Words', compute='_compute_salary_words', store=True, readonly=False)
-    housing_allowance = fields.Float(string='Housing Allowance (ETB)', default=0.0, tracking=True)
-    fuel_allowance_liters = fields.Float(string='Fuel Allowance (Liters of Benzene)', default=0.0, tracking=True)
-    representation_allowance = fields.Float(
-        string='Representation Allowance (10%)',
-        compute='_compute_representation_allowance',
+    housing_allowance = fields.Float(
+        string='Housing Allowance (ETB)',
+        compute='_compute_position_allowances',
         store=True,
         readonly=False,
-        tracking=True
+        tracking=True,
+    )
+    fuel_allowance_liters = fields.Float(
+        string='Fuel Allowance (ETB)',
+        compute='_compute_position_allowances',
+        store=True,
+        readonly=False,
+        tracking=True,
+    )
+    representation_allowance = fields.Float(
+        string='Representation Allowance (ETB)',
+        compute='_compute_position_allowances',
+        store=True,
+        readonly=False,
+        tracking=True,
     )
     other_benefits = fields.Text(string='Other Benefits & Remarks')
 
@@ -327,13 +339,45 @@ class RecruitmentOfferLetter(models.Model):
         for rec in self:
             rec.is_managerial = bool(rec.vacancy_id and rec.vacancy_id.employee_category == 'Managerial')
 
-    @api.depends('salary_figure', 'is_managerial')
-    def _compute_representation_allowance(self):
+    @api.model
+    def _get_position_allowances_map(self, job_ids):
+        """Batch-fetch housing, fuel, and representation allowances (ETB) from view_position_allowances."""
+        if not job_ids:
+            return {}
+        try:
+            self.env.cr.execute("""
+                SELECT job_position_id,
+                       COALESCE(housing_allowance, 0.0),
+                       COALESCE(fuel_allowance, 0.0),
+                       COALESCE(representation_allowance, 0.0)
+                FROM view_position_allowances
+                WHERE job_position_id = ANY(%s)
+            """, (list(set(job_ids)),))
+            return {
+                row[0]: {
+                    'housing_allowance': float(row[1] or 0.0),
+                    'fuel_allowance': float(row[2] or 0.0),
+                    'representation_allowance': float(row[3] or 0.0),
+                }
+                for row in self.env.cr.fetchall()
+            }
+        except Exception as e:
+            _logger.warning("Could not fetch allowances from view_position_allowances: %s", e)
+            return {}
+
+    @api.depends('vacancy_id', 'vacancy_id.job_position', 'job_position_id')
+    def _compute_position_allowances(self):
+        job_ids = [
+            (rec.job_position_id.id or (rec.vacancy_id.job_position.id if rec.vacancy_id and rec.vacancy_id.job_position else False))
+            for rec in self
+        ]
+        allowance_map = self._get_position_allowances_map([jid for jid in job_ids if jid])
         for rec in self:
-            if rec.is_managerial and rec.salary_figure:
-                rec.representation_allowance = round(rec.salary_figure * 0.10, 2)
-            else:
-                rec.representation_allowance = 0.0
+            job_id = rec.job_position_id.id or (rec.vacancy_id.job_position.id if rec.vacancy_id and rec.vacancy_id.job_position else False)
+            vals = allowance_map.get(job_id, {})
+            rec.housing_allowance = vals.get('housing_allowance', 0.0)
+            rec.fuel_allowance_liters = vals.get('fuel_allowance', 0.0)
+            rec.representation_allowance = vals.get('representation_allowance', 0.0)
 
     @api.depends('offer_date')
     def _compute_deadline_date(self):
@@ -397,11 +441,12 @@ class RecruitmentOfferLetter(models.Model):
 
         self.ext_candidate_id = False
 
-        # Auto-set is_managerial from vacancy's employee_category (Job Category)
+        # Auto-set is_managerial, base salary, and position allowances from vacancy's position
         if self.vacancy_id:
             self.is_managerial = (self.vacancy_id.employee_category == 'Managerial')
             if not self.salary_figure or self.salary_figure <= 0:
                 self.salary_figure = self._resolve_base_salary()
+            self._compute_position_allowances()
 
         return {
             'domain': {

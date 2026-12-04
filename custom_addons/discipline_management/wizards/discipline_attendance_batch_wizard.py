@@ -441,3 +441,78 @@ class DisciplineAttendanceActionWizard(models.TransientModel):
                         case.action_recheck_leave_coverage(silent=True)
 
             return {'type': 'ir.actions.act_window_close'}
+
+
+class DisciplineAttendanceEnforceWizard(models.TransientModel):
+    _name = 'discipline.attendance.enforce.wizard'
+    _description = 'Attendance Disciplinary Sanction Enforcement & Digital Signature Wizard'
+
+    case_id = fields.Many2one('discipline.attendance.case', string='Attendance Case', required=True)
+    case_ids = fields.Many2many(
+        'discipline.attendance.case',
+        'discipline_att_enforce_wiz_rel',
+        'wizard_id',
+        'case_id',
+        string='Cases to Enforce'
+    )
+    case_count = fields.Integer(compute='_compute_case_count')
+
+    employee_id = fields.Many2one('hr.employee', related='case_id.employee_id', readonly=True)
+    department_id = fields.Many2one('hr.department', related='case_id.department_id', readonly=True)
+    job_id = fields.Many2one('hr.job', related='case_id.job_id', readonly=True)
+    violation_type = fields.Selection(related='case_id.violation_type', readonly=True)
+    occurrence_count = fields.Integer(related='case_id.occurrence_count', readonly=True)
+
+    prescribed_measure_display = fields.Char(compute='_compute_prescribed_measure', string='Prescribed Sanction', readonly=True)
+    has_financial_deduction = fields.Boolean(compute='_compute_prescribed_measure')
+    penalty_percentage = fields.Float(related='case_id.penalty_percentage', readonly=True)
+    fine_days = fields.Float(related='case_id.fine_days', readonly=True)
+
+    signature = fields.Binary(string='Digital Signature / ማረጋገጫ ፊርማ', required=True)
+    signature_date = fields.Date(string='Enforcement Date', default=fields.Date.context_today, readonly=True)
+    save_as_master_signature = fields.Boolean(string='Save signature to my Employee Profile for future cases', default=True)
+    coach_hearing_notes = fields.Text(string='Coach Counseling / Hearing Remarks')
+
+    @api.depends('case_ids')
+    def _compute_case_count(self):
+        for rec in self:
+            rec.case_count = len(rec.case_ids)
+
+    @api.depends('case_id', 'case_id.punishment_type', 'case_id.penalty_percentage', 'case_id.fine_days')
+    def _compute_prescribed_measure(self):
+        for rec in self:
+            if rec.case_id:
+                rec.prescribed_measure_display = rec.case_id.get_punishment_display_text_amharic() if rec.case_id.notice_language != 'english' else dict(rec.case_id._fields['punishment_type'].selection).get(rec.case_id.punishment_type, rec.case_id.punishment_type)
+                rec.has_financial_deduction = (rec.case_id.penalty_percentage > 0.0) or (rec.case_id.fine_days > 0.0)
+            else:
+                rec.prescribed_measure_display = ''
+                rec.has_financial_deduction = False
+
+    def action_confirm_enforce(self):
+        self.ensure_one()
+        if not self.signature or len(self.signature) < 50:
+            raise UserError(_('Please draw or provide your digital signature before confirming enforcement.'))
+
+        cases = self.case_ids or self.case_id
+        if not cases:
+            raise UserError(_('No attendance case selected for enforcement.'))
+
+        if self.save_as_master_signature and self.signature:
+            try:
+                self.env.user.save_effective_digital_signature(self.signature)
+            except Exception:
+                pass
+
+        cases._execute_coach_enforce(signature=self.signature, hearing_notes=self.coach_hearing_notes)
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Disciplinary Sanction Enforced'),
+                'message': _('Sanction successfully enforced and signed official notice dispatched.'),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.act_window_close'},
+            }
+        }

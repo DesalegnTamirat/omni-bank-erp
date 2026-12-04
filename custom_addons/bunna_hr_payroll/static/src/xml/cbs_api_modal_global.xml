@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="bunna_hr_payroll.CbsApiModalOverlay">
+        <div t-if="state.isOpen" class="bpd-api-backdrop" t-att-class="state.status === 'processing' ? 'bpd-api-locked' : ''">
+            <div class="bpd-api-modal" role="dialog" aria-modal="true">
+
+                <!-- MODAL TOP BANNER -->
+                <div t-attf-class="bpd-api-modal-header bpd-api-header-{{ state.status }}">
+                    <div class="bpd-api-brand-row">
+                        <span class="bpd-api-brand-pill">
+                            <span t-if="state.status === 'processing'" class="bpd-live-dot"></span>
+                            <i t-else="" class="fa fa-shield me-1"></i>
+                            <t t-esc="state.subtitle"/>
+                        </span>
+                        <button t-if="state.status !== 'processing'"
+                                class="bpd-api-close-btn"
+                                t-on-click="closeModal"
+                                title="Close">
+                            <i class="fa fa-times"></i>
+                        </button>
+                        <span t-else="" class="bpd-api-lock-badge">
+                            <i class="fa fa-lock me-1"></i> SCREEN LOCKED
+                        </span>
+                    </div>
+                    <h3 class="bpd-api-modal-title">
+                        <i t-attf-class="fa {{ state.icon }} me-2"></i>
+                        <t t-esc="state.title"/>
+                    </h3>
+                </div>
+
+                <!-- BODY: PROCESSING (SCREEN LOCKED) -->
+                <div t-if="state.status === 'processing'" class="bpd-api-modal-body">
+                    <div class="bpd-api-loader-stage">
+                        <div class="bpd-orbital-spinner">
+                            <div class="bpd-orbit-outer"></div>
+                            <div class="bpd-orbit-inner"></div>
+                            <div class="bpd-orbit-center">
+                                <i t-attf-class="fa {{ state.icon }}"></i>
+                            </div>
+                        </div>
+                        <div class="bpd-api-timer-pill">
+                            <i class="fa fa-clock-o me-1"></i> Elapsed: <strong><t t-esc="state.elapsedSeconds"/>s</strong>
+                        </div>
+                    </div>
+
+                    <!-- Progress Bar -->
+                    <div class="bpd-api-progress-wrap">
+                        <div class="bpd-api-progress-track">
+                            <div class="bpd-api-progress-fill bpd-progress-shimmer"
+                                 t-attf-style="width: {{ state.progressPercent }}%;"></div>
+                        </div>
+                        <div class="bpd-api-progress-meta">
+                            <span>Executing CBS API Transaction...</span>
+                            <strong><t t-esc="state.progressPercent"/>%</strong>
+                        </div>
+                    </div>
+
+                    <!-- Live Execution Pipeline -->
+                    <div class="bpd-api-pipeline">
+                        <t t-foreach="state.steps" t-as="stepText" t-key="stepText_index">
+                            <div class="bpd-api-pipe-step"
+                                 t-att-class="stepText_index &lt; state.currentStepIndex ? 'done' : (stepText_index === state.currentStepIndex ? 'active' : 'pending')">
+                                <span class="bpd-pipe-icon">
+                                    <i t-if="stepText_index &lt; state.currentStepIndex" class="fa fa-check-circle text-success"></i>
+                                    <i t-elif="stepText_index === state.currentStepIndex" class="fa fa-spinner fa-spin text-amber"></i>
+                                    <i t-else="" class="fa fa-circle-o text-muted"></i>
+                                </span>
+                                <span class="bpd-pipe-label"><t t-esc="stepText"/></span>
+                            </div>
+                        </t>
+                    </div>
+
+                    <div class="bpd-api-lock-notice">
+                        <i class="fa fa-lock me-2"></i>
+                        <span>Access is temporarily locked until the API process finishes to safeguard transactional integrity.</span>
+                    </div>
+                </div>
+
+                <!-- BODY: SUCCESS OR WARNING RESPONSE -->
+                <div t-if="state.status === 'success' or state.status === 'warning'" class="bpd-api-modal-body">
+                    <div class="bpd-api-result-hero" t-att-class="state.status === 'warning' ? 'bpd-hero-warning' : 'bpd-hero-success'">
+                        <div t-att-class="state.status === 'warning' ? 'bpd-warning-circle' : 'bpd-success-circle'">
+                            <i t-att-class="state.status === 'warning' ? 'fa fa-exclamation-circle' : 'fa fa-check'"></i>
+                        </div>
+                        <span class="bpd-api-status-badge" t-att-class="state.status === 'warning' ? 'bpd-badge-warn' : 'bpd-badge-ok'">
+                            <t t-esc="state.responseBadge"/>
+                        </span>
+                        <h4 class="bpd-api-result-title"><t t-esc="state.responseTitle"/></h4>
+                    </div>
+
+                    <!-- Metrics Strip -->
+                    <div t-if="state.metrics.length > 0" class="bpd-api-metrics-grid">
+                        <t t-foreach="state.metrics" t-as="m" t-key="m.label">
+                            <div t-attf-class="bpd-api-metric-card bpd-am-{{ m.color }}">
+                                <div class="bpd-am-label">
+                                    <i t-attf-class="fa {{ m.icon }} me-1"></i> <t t-esc="m.label"/>
+                                </div>
+                                <div class="bpd-am-val"><t t-esc="m.value"/></div>
+                            </div>
+                        </t>
+                    </div>
+
+                    <!-- Structured Human-Readable Summary Box -->
+                    <div class="bpd-api-response-box" t-att-class="state.status === 'warning' ? 'bpd-resp-warning' : 'bpd-resp-success'">
+                        <div class="bpd-resp-box-title">
+                            <i t-att-class="state.status === 'warning' ? 'fa fa-info-circle me-1' : 'fa fa-check-square-o me-1'"></i>
+                            <t t-if="state.status === 'warning'">Response Summary &amp; Action Notes</t>
+                            <t t-else="">Response Summary</t>
+                        </div>
+                        <div t-if="state.responseSummary" class="bpd-resp-summary-headline">
+                            <t t-esc="state.responseSummary"/>
+                        </div>
+                        <div t-if="state.responseRows and state.responseRows.length > 0" class="bpd-resp-kv-grid">
+                            <t t-foreach="state.responseRows" t-as="row" t-key="row_index">
+                                <div class="bpd-resp-kv-item">
+                                    <span class="bpd-resp-kv-label"><t t-esc="row.label"/></span>
+                                    <span t-attf-class="bpd-resp-kv-value bpd-kv-{{ row.tone || 'neutral' }}"><t t-esc="row.value"/></span>
+                                </div>
+                            </t>
+                        </div>
+                        <div t-if="state.responseIssues and state.responseIssues.length > 0" class="bpd-resp-issue-strip">
+                            <t t-foreach="state.responseIssues" t-as="iss" t-key="iss_index">
+                                <span t-attf-class="bpd-resp-issue-pill bpd-issue-{{ iss.tone || 'neutral' }}">
+                                    <t t-esc="iss.label"/>: <strong><t t-esc="iss.count"/></strong>
+                                </span>
+                            </t>
+                        </div>
+                        <div t-if="!state.responseSummary and (!state.responseRows or state.responseRows.length === 0)" class="bpd-resp-box-content">
+                            <t t-esc="state.responseMessage"/>
+                        </div>
+                    </div>
+
+                    <div class="bpd-api-modal-footer">
+                        <button class="bpd-btn bpd-btn-primary ms-auto" t-on-click="closeModal">
+                            <i class="fa fa-check me-2"></i> Done &amp; Continue
+                        </button>
+                    </div>
+                </div>
+
+                <!-- BODY: ERROR RESPONSE -->
+                <div t-if="state.status === 'error'" class="bpd-api-modal-body">
+                    <div class="bpd-api-result-hero bpd-hero-error">
+                        <div class="bpd-error-circle">
+                            <i class="fa fa-exclamation-triangle"></i>
+                        </div>
+                        <span class="bpd-api-status-badge bpd-badge-err">
+                            <t t-esc="state.responseBadge"/>
+                        </span>
+                        <h4 class="bpd-api-result-title"><t t-esc="state.responseTitle"/></h4>
+                    </div>
+
+                    <div class="bpd-api-response-box bpd-resp-error">
+                        <div class="bpd-resp-box-title">
+                            <i class="fa fa-exclamation-circle me-1"></i> Error Details
+                        </div>
+                        <div t-if="state.responseSummary" class="bpd-resp-summary-headline">
+                            <t t-esc="state.responseSummary"/>
+                        </div>
+                        <div t-if="state.responseRows and state.responseRows.length > 0" class="bpd-resp-kv-grid">
+                            <t t-foreach="state.responseRows" t-as="row" t-key="row_index">
+                                <div class="bpd-resp-kv-item">
+                                    <span class="bpd-resp-kv-label"><t t-esc="row.label"/></span>
+                                    <span t-attf-class="bpd-resp-kv-value bpd-kv-{{ row.tone || 'neutral' }}"><t t-esc="row.value"/></span>
+                                </div>
+                            </t>
+                        </div>
+                        <div t-if="!state.responseSummary and (!state.responseRows or state.responseRows.length === 0)" class="bpd-resp-box-content">
+                            <t t-esc="state.responseMessage"/>
+                        </div>
+                    </div>
+
+                    <div class="bpd-api-info-note mt-2">
+                        <i class="fa fa-lightbulb-o me-2 text-amber"></i>
+                        <span>Tip: Verify CBS Integration credentials, active period configuration, or network connectivity before retrying.</span>
+                    </div>
+
+                    <div class="bpd-api-modal-footer">
+                        <button class="bpd-btn bpd-btn-secondary" t-on-click="closeModal">
+                            Close &amp; Unlock
+                        </button>
+                        <button class="bpd-btn bpd-btn-warning ms-auto" t-on-click="retryOperation">
+                            <i class="fa fa-refresh me-2"></i> Retry Operation
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </t>
+
+</templates>

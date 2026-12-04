@@ -38,6 +38,21 @@
             <field name="partner_id" eval="False"/>
         </record>
 
+        <record id="contrib_register_special_car" model="hr.contribution.register">
+            <field name="name">Special Car Allowance</field>
+            <field name="partner_id" eval="False"/>
+        </record>
+
+        <record id="contrib_register_wrapping" model="hr.contribution.register">
+            <field name="name">Wrapping Allowance</field>
+            <field name="partner_id" eval="False"/>
+        </record>
+
+        <record id="contrib_register_no_accident" model="hr.contribution.register">
+            <field name="name">No Accident Allowance</field>
+            <field name="partner_id" eval="False"/>
+        </record>
+
         <record id="contrib_register_disturb" model="hr.contribution.register">
             <field name="name">Disturbance allowance</field>
             <field name="partner_id" eval="False"/>

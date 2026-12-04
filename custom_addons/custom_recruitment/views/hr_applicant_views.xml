@@ -173,6 +173,8 @@
 
                             <field name="preferred_location" readonly="app_reference != False"/>
 
+                            <field name="first_choice_work_unit_id" readonly="1" invisible="not first_choice_work_unit_id"/>
+
                             <field name="vacancy_reference" readonly="app_reference != False"/>
 
                         </group>
@@ -244,6 +246,24 @@
 
 
                 <xpath expr="//notebook" position="inside">
+
+                    <page string="Work Unit Preferences" name="workunit_preferences" invisible="not workunit_preference_ids">
+
+                        <field name="preference_summary" invisible="1"/>
+
+                        <field name="workunit_preference_ids" readonly="1">
+
+                            <list decoration-info="preference_rank == 1">
+
+                                <field name="preference_label" string="Rank"/>
+
+                                <field name="operating_unit_id" string="Preferred Work Unit"/>
+
+                            </list>
+
+                        </field>
+
+                    </page>
 
                     <page string="CV Document Preview" name="cv_preview_page" invisible="application_type == 'Internal'">
 

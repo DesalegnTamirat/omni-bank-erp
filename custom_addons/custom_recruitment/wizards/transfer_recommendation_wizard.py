@@ -79,10 +79,17 @@ class TransferRecommendationWizard(models.TransientModel):
             raise ValidationError(_("Supervisor Recommendation Score must be between 0% and 100%."))
 
         # Update transfer request record
-        req.sudo().write({
+        update_vals = {
             'supervisor_recommendation_score': wiz_sudo.recommendation_score,
-            'supervisor_remarks': wiz_sudo.recommendation_remarks or False,
-        })
+        }
+        if 'supervisor_remarks' in req._fields:
+            update_vals['supervisor_remarks'] = wiz_sudo.recommendation_remarks or False
+        if 'supervisor_evaluation_date' in req._fields:
+            update_vals['supervisor_evaluation_date'] = wiz_sudo.evaluation_date or fields.Date.context_today(self)
+        if 'is_supervisor_evaluated' in req._fields:
+            update_vals['is_supervisor_evaluated'] = True
+
+        req.sudo().write(update_vals)
 
         emp_name = wiz_sudo.employee_id.name if wiz_sudo.employee_id else req.employee_id.name
         sup_name = wiz_sudo.supervisor_id.name if wiz_sudo.supervisor_id else self.env.user.name

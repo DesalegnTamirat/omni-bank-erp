@@ -53,7 +53,7 @@ class SuccessionCandidatePlanWizard(models.TransientModel):
 
     def _domain_spmc_users(self):
         group = self.env.ref('bunna_succession_management.group_succession_spmc', raise_if_not_found=False)
-        return [('all_group_ids', 'in', [group.id])] if group else []
+        return [('group_ids', 'in', [group.id])] if group else []
 
     competency_formula_notice = fields.Char(
         string='Calculation Method', compute='_compute_formula_notice')
@@ -256,7 +256,9 @@ class SuccessionCandidatePlanWizard(models.TransientModel):
 
         # Sync legacy compatibility fields on candidate
         pms_line = self.line_ids.filtered(lambda l: l.component_source == 'pms')
-        exam_line = self.line_ids.filtered(lambda l: 'exam' in (l.component_name or '').lower())
+        exam_line = self.line_ids.filtered(
+            lambda l: (l.component_id and l.component_id.evaluation_type in ('exam', 'interview')) or 'exam' in (l.component_name or '').lower()
+        )
         cand_vals = {
             'assessment_scope': self.assessment_scope,
             'plan_include_manager': self.plan_include_manager,

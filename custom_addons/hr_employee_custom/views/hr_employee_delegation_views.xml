@@ -15,9 +15,12 @@
                     <field name="delegate_job_id" string="Delegate Position"/>
                     <field name="start_date"/>
                     <field name="end_date"/>
+                    <field name="duration_days" string="Days"/>
+                    <field name="is_long_term_delegation" string="> 30 Days" widget="boolean" optional="show"/>
+                    <field name="coach_id" string="Direct Coach" optional="show"/>
                     <field name="absence_reason"/>
                     <field name="is_active_delegation" widget="boolean" string="Active Today"/>
-                    <field name="state" widget="badge" decoration-info="state == 'draft'" decoration-success="state == 'submitted'" decoration-danger="state == 'cancelled'"/>
+                    <field name="state" widget="badge" decoration-info="state == 'draft'" decoration-warning="state == 'pending_approval'" decoration-success="state == 'submitted'" decoration-danger="state in ('cancelled', 'rejected')"/>
                 </list>
             </field>
         </record>
@@ -29,18 +32,38 @@
             <field name="arch" type="xml">
                 <form string="Manager Employee Delegation">
                     <header>
-                        <button name="action_submit" string="Submit Delegation" type="object" class="btn-primary" invisible="state != 'draft' or not is_manager_coach"/>
-                        <button name="action_cancel_delegation" string="Cancel Delegation" type="object" class="btn-secondary" invisible="state == 'cancelled'"/>
+                        <button name="action_submit" string="Submit for Coach Approval" type="object" class="btn-primary" invisible="state != 'draft' or not is_manager_coach"/>
+                        <button name="action_coach_approve" string="Approve" type="object" class="btn-success" invisible="not can_coach_approve"/>
+                        <button name="action_open_reject_wizard" string="Reject" type="object" class="btn-danger" invisible="not can_coach_approve"/>
+                        <button name="action_reset_to_draft" string="Reset to Draft" type="object" class="btn-secondary" invisible="state != 'rejected'"/>
+                        <button name="action_cancel_delegation" string="Cancel Delegation" type="object" class="btn-secondary" invisible="state in ('cancelled', 'rejected')"/>
                         <button name="action_delete_draft" string="Delete Draft" type="object" class="btn-outline-danger" invisible="state != 'draft'"/>
-                        <field name="state" widget="statusbar" statusbar_visible="draft,submitted,cancelled"/>
+                        <field name="state" widget="statusbar" statusbar_visible="draft,pending_approval,submitted,cancelled"/>
                     </header>
                     <sheet>
+                        <field name="can_coach_approve" invisible="1"/>
                         <div class="alert alert-warning mb-3" role="alert" invisible="is_manager_coach">
                             <strong>Notice:</strong> You are not currently listed as a direct coach or manager of any staff members. Only managerial employees with reporting staff can create or submit delegation requests.
+                        </div>
+                        <div class="alert alert-info mb-3" role="alert" invisible="state != 'pending_approval'">
+                            <strong>Pending Coach Approval:</strong> This delegation request has been forwarded to Direct Coach <strong><field name="coach_id" readonly="1" class="oe_inline"/></strong> and will only take effect after approval.
+                        </div>
+                        <div class="alert alert-info mb-3" role="alert" invisible="not is_long_term_delegation">
+                            <strong>Acting Assignment Rule (&gt; 30 Days):</strong> Because the delegation period exceeds 30 days (<field name="duration_days" readonly="1" class="oe_inline"/> days), upon coach approval it will automatically be recorded in the delegate's <strong>Supplementary Role</strong> as well as their <strong>Experience / Job History</strong>.
                         </div>
                         <div class="oe_button_box" name="button_box">
                             <button name="action_view_delegated_approvals" type="object" class="oe_stat_button" icon="fa-check-square-o" invisible="state != 'submitted'">
                                 <field name="delegated_approval_count" widget="statinfo" string="Pending Approvals"/>
+                            </button>
+                            <button name="action_view_supplementary_role" type="object" class="oe_stat_button" icon="fa-briefcase" invisible="not supplementary_role_id">
+                                <div class="o_stat_info">
+                                    <span class="o_stat_text">Supplementary Role</span>
+                                </div>
+                            </button>
+                            <button name="action_view_job_history" type="object" class="oe_stat_button" icon="fa-history" invisible="not job_history_id">
+                                <div class="o_stat_info">
+                                    <span class="o_stat_text">Job History</span>
+                                </div>
                             </button>
                         </div>
                         <div class="oe_title">
@@ -52,14 +75,18 @@
                         <group>
                             <group string="Manager / Delegator Information">
                                 <field name="employee_id" readonly="1" force_save="1"/>
+                                <field name="coach_id" readonly="1"/>
                                 <field name="manager_job_id"/>
                                 <field name="manager_department_id"/>
+                                <field name="delegated_operating_unit_id" readonly="1"/>
                                 <field name="absence_reason" readonly="state != 'draft'"/>
                                 <field name="is_manager_coach" invisible="1"/>
                             </group>
                             <group string="Delegation Schedule &amp; Period">
                                 <field name="start_date" readonly="state != 'draft'"/>
-                                <field name="end_date" readonly="state == 'cancelled' or (state == 'submitted' and not extend_delegate)"/>
+                                <field name="end_date" readonly="state in ('cancelled', 'rejected', 'pending_approval') or (state == 'submitted' and not extend_delegate)"/>
+                                <field name="duration_days" readonly="1"/>
+                                <field name="is_long_term_delegation" readonly="1" widget="boolean"/>
                                 <field name="can_extend_delegate" invisible="1"/>
                                 <field name="extend_delegate" invisible="not can_extend_delegate or state != 'submitted'"/>
                                 <field name="is_active_delegation" readonly="1" widget="boolean"/>
@@ -98,6 +125,23 @@
                                 </field>
                                 <field name="notification_recipient_ids" invisible="1"/>
                             </page>
+                            <page string="Approval &amp; Acting Records" name="approval_acting_page" invisible="not approved_by_id and not rejected_by_id and not supplementary_role_id and not job_history_id">
+                                <group>
+                                    <group string="Coach Approval / Rejection" invisible="not approved_by_id and not rejected_by_id">
+                                        <field name="approved_by_id" readonly="1" invisible="not approved_by_id"/>
+                                        <field name="approved_date" readonly="1" invisible="not approved_date"/>
+                                        <field name="rejected_by_id" readonly="1" invisible="not rejected_by_id"/>
+                                        <field name="rejected_date" readonly="1" invisible="not rejected_date"/>
+                                        <field name="rejection_reason" readonly="1" invisible="not rejection_reason"/>
+                                    </group>
+                                    <group string="Linked Acting &amp; Experience Records" invisible="not supplementary_role_id and not job_history_id">
+                                        <field name="delegated_position_id" readonly="1"/>
+                                        <field name="delegated_operating_unit_id" readonly="1"/>
+                                        <field name="supplementary_role_id" readonly="1" invisible="not supplementary_role_id"/>
+                                        <field name="job_history_id" readonly="1" invisible="not job_history_id"/>
+                                    </group>
+                                </group>
+                            </page>
                             <page string="Cancellation Details" name="cancellation_page" invisible="state != 'cancelled'">
                                 <group>
                                     <group>
@@ -132,7 +176,10 @@
                     <filter string="Delegated to Me" name="filter_delegated_to_me" domain="[('delegate_id.user_id', '=', uid)]"/>
                     <separator/>
                     <filter string="Draft" name="filter_draft" domain="[('state', '=', 'draft')]"/>
-                    <filter string="Submitted" name="filter_submitted" domain="[('state', '=', 'submitted')]"/>
+                    <filter string="Pending Coach Approval" name="filter_pending_approval" domain="[('state', '=', 'pending_approval')]"/>
+                    <filter string="Pending My Approval (Coach)" name="filter_pending_my_approval" domain="[('state', '=', 'pending_approval'), ('coach_id.user_id', '=', uid)]"/>
+                    <filter string="Approved" name="filter_submitted" domain="[('state', '=', 'submitted')]"/>
+                    <filter string="Rejected" name="filter_rejected" domain="[('state', '=', 'rejected')]"/>
                     <filter string="Cancelled" name="filter_cancelled" domain="[('state', '=', 'cancelled')]"/>
                     <separator/>
                     <filter string="Manager / Delegator" name="group_employee" context="{'group_by': 'employee_id'}"/>

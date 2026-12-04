@@ -404,10 +404,15 @@ class HrExitInterview(models.Model):
                         if emp_user and emp_user.active:
                             notify_partners.add(emp_user.partner_id.id)
 
-                        hr_group = env.ref('hr.group_hr_user', raise_if_not_found=False)
-                        if hr_group:
-                            for u in hr_group.sudo().all_user_ids.filtered(lambda u: u.active):
-                                notify_partners.add(u.partner_id.id)
+                        for group_xmlid in (
+                            'hr_resignation.group_pomd_officer',
+                            'hr_resignation.group_resignation_hr_manager',
+                            'hr_resignation.group_resignation_admin',
+                        ):
+                            hr_group = env.ref(group_xmlid, raise_if_not_found=False)
+                            if hr_group:
+                                for u in hr_group.sudo().user_ids.filtered(lambda u: u.active):
+                                    notify_partners.add(u.partner_id.id)
 
                         if notify_partners:
                             author = env['res.users'].browse(user_id)

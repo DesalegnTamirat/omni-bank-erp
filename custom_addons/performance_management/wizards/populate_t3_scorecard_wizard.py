@@ -95,21 +95,55 @@ class PopulateT3ScorecardWizard(models.TransientModel):
                 'area' in (u.name or '').lower())
         }
 
+        # 4b. Identify Branch Position Assignments for Cashier & Accountant
+        Job = self.env['hr.job'].sudo()
+        cashier_jobs = Job.search([('name', 'ilike', 'cashier')])
+        accountant_jobs = Job.search([('name', 'ilike', 'accountant')])
+        special_branch_job_ids = set((cashier_jobs + accountant_jobs).ids)
+
+        Assignment = self.env['branch.position.assignment'].sudo()
+        assignments = Assignment.search([
+            ('fiscal_year_id', '=', self.fiscal_year_id.id),
+            ('appraisal_period_id', '=', self.appraisal_period_id.id),
+            ('state', '=', 'confirmed'),
+        ])
+        assigned_emp_map = {a.employee_id.id: a for a in assignments if a.employee_id}
+        assigned_emp_ids = set(assigned_emp_map.keys())
+
         # 5. Bulk fetch all relevant employees in 1 single search_read query
         Employee = self.env['hr.employee'].sudo()
         has_job_position_field = 'job_position' in Employee._fields
-        if has_job_position_field:
-            emp_domain = [
-                ('active', '=', True),
-                '|',
-                ('job_id', 'in', list(all_relevant_job_ids)),
-                ('job_position', 'in', list(all_relevant_job_ids)),
-            ]
+        base_job_ids = list(all_relevant_job_ids)
+
+        if assigned_emp_ids:
+            if has_job_position_field:
+                emp_domain = [
+                    ('active', '=', True),
+                    '|', '|',
+                    ('job_id', 'in', base_job_ids),
+                    ('job_position', 'in', base_job_ids),
+                    ('id', 'in', list(assigned_emp_ids)),
+                ]
+            else:
+                emp_domain = [
+                    ('active', '=', True),
+                    '|',
+                    ('job_id', 'in', base_job_ids),
+                    ('id', 'in', list(assigned_emp_ids)),
+                ]
         else:
-            emp_domain = [
-                ('active', '=', True),
-                ('job_id', 'in', list(all_relevant_job_ids)),
-            ]
+            if has_job_position_field:
+                emp_domain = [
+                    ('active', '=', True),
+                    '|',
+                    ('job_id', 'in', base_job_ids),
+                    ('job_position', 'in', base_job_ids),
+                ]
+            else:
+                emp_domain = [
+                    ('active', '=', True),
+                    ('job_id', 'in', base_job_ids),
+                ]
 
         emp_fields = ['id', 'name', 'job_id', 'department_id', 'company_id', 'coach_id', 'parent_id', 'create_date']
         for opt_field in ('job_position', 'default_operating_unit_id', 'operating_unit_ids',
@@ -123,7 +157,8 @@ class PopulateT3ScorecardWizard(models.TransientModel):
             template_names = ', '.join(valid_templates.mapped('name'))
             raise UserError(
                 f"No matching employees found for the active Job Position templates: {template_names}. "
-                f"Please verify that employees have their Job Position and Work Unit (Branch / Unit) properly assigned."
+                f"Please verify that employees have their Job Position and Work Unit (Branch / Unit) properly assigned, "
+                f"or are assigned via Branch Position Assignments."
             )
 
         # 6. Bulk read department operating units in 1 query
@@ -155,10 +190,66 @@ class PopulateT3ScorecardWizard(models.TransientModel):
         matched_emp_data = []
 
         for emp in emp_records:
+            emp_id = emp['id']
+
+            # Branch Position Assignment override (for Cashier & Accountant)
+            if emp_id in assigned_emp_map:
+                assignment = assigned_emp_map[emp_id]
+                assigned_job = assignment.job_id
+                if not assigned_job:
+                    continue
+                job_id = assigned_job.id
+                ou_id = assignment.operating_unit_id.id if assignment.operating_unit_id else False
+                if not ou_id:
+                    if emp.get('default_operating_unit_id'):
+                        ou_id = emp['default_operating_unit_id'][0]
+                    elif emp.get('operating_unit_ids'):
+                        ou_id = emp['operating_unit_ids'][0]
+                    elif emp.get('department_id') and emp['department_id'][0] in dept_ou_map:
+                        ou_id = dept_ou_map[emp['department_id'][0]]
+
+                assigned_measure_ids = []
+                if ou_id and (ou_id, job_id) in direct_template_measures:
+                    assigned_measure_ids = direct_template_measures[(ou_id, job_id)]
+                elif ou_id and (ou_id, job_id) in incomplete_direct_keys:
+                    continue
+                elif job_id in branch_template_measures:
+                    assigned_measure_ids = branch_template_measures[job_id]
+                elif job_id in district_area_template_measures:
+                    assigned_measure_ids = district_area_template_measures[job_id]
+
+                if not assigned_measure_ids:
+                    continue
+
+                # 3-Month Minimum Service Rule
+                hire_date = (
+                    emp.get('service_hire_date') or
+                    emp.get('hire_date') or
+                    emp.get('service_start_date') or
+                    emp.get('first_contract_date') or
+                    emp.get('start_date') or
+                    contract_hire_map.get(emp['id']) or
+                    (emp.get('create_date') and emp['create_date'].date())
+                )
+                if hire_date and period_end:
+                    if hire_date > period_end:
+                        continue
+                    min_service_date = hire_date + relativedelta(months=3)
+                    if min_service_date > period_end:
+                        continue
+
+                matched_emp_data.append((emp, ou_id, job_id, assigned_measure_ids))
+                continue
+
+            # Standard Employee Template Matching
             job_id = emp['job_id'][0] if emp.get('job_id') else (
                 emp['job_position'][0] if emp.get('job_position') else False
             )
             if not job_id:
+                continue
+
+            # Cashier and Accountant positions in branch are strictly generated from configuration
+            if job_id in special_branch_job_ids:
                 continue
 
             ou_id = False
@@ -245,6 +336,13 @@ class PopulateT3ScorecardWizard(models.TransientModel):
                     emp['parent_id'][0] if emp.get('parent_id') else False
                 )
             )
+            # If manually assigned, use the branch assignment manager if specified
+            assigned_rec = assigned_emp_map.get(emp_id)
+            manager_id = (
+                assigned_rec.manager_id.id
+                if assigned_rec and assigned_rec.manager_id
+                else coach_or_parent
+            )
             company_id = emp['company_id'][0] if emp.get('company_id') else False
 
             line_commands = [(0, 0, {'job_measure_id': mid}) for mid in assigned_measure_ids]
@@ -258,7 +356,7 @@ class PopulateT3ScorecardWizard(models.TransientModel):
                 'end_date': period_end,
                 'company_id': company_id,
                 'operating_unit_id': ou_id,
-                'manager_id': coach_or_parent,
+                'manager_id': manager_id,
                 'job_id': job_id,
                 'line_ids': line_commands,
             })

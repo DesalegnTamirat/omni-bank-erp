@@ -159,6 +159,20 @@
             <field name="implied_ids" eval="[(4, ref('group_resl_manager'))]"/>
         </record>
 
+        <!-- Branch Approver: assigned per user in Settings -> Users -> Staff
+             Loan (RESL), for a branch that has no approver of its own (the
+             manager is not in the branch). The user approves the requests of
+             the branch(es) listed as their Default Operating Unit or under
+             "Operating Units" on their employee record. A branch manager's
+             own request still goes to the Approver's Approver. -->
+        <record id="group_resl_branch_approver" model="res.groups">
+            <field name="name">Branch Approver</field>
+            <field name="privilege_id" ref="res_groups_privilege_resl"/>
+            <field name="sequence">32</field>
+            <field name="comment">Approves the requests of the branch(es) set as its Default Operating Unit / Operating Units (for a branch with no approver of its own).</field>
+            <field name="implied_ids" eval="[(4, ref('group_resl_manager'))]"/>
+        </record>
+
         <!-- RESL District: district-tier loan role, assigned per user in
              Settings -> Users -> Staff Loan (RESL).
                * approves the requests of the District Director of its own
@@ -218,6 +232,27 @@
             <field name="comment">Organization-wide monitoring of all loans (POMD / FR-RESL-016).</field>
             <field name="implied_ids" eval="[(4, ref('group_resl_hr'))]"/>
             <field name="user_ids" eval="[(4, ref('base.user_admin'))]"/>
+        </record>
+
+        <!-- Dashboard: who may see the RESL Dashboard. Plumbing only (no
+             privilege, not on the selector): the members are kept in line with
+             HO Setup automatically (every job position / employee chosen on
+             any Head Office line), see
+             resl.routing.rule._sync_dashboard_group(). The Odoo administrator
+             (base.group_system) sees the dashboard without being a member. -->
+        <record id="group_resl_dashboard" model="res.groups">
+            <field name="name">Dashboard (people selected in HO Setup)</field>
+            <field name="privilege_id" eval="False"/>
+            <field name="comment">Can open the RESL Dashboard. Maintained automatically from HO Setup.</field>
+        </record>
+
+        <!-- Reviewers: shows the "My Reviews" menu. Plumbing only: filled
+             automatically with everybody who is the approver of a request (or a
+             delegate), see resl.loan._sync_reviewer_group(). -->
+        <record id="group_resl_reviewer" model="res.groups">
+            <field name="name">Approver (My Reviews menu)</field>
+            <field name="privilege_id" eval="False"/>
+            <field name="comment">Sees the My Reviews menu. Maintained automatically.</field>
         </record>
 
         <!-- Admin: the "Admin" choice on the Staff Loan (RESL) selector.

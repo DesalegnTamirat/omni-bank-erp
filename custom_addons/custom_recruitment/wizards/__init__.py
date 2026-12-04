@@ -16,5 +16,6 @@ from . import transfer_recommendation_wizard
 from . import transfer_release_wizard
 from . import committee_minute_sign_wizard
 from . import hr_employee_signature_wizard
+from . import employee_transfer_reject_wizard
 
 

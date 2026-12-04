@@ -147,16 +147,26 @@ def get_amharic_salutation(gender):
 
 
 def format_cand_name_amharic(cand):
-    if not cand or not cand.emp_name:
+    if not cand:
         return "____________"
-    name = cand.emp_name.name.strip()
-    if name.startswith(("አቶ", "ወ/ይ", "ወ/ሮ", "ወ/ሪት", "ዶ/ር", "Ato", "W/o", "W/rt", "Dr.")):
-        return name
-    gender = cand.emp_gender or (cand.emp_name.gender if hasattr(cand.emp_name, "gender") else False)
+    emp = getattr(cand, "emp_name", False)
+    raw_name = ""
+    if emp:
+        raw_name = (getattr(emp, "name_amharic", False) or emp.name or "").strip()
+    elif hasattr(cand, "candidate_name") and cand.candidate_name:
+        raw_name = cand.candidate_name.strip()
+    elif hasattr(cand, "name") and cand.name:
+        raw_name = cand.name.strip()
+
+    if not raw_name:
+        return "____________"
+    if raw_name.startswith(("አቶ", "ወ/ይ", "ወ/ሮ", "ወ/ሪት", "ዶ/ር", "Ato", "W/o", "W/rt", "Dr.")):
+        return raw_name
+    gender = getattr(cand, "emp_gender", False) or (getattr(emp, "gender", False) if emp else False)
     salut = get_amharic_salutation(gender)
     if salut:
-        return f"{salut} {name}"
-    return name
+        return f"{salut} {raw_name}"
+    return raw_name
 
 
 def get_cand_workplace(cand):
@@ -348,9 +358,22 @@ body, .page, table, td, th, p, span, h4, h5, div {
             interview_absents = len([c for c in all_cands if not c.interview_score])
             not_selected = len(rejected_cands)
 
-            pms_w = int(doc.pms_weight) if doc.pms_weight else 40
-            written_w = int(doc.written_weight) if doc.written_weight else 30
-            interview_w = int(doc.interview_weight) if doc.interview_weight else 30
+            # Determine if written exam is configured for this vacancy
+            vac_obj = self.env["job.vacancy"].browse(doc.vacancy_id) if isinstance(doc.vacancy_id, int) else doc.vacancy_id
+            has_written = True
+            if vac_obj and hasattr(vac_obj, 'has_written_exam') and not vac_obj.has_written_exam:
+                has_written = False
+            elif (doc.written_weight or 0.0) == 0.0 and (doc.pms_weight or 0.0) > 40.0:
+                has_written = False
+
+            if has_written:
+                pms_w = int(doc.pms_weight) if (doc.pms_weight and doc.pms_weight > 0) else (int(vac_obj.pms_weight) if vac_obj and vac_obj.pms_weight else 40)
+                written_w = int(doc.written_weight) if (doc.written_weight and doc.written_weight > 0) else (int(vac_obj.written_weight) if vac_obj and vac_obj.written_weight else 30)
+                interview_w = int(doc.interview_weight) if (doc.interview_weight and doc.interview_weight > 0) else (int(vac_obj.interview_weight) if vac_obj and vac_obj.interview_weight else 30)
+            else:
+                written_w = 0
+                pms_w = int(doc.pms_weight) if (doc.pms_weight and doc.pms_weight > 0) else (int(vac_obj.pms_weight) if vac_obj and vac_obj.pms_weight else 60)
+                interview_w = int(doc.interview_weight) if (doc.interview_weight and doc.interview_weight > 0) else (int(vac_obj.interview_weight) if vac_obj and vac_obj.interview_weight else 40)
 
             # Dates and Times
             meeting_dt = doc.interview_date or fields.Datetime.now()
@@ -389,17 +412,56 @@ body, .page, table, td, th, p, span, h4, h5, div {
             else:
                 minute_number_display = minute_no.replace("ቃለ-ጉባዔ ቁጥር", "").strip()
 
-            # Location / Unit
-            vac_obj = self.env["job.vacancy"].browse(doc.vacancy_id) if isinstance(doc.vacancy_id, int) else doc.vacancy_id
-            if doc.job_location:
-                top_cand_unit = doc.job_location
-            elif vac_obj and getattr(vac_obj, "operating_unit_id", False):
-                top_cand_unit = vac_obj.operating_unit_id.name
+            # Location / Unit: include all configured hiring work units
+            all_unit_names = []
+            if vac_obj:
+                ous = vac_obj.get_hiring_operating_units() if hasattr(vac_obj, 'get_hiring_operating_units') else False
+                if ous:
+                    for n in ous.mapped("name"):
+                        if n and n not in all_unit_names:
+                            all_unit_names.append(n)
+                elif getattr(vac_obj, "hiring_operating_unit_ids", False):
+                    for n in vac_obj.hiring_operating_unit_ids.mapped("name"):
+                        if n and n not in all_unit_names:
+                            all_unit_names.append(n)
+
+            # Also include any candidate-assigned work units if available
+            for c in all_cands:
+                u_name = c.assigned_work_unit_id.name if getattr(c, 'assigned_work_unit_id', False) else False
+                if u_name and u_name not in all_unit_names:
+                    all_unit_names.append(u_name)
+
+            if not all_unit_names and vac_obj and getattr(vac_obj, "operating_unit_id", False) and vac_obj.operating_unit_id.name:
+                all_unit_names.append(vac_obj.operating_unit_id.name)
+
+            if not all_unit_names and doc.job_location:
+                all_unit_names = [u.strip() for u in doc.job_location.replace(" እና ", ", ").split(",") if u.strip()]
+
+            if len(all_unit_names) == 1:
+                top_cand_unit = all_unit_names[0]
+            elif len(all_unit_names) == 2:
+                top_cand_unit = f"{all_unit_names[0]} እና {all_unit_names[1]}"
+            elif len(all_unit_names) > 2:
+                top_cand_unit = ", ".join(all_unit_names[:-1]) + f" እና {all_unit_names[-1]}"
+            elif doc.approval_hierarchy_type == "non_managerial_district":
+                top_cand_unit = "በአካባቢ ቢሮ ስር ለሚገኙ ቅርንጫፎች"
             else:
-                if doc.approval_hierarchy_type == "non_managerial_district":
-                    top_cand_unit = "በአካባቢ ቢሮ ስር ለሚገኙ ቅርንጫፎች"
-                else:
-                    top_cand_unit = "Program management and innovation Directorate"
+                top_cand_unit = "Program management and innovation Directorate"
+
+            # Check if there is a previous lateral transfer vacancy announcement
+            prior_lat_notice = ""
+            if vac_obj and getattr(vac_obj, "job_position", False):
+                prior_lat = self.env["job.vacancy"].sudo().search([
+                    ('job_position', '=', vac_obj.job_position.id),
+                    ('internal_movement_type', 'in', ('lateral', 'transfer')),
+                    ('id', '!=', vac_obj.id),
+                ], order='id desc', limit=1)
+                if prior_lat and getattr(prior_lat, "reference", False):
+                    lat_date_str = ""
+                    p_date = getattr(prior_lat, "vacancy_announced_on", False) or getattr(prior_lat, "opening_date", False)
+                    if p_date:
+                        lat_date_str = f"እ.ኤ.አ {p_date.strftime('%d/%m/%Y')} "
+                    prior_lat_notice = f"{lat_date_str}{prior_lat.reference} በተመሳሳይ የሥራ መደብ የውስጥ ዝውውር ማስታወቂያ ቢወጣም ዝቅተኛ የስራ መስፈርቱን የሚያሟላ ተወዳዳሪ ባለማግኘታችን "
 
             # Exam venue
             exam_venue = doc.interview_location or (getattr(vac_obj, "interview_location", False) if vac_obj else False) or "በስራ ክፍሉ በተዘጋጀው ቦታ"
@@ -408,11 +470,13 @@ body, .page, table, td, th, p, span, h4, h5, div {
             cand_names = {}
             cand_ranks = {}
             cand_workplaces = {}
+            cand_assigned_units = {}
             cand_scores = {}
             for c in all_cands:
                 cand_names[c.id] = format_cand_name_amharic(c)
                 cand_ranks[c.id] = f"{c.rank}ኛ" if (c.rank and c.selection_type != 'rejected' and not getattr(c, 'is_disqualified', False)) else "-"
                 cand_workplaces[c.id] = get_cand_workplace(c)
+                cand_assigned_units[c.id] = c.assigned_work_unit_id.name if getattr(c, 'assigned_work_unit_id', False) else (c.preferred_location or '')
 
                 pms_v = c.pms_score or 0.0
                 exam_v = c.written_exam_score or 0.0
@@ -424,26 +488,29 @@ body, .page, table, td, th, p, span, h4, h5, div {
 
                 s_type = str(c.selection_type or '').strip().lower()
                 is_disq = getattr(c, 'is_disqualified', False)
-                remarks = "አልተመረጡም"
-                if s_type in ('selected',):
+                is_interview_absent = False
+                if getattr(c, 'is_absent', False) or 'absent' in str(getattr(c, 'remarks', '')).lower() or (s_type == 'rejected' and intv_v == 0.0 and (not written_w or exam_v >= 50.0)):
+                    remarks = "በቃለ መጠይቁ ላይ ያልተገኙ"
+                    is_interview_absent = True
+                elif s_type in ('selected',):
                     remarks = "ተመርጠዋል"
                 elif s_type in ('reserve', 'reserved'):
                     remarks = "ተጠባባቂ"
-                elif getattr(c, 'is_absent', False) or (intv_v == 0.0 and getattr(c, 'remarks', '') and 'absent' in str(c.remarks).lower()):
-                    remarks = "በቃለ መጠይቁ ላይ ያልተገኙ"
-                elif exam_v == 0.0 and getattr(c, 'remarks', '') and 'absent' in str(c.remarks).lower():
+                elif exam_v == 0.0 and written_w and ('absent' in str(getattr(c, 'remarks', '')).lower() or getattr(c, 'is_absent', False)):
                     remarks = "በፈተናው ላይ ያልተገኙ"
                 elif s_type in ('rejected', 'disqualified') or is_disq:
                     remarks = "አልተመረጡም"
+
+                tot_val = c.weighted_score if (c.weighted_score and c.weighted_score > 0) else round(pms_w_val + (exam_w_val if written_w else 0.0) + intv_w_val, 2)
 
                 cand_scores[c.id] = {
                     'pms_weighted': f"{pms_w_val:.2f}",
                     'written_weighted': f"{exam_w_val:.2f}",
                     'interview_weighted': f"{intv_w_val:.2f}",
-                    'total_score': f"{(c.weighted_score or 0.0):.2f}",
+                    'total_score': f"{tot_val:.2f}",
                     'rank': cand_ranks[c.id],
                     'remarks': remarks,
-                    'is_interview_absent': 'በቃለ መጠይቁ' in remarks,
+                    'is_interview_absent': is_interview_absent,
                 }
 
             top_cand = selected_cands[0] if selected_cands else False
@@ -502,7 +569,7 @@ body, .page, table, td, th, p, span, h4, h5, div {
                     "salary_words": sc_salary_words,
                     "salary_step": sc_salary_step or "1ኛ እርከን",
                     "salary_clause": sc_clause,
-                    "work_unit": get_cand_workplace(sc) or top_cand_unit,
+                    "work_unit": (sc.assigned_work_unit_id.name if getattr(sc, 'assigned_work_unit_id', False) else (sc.preferred_location or get_cand_workplace(sc) or top_cand_unit)),
                 })
 
             top_cand_salary_figure = selected_info_list[0]["salary_fig"] if selected_info_list else ""
@@ -568,16 +635,20 @@ body, .page, table, td, th, p, span, h4, h5, div {
                 for member in sorted_raw:
                     m_user = member.employee_name or member.alternate_committee_member
                     m_name = ""
+                    emp_obj = False
                     if m_user:
-                        m_name = m_user.name
+                        emp_obj = getattr(m_user, "employee_id", False) or (m_user.employee_ids[0] if getattr(m_user, "employee_ids", False) and len(m_user.employee_ids) > 0 else False)
+                        if not emp_obj and hasattr(m_user, "env"):
+                            emp_obj = m_user.env["hr.employee"].sudo().search([("user_id", "=", m_user.id)], limit=1)
+                        m_name = (getattr(emp_obj, "name_amharic", False) or m_user.name or "").strip()
                     elif hasattr(member, "emp_name") and member.emp_name:
-                        m_name = member.emp_name.name
-                    
+                        emp_obj = member.emp_name
+                        m_name = (getattr(emp_obj, "name_amharic", False) or emp_obj.name or "").strip()
+
                     if not m_name:
                         continue
 
                     if not m_name.startswith(("አቶ", "ወ/ይ", "ወ/ሮ", "ወ/ሪት", "ዶ/ር", "Ato", "W/o", "W/rt", "Dr.")):
-                        emp_obj = getattr(m_user, "employee_id", False)
                         gender = getattr(emp_obj, "gender", False) if emp_obj else False
                         salut = get_amharic_salutation(gender)
                         if salut:
@@ -609,11 +680,13 @@ body, .page, table, td, th, p, span, h4, h5, div {
                 ]
                 for user, amh_role in direct_roles:
                     if user:
-                        u_name = user.name
-                        emp_obj = getattr(user, "employee_id", False)
+                        emp_obj = getattr(user, "employee_id", False) or (user.employee_ids[0] if getattr(user, "employee_ids", False) and len(user.employee_ids) > 0 else False)
+                        if not emp_obj and hasattr(user, "env"):
+                            emp_obj = user.env["hr.employee"].sudo().search([("user_id", "=", user.id)], limit=1)
+                        u_name = (getattr(emp_obj, "name_amharic", False) or user.name or "").strip()
                         gender = getattr(emp_obj, "gender", False) if emp_obj else False
                         salut = get_amharic_salutation(gender)
-                        if salut and not u_name.startswith(("አቶ", "ወ/ይ", "ወ/ሮ", "ወ/ሪት", "ዶ/ር")):
+                        if salut and not u_name.startswith(("አቶ", "ወ/ይ", "ወ/ሮ", "ወ/ሪት", "ዶ/ር", "Ato", "W/o", "W/rt", "Dr.")):
                             u_name = f"{salut} {u_name}"
                         sig = getattr(user, "digital_signature", False)
                         formatted_committee.append({
@@ -630,6 +703,7 @@ body, .page, table, td, th, p, span, h4, h5, div {
                 "meeting_time_et": meeting_time_et,
                 "meeting_time_end_et": meeting_time_end_et,
                 "fiscal_year": fiscal_year,
+                "prior_lat_notice": prior_lat_notice,
                 "vacancy_date_str": vacancy_date_str,
                 "vacancy_reference": vac_ref or "BB/INT/2023/00109",
                 "work_unit": top_cand_unit,
@@ -657,6 +731,7 @@ body, .page, table, td, th, p, span, h4, h5, div {
                 "cand_names": cand_names,
                 "cand_ranks": cand_ranks,
                 "cand_workplaces": cand_workplaces,
+                "cand_assigned_units": cand_assigned_units,
                 "cand_scores": cand_scores,
                 "selected_info_list": selected_info_list,
                 "sel_ranks_text": sel_ranks_text,

@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 from markupsafe import Markup
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError, UserError
@@ -40,6 +41,7 @@ class HrEmployee(models.Model):
         emp = getattr(user, 'employee_id', False)
         if not emp and hasattr(user, 'employee_ids') and user.employee_ids:
             emp = user.employee_ids[0]
+
         Delegation = self.env['hr.employee.delegation'].sudo()
         visible_ids = set()
 
@@ -90,6 +92,15 @@ class HrEmployee(models.Model):
                 ])
                 visible_ids.update(delegated_subs.ids)
 
+            # Delegations pending/approved where this employee is the direct coach approver
+            coach_delegations = Delegation.search([
+                ('coach_id', '=', emp.id),
+                ('state', 'in', ('pending_approval', 'submitted', 'rejected')),
+            ])
+            if coach_delegations:
+                visible_ids.update(coach_delegations.mapped('employee_id').ids)
+                visible_ids.update(coach_delegations.mapped('delegate_id').ids)
+
         visible_ids.discard(False)
         return list(visible_ids)
 
@@ -138,6 +149,32 @@ class HrEmployeeDelegation(models.Model):
         compute_sudo=True,
         readonly=True
     )
+    coach_id = fields.Many2one(
+        'hr.employee',
+        string="Direct Coach",
+        compute="_compute_coach_id",
+        store=True,
+        compute_sudo=True,
+        readonly=True,
+        tracking=True,
+        help="Direct coach of the requesting employee who must approve or reject this delegation request."
+    )
+    delegated_position_id = fields.Many2one(
+        'hr.job',
+        string="Delegated Position",
+        compute="_compute_delegated_org_details",
+        store=True,
+        compute_sudo=True,
+        readonly=True,
+    )
+    delegated_operating_unit_id = fields.Many2one(
+        'operating.unit',
+        string="Delegated Operating Unit",
+        compute="_compute_delegated_org_details",
+        store=True,
+        compute_sudo=True,
+        readonly=True,
+    )
 
     absence_reason = fields.Char(
         string="Reason for Absence",
@@ -155,6 +192,32 @@ class HrEmployeeDelegation(models.Model):
         required=True,
         default=fields.Date.context_today,
         tracking=True
+    )
+    duration_days = fields.Integer(
+        string="Duration (Days)",
+        compute="_compute_duration_days",
+        store=True,
+        help="Inclusive calendar duration of the delegation period in days."
+    )
+    is_long_term_delegation = fields.Boolean(
+        string="Over 30 Days (Acting / Supplementary Role)",
+        compute="_compute_duration_days",
+        store=True,
+        help="True when delegation duration exceeds 30 days and creates a linked Supplementary Role record upon approval. Experience / Job History is recorded upon approval for all durations."
+    )
+    supplementary_role_id = fields.Many2one(
+        'supplementary.role',
+        string="Supplementary Role Record",
+        readonly=True,
+        copy=False,
+        tracking=True,
+    )
+    job_history_id = fields.Many2one(
+        'hr.job.history',
+        string="Experience / Job History Record",
+        readonly=True,
+        copy=False,
+        tracking=True,
     )
     extend_delegate = fields.Boolean(
         string="Extend Delegate",
@@ -298,6 +361,43 @@ class HrEmployeeDelegation(models.Model):
         tracking=True
     )
 
+    approved_by_id = fields.Many2one(
+        'res.users',
+        string="Approved By",
+        readonly=True,
+        copy=False,
+        tracking=True
+    )
+    approved_date = fields.Datetime(
+        string="Approval Date",
+        readonly=True,
+        copy=False,
+        tracking=True
+    )
+    rejected_by_id = fields.Many2one(
+        'res.users',
+        string="Rejected By",
+        readonly=True,
+        copy=False,
+        tracking=True
+    )
+    rejected_date = fields.Datetime(
+        string="Rejection Date",
+        readonly=True,
+        copy=False,
+        tracking=True
+    )
+    rejection_reason = fields.Text(
+        string="Rejection Reason",
+        readonly=True,
+        copy=False,
+        tracking=True
+    )
+    can_coach_approve = fields.Boolean(
+        string="Can Coach Approve",
+        compute="_compute_can_coach_approve"
+    )
+
     leave_request_id = fields.Many2one(
         'leave.request',
         string="Related Leave Request",
@@ -305,7 +405,13 @@ class HrEmployeeDelegation(models.Model):
         readonly=True
     )
     state = fields.Selection(
-        [('draft', 'Draft'), ('submitted', 'Submitted'), ('cancelled', 'Cancelled')],
+        [
+            ('draft', 'Draft'),
+            ('pending_approval', 'Pending Coach Approval'),
+            ('submitted', 'Approved'),
+            ('rejected', 'Rejected'),
+            ('cancelled', 'Cancelled'),
+        ],
         string="Status",
         default='draft',
         tracking=True
@@ -361,6 +467,86 @@ class HrEmployeeDelegation(models.Model):
         current_uid = self.env.uid
         for rec in self:
             rec.is_requestor = bool(rec.employee_id and rec.employee_id.user_id.id == current_uid)
+
+    @api.depends('employee_id', 'employee_id.coach_id', 'employee_id.parent_id')
+    def _compute_coach_id(self):
+        for rec in self:
+            emp = rec.employee_id
+            coach = False
+            if emp:
+                coach = emp.coach_id or emp.parent_id
+                if coach and coach.id == emp.id:
+                    coach = False
+            rec.coach_id = coach.id if coach else False
+
+    @api.depends('employee_id', 'employee_id.job_position', 'employee_id.job_id', 'employee_id.default_operating_unit_id')
+    def _compute_delegated_org_details(self):
+        for rec in self:
+            emp = rec.employee_id
+            pos = (emp.job_position or emp.job_id) if emp else False
+            ou = emp.default_operating_unit_id if (emp and hasattr(emp, 'default_operating_unit_id')) else False
+            rec.delegated_position_id = pos.id if pos else False
+            rec.delegated_operating_unit_id = ou.id if ou else False
+
+    @api.depends('start_date', 'end_date')
+    def _compute_duration_days(self):
+        for rec in self:
+            if rec.start_date and rec.end_date and rec.end_date >= rec.start_date:
+                days = (rec.end_date - rec.start_date).days + 1
+            else:
+                days = 0
+            rec.duration_days = days
+            rec.is_long_term_delegation = days > 30
+
+    def _is_user_direct_coach(self):
+        self.ensure_one()
+        if self.env.su:
+            return True
+        rec_sudo = self.sudo()
+        coach = rec_sudo.coach_id or (
+            (rec_sudo.employee_id.coach_id or rec_sudo.employee_id.parent_id) if rec_sudo.employee_id else False
+        )
+        if not coach or (rec_sudo.employee_id and coach.id == rec_sudo.employee_id.id):
+            return False
+        user = self.env.user
+        user_emp_ids = set()
+        if hasattr(user, 'employee_ids') and user.employee_ids:
+            user_emp_ids.update(user.employee_ids.ids)
+        if getattr(user, 'employee_id', False):
+            user_emp_ids.add(user.employee_id.id)
+        return bool((coach.user_id and coach.user_id.id == user.id) or (coach.id in user_emp_ids))
+
+    @api.depends_context('uid')
+    @api.depends('state', 'coach_id', 'employee_id', 'employee_id.coach_id', 'employee_id.parent_id')
+    def _compute_can_coach_approve(self):
+        for rec in self:
+            rec.can_coach_approve = bool(rec.state == 'pending_approval' and rec._is_user_direct_coach())
+
+    def action_view_supplementary_role(self):
+        self.ensure_one()
+        if not self.supplementary_role_id:
+            raise UserError(_("No linked Supplementary Role record exists for this delegation."))
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Supplementary Role'),
+            'res_model': 'supplementary.role',
+            'res_id': self.supplementary_role_id.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }
+
+    def action_view_job_history(self):
+        self.ensure_one()
+        if not self.job_history_id:
+            raise UserError(_("No linked Experience / Job History record exists for this delegation."))
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Job History'),
+            'res_model': 'hr.job.history',
+            'res_id': self.job_history_id.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }
 
     @api.depends_context('uid')
     @api.depends('employee_id', 'employee_id.coach_id', 'employee_id.parent_id')
@@ -450,41 +636,521 @@ class HrEmployeeDelegation(models.Model):
             if emp_ids:
                 rec.sudo().write({'notification_recipient_ids': [(6, 0, emp_ids)]})
 
+    def _clear_pending_coach_activities(self):
+        model = self.env.ref('hr_employee_custom.model_hr_employee_delegation', raise_if_not_found=False)
+        if not model:
+            return
+        activities = self.env['mail.activity'].sudo().search([
+            ('res_model_id', '=', model.id),
+            ('res_id', 'in', self.ids),
+        ])
+        if activities:
+            activities.unlink()
+
+    def _send_coach_approval_request_notification(self):
+        """Notify the requesting employee's direct coach upon submission for approval."""
+        activity_type = self.env.ref('mail.mail_activity_data_todo', raise_if_not_found=False)
+        model = self.env.ref('hr_employee_custom.model_hr_employee_delegation', raise_if_not_found=False)
+        for rec in self:
+            rec_sudo = rec.sudo()
+            coach = rec_sudo.coach_id
+            if not coach:
+                continue
+            partner = coach.user_id.partner_id if coach.user_id else False
+            body = _(
+                "<strong>Delegation Approval Requested</strong><br/>"
+                "<strong>Reference:</strong> %(ref)s<br/>"
+                "<strong>Requesting Employee:</strong> %(emp)s<br/>"
+                "<strong>Delegated Employee:</strong> %(delegate)s<br/>"
+                "<strong>Period:</strong> %(start)s to %(end)s (%(days)s days)<br/>"
+                "<strong>Direct Coach Approver:</strong> %(coach)s<br/>"
+                "<strong>Reason:</strong> %(reason)s<br/>"
+                "<em>So Please approve this deligation request."
+                "To Approve the deligation request Navigate Employee Module===>Employee Service=====>Deligation request</em>"
+            ) % {
+                'ref': rec_sudo.name,
+                'emp': rec_sudo.employee_id.name,
+                'delegate': rec_sudo.delegate_id.name if rec_sudo.delegate_id else 'N/A',
+                'start': rec_sudo.start_date,
+                'end': rec_sudo.end_date,
+                'days': rec_sudo.duration_days,
+                'coach': coach.name,
+                'reason': rec_sudo.absence_reason or _('N/A'),
+            }
+            rec_sudo.message_post(
+                body=Markup(body),
+                partner_ids=partner.ids if partner else [],
+                message_type='comment',
+                subtype_xmlid='mail.mt_comment',
+            )
+            if partner:
+                channel = rec._get_or_create_delegation_dm_channel(partner)
+                if channel:
+                    try:
+                        channel.message_post(
+                            body=Markup(body),
+                            message_type='comment',
+                            subtype_xmlid='mail.mt_comment',
+                        )
+                    except Exception as e:
+                        _logger.warning("Delegation %s: failed to DM coach %s: %s", rec_sudo.name, coach.name, e)
+            if activity_type and model and coach.user_id:
+                try:
+                    self.env['mail.activity'].sudo().create({
+                        'activity_type_id': activity_type.id,
+                        'summary': _("Approve Delegation Request: %s") % rec_sudo.name,
+                        'note': _(
+                            "%(emp)s has submitted a delegation request assigning responsibilities to "
+                            "%(delegate)s (%(start)s to %(end)s). Please Approve or Reject."
+                        ) % {
+                            'emp': rec_sudo.employee_id.name,
+                            'delegate': rec_sudo.delegate_id.name if rec_sudo.delegate_id else 'N/A',
+                            'start': rec_sudo.start_date,
+                            'end': rec_sudo.end_date,
+                        },
+                        'res_model_id': model.id,
+                        'res_id': rec_sudo.id,
+                        'user_id': coach.user_id.id,
+                        'date_deadline': rec_sudo.start_date or fields.Date.today(),
+                    })
+                except Exception as e:
+                    _logger.warning("Delegation %s: failed to create coach approval activity: %s", rec_sudo.name, e)
+
+    def _send_rejection_notifications(self, reason):
+        for rec in self:
+            rec_sudo = rec.sudo()
+            emp = rec_sudo.employee_id
+            partner = emp.user_id.partner_id if (emp and emp.user_id) else False
+            body = _(
+                "<strong>Delegation Request Rejected</strong><br/>"
+                "<strong>Reference:</strong> %(ref)s<br/>"
+                "<strong>Requesting Employee:</strong> %(emp)s<br/>"
+                "<strong>Delegated Employee:</strong> %(delegate)s<br/>"
+                "<strong>Period:</strong> %(start)s to %(end)s<br/>"
+                "<strong>Rejected By:</strong> %(rejected_by)s<br/>"
+                "<strong>Rejection Reason:</strong> %(reason)s<br/>"
+                "<em>This delegation remains inactive.</em>"
+            ) % {
+                'ref': rec_sudo.name,
+                'emp': emp.name if emp else 'N/A',
+                'delegate': rec_sudo.delegate_id.name if rec_sudo.delegate_id else 'N/A',
+                'start': rec_sudo.start_date,
+                'end': rec_sudo.end_date,
+                'rejected_by': rec_sudo.rejected_by_id.name if rec_sudo.rejected_by_id else self.env.user.name,
+                'reason': reason or _('N/A'),
+            }
+            rec_sudo.message_post(
+                body=Markup(body),
+                partner_ids=partner.ids if partner else [],
+                message_type='comment',
+                subtype_xmlid='mail.mt_comment',
+            )
+            if partner:
+                channel = rec._get_or_create_delegation_dm_channel(partner)
+                if channel:
+                    try:
+                        channel.message_post(
+                            body=Markup(body),
+                            message_type='comment',
+                            subtype_xmlid='mail.mt_comment',
+                        )
+                    except Exception as e:
+                        _logger.warning("Delegation %s: failed to DM requestor on rejection: %s", rec_sudo.name, e)
+
+    def _sync_long_term_acting_records(self):
+        """Create or update linked Experience / Job History records for all approved
+        delegations (including <= 30 days), and linked Supplementary Role records when
+        approved delegation duration exceeds 30 calendar days. Safe and idempotent."""
+        SuppRole = self.env['supplementary.role'].sudo()
+        JobHistory = self.env['hr.job.history'].sudo()
+        for rec in self:
+            if rec.state != 'submitted':
+                continue
+            if not rec.employee_id or not rec.delegate_id or not rec.start_date or not rec.end_date:
+                continue
+
+            delegator = rec.employee_id.sudo()
+            delegate = rec.delegate_id.sudo()
+            delegated_pos = rec.delegated_position_id or delegator.job_position or delegator.job_id
+            delegated_ou = rec.delegated_operating_unit_id or (
+                delegator.default_operating_unit_id if hasattr(delegator, 'default_operating_unit_id') else False
+            )
+            curr_pos = delegate.job_position or delegate.job_id
+            curr_ou = delegate.default_operating_unit_id if hasattr(delegate, 'default_operating_unit_id') else False
+            substantive_grade = delegate.job_grade if hasattr(delegate, 'job_grade') else False
+            acting_grade = (
+                (delegator.job_grade if hasattr(delegator, 'job_grade') and delegator.job_grade else False)
+                or (delegated_pos.grade if delegated_pos and hasattr(delegated_pos, 'grade') and delegated_pos.grade else False)
+                or substantive_grade
+            )
+            curr_cat = (
+                curr_pos.employee_category
+                if curr_pos and hasattr(curr_pos, 'employee_category') and curr_pos.employee_category
+                else 'Non Managerial'
+            )
+            acting_cat = (
+                delegated_pos.employee_category
+                if delegated_pos and hasattr(delegated_pos, 'employee_category') and delegated_pos.employee_category
+                else 'Non Managerial'
+            )
+
+            # 1. Supplementary Role ONLY when duration > 30 days (prevent duplicates by linked field or delegation_id search)
+            supp = rec.sudo().supplementary_role_id or SuppRole.search([('delegation_id', '=', rec.id)], limit=1)
+            if rec.duration_days > 30:
+                supp_vals = {
+                    'delegation_id': rec.id,
+                    'requesting_operating_unit': delegated_ou.id if delegated_ou else False,
+                    'acting_employee': delegate.id,
+                    'employee_name': delegate.id,
+                    'employee_id': (delegate.identification_id if hasattr(delegate, 'identification_id') and delegate.identification_id else False) or delegate.barcode or str(delegate.id),
+                    'acting_position': delegated_pos.id if delegated_pos else False,
+                    'acting_job_position': delegated_pos.id if delegated_pos else False,
+                    'current_job_position': curr_pos.id if curr_pos else False,
+                    'current_work_unit': curr_ou.id if curr_ou else False,
+                    'acting_work_unit': delegated_ou.name if delegated_ou else '',
+                    'job_grade': substantive_grade.id if substantive_grade else False,
+                    'job_category': curr_cat,
+                    'job_category1': acting_cat,
+                    'acting_reason': rec.absence_reason or _("Delegation Assignment (%s)") % rec.name,
+                    'start_date': rec.start_date,
+                    'end_date': rec.end_date,
+                    'state': 'approved',
+                    'status': 'approved',
+                }
+                if supp:
+                    # Update dates/details while preserving revoked historical state unless explicitly extended
+                    update_vals = {
+                        'requesting_operating_unit': supp_vals['requesting_operating_unit'],
+                        'acting_position': supp_vals['acting_position'],
+                        'acting_job_position': supp_vals['acting_job_position'],
+                        'acting_work_unit': supp_vals['acting_work_unit'],
+                        'start_date': rec.start_date,
+                        'end_date': rec.end_date,
+                    }
+                    if supp.state == 'revoked' and self.env.context.get('delegation_extended') and rec.end_date >= fields.Date.today():
+                        update_vals.update({'state': 'approved', 'status': 'approved', 'revoked_date': False, 'revocation_reason': False, 'revoked_by_user_id': False})
+                    if supp.state == 'approved' or self.env.context.get('delegation_extended'):
+                        supp.sudo().with_context(syncing_end_date=True, syncing_from_delegation=True).write(update_vals)
+                else:
+                    supp = SuppRole.with_context(syncing_end_date=True, syncing_from_delegation=True).create(supp_vals)
+                if supp and supp.state == 'approved' and supp.is_managerial:
+                    supp.sudo()._compute_and_apply_managerial_benefits()
+            elif supp and supp.state == 'approved':
+                supp.sudo()._cancel_or_prorate_payouts(rec.start_date)
+                supp.sudo().with_context(syncing_end_date=True, syncing_from_delegation=True).write({
+                    'state': 'revoked',
+                    'status': 'revoked',
+                    'end_date': rec.end_date,
+                    'revoked_date': fields.Date.today(),
+                    'revocation_reason': _("Delegation duration reduced to %s days (<= 30 days).") % rec.duration_days,
+                })
+
+            # 2. Experience / Job History record ALWAYS for approved delegations (even <= 30 days)
+            hist = rec.sudo().job_history_id or JobHistory.search([('delegation_id', '=', rec.id)], limit=1)
+            pos_label = (delegated_pos.name if delegated_pos else False) or (delegator.job_title if hasattr(delegator, 'job_title') else '') or ''
+            hist_vals = {
+                'delegation_id': rec.id,
+                'employee_id': delegate.id,
+                'from_job_id': curr_pos.id if curr_pos else False,
+                'to_job_id': delegated_pos.id if delegated_pos else False,
+                'position': pos_label,
+                'from_grade_id': substantive_grade.id if substantive_grade else False,
+                'to_grade_id': acting_grade.id if acting_grade else False,
+                'from_operating_unit_id': curr_ou.id if curr_ou else False,
+                'to_operating_unit_id': delegated_ou.id if delegated_ou else False,
+                'from_department_id': delegate.department_id.id if delegate.department_id else False,
+                'to_department_id': delegator.department_id.id if delegator.department_id else False,
+                'job_history_start_date': rec.start_date,
+                'job_history_end_date': rec.end_date,
+                'reason_for_change': 'acting_role',
+                'reason_for_movement': 'acting_assignment',
+            }
+            if hist:
+                hist.sudo().write({
+                    'to_job_id': hist_vals['to_job_id'],
+                    'position': hist_vals['position'],
+                    'to_operating_unit_id': hist_vals['to_operating_unit_id'],
+                    'to_department_id': hist_vals['to_department_id'],
+                    'job_history_start_date': rec.start_date,
+                    'job_history_end_date': rec.end_date,
+                })
+            else:
+                hist = JobHistory.create(hist_vals)
+
+            link_vals = {}
+            if supp and rec.sudo().supplementary_role_id.id != supp.id:
+                link_vals['supplementary_role_id'] = supp.id
+            if rec.sudo().job_history_id.id != hist.id:
+                link_vals['job_history_id'] = hist.id
+            if link_vals:
+                super(HrEmployeeDelegation, rec.sudo()).write(link_vals)
+
+    def _terminate_long_term_acting_records(self, end_date=None, reason=None, revoked_by=None):
+        """Update linked Supplementary Role and Job History when a >30-day delegation
+        expires or is cancelled, preserving historical records."""
+        SuppRole = self.env['supplementary.role'].sudo()
+        JobHistory = self.env['hr.job.history'].sudo()
+        for rec in self:
+            eff_date = end_date or fields.Date.today()
+            if rec.start_date and eff_date < rec.start_date:
+                bounded_end = rec.start_date
+            elif rec.end_date and eff_date > rec.end_date:
+                bounded_end = rec.end_date
+            else:
+                bounded_end = eff_date
+
+            supp = rec.sudo().supplementary_role_id or SuppRole.search([('delegation_id', '=', rec.id)], limit=1)
+            if supp and supp.state != 'revoked':
+                supp.sudo()._cancel_or_prorate_payouts(bounded_end)
+                supp.sudo().with_context(syncing_end_date=True, syncing_from_delegation=True).write({
+                    'state': 'revoked',
+                    'status': 'revoked',
+                    'end_date': bounded_end,
+                    'revoked_date': eff_date,
+                    'revoked_by_user_id': revoked_by.id if revoked_by else False,
+                    'revocation_reason': reason or _("Delegation period ended on %s.") % eff_date,
+                })
+
+            hist = rec.sudo().job_history_id or JobHistory.search([('delegation_id', '=', rec.id)], limit=1)
+            if hist:
+                hist_end = max(hist.job_history_start_date, bounded_end) if hist.job_history_start_date else bounded_end
+                if hist.job_history_end_date != hist_end:
+                    hist.sudo().write({'job_history_end_date': hist_end})
+
+    @api.model
+    def _is_placeholder_reference(self, name):
+        return not name or name in (_('New'), _('Draft'), 'New', 'Draft', '/', False)
+
+    @api.model
+    def _get_delegation_fiscal_year_prefix(self, ref_date=None):
+        """Compute Bunna fiscal-year prefix (July–June cycle) from system date, e.g. 'BB/DR/26-27/'."""
+        today = ref_date or date.today()
+        start_year = today.year if (today.month, today.day) >= (7, 1) else today.year - 1
+        end_year = start_year + 1
+        return f"BB/DR/{str(start_year)[-2:]}-{str(end_year)[-2:]}/"
+
+    @api.model
+    def _next_delegation_reference(self):
+        """Generate sequential delegation reference BB/DR/YY-YY/00001 with automatic fiscal-year rollover."""
+        prefix = self._get_delegation_fiscal_year_prefix()
+        seq_code = 'hr.employee.delegation'
+        Sequence = self.env['ir.sequence'].sudo()
+        seq = Sequence.search([('code', '=', seq_code)], limit=1)
+        if not seq:
+            seq = Sequence.create({
+                'name': 'Employee Delegation Reference',
+                'code': seq_code,
+                'implementation': 'no_gap',
+                'prefix': prefix,
+                'padding': 5,
+                'number_next': 1,
+                'number_increment': 1,
+                'company_id': False,
+            })
+        elif seq.prefix != prefix:
+            self.env.cr.execute(
+                "SELECT name FROM hr_employee_delegation WHERE name LIKE %s",
+                (prefix + '%',),
+            )
+            max_num = 0
+            for (ref_val,) in self.env.cr.fetchall():
+                _, _, num_str = (ref_val or '').rpartition('/')
+                try:
+                    max_num = max(max_num, int(num_str))
+                except ValueError:
+                    pass
+            seq.write({'prefix': prefix, 'number_next_actual': max_num + 1})
+        return seq.next_by_id()
+
     def action_submit(self):
         for rec in self:
-            if not rec.delegate_id:
+            rec_sudo = rec.sudo()
+            if rec.state != 'draft':
+                raise UserError(_("Only draft delegation requests can be submitted for coach approval."))
+            if not rec_sudo.delegate_id:
                 raise ValidationError(_("Please select a delegated staff member before submitting."))
-            if not rec.is_manager_coach and not rec.leave_request_id:
+            if not rec.is_manager_coach and not rec_sudo.leave_request_id:
                 raise ValidationError(_("Only managerial employees with direct staff under them can submit delegation requests."))
 
+            coach = rec_sudo.coach_id or (rec_sudo.employee_id.coach_id or rec_sudo.employee_id.parent_id if rec_sudo.employee_id else False)
+            if not coach or (rec_sudo.employee_id and coach.id == rec_sudo.employee_id.id):
+                raise ValidationError(_(
+                    "No Direct Coach / Manager is configured for '%s'. "
+                    "Every delegation request must be forwarded to your direct coach for approval."
+                ) % (rec_sudo.employee_id.name if rec_sudo.employee_id else _('Employee')))
+
             # If stakeholder_ids is empty or only contains dummy blank rows, regenerate
-            valid_stakeholders = rec.stakeholder_ids.filtered(
+            valid_stakeholders = rec_sudo.stakeholder_ids.filtered(
                 lambda s: s.work_email or s.department_name or s.job_name or (s.name and s.name != _('Employee') and s.name != 'Employee')
             )
-            if not valid_stakeholders and rec.employee_id:
+            if not valid_stakeholders and rec_sudo.employee_id:
                 rec._set_default_notification_recipients()
             else:
                 rec._ensure_mandatory_talent_director_notified()
 
-            vals = {'state': 'submitted'}
-            if not rec.name or rec.name in (_('New'), _('Draft'), 'New', 'Draft', '/'):
-                seq = self.env['ir.sequence'].sudo().next_by_code('hr.employee.delegation')
-                if seq:
-                    vals['name'] = seq
+            vals = {
+                'state': 'pending_approval',
+                'coach_id': coach.id,
+                'rejected_by_id': False,
+                'rejected_date': False,
+                'rejection_reason': False,
+            }
+            if rec._is_placeholder_reference(rec.name):
+                vals['name'] = rec._next_delegation_reference()
             rec.write(vals)
             rec._sync_notification_recipients()
-            rec._send_delegation_notifications()
-            rec._sync_delegation_hierarchy()
+            rec._send_coach_approval_request_notification()
+        last_sudo = self[-1].sudo()
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': _("Delegation Submitted"),
-                'message': _("Delegation request submitted with reference %s and notifications sent to selected recipients.") % rec.name,
+                'title': _("Submitted for Coach Approval"),
+                'message': _("Delegation request %s has been forwarded to your direct coach (%s) for approval.") % (last_sudo.name, last_sudo.coach_id.name),
+                'type': 'info',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
+            }
+        }
+
+    def action_coach_approve(self):
+        today = fields.Date.today()
+        for rec in self:
+            rec_sudo = rec.sudo()
+            if rec.state != 'pending_approval':
+                raise UserError(_("Only delegation requests pending coach approval can be approved."))
+            if not rec._is_user_direct_coach():
+                raise UserError(_(
+                    "Access Denied: Only the requesting employee's direct coach (%s) can approve this delegation request."
+                ) % (rec_sudo.coach_id.name or _('Unassigned')))
+
+            rec._clear_pending_coach_activities()
+            approve_vals = {
+                'state': 'submitted',
+                'approved_by_id': self.env.user.id,
+                'approved_date': fields.Datetime.now(),
+                'rejected_by_id': False,
+                'rejected_date': False,
+                'rejection_reason': False,
+            }
+            if rec._is_placeholder_reference(rec.name):
+                approve_vals['name'] = rec._next_delegation_reference()
+            rec.with_context(from_coach_approval=True).write(approve_vals)
+            rec._sync_notification_recipients()
+            rec._send_delegation_notifications()
+            rec._sync_long_term_acting_records()
+            rec._sync_delegation_hierarchy()
+
+            # Handle immediate expiry if approved after end_date already passed
+            if rec_sudo.end_date and rec_sudo.end_date < today and rec_sudo.supplementary_role_id and rec_sudo.supplementary_role_id.state == 'approved':
+                rec._terminate_long_term_acting_records(
+                    end_date=rec_sudo.end_date,
+                    reason=_("Delegation period expired on %s.") % rec_sudo.end_date,
+                )
+
+            acting_note = Markup("")
+            if rec_sudo.duration_days > 30 and rec_sudo.supplementary_role_id:
+                acting_note = Markup(
+                    "<br/><strong>%s (%s %s):</strong> %s <b>%s</b> %s"
+                ) % (
+                    _("Duration > 30 Days"),
+                    rec_sudo.duration_days,
+                    _("days"),
+                    _("Linked Supplementary Role"),
+                    rec_sudo.supplementary_role_id.reference,
+                    _("and Experience / Job History record created."),
+                )
+            elif rec_sudo.job_history_id:
+                acting_note = Markup(
+                    "<br/><strong>%s (%s %s):</strong> %s"
+                ) % (
+                    _("Experience Recorded"),
+                    rec_sudo.duration_days,
+                    _("days"),
+                    _("Experience / Job History record created."),
+                )
+            rec_sudo.message_post(body=Markup(
+                "<p>%s <b>%s</b>.%s</p>"
+            ) % (
+                _("Delegation request approved by Direct Coach"),
+                self.env.user.name,
+                acting_note,
+            ))
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _("Delegation Approved"),
+                'message': _("Delegation request %s has been approved and is now active.") % self[-1].name,
                 'type': 'success',
                 'sticky': False,
                 'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
             }
+        }
+
+    def action_open_reject_wizard(self):
+        self.ensure_one()
+        if self.state != 'pending_approval':
+            raise UserError(_("Only delegation requests pending coach approval can be rejected."))
+        if not self._is_user_direct_coach():
+            raise UserError(_(
+                "Access Denied: Only the requesting employee's direct coach (%s) can reject this delegation request."
+            ) % (self.sudo().coach_id.name or _('Unassigned')))
+        return {
+            'name': _("Reject Delegation Request"),
+            'type': 'ir.actions.act_window',
+            'res_model': 'hr.employee.delegation.reject.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_delegation_id': self.id,
+                'active_id': self.id,
+            },
+        }
+
+    def action_coach_reject(self, reason=""):
+        for rec in self:
+            if rec.state != 'pending_approval':
+                raise UserError(_("Only delegation requests pending coach approval can be rejected."))
+            if not rec._is_user_direct_coach():
+                raise UserError(_(
+                    "Access Denied: Only the requesting employee's direct coach (%s) can reject this delegation request."
+                ) % (rec.sudo().coach_id.name or _('Unassigned')))
+            rec._clear_pending_coach_activities()
+            rec.write({
+                'state': 'rejected',
+                'rejected_by_id': self.env.user.id,
+                'rejected_date': fields.Datetime.now(),
+                'rejection_reason': reason or '',
+                'approved_by_id': False,
+                'approved_date': False,
+            })
+            rec._send_rejection_notifications(reason)
+            rec._sync_delegation_hierarchy()
+        return True
+
+    def action_reset_to_draft(self):
+        for rec in self:
+            if rec.state != 'rejected':
+                raise UserError(_("Only rejected delegation requests can be reset to Draft."))
+            rec.write({
+                'state': 'draft',
+                'rejected_by_id': False,
+                'rejected_date': False,
+                'rejection_reason': False,
+            })
+            rec.message_post(body=_("Delegation request reset to Draft by %s.") % self.env.user.name)
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _("Reset to Draft"),
+                'message': _("Delegation request %s has been reset to Draft.") % self[-1].name,
+                'type': 'info',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
+            },
         }
 
 
@@ -503,9 +1169,10 @@ class HrEmployeeDelegation(models.Model):
 
     def action_cancel_delegation(self):
         self.ensure_one()
-        if self.state == 'draft':
+        if self.state in ('draft', 'pending_approval'):
+            prev_label = _("Pending") if self.state == 'pending_approval' else _("Draft")
             self._cancel_and_notify(
-                reason=_("Draft request cancelled by delegator."),
+                reason=_("%s request cancelled/withdrawn by delegator.") % prev_label,
                 cancellation_date=fields.Date.today(),
                 cancelled_by=self.env.user
             )
@@ -514,7 +1181,7 @@ class HrEmployeeDelegation(models.Model):
                 'tag': 'display_notification',
                 'params': {
                     'title': _("Delegation Cancelled"),
-                    'message': _("Draft delegation request has been cancelled."),
+                    'message': _("Delegation request has been cancelled."),
                     'type': 'warning',
                     'sticky': False,
                     'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
@@ -537,13 +1204,17 @@ class HrEmployeeDelegation(models.Model):
     def _cancel_and_notify(self, reason, cancellation_date, cancelled_by):
         for rec in self:
             was_submitted = (rec.state == 'submitted')
-            rec.write({
+            cancel_d = cancellation_date or fields.Date.today()
+            cancel_vals = {
                 'state': 'cancelled',
                 'active': False,
                 'cancellation_reason': reason,
-                'cancellation_date': cancellation_date,
+                'cancellation_date': cancel_d,
                 'cancelled_by_id': cancelled_by.id,
-            })
+            }
+            if rec.end_date and cancel_d < rec.end_date:
+                cancel_vals['end_date'] = max(rec.start_date, cancel_d) if rec.start_date else cancel_d
+            rec.with_context(skip_delegation_sync=True).write(cancel_vals)
 
             # Unlink prior active delegation activities
             model = self.env.ref('hr_employee_custom.model_hr_employee_delegation', raise_if_not_found=False)
@@ -556,8 +1227,13 @@ class HrEmployeeDelegation(models.Model):
 
             if was_submitted:
                 rec._send_cancellation_notifications(reason, cancellation_date, cancelled_by)
+                rec._terminate_long_term_acting_records(
+                    end_date=cancellation_date,
+                    reason=reason,
+                    revoked_by=cancelled_by,
+                )
             else:
-                rec.message_post(body=_("Draft delegation request has been cancelled by %s.") % cancelled_by.name)
+                rec.message_post(body=_("Delegation request has been cancelled by %s.") % cancelled_by.name)
 
             rec._sync_delegation_hierarchy()
 
@@ -735,11 +1411,14 @@ class HrEmployeeDelegation(models.Model):
             else:
                 rec.delegate_coach_name = False
 
-    @api.depends('employee_id', 'include_sub_level_staff', 'filter_coach_id', 'start_date', 'end_date', 'state')
+    @api.depends('employee_id', 'delegate_id', 'include_sub_level_staff', 'filter_coach_id', 'start_date', 'end_date', 'state')
     def _compute_allowed_delegate_ids(self):
         for rec in self:
-            if not rec.employee_id or rec.state != 'draft':
+            if not rec.employee_id:
                 rec.allowed_delegate_ids = False
+                continue
+            if rec.state != 'draft':
+                rec.allowed_delegate_ids = rec.delegate_id
                 continue
 
 
@@ -785,7 +1464,9 @@ class HrEmployeeDelegation(models.Model):
 
             # If dates are specified, exclude busy employees from active submitted delegations
             if rec.start_date and rec.end_date:
-                rec_id = rec.id if isinstance(rec.id, int) else False
+                rec_id = rec.id if isinstance(rec.id, int) else (
+                    rec._origin.id if getattr(rec, '_origin', False) and isinstance(rec._origin.id, int) else False
+                )
                 busy_delegates = self.env['hr.employee.delegation'].sudo().search([
                     ('id', '!=', rec_id),
                     ('state', '=', 'submitted'),
@@ -826,14 +1507,19 @@ class HrEmployeeDelegation(models.Model):
 
     @api.onchange('include_sub_level_staff', 'filter_coach_id', 'employee_id', 'start_date', 'end_date')
     def _onchange_delegate_options(self):
+        # Preserve the assigned delegate when extending or editing dates on non-draft delegations
+        if self.state != 'draft':
+            return
         if not self.include_sub_level_staff and self.filter_coach_id:
             self.filter_coach_id = False
         self._compute_allowed_delegate_ids()
-        if self.delegate_id and self.delegate_id not in self.allowed_delegate_ids:
+        allowed_ids = self.allowed_delegate_ids.ids
+        delegate_id = (self.delegate_id._origin.id or self.delegate_id.id) if self.delegate_id else False
+        if delegate_id and delegate_id not in allowed_ids:
             self.delegate_id = False
         return {
             'domain': {
-                'delegate_id': [('id', 'in', self.allowed_delegate_ids.ids)]
+                'delegate_id': [('id', 'in', allowed_ids)]
             }
         }
 
@@ -1018,14 +1704,14 @@ class HrEmployeeDelegation(models.Model):
         for rec in self:
             if not (rec.employee_id and rec.delegate_id and rec.start_date and rec.end_date):
                 continue
-            if rec.state == 'cancelled' or not rec.active:
+            if rec.state in ('cancelled', 'rejected') or not rec.active:
                 continue
 
             # 1. Prevent duplicate/overlapping delegation by the same manager
             overlapping_manager = self.search([
                 ('id', '!=', rec.id),
                 ('employee_id', '=', rec.employee_id.id),
-                ('state', '!=', 'cancelled'),
+                ('state', 'not in', ('cancelled', 'rejected')),
                 ('start_date', '<=', rec.end_date),
                 ('end_date', '>=', rec.start_date),
             ], limit=1)
@@ -1044,7 +1730,7 @@ class HrEmployeeDelegation(models.Model):
             overlapping_delegate = self.search([
                 ('id', '!=', rec.id),
                 ('delegate_id', '=', rec.delegate_id.id),
-                ('state', '!=', 'cancelled'),
+                ('state', 'not in', ('cancelled', 'rejected')),
                 ('start_date', '<=', rec.end_date),
                 ('end_date', '>=', rec.start_date),
             ], limit=1)
@@ -1064,7 +1750,7 @@ class HrEmployeeDelegation(models.Model):
             serving_as_delegate = self.search([
                 ('id', '!=', rec.id),
                 ('delegate_id', '=', rec.employee_id.id),
-                ('state', '!=', 'cancelled'),
+                ('state', 'not in', ('cancelled', 'rejected')),
                 ('start_date', '<=', rec.end_date),
                 ('end_date', '>=', rec.start_date),
             ], limit=1)
@@ -1085,7 +1771,7 @@ class HrEmployeeDelegation(models.Model):
             delegate_is_delegator = self.search([
                 ('id', '!=', rec.id),
                 ('employee_id', '=', rec.delegate_id.id),
-                ('state', '!=', 'cancelled'),
+                ('state', 'not in', ('cancelled', 'rejected')),
                 ('start_date', '<=', rec.end_date),
                 ('end_date', '>=', rec.start_date),
             ], limit=1)
@@ -1114,12 +1800,9 @@ class HrEmployeeDelegation(models.Model):
         )
 
         for vals in vals_list:
-            if not vals.get('name') or vals.get('name') in (_('New'), 'New'):
-                vals['name'] = _('Draft')
-            if vals.get('state') == 'submitted' and vals.get('name') in (_('Draft'), 'Draft', _('New'), 'New', '/', False):
-                seq = self.env['ir.sequence'].sudo().next_by_code('hr.employee.delegation')
-                if seq:
-                    vals['name'] = seq
+            # Prevent bypassing coach approval on manual record creation
+            if vals.get('state') == 'submitted' and not vals.get('leave_request_id') and not self.env.su:
+                vals['state'] = 'draft'
 
             # Prevent non-coaches from creating delegation requests manually
             emp_id = vals.get('employee_id') or (self.env.user.employee_id.id if self.env.user.employee_id else False)
@@ -1136,6 +1819,9 @@ class HrEmployeeDelegation(models.Model):
                         "Only managerial employees with direct staff under them can create delegation requests."
                     ) % (emp.name or _('User')))
 
+            if self._is_placeholder_reference(vals.get('name')):
+                vals['name'] = self._next_delegation_reference()
+
         records = super().create(vals_list)
         for rec in records:
             valid_stakeholders = rec.stakeholder_ids.filtered(
@@ -1147,19 +1833,22 @@ class HrEmployeeDelegation(models.Model):
 
 
     def write(self, vals):
-        if vals.get('state') == 'submitted':
+        if vals.get('state') == 'submitted' and not self.env.context.get('from_coach_approval') and not self.env.su:
             for rec in self:
-                if not vals.get('name') and (not rec.name or rec.name in (_('Draft'), 'Draft', _('New'), 'New', '/', False)):
-                    seq = self.env['ir.sequence'].sudo().next_by_code('hr.employee.delegation')
-                    if seq:
-                        vals['name'] = seq
+                if rec.state != 'submitted' and not rec.leave_request_id:
+                    raise UserError(_("Delegation requests can only become approved/active via Direct Coach approval."))
+
+        if vals.get('state') in ('pending_approval', 'submitted') and not vals.get('name') and len(self) == 1:
+            if self._is_placeholder_reference(self.name):
+                vals['name'] = self._next_delegation_reference()
 
         if 'extend_delegate' in vals:
             for rec in self:
                 if rec.state == 'submitted' and not rec.can_extend_delegate:
                     raise UserError(_("Only the delegator or their coach/manager can toggle 'Extend Delegate'."))
 
-        if 'end_date' in vals:
+        extended_recs = self.env['hr.employee.delegation']
+        if 'end_date' in vals and vals.get('state') != 'cancelled':
             for rec in self:
                 if rec.state == 'submitted':
                     is_extended = vals.get('extend_delegate', rec.extend_delegate)
@@ -1170,16 +1859,25 @@ class HrEmployeeDelegation(models.Model):
                     old_date = rec.end_date
                     new_date = vals.get('end_date')
                     if old_date and new_date and str(old_date) != str(new_date):
+                        extended_recs |= rec
                         rec.message_post(body=_(
                             "Delegation End Date has been extended from <b>%s</b> to <b>%s</b>."
                         ) % (old_date, new_date))
 
-        return super().write(vals)
+        res = super().write(vals)
+        if len(self) > 1 and vals.get('state') in ('pending_approval', 'submitted') and not vals.get('name'):
+            for rec in self:
+                if rec._is_placeholder_reference(rec.name):
+                    super(HrEmployeeDelegation, rec).write({'name': rec._next_delegation_reference()})
+        if extended_recs and not self.env.context.get('skip_delegation_sync'):
+            extended_recs.with_context(delegation_extended=True)._sync_long_term_acting_records()
+            extended_recs._sync_delegation_hierarchy()
+        return res
 
     def unlink(self):
         for rec in self:
-            if rec.state == 'submitted':
-                raise UserError(_("You cannot delete a submitted active delegation. Please cancel it first."))
+            if rec.state in ('pending_approval', 'submitted'):
+                raise UserError(_("You cannot delete a pending or approved delegation. Please cancel it first."))
         return super().unlink()
 
 
@@ -1276,7 +1974,7 @@ class HrEmployeeDelegation(models.Model):
                             <li><b>Delegator:</b> {rec.employee_id.name}</li>
                             <li><b>Delegation Period:</b> {rec.start_date} to {rec.end_date}</li>
                             <li><b>Reason for Absence:</b> {rec.absence_reason or 'Official Mission / Managerial Operations'}</li>
-                            <li><b>Status:</b> Active / Submitted</li>
+                            <li><b>Status:</b> Approved / Active</li>
                         </ul>
                         <p>During this period, you are authorized to act on behalf of {rec.employee_id.name} for approvals and managerial operations under their jurisdiction.</p>
                         <p>Kindly review the delegation request in Bunna Bank ERP and process pending tasks accordingly.</p>
@@ -1293,7 +1991,7 @@ class HrEmployeeDelegation(models.Model):
                             <li><b>Delegated Staff:</b> {rec.delegate_id.name if rec.delegate_id else 'N/A'}</li>
                             <li><b>Delegation Period:</b> {rec.start_date} to {rec.end_date}</li>
                             <li><b>Reason for Absence:</b> {rec.absence_reason or 'Official Mission / Managerial Operations'}</li>
-                            <li><b>Status:</b> Submitted</li>
+                            <li><b>Status:</b> Approved / Active</li>
                         </ul>
                         <p>This is an automated notification for your records and operational awareness.</p>
                         <p>Best regards,<br/>Bunna Bank</p>
@@ -1378,10 +2076,12 @@ class HrEmployeeDelegation(models.Model):
         # the "no past start date" check via context.
         if existing:
             res = existing.sudo().with_context(check_past_date=False).write(vals)
+            existing._sync_long_term_acting_records()
             existing._sync_delegation_hierarchy()
             return existing
         else:
             res = self.sudo().with_context(check_past_date=False).create(vals)
+            res._sync_long_term_acting_records()
             res._sync_delegation_hierarchy()
             return res
 
@@ -1415,6 +2115,24 @@ class HrEmployeeDelegation(models.Model):
                     })
                 else:
                     emp.write({'active_delegation_id': False})
+
+        # 1b. Update expired long-term delegations' Supplementary Role & Job History records
+        expired_long_term = self.sudo().search([
+            ('state', '=', 'submitted'),
+            ('end_date', '<', today),
+            ('supplementary_role_id', '!=', False),
+            ('supplementary_role_id.state', '=', 'approved'),
+        ])
+        for del_rec in expired_long_term:
+            supp_ref = del_rec.supplementary_role_id.reference
+            del_rec._terminate_long_term_acting_records(
+                end_date=del_rec.end_date,
+                reason=_("Delegation period expired on %s.") % del_rec.end_date,
+            )
+            del_rec.sudo().message_post(body=Markup(_(
+                "Delegation period expired on <b>%s</b>. Supplementary Role <b>%s</b> "
+                "has been updated to Revoked with historical records preserved."
+            ) % (del_rec.end_date, supp_ref)))
 
         # 2. Apply active submitted delegations
         active_delegations = self.sudo().search([

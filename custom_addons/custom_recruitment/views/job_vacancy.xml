@@ -60,7 +60,7 @@
                             type="object"
                             class="btn-primary"
                             icon="fa-calculator"
-                            invisible="vacancy_status != 'published' or recruitment_step not in ('compute_rank', 'fetch_interview')"
+                            invisible="vacancy_status != 'published' or recruitment_step not in ('compute_rank', 'fetch_interview', 'notify_committee')"
                             confirm="This will compute weighted scores for all candidates using the vacancy weight matrix, then rank and set final status (Selected / Reserved / Disqualified). Continue?"/>
 
                     <!-- Generate Minute: visible once scores are computed, requires all committee signatures -->
@@ -214,6 +214,7 @@
                     <field name="status" invisible="1"/>
                     <field name="vacancy_status" invisible="1"/>
                     <field name="recruitment_step" invisible="1"/>
+                    <field name="allowed_job_ids" invisible="1"/>
 
                     <!-- Main two-column group — mirrors Odoo 14 layout -->
                     <group>
@@ -246,7 +247,13 @@
                             <field name="source_channel" string="Source Channel"
                                    invisible="sourcing_type != 'external'"
                                    readonly="vacancy_status != 'draft'"/>
-                            <field name="operating_unit_id" readonly="vacancy_status != 'draft'"/>
+                            <field name="operating_unit_id" invisible="1"/>
+                            <field name="hiring_operating_unit_ids" widget="many2many_tags"
+                                   string="Hiring Work Units"
+                                   required="1"
+                                   options="{'no_create': True}"
+                                   readonly="vacancy_status != 'draft'"
+                                   placeholder="Select multiple hiring work units/branches under this vacancy"/>
                             <field name="type_of_employment" readonly="vacancy_status != 'draft'"/>
                         </group>
                         <!-- RIGHT COLUMN -->
@@ -347,19 +354,19 @@
                                     <button name="action_select_all_eligible_candidates"
                                             string="Select All"
                                             type="object"
-                                            class="btn btn-outline-success btn-sm"
+                                            class="btn btn-sm btn-bunna-burgundy"
                                             icon="fa-check-square-o"
                                             invisible="recruitment_step not in ('shortlist', 'notify_cand')"/>
                                     <button name="action_deselect_all_eligible_candidates"
                                             string="Deselect All"
                                             type="object"
-                                            class="btn btn-outline-danger btn-sm"
+                                            class="btn btn-sm btn-bunna-burgundy"
                                             icon="fa-square-o"
                                             invisible="recruitment_step not in ('shortlist', 'notify_cand')"/>
                                     <button name="action_open_eligible_candidates_view"
                                             string="Search &amp; Filter View"
                                             type="object"
-                                            class="btn btn-outline-primary btn-sm"
+                                            class="btn btn-sm btn-bunna-burgundy"
                                             icon="fa-search"
                                             help="Open full candidate list with search bar to filter by name, department, or grade."/>
                                 </div>
@@ -429,19 +436,19 @@
                                     <button name="action_select_all_selected_candidates"
                                             string="Select All"
                                             type="object"
-                                            class="btn btn-outline-success btn-sm"
+                                            class="btn btn-sm btn-bunna-burgundy"
                                             icon="fa-check-square-o"
                                             invisible="scores_computed == True"/>
                                     <button name="action_deselect_all_selected_candidates"
                                             string="Deselect All"
                                             type="object"
-                                            class="btn btn-outline-danger btn-sm"
+                                            class="btn btn-sm btn-bunna-burgundy"
                                             icon="fa-square-o"
                                             invisible="scores_computed == True"/>
                                     <button name="action_open_selected_candidates_view"
                                             string="Search &amp; Filter View"
                                             type="object"
-                                            class="btn btn-outline-primary btn-sm"
+                                            class="btn btn-sm btn-bunna-burgundy"
                                             icon="fa-search"
                                             help="Open full selected candidate list with search bar to filter by name, department, or result."/>
                                 </div>
@@ -472,6 +479,8 @@
                                     <field name="emp_position" readonly="parent.scores_computed == True"/>
                                     <field name="current_work_unit" readonly="parent.scores_computed == True"/>
                                     <field name="current_department" readonly="parent.scores_computed == True"/>
+                                    <field name="allowed_hiring_operating_unit_ids" column_invisible="True"/>
+                                    <field name="assigned_work_unit_id" string="Hiring Work Unit" domain="[('id', 'in', allowed_hiring_operating_unit_ids)]" options="{'no_create': True, 'no_open': True}" readonly="parent.scores_computed == True"/>
                                     <field name="pms_score" readonly="parent.scores_computed == True"/>
                                     <!-- Scores: Exam & Interview (Visible ONLY for Promotion Vacancies) -->
                                     <field name="written_exam_score" readonly="parent.scores_computed == True" column_invisible="parent.is_lateral_transfer"/>
@@ -674,7 +683,8 @@
                 <field name="reference"/>
                 <field name="job_position"/>
                 <field name="recruitment_reference"/>
-                <field name="operating_unit_id"/>
+                <field name="operating_unit_id" optional="hide"/>
+                <field name="hiring_operating_unit_ids" widget="many2many_tags" string="Hiring Work Units"/>
                 <field name="no_of_vacancies"/>
                 <field name="last_date_to_apply"/>
             </list>

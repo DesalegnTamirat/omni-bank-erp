@@ -2,8 +2,20 @@
 import base64
 import logging
 from odoo import models, fields, api, _
+from odoo.exceptions import AccessError, UserError
 
 _logger = logging.getLogger(__name__)
+
+_RESTRICTED_LETTER_XML_IDS = {
+    'hr_resignation.action_report_certificate_of_release',
+    'hr_resignation.action_report_resignation_acceptance',
+    'hr_resignation.action_report_notification_of_termination',
+}
+_RESTRICTED_LETTER_REPORT_NAMES = {
+    'hr_resignation.report_certificate_of_release',
+    'hr_resignation.report_resignation_acceptance',
+    'hr_resignation.report_notification_of_termination',
+}
 
 
 class HrResignationLetterLog(models.Model):
@@ -83,7 +95,64 @@ class HrResignationLetterLog(models.Model):
 class IrActionsReport(models.Model):
     _inherit = 'ir.actions.report'
 
+    def _check_resignation_letter_report_access(self, report_ref, res_ids=None):
+        """Enforce HR Manager / POMD Officer authorization and state rules on resignation reports."""
+        if self.env.su:
+            return
+        report_sudo = self._get_report(report_ref)
+        if not report_sudo or report_sudo.model != 'hr.resignation':
+            return
+        xml_id = report_sudo.get_external_id().get(report_sudo.id, '')
+        is_cert = (
+            xml_id == 'hr_resignation.action_report_certificate_of_release'
+            or report_sudo.report_name == 'hr_resignation.report_certificate_of_release'
+        )
+        is_notification = (
+            xml_id == 'hr_resignation.action_report_notification_of_termination'
+            or report_sudo.report_name == 'hr_resignation.report_notification_of_termination'
+        )
+        is_acceptance = (
+            xml_id == 'hr_resignation.action_report_resignation_acceptance'
+            or report_sudo.report_name == 'hr_resignation.report_resignation_acceptance'
+        )
+        is_restricted = (
+            xml_id in _RESTRICTED_LETTER_XML_IDS
+            or report_sudo.report_name in _RESTRICTED_LETTER_REPORT_NAMES
+        )
+        if not is_restricted:
+            return
+
+        Resignation = self.env['hr.resignation']
+        Resignation._check_hr_letter_print_access()
+        if res_ids:
+            recs = Resignation.sudo().browse(res_ids).exists()
+            if is_cert:
+                recs._check_certificate_printable()
+            else:
+                for rec in recs:
+                    if (is_acceptance or is_notification) and rec.initiated_by == 'company':
+                        raise UserError(_(
+                            '%s is not applicable for Company-initiated separations.'
+                        ) % (report_sudo.name or _('This letter')))
+                    if rec.state in ('draft', 'submitted', 'returned', 'revoked'):
+                        raise UserError(_(
+                            '%s is only available after the resignation request is approved.'
+                        ) % (report_sudo.name or _('This letter')))
+                    if is_notification and rec.notice_period_accepted != 'no':
+                        raise UserError(_(
+                            'Notification of Termination is only available for employees with Notice Period set to No.'
+                        ))
+                    if is_acceptance and rec.notice_period_accepted == 'no':
+                        raise UserError(_(
+                            'Resignation Acceptance Letter is not applicable when Notice Period is No. Please print the Notification of Termination instead.'
+                        ))
+
+    def _render_qweb_html(self, report_ref, docids, data=None):
+        self._check_resignation_letter_report_access(report_ref, res_ids=docids)
+        return super()._render_qweb_html(report_ref, docids, data=data)
+
     def _render_qweb_pdf(self, report_ref, res_ids=None, data=None):
+        self._check_resignation_letter_report_access(report_ref, res_ids=res_ids)
         res = super()._render_qweb_pdf(report_ref, res_ids=res_ids, data=data)
         try:
             report_sudo = self._get_report(report_ref)

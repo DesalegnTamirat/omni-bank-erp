@@ -346,14 +346,19 @@ class PbmsPlanningCycle(models.Model):
     @api.model
     def default_get(self, fields_list):
         res = super().default_get(fields_list)
-        # Keep planning cycle fields completely empty on new record creation
-        for f in [
-            "name", "date_start", "date_end", "company_id",
+        # Keep planning cycle fields completely empty on new record creation.
+        # Use "" for Char fields and False for Date/Many2one fields so the
+        # form opens fully blank regardless of Odoo's last-record suggestions.
+        char_fields = {"name"}
+        date_m2o_fields = {
+            "date_start", "date_end", "company_id",
             "branch_deadline", "district_deadline", "head_office_deadline",
-            "board_deadline", "workforce_window_start", "workforce_window_end"
-        ]:
-            if f in res:
-                res[f] = False
+            "board_deadline", "workforce_window_start", "workforce_window_end",
+        }
+        for f in char_fields:
+            res[f] = ""
+        for f in date_m2o_fields:
+            res[f] = False
         return res
 
     @api.model_create_multi

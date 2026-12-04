@@ -12,3 +12,5 @@ from . import bunna_payroll_journal_entry
 from . import bunna_payroll_dashboard
 from . import payroll_acct_validation
 from . import payroll_cbs_bulk
+from . import payroll_notify_recipient
+from . import merged_branch

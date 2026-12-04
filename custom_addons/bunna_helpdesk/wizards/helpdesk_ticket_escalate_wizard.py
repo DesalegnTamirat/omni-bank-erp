@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
+import logging
+import threading
 
 from odoo import api, fields, models, _
-
 from odoo.exceptions import ValidationError
+
+_logger = logging.getLogger(__name__)
 
 
 
@@ -16,29 +19,29 @@ TARGET_STAGE_ROLES = {
     "contact_center_back_line": ("contact_center_back_line",),
     "contact_center_team_leader": ("contact_center_team_leader",),
     "contact_center_director": ("contact_center_director",),
-    "contact_center": ("contact_center", "contact_center_front_line"),
-    "front_line": ("front_line", "frontend", "support", "officer", "admin"),
-    "frontend": ("front_line", "frontend", "support", "officer", "admin"),
-    "back_line": ("back_line", "backend", "fullstack", "database", "qa", "senior_principal", "admin"),
-    "backend": ("back_line", "backend", "fullstack", "database", "qa", "senior_principal", "admin"),
-    "peer_backend": ("back_line", "backend", "fullstack", "database", "qa", "senior_principal", "admin"),
-    "team_leader": ("team_leader", "supervisor", "manager", "admin"),
-    "line_manager": ("team_leader", "supervisor", "manager", "admin"),
-    "manager": ("team_leader", "supervisor", "manager", "admin"),
-    "team_leader_to_deputy_chief": ("deputy_chief", "deputy_cto", "admin"),
-    "directorate": ("directorate", "contact_center_director", "director", "admin"),
-    "director": ("directorate", "contact_center_director", "director", "admin"),
-    "deputy_chief": ("deputy_chief", "deputy_cto", "admin"),
-    "chief": ("chief", "cido", "admin"),
-    "ceo": ("ceo", "admin"),
+    "contact_center": ("contact_center_front_line", "contact_center"),
+    "front_line": ("front_line", "frontend", "support", "officer"),
+    "frontend": ("front_line", "frontend", "support", "officer"),
+    "back_line": ("back_line", "backend", "fullstack", "database", "qa", "senior_principal"),
+    "backend": ("back_line", "backend", "fullstack", "database", "qa", "senior_principal"),
+    "peer_backend": ("back_line", "backend", "fullstack", "database", "qa", "senior_principal"),
+    "team_leader": ("team_leader", "supervisor", "manager"),
+    "line_manager": ("team_leader", "supervisor", "manager"),
+    "manager": ("team_leader", "supervisor", "manager"),
+    "team_leader_to_deputy_chief": ("deputy_chief", "deputy_cto"),
+    "directorate": ("directorate", "director"),
+    "director": ("directorate", "director"),
+    "deputy_chief": ("deputy_chief", "deputy_cto"),
+    "chief": ("chief", "cido"),
+    "ceo": ("ceo",),
     # Other Track
     "other_work": None,
-    "other_officer": ("front_line", "contact_center_front_line", "frontend", "support", "officer", "admin"),
-    "other_senior_principal": ("back_line", "contact_center_back_line", "backend", "fullstack", "database", "qa", "senior_principal", "admin"),
-    "other_manager_team_leader": ("team_leader", "contact_center_team_leader", "supervisor", "manager", "admin"),
-    "other_directorate": ("directorate", "contact_center_director", "director", "admin"),
-    "other_deputy_chief_chief": ("deputy_chief", "deputy_cto", "chief", "cido", "admin"),
-    "other_ceo": ("ceo", "admin"),
+    "other_officer": ("front_line", "frontend", "support", "officer"),
+    "other_senior_principal": ("back_line", "backend", "fullstack", "database", "qa", "senior_principal"),
+    "other_manager_team_leader": ("team_leader", "supervisor", "manager"),
+    "other_directorate": ("directorate", "director"),
+    "other_deputy_chief_chief": ("deputy_chief", "deputy_cto", "chief", "cido"),
+    "other_ceo": ("ceo",),
 }
 
 
@@ -277,42 +280,42 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
 
 
     PRIMARY_ESCALATION_SELECTION = [
-        ("front_line", "Front line (Tier 1)"),
-        ("back_line", "Back line (Tier 2)"),
-        ("team_leader", "Team Leader (Tier 3)"),
+        ("front_line", "Front line (Level 1)"),
+        ("back_line", "Back line (Level 2)"),
+        ("team_leader", "Team Leader (Level 3)"),
         ("team_leader_to_deputy_chief", "Team Leader ➔ Deputy Chief (Direct Bypass)"),
-        ("directorate", "Directorate"),
-        ("deputy_chief", "Deputy Chief"),
-        ("chief", "Chief"),
-        ("ceo", "CEO"),
+        ("directorate", "Directorate (Level 4)"),
+        ("deputy_chief", "Deputy Chief (Level 5)"),
+        ("chief", "Chief (Level 6)"),
+        ("ceo", "CEO (Level 7)"),
     ]
 
     PRIMARY_ESCALATION_SELECTION_NON_DIRECTOR = [
-        ("front_line", "Front line (Tier 1)"),
-        ("back_line", "Back line (Tier 2)"),
-        ("team_leader", "Team Leader (Tier 3)"),
-        ("directorate", "Directorate"),
+        ("front_line", "Front line (Level 1)"),
+        ("back_line", "Back line (Level 2)"),
+        ("team_leader", "Team Leader (Level 3)"),
+        ("directorate", "Directorate (Level 4)"),
     ]
 
     CC_FRONTLINE_PRIMARY_ESCALATION_SELECTION = [
-        ("contact_center_back_line", "Contact Center Backline"),
-        ("contact_center_team_leader", "Contact Center Team Leader"),
+        ("contact_center_back_line", "Contact Center Backline (Level 1)"),
+        ("contact_center_team_leader", "Contact Center Team Leader (Level 2)"),
     ]
 
     CC_BACKLINE_PRIMARY_ESCALATION_SELECTION = [
         ("contact_center_front_line", "Contact Center Front Line"),
-        ("contact_center_back_line", "Contact Center Backline"),
-        ("contact_center_team_leader", "Contact Center Team Leader"),
-        ("contact_center_director", "Contact Center Director"),
+        ("contact_center_back_line", "Contact Center Backline (Level 1)"),
+        ("contact_center_team_leader", "Contact Center Team Leader (Level 2)"),
+        ("contact_center_director", "Contact Center Director (Level 3)"),
     ]
 
     CC_TEAM_LEADER_PRIMARY_ESCALATION_SELECTION = [
-        ("contact_center_director", "Contact Center Director"),
+        ("contact_center_director", "Contact Center Director (Level 3)"),
     ]
 
     REGULAR_FRONTLINE_PRIMARY_ESCALATION_SELECTION = [
-        ("back_line", "Back line (Tier 2)"),
-        ("team_leader", "Team Leader (Tier 3)"),
+        ("back_line", "Back line (Level 2)"),
+        ("team_leader", "Team Leader (Level 3)"),
     ]
 
     FRONTLINE_PRIMARY_ESCALATION_SELECTION = REGULAR_FRONTLINE_PRIMARY_ESCALATION_SELECTION
@@ -323,17 +326,17 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
 
         ("other_work", "Other Operating Unit / Transfer (Bridge)"),
 
-        ("other_officer", "Other Operating Unit: Tier 1"),
+        ("other_officer", "Other Operating Unit: Front line (Level 1)"),
 
-        ("other_senior_principal", "Other Operating Unit: Tier 2"),
+        ("other_senior_principal", "Other Operating Unit: Back line (Level 2)"),
 
-        ("other_manager_team_leader", "Other Operating Unit: Tier 3"),
+        ("other_manager_team_leader", "Other Operating Unit: Team Leader (Level 3)"),
 
-        ("other_directorate", "Other Operating Unit: Directorate"),
+        ("other_directorate", "Other Operating Unit: Directorate (Level 4)"),
 
-        ("other_deputy_chief_chief", "Other Operating Unit: Deputy Chief / Chief"),
+        ("other_deputy_chief_chief", "Other Operating Unit: Deputy Chief / Chief (Level 5)"),
 
-        ("other_ceo", "Other Operating Unit: CEO"),
+        ("other_ceo", "Other Operating Unit: CEO (Level 7)"),
 
     ]
 
@@ -343,13 +346,13 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
 
         ("other_work", "Other Operating Unit / Transfer (Bridge)"),
 
-        ("other_officer", "Other Operating Unit: Tier 1"),
+        ("other_officer", "Other Operating Unit: Front line (Level 1)"),
 
-        ("other_senior_principal", "Other Operating Unit: Tier 2"),
+        ("other_senior_principal", "Other Operating Unit: Back line (Level 2)"),
 
-        ("other_manager_team_leader", "Other Operating Unit: Tier 3"),
+        ("other_manager_team_leader", "Other Operating Unit: Team Leader (Level 3)"),
 
-        ("other_directorate", "Other Operating Unit: Directorate"),
+        ("other_directorate", "Other Operating Unit: Directorate (Level 4)"),
 
     ]
 
@@ -415,6 +418,9 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
             t = wiz.ticket_id
             ticket_role = (t.user_id.helpdesk_role if t and t.user_id else "") or ""
             user_role = getattr(user, "helpdesk_role", "") or ""
+            escalater_ous = wiz._get_escalater_operating_units(user, t)
+            is_cc_ou = any("contact center" in (ou.name or "").lower() for ou in escalater_ous) or (t and t.sudo().contact_center_agent_id and t.sudo().contact_center_agent_id.user_id == user)
+
             assignee_has_cc_bl = (t.user_id.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line") if t and t.user_id else False)
             user_has_cc_bl = user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
             is_cc_bl = bool(
@@ -422,6 +428,7 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
                 or user_has_cc_bl
                 or ticket_role == "contact_center_back_line"
                 or assignee_has_cc_bl
+                or (is_cc_ou and user_role in ("back_line", "backend", "fullstack", "database", "qa", "senior_principal"))
             )
             wiz.is_contact_center_backline = is_cc_bl
 
@@ -432,9 +439,9 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
                 or user_has_cc_tl
                 or ticket_role == "contact_center_team_leader"
                 or assignee_has_cc_tl
+                or (is_cc_ou and user_role in ("team_leader", "supervisor", "manager"))
             )
             wiz.is_contact_center_team_leader = is_cc_tl
-
             if is_cc_bl or is_cc_tl:
                 wiz.is_contact_center_frontline = False
                 wiz.is_regular_frontline = False
@@ -779,29 +786,29 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
 
             ("contact_center_front_line", "Contact Center Front Line"),
 
-            ("contact_center_back_line", "Contact Center Backline"),
+            ("contact_center_back_line", "Contact Center Backline (Level 1)"),
 
-            ("contact_center_team_leader", "Contact Center Team Leader"),
+            ("contact_center_team_leader", "Contact Center Team Leader (Level 2)"),
 
-            ("contact_center_director", "Contact Center Director"),
+            ("contact_center_director", "Contact Center Director (Level 3)"),
 
-            ("contact_center", "Contact Center (Tier 1)"),
+            ("contact_center", "Contact Center (Level 1)"),
 
-            ("front_line", "Front line (Tier 1)"),
+            ("front_line", "Front line (Level 1)"),
 
-            ("back_line", "Back line (Tier 2)"),
+            ("back_line", "Back line (Level 2)"),
 
-            ("team_leader", "Team Leader (Tier 3)"),
+            ("team_leader", "Team Leader (Level 3)"),
 
             ("team_leader_to_deputy_chief", "Team Leader ➔ Deputy Chief (Direct Bypass)"),
 
-            ("directorate", "Directorate"),
+            ("directorate", "Directorate (Level 4)"),
 
-            ("deputy_chief", "Deputy Chief"),
+            ("deputy_chief", "Deputy Chief (Level 5)"),
 
-            ("chief", "Chief"),
+            ("chief", "Chief (Level 6)"),
 
-            ("ceo", "CEO"),
+            ("ceo", "CEO (Level 7)"),
 
 
 
@@ -809,17 +816,17 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
 
             ("other_work", "Other Operating Unit / Transfer (Bridge)"),
 
-            ("other_officer", "Other Operating Unit: Tier 1"),
+            ("other_officer", "Other Operating Unit: Front line (Level 1)"),
 
-            ("other_senior_principal", "Other Operating Unit: Tier 2"),
+            ("other_senior_principal", "Other Operating Unit: Back line (Level 2)"),
 
-            ("other_manager_team_leader", "Other Operating Unit: Tier 3"),
+            ("other_manager_team_leader", "Other Operating Unit: Team Leader (Level 3)"),
 
-            ("other_directorate", "Other Operating Unit: Directorate"),
+            ("other_directorate", "Other Operating Unit: Directorate (Level 4)"),
 
-            ("other_deputy_chief_chief", "Other Operating Unit: Deputy Chief / Chief"),
+            ("other_deputy_chief_chief", "Other Operating Unit: Deputy Chief / Chief (Level 5)"),
 
-            ("other_ceo", "Other Operating Unit: CEO"),
+            ("other_ceo", "Other Operating Unit: CEO (Level 7)"),
 
 
 
@@ -913,21 +920,15 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
         ous = ou_obj.browse()
 
         users_to_check = self.env["res.users"].browse()
-        if user:
+        if user and not user.share:
             users_to_check |= user
-        if self.env.user:
+        elif self.env.user and not self.env.user.share:
             users_to_check |= self.env.user
-        if ticket:
-            if ticket.user_id:
-                users_to_check |= ticket.user_id
+        elif ticket and ticket.user_id and not ticket.user_id.share:
+            users_to_check |= ticket.user_id
+        if ticket and not users_to_check:
             if ticket.sudo().contact_center_agent_id and ticket.sudo().contact_center_agent_id.user_id:
                 users_to_check |= ticket.sudo().contact_center_agent_id.user_id
-            if ticket.sudo().contact_center_agent_id:
-                cc_emp = ticket.sudo().contact_center_agent_id
-                if hasattr(cc_emp, "operating_unit_ids") and cc_emp.operating_unit_ids:
-                    ous |= cc_emp.operating_unit_ids
-                if hasattr(cc_emp, "default_operating_unit_id") and cc_emp.default_operating_unit_id:
-                    ous |= cc_emp.default_operating_unit_id
 
         non_admin_users = users_to_check.filtered(lambda u: u.id not in (1, 2) and not u.share)
         target_users = non_admin_users if non_admin_users else users_to_check.filtered(lambda u: not u.share)
@@ -958,9 +959,6 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
             return specific_ous
         if ous:
             return ous
-        cc_fallback = ou_obj.search([("name", "ilike", "Contact Center")], limit=1)
-        if cc_fallback:
-            return cc_fallback
         return ticket.operating_unit_id if ticket and ticket.operating_unit_id else ou_obj.browse()
 
     def _get_ou_users(self, ou):
@@ -1023,28 +1021,69 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
         else:
             all_ou_users = all_ou_users.filtered(
                 lambda u: u.default_operating_unit_id.id in ou_ids
+                or (set(ou_ids) & set(u.operating_unit_ids.ids))
+                or (set(ou_ids) & set(getattr(u, "assigned_operating_unit_ids", self.env["operating.unit"]).ids))
+                or (ou and hasattr(ou, "user_ids") and u in ou.user_ids)
                 or (emp_obj.search([("user_id", "=", u.id), ("default_operating_unit_id", "in", ou_ids)], limit=1))
-                or (u.default_operating_unit_id.id in (False, 1) and (set(ou_ids) & set(u.assigned_operating_unit_ids.ids)))
+                or (emp_obj.search([("user_id", "=", u.id), ("operating_unit_ids", "in", ou_ids)], limit=1))
             )
-
         return all_ou_users
+
+    def _get_helpdesk_admin_users(self):
+        """Return active internal users with the Helpdesk Administrator privilege,
+        excluding System Administrators (base.group_system and uid 1/2)."""
+        admin_group = self.env.ref("bunna_helpdesk.group_helpdesk_manager", raise_if_not_found=False)
+        system_group = self.env.ref("base.group_system", raise_if_not_found=False)
+        domain = [
+            ("active", "=", True),
+            ("share", "=", False),
+            ("id", "not in", [1, 2]),
+        ]
+        if system_group:
+            domain.append(("group_ids", "not in", [system_group.id]))
+        if admin_group:
+            domain.extend(["|", ("group_ids", "in", [admin_group.id]), ("helpdesk_role", "=", "admin")])
+        else:
+            domain.append(("helpdesk_role", "=", "admin"))
+        return self.env["res.users"].sudo().search(domain)
 
     def _compute_operating_unit_user_ids(self):
         """
         Compute eligible users for the escalation target:
         - Primary Journey: Strictly filtered by the Sub Service Provider (responsible Operating Unit).
+          When the escalater is a Contact Center user, candidates MUST strictly belong to the Contact Center Operating Unit (the same operating unit as the escalater).
         - Other Journey: Strictly filtered by the target Operating Unit.
         - Filtered strictly by the selected Escalation Target / Stage role.
         """
         for wiz in self:
             ticket = wiz.ticket_id
+            escalater_user = wiz.current_user_id or self.env.user
+            escalater_ous = wiz._get_escalater_operating_units(escalater_user, ticket)
+
+            escalater_is_cc = bool(
+                wiz.is_contact_center_frontline
+                or wiz.is_contact_center_backline
+                or wiz.is_contact_center_team_leader
+                or getattr(escalater_user, "helpdesk_role", "").startswith("contact_center")
+                or escalater_user.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+                or escalater_user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                or escalater_user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                or escalater_user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                or any("contact center" in (ou.name or "").lower() for ou in escalater_ous)
+                or (hasattr(escalater_user, "default_operating_unit_id") and "contact center" in (escalater_user.default_operating_unit_id.name or "").lower())
+                or (ticket and ticket.sudo().contact_center_agent_id and ticket.sudo().contact_center_agent_id.user_id == escalater_user)
+            )
+
             if wiz.escalation_journey == "primary_journey":
-                # Primary Journey Track: Strictly within the Sub Service Provider (ticket.operating_unit_id).
-                sub_sp_ou = ticket.operating_unit_id if ticket and ticket.operating_unit_id else (wiz.operating_unit_id or False)
-                if not sub_sp_ou:
-                    escalater_user = wiz.current_user_id or self.env.user
-                    sub_sp_ou = wiz._get_escalater_operating_units(escalater_user, ticket)
-                base_users = wiz._get_ou_users(sub_sp_ou)
+                # Primary Journey: Candidates in Assign To MUST strictly be from the SAME Operating Unit as the escalater!
+                target_primary_ou = escalater_ous if escalater_ous else (
+                    (escalater_user.default_operating_unit_id if hasattr(escalater_user, "default_operating_unit_id") and escalater_user.default_operating_unit_id else False)
+                    or (escalater_user.operating_unit_ids[:1] if hasattr(escalater_user, "operating_unit_ids") and escalater_user.operating_unit_ids else False)
+                    or (ticket.operating_unit_id if ticket else False)
+                )
+
+                base_users = wiz._get_ou_users(target_primary_ou)
+
                 if wiz.is_contact_center_frontline and wiz.escalation_type_primary_cc_frontline:
                     eff_type = wiz.escalation_type_primary_cc_frontline
                 elif wiz.is_contact_center_backline and wiz.escalation_type_primary_cc_backline:
@@ -1058,7 +1097,6 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
                 else:
                     eff_type = wiz.escalation_type_primary or wiz.escalation_type or "team_leader"
             else:
-                # Other Operating Unit Journey Track -> Destination Operating Unit employees/users
                 div_ou = wiz.target_operating_unit_id or wiz.operating_unit_id or (ticket.operating_unit_id if ticket else False)
                 base_users = wiz._get_ou_users(div_ou)
                 if not wiz.is_director and wiz.escalation_type_other_non_director:
@@ -1066,33 +1104,154 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
                 else:
                     eff_type = wiz.escalation_type_other or wiz.escalation_type or "other_work"
 
-            # If escalating to Contact Center, include Contact Center Operating Unit users
-            if eff_type and eff_type.startswith("contact_center"):
-                cc_ou = self.env["operating.unit"].sudo().search([("name", "ilike", "Contact Center")], limit=1)
-                if cc_ou:
-                    base_users = base_users | wiz._get_ou_users(cc_ou)
-
             # Filter base_users strictly by stage role
             allowed_roles = TARGET_STAGE_ROLES.get(eff_type)
             if allowed_roles:
                 if eff_type and eff_type.startswith("contact_center"):
-                    filtered_users = base_users.filtered(
-                        lambda u: getattr(u, "helpdesk_role", False) in allowed_roles
-                        or (eff_type == "contact_center_front_line" and u.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line"))
-                        or (eff_type == "contact_center_back_line" and u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line"))
-                        or (eff_type == "contact_center_team_leader" and u.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader"))
-                        or (eff_type == "contact_center_director" and u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director"))
-                    )
+                    if eff_type == "contact_center_back_line":
+                        filtered_users = base_users.filtered(
+                            lambda u: getattr(u, "helpdesk_role", False) == "contact_center_back_line"
+                            or (
+                                u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                            )
+                        )
+                    elif eff_type == "contact_center_team_leader":
+                        filtered_users = base_users.filtered(
+                            lambda u: getattr(u, "helpdesk_role", False) == "contact_center_team_leader"
+                            or (
+                                u.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                            )
+                        )
+                    elif eff_type == "contact_center_director":
+                        filtered_users = base_users.filtered(
+                            lambda u: getattr(u, "helpdesk_role", False) == "contact_center_director"
+                            or (
+                                u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_manager")
+                            )
+                        )
+                    elif eff_type == "contact_center_front_line":
+                        filtered_users = base_users.filtered(
+                            lambda u: getattr(u, "helpdesk_role", False) in ("contact_center_front_line", "contact_center")
+                            or (
+                                u.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                            )
+                        )
+                    else:
+                        filtered_users = base_users.filtered(
+                            lambda u: getattr(u, "helpdesk_role", False) in allowed_roles
+                        )
+                elif escalater_is_cc and wiz.escalation_journey == "primary_journey":
+                    cc_role_map = {
+                        "front_line": ("contact_center_front_line",),
+                        "back_line": ("contact_center_back_line",),
+                        "team_leader": ("contact_center_team_leader",),
+                        "director": ("contact_center_director",),
+                        "directorate": ("contact_center_director",),
+                    }
+                    mapped_roles = cc_role_map.get(eff_type, allowed_roles)
+                    if eff_type in ("back_line", "contact_center_back_line"):
+                        filtered_users = base_users.filtered(
+                            lambda u: getattr(u, "helpdesk_role", False) in mapped_roles
+                            or (
+                                u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                            )
+                        )
+                    elif eff_type in ("team_leader", "contact_center_team_leader"):
+                        filtered_users = base_users.filtered(
+                            lambda u: getattr(u, "helpdesk_role", False) in mapped_roles
+                            or (
+                                u.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                            )
+                        )
+                    elif eff_type in ("director", "directorate", "contact_center_director"):
+                        filtered_users = base_users.filtered(
+                            lambda u: getattr(u, "helpdesk_role", False) in mapped_roles
+                            or (
+                                u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_manager")
+                            )
+                        )
+                    else:
+                        filtered_users = base_users.filtered(
+                            lambda u: getattr(u, "helpdesk_role", False) in mapped_roles
+                        )
                 else:
-                    filtered_users = base_users.filtered(
-                        lambda u: getattr(u, "helpdesk_role", False) in allowed_roles or getattr(u, "helpdesk_role", False) == "admin" or u.has_group("bunna_helpdesk.group_helpdesk_manager")
-                    )
+                    if eff_type in ("other_senior_principal", "back_line", "backend", "peer_backend"):
+                        filtered_users = base_users.filtered(
+                            lambda u: (
+                                (
+                                    getattr(u, "helpdesk_role", False) in allowed_roles
+                                    or (
+                                        u.has_group("bunna_helpdesk.group_helpdesk_back_line")
+                                        and not u.has_group("bunna_helpdesk.group_helpdesk_team_leader")
+                                        and not u.has_group("bunna_helpdesk.group_helpdesk_director")
+                                    )
+                                )
+                                and getattr(u, "helpdesk_role", False) != "contact_center_back_line"
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                            )
+                        )
+                    elif eff_type in ("other_officer", "front_line", "frontend"):
+                        filtered_users = base_users.filtered(
+                            lambda u: (
+                                (
+                                    getattr(u, "helpdesk_role", False) in allowed_roles
+                                    or (
+                                        u.has_group("bunna_helpdesk.group_helpdesk_front_line")
+                                        and not u.has_group("bunna_helpdesk.group_helpdesk_back_line")
+                                    )
+                                )
+                                and getattr(u, "helpdesk_role", False) != "contact_center_front_line"
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+                            )
+                        )
+                    elif eff_type in ("other_manager_team_leader", "team_leader", "line_manager", "manager"):
+                        filtered_users = base_users.filtered(
+                            lambda u: (
+                                (
+                                    getattr(u, "helpdesk_role", False) in allowed_roles
+                                    or (
+                                        u.has_group("bunna_helpdesk.group_helpdesk_team_leader")
+                                        and not u.has_group("bunna_helpdesk.group_helpdesk_director")
+                                    )
+                                )
+                                and getattr(u, "helpdesk_role", False) != "contact_center_team_leader"
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                            )
+                        )
+                    elif eff_type in ("other_directorate", "directorate", "director"):
+                        filtered_users = base_users.filtered(
+                            lambda u: (
+                                (
+                                    getattr(u, "helpdesk_role", False) in allowed_roles
+                                    or (
+                                        u.has_group("bunna_helpdesk.group_helpdesk_director")
+                                        and not u.has_group("bunna_helpdesk.group_helpdesk_manager")
+                                    )
+                                )
+                                and getattr(u, "helpdesk_role", False) != "contact_center_director"
+                                and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                            )
+                        )
+                    else:
+                        filtered_users = base_users.filtered(
+                            lambda u: getattr(u, "helpdesk_role", False) in allowed_roles
+                        )
             else:
                 filtered_users = base_users
 
-            # Fallback: ONLY search globally if in Other Track (cross-unit) or for bank-wide executive roles (deputy_chief, chief, ceo).
-            # In Primary Operating Unit Journey Track, candidates MUST strictly belong to the Sub Service Provider!
-            if not filtered_users:
+            # STRICT: When escalater is a Contact Center user in Primary Journey, ensure candidates ONLY come from that same operating unit!
+            if wiz.escalation_journey == "primary_journey" and escalater_is_cc:
+                pass
+            elif not filtered_users:
                 if wiz.escalation_journey == "other_work_journey":
                     if eff_type in ("team_leader", "line_manager", "manager", "directorate", "director", "deputy_chief", "chief", "ceo") or (eff_type and eff_type.startswith("contact_center")):
                         _all_users = self.env["res.users"].sudo().search([
@@ -1124,6 +1283,36 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
                         lambda u: getattr(u, "helpdesk_role", False) in _target_roles
                     )
 
+            # Include Helpdesk Administrator users ONLY in Primary Operating Unit Journey Track
+            # for Contact Center privileges (Front Line, Back Line, Team Leader, Director)
+            include_hd_admins = (
+                wiz.escalation_journey == "primary_journey"
+                and (
+                    eff_type in (
+                        "contact_center_front_line",
+                        "contact_center_back_line",
+                        "contact_center_team_leader",
+                        "contact_center_director",
+                        "contact_center",
+                    )
+                    or (
+                        escalater_is_cc
+                        and eff_type in ("front_line", "back_line", "team_leader", "director", "directorate")
+                    )
+                )
+            )
+            if include_hd_admins:
+                filtered_users |= wiz._get_helpdesk_admin_users()
+
+            # Never include Odoo System Administrators (base.group_system / uid 1 & 2) via base OU/role lookups
+            sys_group = self.env.ref("base.group_system", raise_if_not_found=False)
+            if sys_group:
+                filtered_users = filtered_users.filtered(
+                    lambda u: u.id not in (1, 2) and sys_group not in u.sudo().group_ids
+                )
+            else:
+                filtered_users = filtered_users.filtered(lambda u: u.id not in (1, 2))
+
             # Always exclude current assignee / user so ticket is not escalated to oneself
             if ticket and ticket.user_id:
                 filtered_users = filtered_users.filtered(lambda u: u.id != ticket.user_id.id)
@@ -1133,7 +1322,6 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
                 filtered_users = filtered_users.filtered(lambda u: u.id != self.env.user.id)
 
             wiz.operating_unit_user_ids = filtered_users
-
 
     target_user_position = fields.Char(
         string="Current Position",
@@ -1495,39 +1683,27 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
             res["escalation_type_primary_cc_backline"] = False
 
         # Pre-populate suggested user and operating unit based on resolved type and journey track
+        journey = res.get("escalation_journey", "primary_journey")
+        cur_def_type = res.get("escalation_type") or def_type
 
-            journey = res.get("escalation_journey", "primary_journey")
+        if ticket:
+            suggested_user, suggested_team, suggested_ou = self._resolve_target(ticket, cur_def_type, journey=journey)
+        else:
+            suggested_user, suggested_team, suggested_ou = False, False, False
 
-            if ticket:
-                suggested_user, suggested_team, suggested_ou = self._resolve_target(ticket, def_type, journey=journey)
-            else:
-                suggested_user, suggested_team, suggested_ou = False, False, False
+        if suggested_user:
+            res["target_user_id"] = suggested_user.id
+        if suggested_team:
+            res["target_team_id"] = suggested_team.id
+        elif ticket and ticket.team_id:
+            res["target_team_id"] = ticket.team_id.id
 
-            if suggested_user:
-
-                res["target_user_id"] = suggested_user.id
-
-            if suggested_team:
-
-                res["target_team_id"] = suggested_team.id
-
-            elif ticket and ticket.team_id:
-
-                res["target_team_id"] = ticket.team_id.id
-
-            if suggested_ou and res.get("escalation_journey") != "other_work_journey":
-
-                res["target_operating_unit_id"] = suggested_ou.id
-
-            elif ticket and ticket.operating_unit_id and res.get("escalation_journey") != "other_work_journey":
-
-                res["target_operating_unit_id"] = ticket.operating_unit_id.id
-
-            else:
-
-                res["target_operating_unit_id"] = False
-
-
+        if suggested_ou and res.get("escalation_journey") != "other_work_journey":
+            res["target_operating_unit_id"] = suggested_ou.id
+        elif ticket and ticket.operating_unit_id and res.get("escalation_journey") != "other_work_journey":
+            res["target_operating_unit_id"] = ticket.operating_unit_id.id
+        else:
+            res["target_operating_unit_id"] = False
 
         return res
 
@@ -1816,163 +1992,115 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
 
         is_primary = (journey == "primary_journey") or (not journey and not (escalation_type.startswith("other_") or escalation_type == "team_transfer"))
         if is_primary:
-            # Primary Journey Track operates strictly within the Sub Service Provider (ticket.operating_unit_id).
-            sub_sp = ticket.operating_unit_id if ticket and ticket.operating_unit_id else False
-            if sub_sp:
-                ou = sub_sp
-            else:
-                escalater_ous = self._get_escalater_operating_units(current_user, ticket)
-                ou = escalater_ous[:1] if escalater_ous else (
-                    (ticket.sudo().contact_center_agent_id.default_operating_unit_id if ticket.sudo().contact_center_agent_id else False)
-                    or (ticket.create_uid.default_operating_unit_id if ticket.create_uid else False)
-                    or self.env["operating.unit"].sudo().search([("name", "ilike", "contact center")], limit=1)
-                )
+            escalater_user = current_user or self.env.user
+            escalater_ous = self._get_escalater_operating_units(escalater_user, ticket)
+            escalater_is_cc = bool(
+                self.is_contact_center_frontline
+                or self.is_contact_center_backline
+                or self.is_contact_center_team_leader
+                or getattr(escalater_user, "helpdesk_role", "").startswith("contact_center")
+                or escalater_user.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+                or escalater_user.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                or escalater_user.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                or escalater_user.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                or any("contact center" in (o.name or "").lower() for o in escalater_ous)
+                or (ticket and ticket.sudo().contact_center_agent_id and ticket.sudo().contact_center_agent_id.user_id == escalater_user)
+            )
+            ou = escalater_ous[:1] if escalater_ous else (
+                (escalater_user.default_operating_unit_id if hasattr(escalater_user, "default_operating_unit_id") and escalater_user.default_operating_unit_id else False)
+                or (escalater_user.operating_unit_ids[:1] if hasattr(escalater_user, "operating_unit_ids") and escalater_user.operating_unit_ids else False)
+                or (ticket.operating_unit_id if ticket else False)
+            )
             team = self.env["helpdesk.ticket.team"].search([("operating_unit_id", "=", ou.id)], limit=1) if ou else ticket.team_id
         else:
             ou = target_ou or ticket.operating_unit_id
             team = self.env["helpdesk.ticket.team"].search([("operating_unit_id", "=", ou.id)], limit=1) if ou else ticket.team_id
-
         ou_users = self._get_ou_users(ou)
 
-
-
         def _pick_best(recordset):
-
             if not recordset:
-
                 return False
-
             valid_set = recordset.filtered(lambda u: u.id != current_user.id and u.id != self.env.user.id)
-
             if not valid_set:
-
                 valid_set = recordset.filtered(lambda u: u.id != current_user.id)
-
             if not valid_set:
-
                 return False
-
             avail = valid_set.filtered(lambda u: not getattr(u, "is_on_leave", False))
-
             pool = avail if avail else valid_set
-
             regular = pool.filtered(lambda u: u.id not in (1, 2) and not getattr(u, "is_admin", lambda: False)())
-
             return regular[0] if regular else pool[0]
 
-
-
         # ── Primary Track ─────────────────────────────────────────────────────
-
         if escalation_type in ("contact_center", "contact_center_front_line"):
-
-            cc_ou = self.env["operating.unit"].sudo().search([("name", "ilike", "Contact Center")], limit=1)
-
-            target_pool = ou_users | self._get_ou_users(cc_ou)
-
-            cc_users = target_pool.filtered(
-
+            cc_users = ou_users.filtered(
                 lambda u: u.id != current_user.id and (
-
-                    getattr(u, "helpdesk_role", "") in ("contact_center_front_line", "contact_center", "support")
-
-                    or u.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
-
+                    getattr(u, "helpdesk_role", "") in ("contact_center_front_line", "contact_center")
+                    or (
+                        u.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+                        and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                    )
                 )
-
             )
-
             return _pick_best(cc_users), team, ou
 
-
-
         elif escalation_type == "contact_center_back_line":
-
-            cc_ou = self.env["operating.unit"].sudo().search([("name", "ilike", "Contact Center")], limit=1)
-
-            target_pool = ou_users | self._get_ou_users(cc_ou)
-
-            cc_users = target_pool.filtered(
-
+            cc_users = ou_users.filtered(
                 lambda u: u.id != current_user.id and (
-
                     getattr(u, "helpdesk_role", "") == "contact_center_back_line"
-
-                    or u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
-
+                    or (
+                        u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                        and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                        and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                    )
                 )
-
             )
-
-            return _pick_best(cc_users), team, (cc_ou or ou)
-
-
+            return _pick_best(cc_users), team, ou
 
         elif escalation_type == "contact_center_team_leader":
-
-            cc_ou = self.env["operating.unit"].sudo().search([("name", "ilike", "Contact Center")], limit=1)
-
-            target_pool = ou_users | self._get_ou_users(cc_ou)
-
-            cc_users = target_pool.filtered(
-
+            cc_users = ou_users.filtered(
                 lambda u: u.id != current_user.id and (
-
                     getattr(u, "helpdesk_role", "") == "contact_center_team_leader"
-
-                    or u.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
-
+                    or (
+                        u.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                        and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
+                    )
                 )
-
             )
-
-            return _pick_best(cc_users), team, (cc_ou or ou)
-
-
+            return _pick_best(cc_users), team, ou
 
         elif escalation_type == "contact_center_director":
-
-            cc_ou = self.env["operating.unit"].sudo().search([("name", "ilike", "Contact Center")], limit=1)
-
-            target_pool = ou_users | self._get_ou_users(cc_ou)
-
-            cc_users = target_pool.filtered(
-
+            cc_users = ou_users.filtered(
                 lambda u: u.id != current_user.id and (
-
-                    getattr(u, "helpdesk_role", "") in ("contact_center_director", "directorate", "director")
-
+                    getattr(u, "helpdesk_role", "") == "contact_center_director"
                     or u.has_group("bunna_helpdesk.group_helpdesk_contact_center_director")
-
                 )
-
             )
-
             return _pick_best(cc_users), team, ou
 
 
 
         elif escalation_type in ("front_line", "frontend"):
-
             users = ou_users.filtered(
-
-                lambda u: u.id != current_user.id and getattr(u, "helpdesk_role", "") in ("front_line", "frontend", "support", "officer")
-
+                lambda u: u.id != current_user.id and (
+                    (getattr(u, "helpdesk_role", "") in ("front_line", "frontend", "support", "officer") or u.has_group("bunna_helpdesk.group_helpdesk_front_line"))
+                    and getattr(u, "helpdesk_role", "") != "contact_center_front_line"
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_back_line")
+                )
             )
-
             return _pick_best(users), team, ou
 
-
-
         elif escalation_type in ("back_line", "backend", "peer_backend"):
-
             backend_users = ou_users.filtered(
-
-                lambda u: u.id != current_user.id and getattr(u, "helpdesk_role", "") in ("back_line", "backend", "fullstack", "database", "qa", "senior_principal")
-
+                lambda u: u.id != current_user.id and (
+                    (getattr(u, "helpdesk_role", "") in ("back_line", "backend", "fullstack", "database", "qa", "senior_principal") or u.has_group("bunna_helpdesk.group_helpdesk_back_line"))
+                    and getattr(u, "helpdesk_role", "") != "contact_center_back_line"
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_team_leader")
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_director")
+                )
             )
-
-            return (_pick_best(backend_users) or _pick_best(ou_users.filtered(lambda u: u.id != current_user.id))), team, ou
+            return _pick_best(backend_users), team, ou
 
 
 
@@ -2169,27 +2297,38 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
 
 
         elif escalation_type == "other_officer":
-
-            officers = ou_users.filtered(lambda u: getattr(u, "helpdesk_role", "") in ("officer", "front_line", "frontend", "support"))
-
-            return (_pick_best(officers) or _pick_best(ou_users)), team, ou
-
-
+            officers = ou_users.filtered(
+                lambda u: u.id != current_user.id and (
+                    (getattr(u, "helpdesk_role", "") in ("officer", "front_line", "frontend", "support") or u.has_group("bunna_helpdesk.group_helpdesk_front_line"))
+                    and getattr(u, "helpdesk_role", "") != "contact_center_front_line"
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_front_line")
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_back_line")
+                )
+            )
+            return _pick_best(officers), team, ou
 
         elif escalation_type == "other_senior_principal":
-
-            seniors = ou_users.filtered(lambda u: getattr(u, "helpdesk_role", "") in ("senior_principal", "back_line", "backend", "fullstack"))
-
-            return (_pick_best(seniors) or _pick_best(ou_users)), team, ou
-
-
+            seniors = ou_users.filtered(
+                lambda u: u.id != current_user.id and (
+                    (getattr(u, "helpdesk_role", "") in ("senior_principal", "back_line", "backend", "fullstack", "database", "qa") or u.has_group("bunna_helpdesk.group_helpdesk_back_line"))
+                    and getattr(u, "helpdesk_role", "") != "contact_center_back_line"
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_back_line")
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_team_leader")
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_director")
+                )
+            )
+            return _pick_best(seniors), team, ou
 
         elif escalation_type == "other_manager_team_leader":
-
-            managers = ou_users.filtered(lambda u: getattr(u, "helpdesk_role", "") in ("team_leader", "manager", "supervisor"))
-
+            managers = ou_users.filtered(
+                lambda u: u.id != current_user.id and (
+                    (getattr(u, "helpdesk_role", "") in ("team_leader", "manager", "supervisor") or u.has_group("bunna_helpdesk.group_helpdesk_team_leader"))
+                    and getattr(u, "helpdesk_role", "") != "contact_center_team_leader"
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_contact_center_team_leader")
+                    and not u.has_group("bunna_helpdesk.group_helpdesk_director")
+                )
+            )
             target_u = _pick_best(managers) or (team.user_id if team and team.user_id else False)
-
             return target_u, team, ou
 
 
@@ -2290,11 +2429,12 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
             stage_name = stage_dict.get(self.escalation_type, self.escalation_type) or "Next Stage"
             self.reason = _("Escalated to %s") % stage_name
 
+        if not self.target_user_id:
+            raise ValidationError(_("Please select an Assigned User (team member) in the 'Assign To' field before escalating."))
+
         if self.escalation_journey == "other_work_journey" or (self.escalation_type and self.escalation_type.startswith("other_")):
             if not self.target_operating_unit_id:
                 raise ValidationError(_("Please select the Target Responsible Work Unit before escalating to another Work Unit."))
-            if not self.target_user_id:
-                raise ValidationError(_("Please select an Assigned User (team member) in the target Work Unit before escalating."))
 
         # ── Server-side validation: ensure target user is in the eligible OU users ──
         if self.target_user_id and self.operating_unit_user_ids:
@@ -2314,10 +2454,9 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
                 ) % (self.target_user_id.name, ou_name))
 
         target_ou = self.target_operating_unit_id
-        if self.escalation_journey == "primary_journey":
-            escalater_ous = self._get_escalater_operating_units(self.current_user_id or self.env.user, self.ticket_id)
-            if escalater_ous:
-                target_ou = escalater_ous[:1]
+        if self.escalation_journey == "primary_journey" or (self.escalation_type and self.escalation_type.startswith("contact_center_")):
+            # STRICT: Sub Service Provider (ticket.operating_unit_id) must NEVER be altered during Primary Journey / Contact Center escalations
+            target_ou = self.ticket_id.operating_unit_id or self.target_operating_unit_id
 
         self.ticket_id.sudo().action_perform_hierarchical_escalation(
             escalation_type=self.escalation_type,
@@ -2329,13 +2468,7 @@ class HelpdeskTicketEscalateWizard(models.TransientModel):
         )
 
         if self.notify_customer:
-            try:
-                self.ticket_id.with_context(mail_notrack=True, bunna_skip_notifications=True).sudo().write({
-                    "acceptance_sms_sent": False,
-                    "acceptance_email_sent": False,
-                })
-                self.ticket_id._bunna_manual_notify("acceptance", channels=(self.notification_channel or "sms",))
-            except Exception as exc:
-                _logger.warning("Could not dispatch escalation customer notification: %s", exc)
+            channel = self.notification_channel or "sms"
+            self.ticket_id._bunna_dispatch_after_commit("acceptance", channels=(channel,), reset_flags=True)
 
         return {"type": "ir.actions.act_window_close"}

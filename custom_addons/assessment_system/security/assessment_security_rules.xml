@@ -233,6 +233,32 @@
             ]"/>
         </record>
 
+        <!-- Candidate: Can ONLY see their own exam interruption records -->
+        <record id="rule_exam_interruption_log_candidate_own" model="ir.rule">
+            <field name="name">Exam Interruption: Candidate - Own Records Only</field>
+            <field name="model_id" ref="model_exam_interruption_log"/>
+            <field name="domain_force">['|', '|', ('attempt_id.user_id', '=', user.id), ('employee_id.user_id', '=', user.id), ('candidate_email', '=', user.login)]</field>
+            <field name="groups" eval="[(4, ref('group_assessment_user')), (4, ref('base.group_user'))]"/>
+        </record>
+
+        <!-- Officers, Managers & Administrators: Full Access to all Interruption Records -->
+        <record id="rule_exam_interruption_log_officer_manager_all" model="ir.rule">
+            <field name="name">Exam Interruption: Officers &amp; Managers - All Records</field>
+            <field name="model_id" ref="model_exam_interruption_log"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="groups" eval="[
+                (4, ref('group_assessment_workunit_manager')),
+                (4, ref('group_assessment_officer')),
+                (4, ref('group_assessment_manager')),
+                (4, ref('group_assessment_administrator')),
+                (4, ref('custom_recruitment.group_recruitment_officer')),
+                (4, ref('custom_recruitment.group_recruitment_manager')),
+                (4, ref('custom_recruitment.group_recruitment_administrator')),
+                (4, ref('hr.group_hr_user')),
+                (4, ref('hr.group_hr_manager'))
+            ]"/>
+        </record>
+
         <!-- Transfer Request Config: Manager Access -->
         <record id="rule_assessment_manager_transfer_request_config" model="ir.rule">
             <field name="name">Assessment System: Manager - Transfer Request Config</field>
@@ -245,12 +271,12 @@
         <!-- RESULT PUBLICATIONS ISOLATION (FR-EXM-071)           -->
         <!-- ==================================================== -->
 
-        <!-- Employee / Candidate: Can ONLY see their own published result line -->
+        <!-- Employee / Candidate / Portal Applicant: Can ONLY see their own published result line -->
         <record id="rule_assessment_result_publication_line_user_own" model="ir.rule">
-            <field name="name">Assessment Result Publication Line: Employee - Own Results Only</field>
+            <field name="name">Assessment Result Publication Line: Employee/Applicant - Own Results Only</field>
             <field name="model_id" ref="model_assessment_result_publication_line"/>
-            <field name="domain_force">['|', '|', '|', '|', ('user_id', '=', user.id), ('employee_id.user_id', '=', user.id), ('candidate_email', '=ilike', user.login), ('candidate_code', 'in', [user.employee_id.identification_id or '___none___', user.employee_id.barcode or '___none___', user.login or '___none___', user.name or '___none___']), ('candidate_name_private', '=ilike', user.name)]</field>
-            <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+            <field name="domain_force">['&amp;', ('publication_id.state', '=', 'published'), '|', '|', '|', '|', '|', ('user_id', '=', user.id), ('employee_id.user_id', '=', user.id), ('applicant_id.partner_id.user_ids', 'in', [user.id]), ('candidate_email', '=ilike', user.login), ('candidate_code', 'in', [user.employee_id.identification_id or '___none___', user.employee_id.barcode or '___none___', user.login or '___none___', user.name or '___none___']), ('candidate_name_private', '=ilike', user.name)]</field>
+            <field name="groups" eval="[(4, ref('base.group_user')), (4, ref('base.group_portal'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
@@ -263,6 +289,8 @@
             <field name="model_id" ref="model_assessment_result_publication_line"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="groups" eval="[
+                (4, ref('hr.group_hr_user')),
+                (4, ref('hr.group_hr_manager')),
                 (4, ref('group_assessment_officer')),
                 (4, ref('group_assessment_manager')),
                 (4, ref('group_assessment_administrator')),
@@ -272,12 +300,12 @@
             ]"/>
         </record>
 
-        <!-- Employee / Candidate: Can view published result batches containing their own record line -->
+        <!-- Employee / Candidate / Portal Applicant: Can view published result batches containing their own record line -->
         <record id="rule_assessment_result_publication_user" model="ir.rule">
-            <field name="name">Assessment Result Publication: Employee - Published Batches Only</field>
+            <field name="name">Assessment Result Publication: Employee/Applicant - Published Batches Only</field>
             <field name="model_id" ref="model_assessment_result_publication"/>
-            <field name="domain_force">['&amp;', ('state', '=', 'published'), '|', '|', '|', '|', ('line_ids.user_id', '=', user.id), ('line_ids.employee_id.user_id', '=', user.id), ('line_ids.candidate_email', '=ilike', user.login), ('line_ids.candidate_code', 'in', [user.employee_id.identification_id or '___none___', user.employee_id.barcode or '___none___', user.login or '___none___', user.name or '___none___']), ('line_ids.candidate_name_private', '=ilike', user.name)]</field>
-            <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+            <field name="domain_force">['&amp;', ('state', '=', 'published'), '|', '|', '|', '|', '|', ('line_ids.user_id', '=', user.id), ('line_ids.employee_id.user_id', '=', user.id), ('line_ids.applicant_id.partner_id.user_ids', 'in', [user.id]), ('line_ids.candidate_email', '=ilike', user.login), ('line_ids.candidate_code', 'in', [user.employee_id.identification_id or '___none___', user.employee_id.barcode or '___none___', user.login or '___none___', user.name or '___none___']), ('line_ids.candidate_name_private', '=ilike', user.name)]</field>
+            <field name="groups" eval="[(4, ref('base.group_user')), (4, ref('base.group_portal'))]"/>
             <field name="perm_read" eval="True"/>
             <field name="perm_write" eval="False"/>
             <field name="perm_create" eval="False"/>
@@ -290,6 +318,8 @@
             <field name="model_id" ref="model_assessment_result_publication"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="groups" eval="[
+                (4, ref('hr.group_hr_user')),
+                (4, ref('hr.group_hr_manager')),
                 (4, ref('group_assessment_officer')),
                 (4, ref('group_assessment_manager')),
                 (4, ref('group_assessment_administrator')),

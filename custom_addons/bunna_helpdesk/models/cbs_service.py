@@ -21,10 +21,20 @@ _CONFIG_CACHE = {
     "expires_at": 0,
 }
 
+# Negative auth cooldown & pgcrypto availability caches to avoid repeated slow failures during onchange
+_TOKEN_FAIL_CACHE = {
+    "key": None,
+    "until": 0,
+}
+_CBS_DECODE_STATE = {
+    "blocked_until": 0,
+}
+
+
 def get_cbs_credentials(env):
     """Retrieve CBS API credentials securely from cbs_integration or parameters.
-    Uses an isolated database cursor so that any SQL/pgcrypto failure never triggers
-    an env.cr savepoint rollback and never invalidates in-memory record cache.
+    Uses savepoints on the current cursor (or an isolated cursor fallback) so any
+    pgcrypto failure never aborts the caller transaction and isn't retried every call.
     """
     global _CONFIG_CACHE
     now = time.time()
@@ -38,32 +48,33 @@ def get_cbs_credentials(env):
         "environment": "CBS",
         "status": "true",
     }
-    # Query using an isolated cursor to protect caller's transaction/cache
     try:
         with env.registry.cursor() as fresh_cr:
-            # 1. Try querying cbs_integration with cbs_decode()
-            try:
-                fresh_cr.execute(
-                    """
-                    SELECT username, cbs_decode(password), endpoint, environment, status
-                    FROM cbs_integration
-                    WHERE (status IS NULL OR status = 'true' OR status = 'active')
-                      AND UPPER(TRIM(environment)) IN ('CBS', 'UAT')
-                    LIMIT 1
-                    """
-                )
-                row = fresh_cr.fetchone()
-                if row:
-                    config["username"] = str(row[0] or "").strip()
-                    config["password"] = str(row[1] or "").strip()
-                    raw_endpoint = str(row[2] or "").strip()
-                    if raw_endpoint:
-                        config["endpoint"] = raw_endpoint.rstrip("/")
-                    config["environment"] = str(row[3] or "CBS").strip()
-                    config["status"] = str(row[4] or "true").strip()
-            except Exception as e:
-                fresh_cr.rollback()
-                _logger.warning("Querying cbs_integration with cbs_decode failed, falling back: %s", e)
+            # 1. Try querying cbs_integration with cbs_decode() unless recently known unavailable
+            if _CBS_DECODE_STATE["blocked_until"] <= now:
+                try:
+                    fresh_cr.execute(
+                        """
+                        SELECT username, cbs_decode(password), endpoint, environment, status
+                        FROM cbs_integration
+                        WHERE (status IS NULL OR status = 'true' OR status = 'active')
+                          AND UPPER(TRIM(environment)) IN ('CBS', 'UAT')
+                        LIMIT 1
+                        """
+                    )
+                    row = fresh_cr.fetchone()
+                    if row:
+                        config["username"] = str(row[0] or "").strip()
+                        config["password"] = str(row[1] or "").strip()
+                        raw_endpoint = str(row[2] or "").strip()
+                        if raw_endpoint:
+                            config["endpoint"] = raw_endpoint.rstrip("/")
+                        config["environment"] = str(row[3] or "CBS").strip()
+                        config["status"] = str(row[4] or "true").strip()
+                except Exception as e:
+                    fresh_cr.rollback()
+                    _CBS_DECODE_STATE["blocked_until"] = now + 300
+                    _logger.warning("Querying cbs_integration with cbs_decode failed, falling back: %s", e)
 
             # 2. If not found or failed, try querying cbs_integration without cbs_decode()
             if not config["username"]:
@@ -113,7 +124,7 @@ def get_cbs_credentials(env):
 def get_cbs_access_token(env, username, password, base_url, force_refresh=False):
     """
     Authenticate against Bunna Bank Inhouse API / LDAP gateway and obtain JWT Bearer token.
-    Reuses cached token if valid.
+    Reuses cached token if valid, and briefly throttles repeated failed logins during onchange.
     """
     global _TOKEN_CACHE
     now = time.time()
@@ -126,13 +137,17 @@ def get_cbs_access_token(env, username, password, base_url, force_refresh=False)
         _logger.warning("CBS credentials missing for authentication.")
         return None
 
+    fail_key = (str(base_url or ""), str(username or ""), str(password or ""))
+    if not force_refresh and _TOKEN_FAIL_CACHE["key"] == fail_key and _TOKEN_FAIL_CACHE["until"] > now:
+        return None
+
     login_url = f"{base_url}/api/auth/login"
     try:
         resp = requests.post(
             login_url,
             params={"username": username, "password": password},
             headers={"Accept": "application/json", "User-Agent": "BunnaHelpdesk-FinacleConnector/1.0"},
-            timeout=(3.0, 5.0),
+            timeout=(2.0, 4.0),
         )
         if resp.status_code == 200:
             data = resp.json()
@@ -141,10 +156,16 @@ def get_cbs_access_token(env, username, password, base_url, force_refresh=False)
                 # Default JWT validity is typically 1-2 hours; cache for 50 minutes (3000 seconds)
                 _TOKEN_CACHE["token"] = token
                 _TOKEN_CACHE["expires_at"] = now + 3000
+                _TOKEN_FAIL_CACHE["key"] = None
+                _TOKEN_FAIL_CACHE["until"] = 0
                 _logger.info("Successfully authenticated with Bunna Bank CBS Gateway and established session.")
                 return token
+        _TOKEN_FAIL_CACHE["key"] = fail_key
+        _TOKEN_FAIL_CACHE["until"] = now + 15
         _logger.error("CBS Authentication failed at %s with status %s", login_url, resp.status_code)
     except Exception as exc:
+        _TOKEN_FAIL_CACHE["key"] = fail_key
+        _TOKEN_FAIL_CACHE["until"] = now + 15
         _logger.error("Error during CBS authentication login: %s", str(exc))
 
     return None
@@ -364,6 +385,9 @@ def query_cbs_api(env, identifier, id_type="account"):
     """
     Query the real Core Banking System (Finacle) HTTP API.
     Authenticates dynamically with JWT Bearer token and fetches live customer details.
+    Supports:
+      1. Query by phone number via /api/cbs/phone-accounts and /api/cbs/customer-details/{foracid}
+      2. Query by 13-digit account number (FORACID) via /api/cbs/customer-details/{foracid}
     Returns:
         tuple: (success: bool, customer_dict: dict or None, user_message: str)
     """
@@ -371,6 +395,19 @@ def query_cbs_api(env, identifier, id_type="account"):
         return False, None, _("Please provide a customer identifier (Account, CIF, Fayda, or Phone).")
 
     q = str(identifier).strip()
+    digits = re.sub(r"\D", "", q)
+
+    # Normalize phone number (Ethiopian format: exactly 10 digits starting with 09 or 07)
+    clean_phone = digits
+    if clean_phone.startswith("251") and len(clean_phone) == 12:
+        clean_phone = "0" + clean_phone[3:]
+    elif len(clean_phone) == 9 and clean_phone.startswith(("9", "7")):
+        clean_phone = "0" + clean_phone
+
+    is_phone_query = bool(
+        id_type == "phone"
+        or (id_type != "account" and len(clean_phone) == 10 and clean_phone.startswith(("09", "07")))
+    )
 
     # Retrieve real credentials from cbs_integration table or configuration
     cbs_config = get_cbs_credentials(env)
@@ -395,47 +432,79 @@ def query_cbs_api(env, identifier, id_type="account"):
         _logger.warning("CBS authentication login failed for user '%s' at '%s'", username, base_url)
         return False, None, _("Authentication failed while connecting to Core Banking System. Please verify credentials (user: %s).") % username
 
-    def do_request(jwt_token=None):
-        headers = {
+    def get_auth_headers(jwt_token):
+        return {
             "Accept": "application/json",
             "Content-Type": "application/json",
             "User-Agent": "BunnaHelpdesk-FinacleConnector/1.0",
+            "Authorization": f"Bearer {jwt_token}",
         }
-        if jwt_token:
-            headers["Authorization"] = f"Bearer {jwt_token}"
-
-        # Build URL for primary customer details endpoint: /api/cbs/customer-details/{foracid}
-        req_url = f"{base_url}/api/cbs/customer-details/{q}"
-        resp = requests.get(req_url, headers=headers, timeout=(3.0, 5.0))
-        return resp
 
     raw_response = None
-    try:
-        resp = do_request(token)
-        if resp.status_code == 401 and token:
-            # Token might have expired on server; force refresh and retry once
-            _logger.info("CBS returned 401 with existing token; refreshing token...")
-            new_token = get_cbs_access_token(env, username, password, base_url, force_refresh=True)
-            if new_token:
-                resp = do_request(new_token)
+    account_lookup_foracid = None
 
-        if resp.status_code == 200:
-            raw_response = resp.json()
-        elif resp.status_code == 401 or resp.status_code == 403:
-            _logger.error("CBS Authentication failed for endpoint %s", base_url)
-            return False, None, _("Authentication failed while connecting to Core Banking System. Please verify credentials.")
-        elif resp.status_code == 404:
-            return False, None, _("Customer %s not found in Finacle Core Banking.") % q
-        elif resp.status_code == 400:
-            err_msg = ""
-            try:
-                err_data = resp.json()
-                err_msg = err_data.get("message", "")
-            except Exception:
-                pass
-            return False, None, err_msg or (_("Invalid CBS request for identifier: %s") % q)
+    try:
+        # Case A: Phone lookup via /api/cbs/phone-accounts
+        if is_phone_query:
+            if not (len(clean_phone) == 10 and clean_phone.startswith(("09", "07"))):
+                return False, None, _("Phone number must be 10 digits starting with 09 or 07 (e.g. 0912345678).")
+
+            headers = get_auth_headers(token)
+            phone_url = f"{base_url}/api/cbs/phone-accounts"
+            phone_resp = requests.post(phone_url, json={"phone": clean_phone}, headers=headers, timeout=(3.0, 5.0))
+
+            if phone_resp.status_code == 401:
+                new_token = get_cbs_access_token(env, username, password, base_url, force_refresh=True)
+                if new_token:
+                    token = new_token
+                    headers = get_auth_headers(new_token)
+                    phone_resp = requests.post(phone_url, json={"phone": clean_phone}, headers=headers, timeout=(3.0, 5.0))
+
+            if phone_resp.status_code == 200:
+                phone_data = phone_resp.json()
+                accounts = phone_data.get("accounts") or []
+                if accounts and isinstance(accounts, list) and accounts[0].get("foracid"):
+                    account_lookup_foracid = str(accounts[0]["foracid"]).strip()
+                else:
+                    return False, None, _("No active Core Banking accounts found for phone %s.") % q
+            elif phone_resp.status_code == 404:
+                return False, None, _("No Core Banking customer found for phone %s.") % q
+            else:
+                err_msg = ""
+                try:
+                    err_msg = phone_resp.json().get("message", "")
+                except Exception:
+                    pass
+                return False, None, err_msg or (_("No active Core Banking accounts found for phone %s.") % q)
         else:
-            return False, None, _("CBS returned HTTP %s") % resp.status_code
+            # Case B: Direct Account Number lookup
+            if len(digits) != 13:
+                return False, None, _("Account number (foracid) must be exactly 13 digits.")
+            account_lookup_foracid = digits
+
+        # Fetch full customer details using the 13-digit foracid
+        if account_lookup_foracid:
+            headers = get_auth_headers(token)
+            req_url = f"{base_url}/api/cbs/customer-details/{account_lookup_foracid}"
+            resp = requests.get(req_url, headers=headers, timeout=(3.0, 5.0))
+
+            if resp.status_code == 401:
+                new_token = get_cbs_access_token(env, username, password, base_url, force_refresh=True)
+                if new_token:
+                    headers = get_auth_headers(new_token)
+                    resp = requests.get(req_url, headers=headers, timeout=(3.0, 5.0))
+
+            if resp.status_code == 200:
+                raw_response = resp.json()
+            elif resp.status_code == 404:
+                return False, None, _("Customer %s not found in Finacle Core Banking.") % account_lookup_foracid
+            else:
+                err_msg = ""
+                try:
+                    err_msg = resp.json().get("message", "")
+                except Exception:
+                    pass
+                return False, None, err_msg or (_("CBS returned HTTP %s") % resp.status_code)
 
     except requests.exceptions.Timeout:
         _logger.warning("CBS API connection timed out to endpoint %s", base_url)

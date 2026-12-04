@@ -685,7 +685,7 @@ class RecruitmentSelectionMinute(models.Model):
             return
 
         if self.id:
-            self.ranking_line_ids.unlink()
+            self.ranking_line_ids.with_context(line_unlink=True).unlink()
 
         lines = []
 
@@ -699,12 +699,13 @@ class RecruitmentSelectionMinute(models.Model):
                 if not cand.emp_name:
                     continue
                 # Exclude disqualified or rejected candidates
-                if cand.selection_type == 'rejected' or getattr(cand, 'is_disqualified', False) or not cand.rank:
+                if cand.selection_type == 'rejected' or getattr(cand, 'is_disqualified', False):
                     continue
                 status_val = 'selected' if cand.selection_type in ('selected', 'Selected') else 'reserve'
+                cand_rank = cand.rank or 1
                 lines.append((0, 0, {
                     'employee_id': cand.emp_name.id,
-                    'candidate_name': cand.emp_name.name,
+                    'candidate_name': (getattr(cand.emp_name, 'name_amharic', False) or cand.emp_name.name or '').strip(),
                     'pms_score': cand.pms_score or 0.0,
                     'experience_score': getattr(cand, 'experience_score', 0.0) or 0.0,
                     'service_location_score': getattr(cand, 'location_score', 0.0) or 0.0,
@@ -713,7 +714,7 @@ class RecruitmentSelectionMinute(models.Model):
                     'written_score': cand.written_exam_score or 0.0,
                     'interview_score': cand.interview_score or 0.0,
                     'final_score': cand.weighted_score or 0.0,
-                    'rank': cand.rank or 0,
+                    'rank': cand_rank,
                     'selection_status': status_val,
                 }))
 
@@ -724,17 +725,18 @@ class RecruitmentSelectionMinute(models.Model):
             ], limit=1)
             if ext_sel and ext_sel.ext_rec_sel:
                 for cand in ext_sel.ext_rec_sel:
-                    if cand.selection_type == 'rejected' or getattr(cand, 'disqualified', False) or not getattr(cand, 'rank', 0):
+                    if cand.selection_type == 'rejected' or getattr(cand, 'disqualified', False):
                         continue
                     cand_name = cand.applicant_name.partner_name if (cand.applicant_name and getattr(cand.applicant_name, 'partner_name', False)) else (cand.applicant_name.name if cand.applicant_name else cand.emp_name or 'Applicant')
                     status_val = 'selected' if cand.selection_type in ('selected', 'Selected') else 'reserve'
+                    cand_rank = getattr(cand, 'rank', 0) or 1
                     lines.append((0, 0, {
                         'applicant_id': cand.applicant_name.id if cand.applicant_name else False,
                         'candidate_name': cand_name,
                         'written_score': cand.written_exam_score or 0.0,
                         'interview_score': cand.interview_score or 0.0,
                         'final_score': cand.weighted_score or 0.0,
-                        'rank': getattr(cand, 'rank', 0) or 0,
+                        'rank': cand_rank,
                         'selection_status': status_val,
                     }))
 
@@ -950,7 +952,7 @@ class RecruitmentSelectionMinute(models.Model):
                         'comments': s.comments,
                         'remarks': s.remarks if hasattr(s, 'remarks') else False,
                     }
-            rec.committee_signature_ids.unlink()
+            rec.committee_signature_ids.with_context(line_unlink=True).unlink()
             labels = rec._get_hierarchy_role_labels()
             lines_to_create = []
 
@@ -1167,7 +1169,7 @@ class RecruitmentSelectionMinute(models.Model):
                 }))
 
         if self.id:
-            self.committee_signature_ids.unlink()
+            self.committee_signature_ids.with_context(line_unlink=True).unlink()
         if sig_lines:
             self.write({"committee_signature_ids": sig_lines})
 
@@ -1301,7 +1303,7 @@ class RecruitmentSelectionMinute(models.Model):
                             if chat_channel:
                                 dm_msg = chat_channel.message_post(
                                     body=_(
-                                        "Hello %s, Selection Minute %s for vacancy %s is ready for your digital signature. "
+                                        "Dear %s, Selection Minute %s for vacancy %s is ready for your digital signature. "
                                         "Please review and sign under Employees â†’ Digital Selection Minutes."
                                     ) % (user.name, rec.name, rec.vacancy_id.display_name or rec.vacancy_id.name or ''),
                                     message_type='comment',
@@ -1369,8 +1371,9 @@ class RecruitmentSelectionMinute(models.Model):
         if "meeting_place" in vals and not self._is_clean_amharic(vals.get("meeting_place")):
             vals["meeting_place"] = "ፒፕል ኦፕሬሽን ማኔጅመንት ዳይሬክቶሬት ቢሮ"
         res = super(RecruitmentSelectionMinute, self.sudo() if not self.env.is_admin() else self).write(vals)
-        for rec in self:
-            rec._check_auto_approval()
+        if not self.env.context.get("skip_auto_approval_check"):
+            for rec in self:
+                rec._check_auto_approval()
         return res
 
     def _check_auto_approval(self):
@@ -1378,7 +1381,7 @@ class RecruitmentSelectionMinute(models.Model):
         for rec in self:
             if (rec.state == "pending_approval" and rec.is_fully_signed) or rec.state == "approved":
                 if rec.state == "pending_approval":
-                    rec.sudo().write({"state": "approved"})
+                    rec.sudo().with_context(skip_auto_approval_check=True).write({"state": "approved"})
                     rec.sudo().message_post(
                         body=_(
                             "All committee members have digitally signed. Selection Minute is officially APPROVED."
@@ -1420,7 +1423,7 @@ class RecruitmentSelectionMinute(models.Model):
                         selected_count = rec.vacancy_id.no_of_vacancies or 1
 
                     PbmsLine = self.env.get("pbms.plan.category.line")
-                    if PbmsLine is not None and rec.vacancy_id and rec.vacancy_id.operating_unit_id:
+                    if PbmsLine is not None and "fulfilled_quantity" in PbmsLine._fields and rec.vacancy_id and rec.vacancy_id.operating_unit_id:
                         ou_id = rec.vacancy_id.operating_unit_id.id
                         job_id = rec.vacancy_id.job_position.id if rec.vacancy_id.job_position else False
                         plan_domain = [
@@ -1433,8 +1436,9 @@ class RecruitmentSelectionMinute(models.Model):
                         if pbms_lines:
                             for pl in pbms_lines:
                                 curr_fulfilled = pl.fulfilled_quantity or 0
-                                pl.sudo().write({"fulfilled_quantity": curr_fulfilled + selected_count})
-                                pl.sudo()._compute_remaining_approved_annual_total()
+                                pl.sudo().with_context(bypass_plan_lock=True).write({"fulfilled_quantity": curr_fulfilled + selected_count})
+                                if hasattr(pl, "_compute_remaining_approved_annual_total"):
+                                    pl.sudo()._compute_remaining_approved_annual_total()
 
     @api.model
     def verify_selection_minute_fully_approved(self, vacancy_id=None, vacancy_ref=None, action_verb=None):
@@ -1565,9 +1569,20 @@ class RecruitmentSelectionMinute(models.Model):
 
     def _generate_and_attach_pdf(self):
         try:
-            pdf_content, report_format = self.env["ir.actions.report"].sudo()._render_qweb_pdf(
-                "custom_recruitment.action_report_selection_minute", [self.id]
-            )
+            if self.recruitment_type != 'external' and not self.is_transfer_or_lateral() and self.vacancy_id:
+                sel = self.vacancy_id._get_selected_recruitment_record()
+                if sel:
+                    pdf_content, report_format = self.env["ir.actions.report"].sudo()._render_qweb_pdf(
+                        "custom_recruitment.action_report_internal_recruitment_minute", [sel.id]
+                    )
+                else:
+                    pdf_content, report_format = self.env["ir.actions.report"].sudo()._render_qweb_pdf(
+                        "custom_recruitment.action_report_selection_minute", [self.id]
+                    )
+            else:
+                pdf_content, report_format = self.env["ir.actions.report"].sudo()._render_qweb_pdf(
+                    "custom_recruitment.action_report_selection_minute", [self.id]
+                )
             rec_track = self.recruitment_type or "recruitment"
             filename = f"Selection_Minute_{rec_track}_{self.name.replace('/', '_')}.pdf"
             attachment = self.env["ir.attachment"].sudo().create(
@@ -1926,8 +1941,18 @@ class RecruitmentSelectionMinute(models.Model):
     def get_transfer_work_unit_name(self):
         self.ensure_one()
         vac = self.vacancy_id
-        if vac and vac.operating_unit_id:
-            return vac.operating_unit_id.name
+        if vac:
+            ous = vac.get_hiring_operating_units() if hasattr(vac, 'get_hiring_operating_units') else False
+            if ous:
+                ou_names = [ou.name for ou in ous if ou.name]
+                if len(ou_names) == 1:
+                    return ou_names[0]
+                elif len(ou_names) == 2:
+                    return f"{ou_names[0]} እና {ou_names[1]}"
+                elif len(ou_names) > 2:
+                    return ", ".join(ou_names[:-1]) + f" እና {ou_names[-1]}"
+            if vac.operating_unit_id:
+                return vac.operating_unit_id.name
         return self.get_department_display() or ""
 
     @staticmethod
@@ -1938,13 +1963,17 @@ class RecruitmentSelectionMinute(models.Model):
         if emp_or_user._name == 'hr.employee':
             emp = emp_or_user
         elif emp_or_user._name == 'res.users':
-            emp = getattr(emp_or_user, 'employee_id', False) or (emp_or_user.employee_ids[0] if getattr(emp_or_user, 'employee_ids', False) else False)
+            emp = getattr(emp_or_user, 'employee_id', False) or (emp_or_user.employee_ids[0] if getattr(emp_or_user, 'employee_ids', False) and len(emp_or_user.employee_ids) > 0 else False)
             if not emp:
                 emp = emp_or_user.env['hr.employee'].sudo().search([('user_id', '=', emp_or_user.id)], limit=1)
         gender = (getattr(emp, 'gender', '') or '').lower() if emp else ''
-        sal = "ወ/ት" if gender in ('female', 'f') else "አቶ"
-        name = (emp_or_user.name or "").strip()
-        for p in ("አቶ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "Ato", "W/t", "W/ro", "W/rit", "Mr.", "Mrs.", "Ms."):
+        sal = "ወ/ይ" if gender in ('female', 'f', 'woman', 'w') else "አቶ"
+        name = ""
+        if emp:
+            name = (getattr(emp, 'name_amharic', False) or emp.name or "").strip()
+        if not name:
+            name = (emp_or_user.name or "").strip()
+        for p in ("አቶ", "ወ/ይ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "ዶ/ር", "Ato", "W/o", "W/t", "W/ro", "W/rit", "Mr.", "Mrs.", "Ms.", "Dr."):
             if name.startswith(p + " ") or name.startswith(p + "."):
                 name = name[len(p):].lstrip(". ")
                 break
@@ -2054,8 +2083,22 @@ class RecruitmentSelectionMinute(models.Model):
             if total_val == 0.0:
                 total_val = pms_val + exp_val + loc_val + app_val + rec_val
 
-            is_selected = line.selection_status in ('selected', 'Selected') or (line.rank and line.rank <= (vac.no_of_vacancies or 1))
-            decision_str = "ተመርጠዋል" if is_selected else "ተጠባባቂ"
+            status_src = (
+                int_cand.selection_type
+                if (int_cand and int_cand.selection_type and int_cand.selection_type != 'pending')
+                else line.selection_status
+            ) or ''
+            acc_status = (int_cand.acceptance_status if int_cand else '') or ''
+            if status_src in ('selected', 'Selected'):
+                decision_str = "ተመርጠዋል"
+            elif status_src in ('rejected', 'Disqualified') or acc_status == 'rejected':
+                decision_str = "ውድቅ አድርገዋል" if acc_status == 'rejected' else "አልተመረጡም"
+            elif status_src in ('reserve', 'reserved', 'Reserve', 'Reserved'):
+                decision_str = "ተጠባባቂ"
+            elif line.rank and line.rank <= (vac.no_of_vacancies or 1):
+                decision_str = "ተመርጠዋል"
+            else:
+                decision_str = "ተጠባባቂ"
 
             res.append({
                 'rank': line.rank or idx,
@@ -2170,6 +2213,21 @@ class RecruitmentCommitteeSignature(models.Model):
     )
     remarks = fields.Text(string="Remarks / Comments")
     comments = fields.Text(string="Comments")
+
+    def get_member_name_amharic(self):
+        self.ensure_one()
+        user = self.user_id
+        if not user:
+            return ""
+        emp = getattr(user, 'employee_id', False) or (user.employee_ids[0] if getattr(user, 'employee_ids', False) and len(user.employee_ids) > 0 else False)
+        if not emp:
+            emp = self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
+        amh_name = (getattr(emp, 'name_amharic', False) or user.name or '').strip()
+        gender = (getattr(emp, 'gender', '') or '').lower() if emp else ''
+        salut = "ወ/ይ" if gender in ('female', 'f', 'woman', 'w') else "አቶ"
+        if amh_name and not amh_name.startswith(("አቶ", "ወ/ይ", "ወ/ት", "ወ/ሮ", "ወ/ሪት", "ዶ/ር")):
+            return f"{salut} {amh_name}"
+        return amh_name
 
     def read(self, fields=None, load="_classic_read"):
         res = super().read(fields=fields, load=load)

@@ -441,6 +441,9 @@
                             <small class="text-light opacity-75">
                                 Candidate ID: <b class="text-white"><t t-esc="attempt.candidate_code"/></b> |
                                 Position: <b class="text-white"><t t-esc="exam.job_id.name"/></b>
+                                <t t-if="attempt.target_work_unit_id">
+                                    | Work Unit: <b class="text-warning"><t t-esc="attempt.target_work_unit_id.name"/></b>
+                                </t>
                             </small>
                         </div>
                     </div>
@@ -462,7 +465,8 @@
                      t-att-data-total-duration-seconds="total_duration_seconds"
                      t-att-data-tab-switch-count="attempt.tab_switch_count"
                      t-att-data-max-tab-switches="exam.tab_switch_violation_limit or 3"
-                     t-att-data-block-screenshot="'1' if exam.block_screenshot else '0'">
+                     t-att-data-block-screenshot="'1' if exam.block_screenshot else '0'"
+                     t-att-data-initial-question-index="initial_question_index">
 
                     <!-- Proctoring Alert -->
                     <div class="alert alert-warning border-0 shadow-sm d-flex align-items-center gap-2 mb-4 py-2 px-3 rounded-3" role="status">
@@ -870,6 +874,167 @@
         </html>
     </template>
 
+    <!-- Interrupted Exam Page (Technical Interruption Awaiting HR Review) -->
+    <template id="exam_interrupted_page" name="Exam Interrupted Page">
+        &lt;!DOCTYPE html&gt;
+        <html lang="en">
+            <head>
+                <meta charset="utf-8"/>
+                <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <title>Examination Interrupted - Bunna Bank Assessment</title>
+                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
+                <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+                <style>
+                    :root {
+                        --bb-maroon: #541817;
+                        --bb-gold: #ffc107;
+                    }
+                    body.interrupted-body {
+                        background: #f8fafc;
+                        min-height: 100vh;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                        padding: 20px;
+                    }
+                    .interrupted-card {
+                        background: #ffffff;
+                        border-radius: 16px;
+                        border: 1px solid #e2e8f0;
+                        box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+                        max-width: 650px;
+                        width: 100%;
+                        overflow: hidden;
+                    }
+                    .interrupted-header {
+                        background: linear-gradient(135deg, #3E2010 0%, #541817 100%);
+                        color: #ffffff;
+                        padding: 28px;
+                        text-align: center;
+                    }
+                    .interrupted-icon {
+                        width: 68px;
+                        height: 68px;
+                        background: rgba(255, 193, 7, 0.2);
+                        color: #ffc107;
+                        border-radius: 50%;
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-size: 2rem;
+                        margin-bottom: 14px;
+                    }
+                    .info-pill-grid {
+                        display: grid;
+                        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+                        gap: 12px;
+                        margin: 20px 0;
+                    }
+                    .info-pill {
+                        background: #f1f5f9;
+                        border-radius: 10px;
+                        padding: 12px 16px;
+                        border: 1px solid #e2e8f0;
+                    }
+                    .info-pill-label {
+                        font-size: 0.75rem;
+                        color: #64748b;
+                        text-transform: uppercase;
+                        font-weight: 700;
+                        letter-spacing: 0.5px;
+                    }
+                    .info-pill-value {
+                        font-size: 1.05rem;
+                        font-weight: 700;
+                        color: #0f172a;
+                    }
+                    .btn-bunna {
+                        background-color: #541817;
+                        color: #ffffff;
+                        border: none;
+                        font-weight: 700;
+                        padding: 10px 24px;
+                        border-radius: 8px;
+                        transition: opacity 0.2s;
+                    }
+                    .btn-bunna:hover {
+                        background-color: #3E2010;
+                        color: #ffffff;
+                    }
+                </style>
+            </head>
+            <body class="interrupted-body">
+                <div class="interrupted-card">
+                    <div class="interrupted-header">
+                        <div class="interrupted-icon">
+                            <i class="fa-solid fa-triangle-exclamation"></i>
+                        </div>
+                        <h3 class="fw-bold mb-1">Examination Interrupted</h3>
+                        <p class="text-light opacity-75 small m-0">Technical Interruption Recorded &amp; Saved Securely</p>
+                    </div>
+                    <div class="p-4 p-md-5">
+                        <div class="alert alert-warning d-flex align-items-center gap-3 py-2 px-3 border-0 rounded-3 mb-4">
+                            <i class="fa-solid fa-clock-rotate-left fs-4 text-warning"></i>
+                            <div class="small">
+                                <b>Your Progress is Safe:</b> All answers recorded up to the interruption have been preserved on the server.
+                            </div>
+                        </div>
+
+                        <p class="text-secondary small mb-3">
+                            An unexpected technical interruption (e.g. power failure, network loss, browser closure, or hardware shutdown) interrupted your examination.
+                            Authorized HR Assessment personnel have been notified to review and authorize resumption.
+                        </p>
+
+                        <!-- Candidate & Interruption Progress Grid -->
+                        <div class="info-pill-grid">
+                            <div class="info-pill">
+                                <div class="info-pill-label">Candidate</div>
+                                <div class="info-pill-value"><t t-esc="attempt.candidate_name"/></div>
+                            </div>
+                            <div class="info-pill">
+                                <div class="info-pill-label">Candidate ID</div>
+                                <div class="info-pill-value"><t t-esc="attempt.candidate_code"/></div>
+                            </div>
+                            <div class="info-pill">
+                                <div class="info-pill-label">Saved Answers</div>
+                                <div class="info-pill-value text-success">
+                                    <t t-esc="answered_count"/> of <t t-esc="total_count"/> Answered
+                                </div>
+                            </div>
+                            <div class="info-pill">
+                                <div class="info-pill-label">Saved Remaining Time</div>
+                                <div class="info-pill-value text-primary">
+                                    <t t-set="mins_left" t-value="int((remaining_seconds or 0) / 60)"/>
+                                    <t t-set="secs_left" t-value="int((remaining_seconds or 0) % 60)"/>
+                                    <t t-esc="mins_left"/> mins <t t-esc="secs_left"/> secs
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card bg-light border-0 p-3 rounded-3 mb-4">
+                            <div class="d-flex align-items-start gap-2">
+                                <i class="fa-solid fa-circle-info text-primary mt-1"></i>
+                                <div class="small text-secondary">
+                                    <b>Next Steps for Resumption:</b>
+                                    Please inform your Invigilator or the Bunna Bank HR Assessment Team.
+                                    Once HR authorizes the resumption in the assessment management portal, click the button below to continue from your last saved question with your restored time.
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-column flex-sm-row gap-2 justify-content-between align-items-center">
+                            <button type="button" class="btn btn-bunna w-100 w-sm-auto" onclick="window.location.reload();">
+                                <i class="fa-solid fa-arrows-rotate me-1"></i> Check Resumption Status
+                            </button>
+                            <small class="text-muted">Exam Reference: <b class="text-dark"><t t-esc="attempt.name"/></b></small>
+                        </div>
+                    </div>
+                </div>
+            </body>
+        </html>
+    </template>
+
     <!-- Waiting Room Page (Pre-Exam Start Screen) -->
     <template id="exam_waiting_page" name="Exam Waiting Room Page">
         &lt;!DOCTYPE html&gt;
@@ -1005,6 +1170,33 @@
                                 <small class="text-muted d-block">Allocated Duration</small>
                                 <span class="fw-semibold"><t t-esc="duration_minutes"/> Minutes</span>
                             </div>
+                            <div class="col-sm-6">
+                                <small class="text-muted d-block fw-semibold mb-1">
+                                    Target Hiring Work Unit <span class="text-danger">*</span>
+                                </small>
+                                <t t-if="available_work_units and len(available_work_units) &gt;= 1">
+                                    <div class="input-group input-group-sm">
+                                        <span class="input-group-text bg-light text-primary border-secondary"><i class="fa-solid fa-building"></i></span>
+                                        <select id="target_work_unit_select" class="form-select form-select-sm fw-bold border-secondary" style="border-color: #3E2010;" onchange="updateTargetWorkUnit(this.value)">
+                                            <option value="">-- Choose Preferred Work Unit --</option>
+                                            <t t-foreach="available_work_units" t-as="ou">
+                                                <option t-att-value="ou.id" t-att-selected="'selected' if attempt.target_work_unit_id and attempt.target_work_unit_id.id == ou.id else None">
+                                                    <t t-esc="ou.name"/>
+                                                </option>
+                                            </t>
+                                        </select>
+                                    </div>
+                                    <div id="target_work_unit_feedback" class="small mt-1 text-success d-none">
+                                        <i class="fa-solid fa-circle-check me-1"></i><span id="target_work_unit_feedback_text">Preferred Work Unit updated</span>
+                                    </div>
+                                </t>
+                                <t t-elif="attempt.target_work_unit_id">
+                                    <span class="fw-bold text-success"><i class="fa-solid fa-building me-1"></i><t t-esc="attempt.target_work_unit_id.name"/></span>
+                                </t>
+                                <t t-else="">
+                                    <span class="text-muted fst-italic">Not Assigned</span>
+                                </t>
+                            </div>
                         </div>
 
                         <div class="mt-4 pt-2">
@@ -1014,6 +1206,53 @@
                         </div>
                     </div>
                 </div>
+
+                <script>
+                    function updateTargetWorkUnit(unitId) {
+                        if (!unitId) return;
+                        const feedback = document.getElementById("target_work_unit_feedback");
+                        const feedbackText = document.getElementById("target_work_unit_feedback_text");
+                        const select = document.getElementById("target_work_unit_select");
+                        if (select) select.disabled = true;
+
+                        fetch("/exam/session/<t t-esc="attempt.access_token"/>/update_target_work_unit", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                jsonrpc: "2.0",
+                                method: "call",
+                                params: {
+                                    target_work_unit_id: parseInt(unitId)
+                                },
+                                id: Date.now()
+                            })
+                        })
+                        .then(r => r.json())
+                        .then(data =&gt; {
+                            if (select) select.disabled = false;
+                            const res = data.result || {};
+                            if (res.status === "success") {
+                                if (feedback &amp;&amp; feedbackText) {
+                                    feedback.className = "small mt-1 text-success fw-bold";
+                                    feedbackText.innerText = "Hiring Work Unit updated to: " + res.work_unit_name;
+                                    setTimeout(() =&gt; { feedback.className = "small mt-1 text-success fw-bold d-none"; }, 5000);
+                                }
+                            } else {
+                                if (feedback &amp;&amp; feedbackText) {
+                                    feedback.className = "small mt-1 text-danger fw-bold";
+                                    feedbackText.innerText = res.message || "Failed to update work unit.";
+                                }
+                            }
+                        })
+                        .catch(err =&gt; {
+                            if (select) select.disabled = false;
+                            if (feedback &amp;&amp; feedbackText) {
+                                feedback.className = "small mt-1 text-danger fw-bold";
+                                feedbackText.innerText = "Network error while updating work unit.";
+                            }
+                        });
+                    }
+                </script>
 
                 <script t-if="start_time_iso">
                     (function() {
@@ -1068,78 +1307,249 @@
         </html>
     </template>
 
-    <!-- Anonymized Results Portal (FR-EXM-071 - FR-EXM-085) -->
+    <!-- Assessment Results Portal -->
     <template id="portal_results_dashboard" name="Assessment Result Portal">
         &lt;!DOCTYPE html&gt;
         <html lang="en">
             <head>
                 <meta charset="utf-8"/>
-                <title>Assessment Results Lookup - Bunna Bank</title>
+                <title>Assessment Results Portal - Bunna Bank</title>
                 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
                 <style>
-                    body { background-color: #f4f6f8; font-family: sans-serif; }
-                    .portal-header { background: #3E2010; color: #fff; padding: 30px 0; }
+                    body { background-color: #f4f6f8; font-family: system-ui, -apple-system, sans-serif; color: #1e293b; }
+                    .portal-header { background: linear-gradient(135deg, #3E2010 0%, #541718 100%); color: #fff; padding: 26px 0; border-bottom: 4px solid #ffc107; }
+                    .kpi-card { background: #fff; border-radius: 10px; border: 1px solid #e2e8f0; padding: 14px 18px; }
+                    .kpi-label { font-size: 0.78rem; text-transform: uppercase; color: #64748b; font-weight: 600; }
+                    .kpi-val { font-size: 1.5rem; font-weight: 700; color: #3E2010; }
+                    .stage-pill { font-size: 0.78rem; padding: 4px 8px; border-radius: 6px; display: inline-block; }
+                    .history-box { background: #f8fafc; border-left: 3px solid #6F4E37; padding: 10px 14px; font-size: 0.85rem; }
                 </style>
             </head>
             <body>
-                <div class="portal-header text-center">
-                    <h2 class="m-0" style="color: #ffc107;">Bunna Bank Assessment Portal</h2>
-                    <p class="text-light m-0 mt-1">Official Candidate Assessment &amp; Selection Results</p>
+                <div class="portal-header">
+                    <div class="container d-flex flex-wrap justify-content-between align-items-center">
+                        <div>
+                            <h2 class="m-0 fw-bold" style="color: #ffc107;">Bunna Bank Assessment Portal</h2>
+                            <p class="text-light m-0 mt-1 small">
+                                <t t-if="is_hr_user">Authorized HR Assessment History, Candidate Ranking &amp; Outcome Comparison</t>
+                                <t t-elif="is_logged_in">My Candidate Assessment History &amp; Final Results</t>
+                                <t t-else="">Official Candidate Assessment &amp; Selection Results Lookup</t>
+                            </p>
+                        </div>
+                        <div class="mt-2 mt-md-0">
+                            <a href="/web" t-if="is_logged_in" class="btn btn-sm btn-outline-warning">Back to Odoo Workspace</a>
+                        </div>
+                    </div>
                 </div>
 
-                <div class="container my-5" style="max-width: 800px;">
-                    <div class="card p-4 shadow-sm mb-4">
-                        <h5 class="card-title mb-3">Search Your Results</h5>
-                        <form action="/portal/assessment/results" method="get">
-                            <div class="input-group mb-2">
-                                <input type="text" name="candidate_code" class="form-control form-control-lg"
-                                       placeholder="Enter Candidate ID / Employee ID (e.g. CAND-00012 or EMP-1002)..."
-                                       t-att-value="candidate_code" required="required"/>
-                                <button type="submit" class="btn btn-lg btn-warning px-4" style="background:#6F4E37;color:#fff;border:none;">Check Result</button>
-                            </div>
-                            <small class="text-muted">Strict Privacy: Results are indexed by Candidate / Employee ID only.</small>
-                        </form>
-                    </div>
+                <div class="container my-4" style="max-width: 1280px;">
 
+                    <!-- HR Filters & Search Bar -->
+                    <t t-if="is_hr_user">
+                        <div class="row g-3 mb-4">
+                            <div class="col-6 col-md-3">
+                                <div class="kpi-card">
+                                    <div class="kpi-label">Published Vacancies</div>
+                                    <div class="kpi-val"><t t-esc="kpi['batches']"/></div>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="kpi-card">
+                                    <div class="kpi-label">Candidates Shown</div>
+                                    <div class="kpi-val"><t t-esc="kpi['total']"/></div>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-2">
+                                <div class="kpi-card">
+                                    <div class="kpi-label">Selected</div>
+                                    <div class="kpi-val text-success"><t t-esc="kpi['selected']"/></div>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-2">
+                                <div class="kpi-card">
+                                    <div class="kpi-label">Reserve Pool</div>
+                                    <div class="kpi-val text-info"><t t-esc="kpi['reserve']"/></div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-2">
+                                <div class="kpi-card">
+                                    <div class="kpi-label">Failed / Not Sel.</div>
+                                    <div class="kpi-val text-danger"><t t-esc="kpi['failed']"/></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card p-3 shadow-sm mb-4">
+                            <form action="/portal/assessment/results" method="get" class="row g-2 align-items-end">
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold mb-1">Filter by Vacancy</label>
+                                    <select name="vacancy_id" class="form-select">
+                                        <option value="">All Ranked Vacancies</option>
+                                        <t t-foreach="vacancy_options" t-as="vopt">
+                                            <option t-att-value="vopt['id']" t-att-selected="selected_vacancy_id == vopt['id']">
+                                                <t t-esc="vopt['label']"/>
+                                            </option>
+                                        </t>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-bold mb-1">Final Outcome</label>
+                                    <select name="status" class="form-select">
+                                        <option value="">All Outcomes</option>
+                                        <option value="selected" t-att-selected="status_filter == 'selected'">Selected</option>
+                                        <option value="reserve" t-att-selected="status_filter == 'reserve'">Reserve Pool</option>
+                                        <option value="passed" t-att-selected="status_filter == 'passed'">Passed / Shortlisted</option>
+                                        <option value="failed" t-att-selected="status_filter == 'failed'">Failed (&lt;50%)</option>
+                                        <option value="disqualified" t-att-selected="status_filter == 'disqualified'">Disqualified</option>
+                                        <option value="not_selected" t-att-selected="status_filter == 'not_selected'">Not Selected</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-bold mb-1">Search Candidate / Ref</label>
+                                    <input type="text" name="q" class="form-control" placeholder="Name, ID, Application or Vacancy Ref..." t-att-value="search_query"/>
+                                </div>
+                                <div class="col-md-2 d-flex gap-2">
+                                    <button type="submit" class="btn btn-warning w-100 fw-bold" style="background:#6F4E37;color:#fff;border:none;">Filter</button>
+                                    <a href="/portal/assessment/results" class="btn btn-outline-secondary">Reset</a>
+                                </div>
+                            </form>
+                        </div>
+                    </t>
+
+                    <!-- Anonymous Public Visitor Lookup Box -->
+                    <t t-elif="not is_logged_in">
+                        <div class="card p-4 shadow-sm mb-4 mx-auto" style="max-width: 820px;">
+                            <h5 class="card-title mb-3">Search Your Assessment Results</h5>
+                            <form action="/portal/assessment/results" method="get">
+                                <div class="input-group mb-2">
+                                    <input type="text" name="candidate_code" class="form-control form-control-lg"
+                                           placeholder="Enter Candidate ID / Employee ID (e.g. CAND-00012 or EMP-1002)..."
+                                           t-att-value="candidate_code" required="required"/>
+                                    <button type="submit" class="btn btn-lg btn-warning px-4" style="background:#6F4E37;color:#fff;border:none;">Check Result</button>
+                                </div>
+                                <small class="text-muted">Privacy Notice: Public lookup is indexed strictly by Candidate / Employee ID and never exposes candidate names.</small>
+                            </form>
+                        </div>
+                    </t>
+
+                    <!-- Results Rendering (HR Comparison Table OR Candidate Self History OR Public Anonymized Result) -->
                     <t t-if="searched">
-                        <t t-if="results">
-                            <div class="card p-4 shadow-sm">
-                                <h5 class="border-bottom pb-2 mb-3 text-success">Result Found</h5>
-                                <t t-foreach="results" t-as="res">
-                                    <div class="border rounded p-3 mb-3 bg-white">
-                                        <div class="d-flex justify-content-between align-items-center mb-2">
-                                            <h6 class="m-0 font-weight-bold"><t t-esc="res['job_title']"/></h6>
-                                            <span class="badge bg-primary fs-6"><t t-esc="res['status']"/></span>
+                        <t t-if="vacancy_groups">
+                            <t t-foreach="vacancy_groups" t-as="grp">
+                                <div class="card shadow-sm mb-4 border-0">
+                                    <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center border-bottom">
+                                        <div>
+                                            <span class="badge bg-dark me-2" t-if="grp['vacancy_reference']"><t t-esc="grp['vacancy_reference']"/></span>
+                                            <span class="fw-bold fs-5 text-dark"><t t-esc="grp['job_title']"/></span>
+                                            <span class="badge bg-light text-dark border ms-2" t-if="grp['recruitment_type']"><t t-esc="grp['recruitment_type']"/></span>
                                         </div>
-                                        <div class="row text-center my-3 py-2 bg-light rounded">
-                                            <div class="col-4">
-                                                <small class="text-muted d-block">Written Exam</small>
-                                                <b><t t-esc="res['exam_score']"/>%</b>
-                                            </div>
-                                            <div class="col-4">
-                                                <small class="text-muted d-block">Interview</small>
-                                                <b><t t-esc="res['interview_score']"/>%</b>
-                                            </div>
-                                            <div class="col-4">
-                                                <small class="text-muted d-block">Composite Score</small>
-                                                <b class="text-primary fs-5"><t t-esc="res['total_score']"/>%</b>
-                                            </div>
-                                        </div>
-                                        <div class="d-flex justify-content-between text-muted small">
-                                            <span>Rank: <b>#<t t-esc="res['rank']"/></b></span>
-                                            <span>Published: <t t-esc="res['publication_date']"/></span>
+                                        <div class="text-end mt-2 mt-md-0">
+                                            <span class="badge bg-info text-dark me-2" t-if="grp['completion_status']"><t t-esc="grp['completion_status']"/></span>
+                                            <small class="text-muted" t-if="grp['publication_date']">Updated: <t t-esc="grp['publication_date']"/></small>
                                         </div>
                                     </div>
-                                </t>
-                            </div>
+                                    <div class="card-body p-0">
+                                        <div class="table-responsive">
+                                            <table class="table table-hover align-middle mb-0">
+                                                <thead class="table-light">
+                                                    <tr>
+                                                        <th class="ps-3">Rank</th>
+                                                        <th t-if="is_hr_user or is_logged_in">Candidate Name</th>
+                                                        <th>ID / App Ref</th>
+                                                        <th>Written Exam</th>
+                                                        <th>Interview</th>
+                                                        <th>PMS Rating</th>
+                                                        <th>Total Score</th>
+                                                        <th>Final Outcome</th>
+                                                        <th>Completion</th>
+                                                        <th class="pe-3">History</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    <t t-foreach="grp['candidates']" t-as="res">
+                                                        <tr>
+                                                            <td class="ps-3 fw-bold">
+                                                                <t t-if="res['rank'] and res['rank'] &gt; 0">#<t t-esc="res['rank']"/></t>
+                                                                <t t-else="">—</t>
+                                                            </td>
+                                                            <td t-if="is_hr_user or is_logged_in" class="fw-semibold">
+                                                                <t t-esc="res['candidate_name']"/>
+                                                            </td>
+                                                            <td>
+                                                                <div class="fw-semibold"><t t-esc="res['candidate_code']"/></div>
+                                                                <small class="text-muted" t-if="res['application_reference'] and res['application_reference'] != res['candidate_code']">
+                                                                    Ref: <t t-esc="res['application_reference']"/>
+                                                                </small>
+                                                            </td>
+                                                            <td>
+                                                                <div class="fw-bold"><t t-esc="'%.2f' % res['exam_score']"/>%</div>
+                                                                <small class="text-muted"><t t-esc="res['exam_status_label']"/></small>
+                                                            </td>
+                                                            <td>
+                                                                <div class="fw-bold"><t t-esc="'%.2f' % res['interview_score']"/>%</div>
+                                                                <small class="text-muted"><t t-esc="res['interview_status_label']"/></small>
+                                                            </td>
+                                                            <td>
+                                                                <div class="fw-bold"><t t-esc="'%.2f' % res['pms_score']"/>%</div>
+                                                                <small class="text-muted" t-if="res['pms_status_label']"><t t-esc="res['pms_status_label']"/></small>
+                                                            </td>
+                                                            <td>
+                                                                <span class="fw-bold text-primary fs-6"><t t-esc="'%.2f' % res['total_score']"/>%</span>
+                                                            </td>
+                                                            <td>
+                                                                <t t-set="badge_cls" t-value="'bg-success' if res['status_key'] in ('selected', 'passed') else ('bg-info text-dark' if res['status_key'] == 'reserve' else ('bg-danger' if res['status_key'] in ('failed', 'disqualified', 'not_selected') else 'bg-secondary'))"/>
+                                                                <span t-attf-class="badge #{badge_cls}"><t t-esc="res['status']"/></span>
+                                                            </td>
+                                                            <td>
+                                                                <small class="text-muted"><t t-esc="res['completion_status']"/></small>
+                                                            </td>
+                                                            <td class="pe-3">
+                                                                <button class="btn btn-sm btn-outline-dark" type="button"
+                                                                        data-bs-toggle="collapse"
+                                                                        t-attf-data-bs-target="#hist-#{res['id']}">
+                                                                    Details
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                        <tr class="collapse" t-attf-id="hist-#{res['id']}">
+                                                            <td colspan="10" class="bg-light px-4 py-3">
+                                                                <div class="history-box rounded">
+                                                                    <div class="fw-bold mb-1 text-dark">
+                                                                        Stage-by-Stage Assessment History
+                                                                        <span class="text-muted fw-normal ms-2" t-if="res['minute_ref']">(Minute: <t t-esc="res['minute_ref']"/>)</span>
+                                                                    </div>
+                                                                    <ul class="mb-0 ps-3">
+                                                                        <t t-foreach="res['history_lines']" t-as="hl">
+                                                                            <li><t t-esc="hl"/></li>
+                                                                        </t>
+                                                                    </ul>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    </t>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </t>
                         </t>
                         <t t-else="">
-                            <div class="alert alert-info text-center p-4" role="status">
-                                No published assessment results found matching ID '<b><t t-esc="candidate_code"/></b>'. Results may still be under evaluation or not yet published.
+                            <div class="alert alert-info text-center p-4 shadow-sm" role="status">
+                                <t t-if="is_hr_user">
+                                    No published assessment results match the current filter criteria.
+                                </t>
+                                <t t-elif="is_logged_in">
+                                    No finalized assessment records were found for your account yet. Results appear automatically once vacancy assessments and candidate rankings are completed.
+                                </t>
+                                <t t-else="">
+                                    No published assessment results found matching ID '<b><t t-esc="candidate_code"/></b>'. Results may still be under evaluation or not yet published.
+                                </t>
                             </div>
                         </t>
                     </t>
                 </div>
+                <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
             </body>
         </html>
     </template>

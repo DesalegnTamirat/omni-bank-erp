@@ -26,40 +26,122 @@ class HrCareerIdp(models.Model):
             return job.id if job else False
         return False
 
+    def _default_work_unit_id(self):
+        emp = self.env.user.employee_id or self.env['hr.employee'].search([('user_id', '=', self.env.uid)], limit=1)
+        if emp:
+            ou = False
+            if getattr(emp, 'default_operating_unit_id', False):
+                ou = emp.default_operating_unit_id
+            elif getattr(emp, 'operating_unit_id', False):
+                ou = emp.operating_unit_id
+            elif emp.department_id and getattr(emp.department_id, 'operating_unit_id', False):
+                ou = emp.department_id.operating_unit_id
+            if ou and getattr(ou, '_name', '') == 'operating.unit':
+                return ou.id
+        return False
+
+    def _default_job_grade_id(self):
+        emp = self.env.user.employee_id or self.env['hr.employee'].search([('user_id', '=', self.env.uid)], limit=1)
+        if emp:
+            if hasattr(emp, 'job_grade') and emp.job_grade:
+                return emp.job_grade.id
+            elif hasattr(emp, 'grade_id') and emp.grade_id:
+                if getattr(emp.grade_id, '_name', '') == 'employee.grade':
+                    return emp.grade_id.id
+                g_name = getattr(emp.grade_id, 'name', '') or getattr(emp.grade_id, 'display_name', '')
+                if g_name:
+                    grade = self.env['employee.grade'].search([('grade_name', '=', g_name)], limit=1)
+                    return grade.id if grade else False
+        return False
+
     name = fields.Char(string='IDP Reference', required=True, copy=False, readonly=True, default='New')
     employee_id = fields.Many2one(
         'hr.employee', string='Employee', required=True, tracking=True,
         default=lambda self: self.env.user.employee_id or self.env['hr.employee'].search([('user_id', '=', self.env.uid)], limit=1))
         
     aspiration_id = fields.Many2one('hr.career.aspiration', string='Source Aspiration', domain="[('employee_id', '=', employee_id)]")
-    target_job_id = fields.Many2one('hr.job', string='Current Role', tracking=True, required=True, default=_default_target_job_id)
+    target_job_id = fields.Many2one(
+        'hr.job', string='Current Role',
+        related='employee_id.job_id', store=True, readonly=True, index=True
+    )
+    work_unit_id = fields.Many2one(
+        'operating.unit', string='Work Unit',
+        compute='_compute_work_unit_id', store=True, readonly=True,
+        default=_default_work_unit_id,
+        tracking=True, precompute=True,
+    )
+    job_grade_id = fields.Many2one(
+        'employee.grade', string='Job Grade',
+        compute='_compute_job_grade_id', store=True, readonly=False,
+        default=_default_job_grade_id,
+        tracking=True, precompute=True,
+    )
+    department_id = fields.Many2one(
+        'hr.department', string='Department / Directorate',
+        related='employee_id.department_id', store=True, readonly=True, index=True
+    )
+
+    @api.depends('employee_id')
+    def _compute_work_unit_id(self):
+        for rec in self:
+            emp = rec.sudo().employee_id
+            ou = False
+            if emp:
+                if getattr(emp, 'default_operating_unit_id', False):
+                    ou = emp.default_operating_unit_id
+                elif getattr(emp, 'operating_unit_id', False):
+                    ou = emp.operating_unit_id
+                elif emp.department_id and getattr(emp.department_id, 'operating_unit_id', False):
+                    ou = emp.department_id.operating_unit_id
+            rec.work_unit_id = ou if (ou and getattr(ou, '_name', '') == 'operating.unit') else False
+
+    @api.depends('employee_id', 'target_job_id')
+    def _compute_job_grade_id(self):
+        for rec in self:
+            rec_sudo = rec.sudo()
+            emp = rec_sudo.employee_id
+            grade = False
+            if emp:
+                if hasattr(emp, 'job_grade') and emp.job_grade:
+                    grade = emp.job_grade
+                elif hasattr(emp, 'grade_id') and emp.grade_id:
+                    if getattr(emp.grade_id, '_name', '') == 'employee.grade':
+                        grade = emp.grade_id
+                    else:
+                        g_name = getattr(emp.grade_id, 'name', '') or getattr(emp.grade_id, 'display_name', '')
+                        if g_name:
+                            grade = self.env['employee.grade'].sudo().search([('grade_name', '=', g_name)], limit=1)
+            if not grade and rec_sudo.target_job_id:
+                job = rec_sudo.target_job_id
+                if hasattr(job, 'required_grade_id') and job.required_grade_id:
+                    grade = job.required_grade_id
+                elif hasattr(job, 'grade_id') and job.grade_id:
+                    grade = job.grade_id
+                elif hasattr(job, 'grade') and job.grade:
+                    grade = job.grade
+            rec.job_grade_id = grade if (grade and getattr(grade, '_name', '') == 'employee.grade') else False
     
     @api.onchange('employee_id')
     def _onchange_employee_id(self):
         if self.employee_id:
-            job = self.employee_id.job_id or self.employee_id.job_position
-            if job:
-                self.target_job_id = job.id
-            # Auto-populate with the employee's latest active aspiration
-            aspiration = self.env['hr.career.aspiration'].search([
-                ('employee_id', '=', self.employee_id.id)
-            ], limit=1, order='id desc')
-            
-            if aspiration:
-                self.aspiration_id = aspiration.id
-            else:
-                self.aspiration_id = False
+            if self.employee_id.job_id:
+                self.target_job_id = self.employee_id.job_id.id
+            self._compute_work_unit_id()
+            self._compute_job_grade_id()
         else:
             self.aspiration_id = False
             self.target_job_id = False
+            self.work_unit_id = False
+            self.job_grade_id = False
 
     state = fields.Selection([
         ('draft', 'Draft'),
-        ('submitted', 'Submitted for Review'),
+        ('submitted', 'Submitted to Manager'),
+        ('ppdd_review', 'Pending Approval'),
         ('active', 'Active / In Progress'),
-        ('extension_requested', 'Extension Requested'),
+        ('extension_requested', 'Extension - Manager Review'),
+        ('extension_ppdd_review', 'Extension - Pending Approval'),
         ('completed', 'Completed'),
-        ('cancelled', 'Cancelled')
     ], string='Status', default='draft', tracking=True)
     
     start_date = fields.Date(string='Start Date', required=True, default=fields.Date.context_today)
@@ -73,8 +155,125 @@ class HrCareerIdp(models.Model):
     extension_history_ids = fields.One2many(
         'hr.career.idp.extension.log', 'idp_id', string='Extension History'
     )
+
+    # --- Dual Approval Governance (Initial Plan) ---
+    manager_approved_by_id = fields.Many2one(
+        'res.users', string='Manager Approved By', readonly=True, copy=False, tracking=True)
+    manager_approval_date = fields.Date(
+        string='Manager Approval Date', readonly=True, copy=False, tracking=True)
+    ppdd_comments = fields.Text(
+        string='PPDD Comments / Review Notes', tracking=True,
+        help="PPDD review notes, recommendations, and strategic development alignment comments.")
+    ppdd_estimated_budget = fields.Monetary(
+        string='Estimated Budget', currency_field='ppdd_currency_id',
+        tracking=True, copy=False,
+        help='Estimated development budget allocated by PPDD for this plan.')
+    ppdd_currency_id = fields.Many2one(
+        'res.currency', string='Currency',
+        default=lambda self: self.env.company.currency_id,
+        readonly=True)
+    ppdd_attachment_ref = fields.Char(
+        string='Attachment Reference',
+        tracking=True,
+        help='Reference code, document ID, memo number, or link.')
+    ppdd_attachment_ids = fields.Many2many(
+        'ir.attachment', 'hr_career_idp_ppdd_attachment_rel',
+        'idp_id', 'attachment_id',
+        string='Attachment Files',
+        help='Supporting documents, budget approvals, or reference files from PPDD.')
+    ppdd_approved_by_id = fields.Many2one(
+        'res.users', string='PPDD Approved By', readonly=True, copy=False, tracking=True)
+    ppdd_approval_date = fields.Date(
+        string='PPDD Approval Date', readonly=True, copy=False, tracking=True)
+
+    # --- Dual Approval Governance (Extension) ---
+    extension_manager_feedback = fields.Text(
+        string='Manager Extension Remarks', tracking=True,
+        help="Manager evaluation remarks and recommendation regarding the proposed date extension.")
+    extension_manager_approved_by_id = fields.Many2one(
+        'res.users', string='Extension Endorsed By (Manager)', readonly=True, copy=False, tracking=True)
+    extension_manager_approval_date = fields.Datetime(
+        string='Extension Endorsement Date', readonly=True, copy=False, tracking=True)
+    extension_ppdd_comments = fields.Text(
+        string='PPDD Extension Comments', tracking=True,
+        help="PPDD review comments and observations regarding the proposed date extension.")
+    extension_ppdd_approved_by_id = fields.Many2one(
+        'res.users', string='Extension Approved By (PPDD)', readonly=True, copy=False, tracking=True)
+    extension_ppdd_approval_date = fields.Datetime(
+        string='Extension PPDD Approval Date', readonly=True, copy=False, tracking=True)
     
     line_ids = fields.One2many('hr.career.idp.line', 'idp_id', string='Development Activities')
+    
+    # --- Progress & Overdue Monitoring (Analytics) ---
+    total_activities = fields.Integer(
+        string='Total Activities',
+        compute='_compute_progress_stats',
+        store=True,
+    )
+    completed_activities = fields.Integer(
+        string='Completed Activities',
+        compute='_compute_progress_stats',
+        store=True,
+    )
+    progress_percent = fields.Float(
+        string='Progress %',
+        compute='_compute_progress_stats',
+        store=True,
+        aggregator='avg',
+    )
+    has_overdue = fields.Boolean(
+        string='Has Overdue Activities',
+        compute='_compute_progress_stats',
+        store=True,
+        index=True,
+    )
+
+    @api.depends('line_ids.status', 'line_ids.is_overdue')
+    def _compute_progress_stats(self):
+        for rec in self:
+            lines = rec.line_ids
+            total = len(lines)
+            completed = len(lines.filtered(lambda l: l.status == 'completed'))
+            rec.total_activities = total
+            rec.completed_activities = completed
+            rec.progress_percent = round((completed / total * 100.0), 2) if total > 0 else 0.0
+            rec.has_overdue = any(l.is_overdue for l in lines)
+
+    # --- Competency Gap Monitoring & Evaluation ---
+    gap_line_ids = fields.One2many(
+        'hr.career.idp.gap', 'idp_id', string='Competency Gap & Progress Tracking'
+    )
+    initial_gap_count = fields.Integer(
+        string='Initial Gaps Identified',
+        compute='_compute_gap_summary',
+        store=False,
+    )
+    closed_gap_count = fields.Integer(
+        string='Gaps Closed',
+        compute='_compute_gap_summary',
+        store=False,
+    )
+    remaining_gap_count = fields.Integer(
+        string='Remaining Gaps',
+        compute='_compute_gap_summary',
+        store=False,
+    )
+    gap_closure_rate = fields.Float(
+        string='Gap Closure Rate %',
+        compute='_compute_gap_summary',
+        store=False,
+    )
+
+    @api.depends('gap_line_ids', 'gap_line_ids.status', 'gap_line_ids.remaining_gap', 'line_ids.status', 'state')
+    def _compute_gap_summary(self):
+        for rec in self:
+            total = len(rec.gap_line_ids)
+            closed = len(rec.gap_line_ids.filtered(lambda g: g.status == 'closed'))
+            rec.initial_gap_count = total
+            rec.closed_gap_count = closed
+            rec.remaining_gap_count = max(0, total - closed)
+            # widget="percentage" in XML multiplies by 100, so store ratio (0.0 to 1.0)
+            rec.gap_closure_rate = (closed / total) if total > 0 else 0.0
     
     manager_id = fields.Many2one('hr.employee', string='Approving Manager', related='employee_id.parent_id', readonly=True)
     notes = fields.Text(string='General Notes')
@@ -94,6 +293,48 @@ class HrCareerIdp(models.Model):
     # Computed fields to control form access
     is_owner = fields.Boolean(compute='_compute_is_owner', string='Is Owner')
     is_manager_user = fields.Boolean(compute='_compute_is_manager_user', string='Is Manager User')
+    is_ppdd_user = fields.Boolean(compute='_compute_is_ppdd_user', string='Is PPDD User')
+    show_ppdd_review = fields.Boolean(compute='_compute_show_ppdd_review', string='Show PPDD Review Section')
+
+    @api.depends('employee_id', 'manager_id', 'manager_approved_by_id')
+    @api.depends_context('uid', 'is_team_idp')
+    def _compute_is_ppdd_user(self):
+        is_ppdd_officer = self.env.user.has_group('hr_employee_custom.group_career_path_officer')
+        is_ppdd_admin = self.env.user.has_group('hr_employee_custom.group_career_path_admin')
+        is_ppdd_group = bool(is_ppdd_officer or is_ppdd_admin)
+        is_team_view = bool(self.env.context.get('is_team_idp'))
+
+        for rec in self:
+            current_emp = self.env.user.employee_id
+            is_self = bool(
+                (rec.employee_id and rec.sudo().employee_id.user_id == self.env.user) or
+                (rec.employee_id and current_emp and rec.employee_id.id == current_emp.id)
+            )
+            # Maker-Checker: Line Manager who endorsed or supervises this IDP acts as Manager, not PPDD reviewer
+            is_line_manager = bool(
+                (rec.manager_id and rec.sudo().manager_id.user_id == self.env.user) or
+                (rec.employee_id and rec.sudo().employee_id.parent_id and rec.sudo().employee_id.parent_id.user_id == self.env.user) or
+                (rec.manager_approved_by_id and rec.manager_approved_by_id == self.env.user)
+            )
+            # When viewing in team management workspace, or user is employee, or user is the endorsing manager:
+            # Cannot act as PPDD reviewer for this record
+            if is_team_view or is_self or is_line_manager or not is_ppdd_group:
+                rec.is_ppdd_user = False
+            else:
+                rec.is_ppdd_user = True
+
+    @api.depends('state', 'is_ppdd_user', 'ppdd_comments', 'ppdd_attachment_ref', 'ppdd_estimated_budget', 'ppdd_approved_by_id')
+    @api.depends_context('uid', 'is_team_idp')
+    def _compute_show_ppdd_review(self):
+        is_team_view = bool(self.env.context.get('is_team_idp'))
+        for rec in self:
+            # PPDD Directorate Review & Comments is strictly for PPDD users; never displayed for managers or in team view
+            if is_team_view or not rec.is_ppdd_user:
+                rec.show_ppdd_review = False
+            elif rec.state in ('draft', 'submitted') or not rec.state:
+                rec.show_ppdd_review = False
+            else:
+                rec.show_ppdd_review = bool(rec.is_ppdd_user)
 
     @api.depends('employee_id')
     @api.depends_context('uid')
@@ -132,111 +373,267 @@ class HrCareerIdp(models.Model):
             is_line_mgr_group = self.env.user.has_group('hr_employee_custom.group_career_path_manager')
             rec.is_manager_user = bool(is_mgr or is_coach or is_hr or is_admin or is_line_mgr_group)
 
+    def _get_latest_rated_assessment(self, emp):
+        """Return latest submitted competency.assessment for employee with rated lines (self preferred)."""
+        if not emp or 'competency.assessment' not in self.env:
+            return self.env['competency.assessment'].browse() if 'competency.assessment' in self.env else False
+        assessments = self.env['competency.assessment'].sudo().search([
+            ('employee_id', '=', emp.id),
+            ('state', 'in', ['submitted', 'approved', 'locked']),
+        ], order='id desc')
+        if not assessments:
+            return assessments
+        has_ratings = lambda a: any(
+            l.current_level or l.weighted_current_level or l.current_level_num
+            for l in a.line_ids
+        )
+        for atype in ('self', 'supervisor', 'team'):
+            for a in assessments:
+                if a.assessment_type == atype and has_ratings(a):
+                    return a
+        for a in assessments:
+            if has_ratings(a):
+                return a
+        return assessments.filtered(lambda a: a.assessment_type == 'self')[:1] or assessments[:1]
+
+    @api.model
+    def _extract_assessment_line_metrics(self, aline):
+        """Return (curr_score, req_lvl, is_gap, gap_val, exceeds) consistent with competency.assessment.line."""
+        req_lvl = float(
+            aline.required_level_num
+            or (int(aline.required_level) if aline.required_level and str(aline.required_level).isdigit() else 0)
+        )
+        curr_num = float(
+            aline.current_level_num
+            or (int(aline.current_level) if aline.current_level and str(aline.current_level).isdigit() else 0)
+        )
+        curr_score = float(aline.weighted_current_level or curr_num or 0.0)
+        if not curr_num and curr_score:
+            curr_num = float(round(curr_score))
+
+        if aline.tna_measure:
+            is_gap = (aline.tna_measure == 'below')
+            exceeds = (aline.tna_measure == 'exceeds')
+        elif aline.gap is not False and aline.gap != 0:
+            is_gap = (aline.gap < 0)
+            exceeds = (aline.gap > 0)
+        else:
+            is_gap = bool(req_lvl and curr_num < req_lvl)
+            exceeds = bool(req_lvl and curr_num > req_lvl)
+
+        if is_gap:
+            gap_val = max(0.0, req_lvl - curr_score) if req_lvl > curr_score else float(abs(aline.gap or 0.0))
+        else:
+            gap_val = 0.0
+        return curr_score, req_lvl, is_gap, gap_val, exceeds
+
     competency_gap_html = fields.Html(string='Competency Gap Analysis', compute='_compute_competency_gap_html')
 
-    @api.depends('target_job_id', 'employee_id')
+    @api.depends('employee_id', 'state', 'line_ids.competency_id', 'line_ids.status')
     def _compute_competency_gap_html(self):
         for rec in self:
-            html = '<div class="text-muted p-4 text-center">Please select a Target Role and Employee to generate gap analysis.</div>'
-            if rec.target_job_id and rec.employee_id:
-                job = rec.target_job_id
-                emp = rec.employee_id
-                
-                # Helper to get current employee score
-                def get_emp_score(comp_id):
-                    assessment = self.env['competency.assessment'].search([
-                        ('employee_id', '=', emp.id),
-                        ('state', 'in', ['approved', 'locked']),
-                    ], order='id desc', limit=1)
-                    if assessment:
-                        match = assessment.line_ids.filtered(lambda c: c.competency_id.id == comp_id)
-                        if match and match[0].current_level:
-                            try:
-                                return float(match[0].current_level)
-                            except:
-                                pass
-                    return 0.0
-                    
-                mapping = self.env['competency.role.mapping'].sudo().search([('job_position_id', '=', job.id)], limit=1) if 'competency.role.mapping' in self.env else False
-                
-                if mapping and mapping.line_ids:
-                    # Using standard Odoo list table styling
-                    html = '<div class="table-responsive"><table class="table table-sm table-hover" style="margin-bottom: 0;">'
-                    html += '<thead><tr style="border-bottom: 2px solid #dee2e6;">'
-                    html += '<th>Competency</th>'
-                    html += '<th>Pillar</th>'
-                    html += '<th class="text-end">Weight</th>'
-                    html += '<th class="text-end">Assessment Score</th>'
-                    html += '<th class="text-end">Required Score</th>'
-                    html += '<th class="text-end">Gap Size</th>'
-                    html += '<th class="text-center">Status</th>'
-                    html += '</tr></thead><tbody>'
-                    
-                    for line in mapping.line_ids:
-                        req_lvl = float(line.required_proficiency) if hasattr(line, 'required_proficiency') and line.required_proficiency else 0.0
-                        comp = line.competency_id
-                        if not comp: continue
-                        
-                        curr_lvl = get_emp_score(comp.id)
-                        
-                        gap = req_lvl - curr_lvl
-                        
-                        if curr_lvl >= req_lvl:
-                            # Meets or Exceeds (Green)
-                            row_class = 'table-success'
-                            badge_class = 'text-bg-success'
-                            status_text = 'Meets' if curr_lvl == req_lvl else 'Exceeds'
-                            gap_display = "0.00" if curr_lvl == req_lvl else f"+{curr_lvl - req_lvl:.2f}"
-                        else:
-                            # Gap (Red)
-                            row_class = 'table-danger'
-                            badge_class = 'text-bg-danger'
-                            status_text = 'Gap Detected'
-                            gap_display = f"{gap:.2f}"
-                            
-                        # Format scores to 2 decimals like in the screenshot
-                        req_str = f"{req_lvl:.2f}"
-                        curr_str = f"{curr_lvl:.2f}"
-                        weight_str = f"{line.weight:.2f}" if hasattr(line, 'weight') and line.weight else "0.00"
-                        pillar_str = dict(comp._fields['pillar'].selection).get(comp.pillar, '') if hasattr(comp, 'pillar') and comp.pillar else ''
-                        
-                        c_display = getattr(comp, 'display_name', False) or getattr(comp, 'competency', '') or str(comp.id)
-                        html += f'<tr class="{row_class}">'
-                        html += f'<td><span class="text-primary">{c_display}</span></td>'
-                        html += f'<td>{pillar_str}</td>'
-                        html += f'<td class="text-end">{weight_str}</td>'
-                        html += f'<td class="text-end">{curr_str}</td>'
-                        html += f'<td class="text-end">{req_str}</td>'
-                        html += f'<td class="text-end">{gap_display}</td>'
-                        html += f'<td class="text-center"><span class="badge rounded-pill {badge_class}">{status_text}</span></td>'
-                        html += '</tr>'
-                        
-                    html += '</tbody></table></div>'
+            html = '<div class="text-muted p-4 text-center">Please select an Employee to generate gap analysis.</div>'
+            if not rec.employee_id:
+                rec.competency_gap_html = html
+                continue
+
+            emp = rec.employee_id
+            self_assessment = rec._get_latest_rated_assessment(emp)
+
+            if not self_assessment:
+                html = '<div class="alert alert-warning" role="alert"><i class="fa fa-exclamation-triangle me-2"></i>No submitted competency assessment found for this employee. Please ensure the employee has submitted their competency assessment first.</div>'
+                rec.competency_gap_html = html
+                continue
+
+            # --- Build gap data directly from assessment lines where evaluation shows a gap ---
+            this_comp_statuses = {}
+            for l in rec.line_ids:
+                if l.competency_id:
+                    this_comp_statuses.setdefault(l.competency_id.id, []).append(l.status or 'pending')
+
+            rec_db_id = rec._origin.id if rec._origin else (rec.id if isinstance(rec.id, int) else 0)
+            other_domain = [
+                ('idp_id.employee_id', '=', emp.id),
+                ('competency_id', '!=', False),
+            ]
+            if rec_db_id:
+                other_domain.append(('idp_id', '!=', rec_db_id))
+            other_idp_lines = self.env['hr.career.idp.line'].sudo().search(other_domain)
+
+            other_comp_idps = {}
+            for oline in other_idp_lines:
+                cid = oline.competency_id.id
+                iid = oline.idp_id.id
+                idp_entry = other_comp_idps.setdefault(cid, {}).setdefault(iid, {
+                    'name': oline.idp_id.name or 'IDP',
+                    'idp_state': oline.idp_id.state,
+                    'statuses': [],
+                })
+                idp_entry['statuses'].append(oline.status or 'pending')
+
+            gap_lines_data = []
+            met_lines_data = []
+
+            for aline in self_assessment.line_ids:
+                comp = aline.competency_id
+                if not comp:
+                    continue
+
+                curr_lvl, req_lvl, is_gap, gap_val, exceeds = rec._extract_assessment_line_metrics(aline)
+                if not req_lvl:
+                    continue
+
+                pillar_str = dict(comp._fields['pillar'].selection).get(comp.pillar, '') if hasattr(comp, 'pillar') and comp.pillar else ''
+                c_display = getattr(comp, 'display_name', False) or getattr(comp, 'competency', '') or str(comp.id)
+                weight_val = getattr(aline, 'weight', None) or 1.0
+
+                if is_gap:
+                    this_statuses = this_comp_statuses.get(comp.id, [])
+                    other_entries = list(other_comp_idps.get(comp.id, {}).values())
+                    other_open_names = [
+                        e['name'] for e in other_entries
+                        if e['idp_state'] != 'completed' and not all(s == 'completed' for s in e['statuses'])
+                    ]
+                    other_done_names = [
+                        e['name'] for e in other_entries
+                        if e['idp_state'] == 'completed' or all(s == 'completed' for s in e['statuses'])
+                    ]
+                    gap_lines_data.append({
+                        'comp': comp,
+                        'display_name': c_display,
+                        'pillar': pillar_str,
+                        'weight': weight_val,
+                        'curr_lvl': curr_lvl,
+                        'req_lvl': req_lvl,
+                        'gap': gap_val,
+                        'this_statuses': this_statuses,
+                        'other_open_names': other_open_names,
+                        'other_done_names': other_done_names,
+                    })
                 else:
-                    html = '<div class="alert alert-info" role="alert"><i class="fa fa-info-circle me-2"></i>No competency mapping found for the Target Role.</div>'
+                    met_lines_data.append({
+                        'comp': comp,
+                        'display_name': c_display,
+                        'pillar': pillar_str,
+                        'weight': weight_val,
+                        'curr_lvl': curr_lvl,
+                        'req_lvl': req_lvl,
+                        'exceeds': exceeds,
+                    })
+
+            cycle_name = self_assessment.cycle_id.name if self_assessment.cycle_id else ''
+            source_note = f'<div class="text-muted small mb-2"><i class="fa fa-info-circle me-1"></i>Gaps derived from assessment: <strong>{self_assessment.name}</strong>{(" — " + cycle_name) if cycle_name else ""}</div>'
+
+            if not gap_lines_data and not met_lines_data:
+                html = '<div class="alert alert-warning" role="alert"><i class="fa fa-exclamation-triangle me-2"></i>No competency assessment lines found with required proficiency levels set.</div>'
+            elif not gap_lines_data:
+                html = source_note + f'''
+                <div class="alert alert-success d-flex align-items-center p-3 mb-2" style="border-radius: 8px; border-left: 5px solid #28a745; background-color: #f0fff4;">
+                    <i class="fa fa-check-circle fa-2x me-3 text-success"></i>
+                    <div>
+                        <h6 class="alert-heading mb-1 fw-bold text-success">No Competency Gaps Found</h6>
+                        <div class="text-muted small">
+                            The employee meets or exceeds all <strong>{len(met_lines_data)}</strong> competency benchmarks in their latest assessment.
+                        </div>
+                    </div>
+                </div>
+                '''
+                if met_lines_data:
+                    html += '<div class="table-responsive mt-1"><table class="table table-sm table-hover mb-0">'
+                    html += '<thead><tr style="border-bottom: 2px solid #dee2e6;"><th>Competency</th><th>Pillar</th><th class="text-end">Assessment Score</th><th class="text-end">Required Score</th><th class="text-center">Status</th></tr></thead><tbody>'
+                    for m in met_lines_data:
+                        status_txt = 'Exceeds' if m['exceeds'] else 'Meets'
+                        html += f'<tr class="table-success"><td><span class="text-primary">{m["display_name"]}</span></td><td>{m["pillar"]}</td><td class="text-end">{m["curr_lvl"]:.2f}</td><td class="text-end">{m["req_lvl"]:.2f}</td><td class="text-center"><span class="badge rounded-pill text-bg-success">{status_txt}</span></td></tr>'
+                    html += '</tbody></table></div>'
+            else:
+                html = source_note
+                html += '<div class="table-responsive"><table class="table table-sm table-hover mb-0">'
+                html += '<thead><tr style="border-bottom: 2px solid #dee2e6;">'
+                html += '<th>Competency Gap</th>'
+                html += '<th>Pillar</th>'
+                html += '<th class="text-end">Assessment Score</th>'
+                html += '<th class="text-end">Required Score</th>'
+                html += '<th class="text-end">Gap Size</th>'
+                html += '<th class="text-center">IDP Coverage Status</th>'
+                html += '</tr></thead><tbody>'
+
+                for g in gap_lines_data:
+                    this_statuses = g['this_statuses']
+                    if this_statuses:
+                        if rec.state == 'completed' or all(s == 'completed' for s in this_statuses):
+                            row_class = 'table-success'
+                            badge_html = '<span class="badge rounded-pill text-bg-success"><i class="fa fa-check-circle me-1"></i>Completed in This IDP</span>'
+                        elif rec.state in ('active', 'extension_requested', 'extension_ppdd_review') or any(s == 'in_progress' for s in this_statuses):
+                            row_class = 'table-light'
+                            badge_html = '<span class="badge rounded-pill text-bg-primary"><i class="fa fa-spinner me-1"></i>In Progress in This IDP</span>'
+                        else:
+                            row_class = 'table-light'
+                            badge_html = '<span class="badge rounded-pill text-bg-primary"><i class="fa fa-check me-1"></i>Covered in This IDP</span>'
+                    elif g['other_open_names']:
+                        row_class = 'table-light'
+                        idp_list = ", ".join(g['other_open_names'])
+                        badge_html = f'<span class="badge rounded-pill text-bg-warning text-dark"><i class="fa fa-clock-o me-1"></i>Covered in {idp_list}</span>'
+                    elif g['other_done_names']:
+                        row_class = 'table-success'
+                        idp_list = ", ".join(g['other_done_names'])
+                        badge_html = f'<span class="badge rounded-pill text-bg-success"><i class="fa fa-check-circle me-1"></i>Completed in {idp_list}</span>'
+                    else:
+                        row_class = 'table-danger'
+                        badge_html = '<span class="badge rounded-pill text-bg-danger"><i class="fa fa-exclamation-circle me-1"></i>No IDP Created</span>'
+
+                    html += f'<tr class="{row_class}">'
+                    html += f'<td><span class="text-primary fw-semibold">{g["display_name"]}</span></td>'
+                    html += f'<td>{g["pillar"]}</td>'
+                    html += f'<td class="text-end">{g["curr_lvl"]:.2f}</td>'
+                    html += f'<td class="text-end">{g["req_lvl"]:.2f}</td>'
+                    html += f'<td class="text-end text-danger fw-bold">-{g["gap"]:.2f}</td>'
+                    html += f'<td class="text-center">{badge_html}</td>'
+                    html += '</tr>'
+
+                html += '</tbody></table></div>'
+
+                if met_lines_data:
+                    html += f'<div class="mt-4">'
+                    html += f'<h6 class="text-muted fw-bold small mb-2"><i class="fa fa-check-circle text-success me-1"></i>Competencies Already at Required Level ({len(met_lines_data)})</h6>'
+                    html += '<div class="table-responsive mt-1"><table class="table table-sm table-hover mb-0">'
+                    html += '<thead><tr style="border-bottom: 2px solid #dee2e6;"><th>Competency</th><th>Pillar</th><th class="text-end">Assessment Score</th><th class="text-end">Required Score</th><th class="text-center">Status</th></tr></thead><tbody>'
+                    for m in met_lines_data:
+                        status_txt = 'Exceeds' if m['exceeds'] else 'Meets'
+                        html += f'<tr class="table-success"><td><span class="text-primary">{m["display_name"]}</span></td><td>{m["pillar"]}</td><td class="text-end">{m["curr_lvl"]:.2f}</td><td class="text-end">{m["req_lvl"]:.2f}</td><td class="text-center"><span class="badge rounded-pill text-bg-success">{status_txt}</span></td></tr>'
+                    html += '</tbody></table></div></div>'
+
             rec.competency_gap_html = html
+
+    def init(self):
+        super().init()
+        # Ensure all existing IDP records are synchronized with the employee's exact current role
+        records = self.search([('employee_id', '!=', False)])
+        for rec in records:
+            emp_job = rec.employee_id.job_id
+            if emp_job and rec.target_job_id != emp_job:
+                rec.with_context(force_write=True).write({'target_job_id': emp_job.id})
 
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
             if vals.get('name', 'New') in ('New', 'IDP-New', False, ''):
-                vals['name'] = self.env['ir.sequence'].sudo().next_by_code('hr.career.idp') or ('BB-IDP-%05d' % (self.search_count([]) + 1))
-            if not vals.get('target_job_id'):
-                emp_id = vals.get('employee_id')
-                if emp_id:
-                    emp = self.env['hr.employee'].browse(emp_id)
-                    job = emp.job_id or emp.job_position if emp else False
-                    if job:
-                        vals['target_job_id'] = job.id
-                else:
-                    emp = self.env.user.employee_id or self.env['hr.employee'].search([('user_id', '=', self.env.uid)], limit=1)
-                    job = emp.job_id or emp.job_position if emp else False
-                    if job:
-                        vals['target_job_id'] = job.id
-        return super().create(vals_list)
+                vals['name'] = self.env['ir.sequence'].sudo().next_by_code('hr.career.idp') or ('BB-IDP-%05d' % (self.sudo().search_count([]) + 1))
+            emp_id = vals.get('employee_id')
+            if emp_id:
+                emp = self.env['hr.employee'].sudo().browse(emp_id)
+                if emp and emp.job_id:
+                    vals['target_job_id'] = emp.job_id.id
+            else:
+                emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.uid)], limit=1)
+                if emp and emp.job_id:
+                    vals['target_job_id'] = emp.job_id.id
+        records = super().create(vals_list)
+        for rec in records:
+            rec.message_post(body=_("Individual Development Plan '%s' created in Draft.") % rec.name)
+        return records
 
     # =========================================================================
-    # SUDO OVERRIDES — allow all employees to read IDP records
+    # SUDO OVERRIDES â€” allow all employees to read IDP records
     # without being blocked by hr.employee record rules on related fields.
     # =========================================================================
 
@@ -255,12 +652,23 @@ class HrCareerIdp(models.Model):
             offset=offset, limit=limit, order=order, count_limit=count_limit)
 
     def write(self, vals):
-        if ('supervisor_feedback' in vals or 'supervisor_feedback_date' in vals) and not self.env.su:
-            is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
-            if not is_admin:
-                for rec in self:
-                    if not rec.is_manager_user:
-                        raise ValidationError(_("Only reviewing managers and HR administrators can record or update Supervisor Feedback."))
+        if not self.env.su and not self.env.context.get('force_write'):
+            if ('supervisor_feedback' in vals or 'supervisor_feedback_date' in vals):
+                is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
+                if not is_admin:
+                    for rec in self:
+                        if not rec.is_manager_user:
+                            raise ValidationError(_("Only reviewing managers and HR administrators can record or update Supervisor Feedback."))
+            ppdd_fields = ['ppdd_comments', 'extension_ppdd_comments', 'ppdd_estimated_budget', 'ppdd_attachment_ref', 'ppdd_attachment_ids']
+            if any(vals.get(f) for f in ppdd_fields):
+                is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
+                is_ppdd = (
+                    self.env.user.has_group('hr_employee_custom.group_career_path_admin') or
+                    self.env.user.has_group('hr_employee_custom.group_career_path_officer') or
+                    is_admin
+                )
+                if not is_ppdd:
+                    raise ValidationError(_("Only PPDD Officers and Administrators can record or update PPDD Comments."))
         return super().write(vals)
 
     def _get_plan_date_error(self):
@@ -349,55 +757,130 @@ class HrCareerIdp(models.Model):
                 raise ValidationError(_("Development Activities are mandatory. Please add at least one Development Activity to the Individual Career Development Plan."))
 
     def action_generate_gaps(self):
-        """Automatically identify competency gaps and recommend development lines (FR-IDP-002)."""
+        """Automatically identify competency gaps and recommend development lines (FR-IDP-002).
+        Uses the employee's latest submitted competency assessment lines as the source of truth.
+        """
         for rec in self:
-            if not rec.target_job_id or not rec.employee_id:
-                raise ValidationError(_("Please ensure both an Employee and Target Role are selected."))
-                
-            job = rec.target_job_id
+            if not rec.employee_id:
+                raise ValidationError(_("Please ensure an Employee is selected."))
+
             emp = rec.employee_id
-            
-            # Helper to get current employee score
-            def get_emp_score(comp_id):
-                assessment = self.env['competency.assessment'].search([
-                    ('employee_id', '=', emp.id),
-                    ('state', 'in', ['approved', 'locked']),
-                ], order='id desc', limit=1)
-                if assessment:
-                    match = assessment.line_ids.filtered(lambda c: c.competency_id.id == comp_id)
-                    if match and match[0].current_level:
-                        try:
-                            return float(match[0].current_level)
-                        except:
-                            pass
-                return 0.0
-                
+            self_assessment = rec._get_latest_rated_assessment(emp)
+
+            if not self_assessment:
+                raise ValidationError(_(
+                    "No submitted competency assessment found for %s. "
+                    "Please ensure the employee has submitted their competency assessment first."
+                ) % emp.name)
+
+            # Competencies already covered in other active/open IDPs
+            other_idp_lines = self.env['hr.career.idp.line'].sudo().search([
+                ('idp_id.employee_id', '=', emp.id),
+                ('idp_id.state', 'in', ['draft', 'submitted', 'ppdd_review', 'active', 'extension_requested', 'extension_ppdd_review']),
+                ('idp_id', '!=', rec.id),
+            ])
+            covered_in_other_idps = set(other_idp_lines.mapped('competency_id.id'))
+
+            # Competencies already in THIS IDP
+            existing_comp_ids = set(rec.line_ids.mapped('competency_id.id'))
+
             new_lines = []
-            mapping = self.env['competency.role.mapping'].sudo().search([('job_position_id', '=', job.id)], limit=1) if 'competency.role.mapping' in self.env else False
-            
-            if mapping:
-                for line in mapping.line_ids:
-                    req_lvl = float(line.required_proficiency) if hasattr(line, 'required_proficiency') and line.required_proficiency else 0.0
-                    comp = line.competency_id
-                    if not comp: continue
-                    
-                    curr_lvl = get_emp_score(comp.id)
-                    if curr_lvl < req_lvl:
-                        c_name = getattr(comp, 'display_name', False) or getattr(comp, 'competency', '') or str(comp.id)
-                        new_lines.append((0, 0, {
-                            'competency_id': comp.id,
-                            'target_gap': c_name,
-                            'name': f"Improve {c_name}",
-                            'activity_type': 'training_program',
-                            'target_outcome': f"Achieve proficiency benchmark ({req_lvl:.1f})",
-                            'resource_support': 'Internal Training / Mentorship / LMS',
-                        }))
-                        
+            for aline in self_assessment.line_ids:
+                comp = aline.competency_id
+                if not comp:
+                    continue
+                if comp.id in covered_in_other_idps or comp.id in existing_comp_ids:
+                    continue
+
+                curr_lvl, req_lvl, is_gap, gap_val, _exceeds = rec._extract_assessment_line_metrics(aline)
+                if req_lvl and is_gap:
+                    c_name = getattr(comp, 'display_name', False) or getattr(comp, 'competency', '') or str(comp.id)
+                    new_lines.append((0, 0, {
+                        'competency_id': comp.id,
+                        'target_gap': c_name,
+                        'name': f"Improve {c_name}",
+                        'activity_type': 'training_program',
+                        'target_outcome': f"Achieve required proficiency level {req_lvl:.0f} (current: {curr_lvl:.2f}, gap: -{gap_val:.2f})",
+                        'resource_support': 'Internal Training / Mentorship / LMS',
+                    }))
+
             if new_lines:
                 rec.with_context(skip_timeline_required_check=True).write({'line_ids': new_lines})
-                rec.message_post(body=_("Gap Analysis generated %d recommended development activities.") % len(new_lines))
+                rec.message_post(body=_(
+                    "Gap Analysis generated %d recommended development activities from assessment %s."
+                ) % (len(new_lines), self_assessment.name))
             else:
-                rec.message_post(body=_("No competency gaps found for the Target Role."))
+                rec.message_post(body=_("No unaddressed competency gaps found in the latest competency assessment."))
+        if len(self) == 1:
+            rec = self[0]
+            count = len(rec.line_ids)
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Gap Analysis Completed'),
+                    'message': _('Competency gap analysis evaluated successfully. %d development activities on this IDP.') % count,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
+
+    def action_snapshot_gaps(self):
+        """
+        Take a competency gap snapshot for this IDP directly from the employee's
+        latest submitted competency assessment, preserving initial baseline levels.
+        """
+        for rec in self:
+            if not rec.employee_id:
+                raise UserError(_("Please ensure an Employee is selected."))
+
+            emp = rec.employee_id
+            assessment = rec._get_latest_rated_assessment(emp)
+            if not assessment or not assessment.line_ids:
+                rec.message_post(body=_("No submitted competency assessment found for this employee; gap snapshot skipped."))
+                continue
+
+            targeted_comp_ids = set(rec.line_ids.mapped('competency_id').ids)
+            existing_gap_map = {
+                g.competency_id.id: g for g in rec.gap_line_ids if g.competency_id
+            }
+            today = fields.Date.today()
+            new_gap_vals = []
+            seen_comp_ids = set()
+
+            for aline in assessment.line_ids:
+                comp = aline.competency_id
+                if not comp or comp.id in seen_comp_ids:
+                    continue
+                if targeted_comp_ids and comp.id not in targeted_comp_ids:
+                    continue
+                seen_comp_ids.add(comp.id)
+                curr_lvl, req_lvl, is_gap, _gap_val, _exceeds = rec._extract_assessment_line_metrics(aline)
+                if not req_lvl:
+                    continue
+                existing = existing_gap_map.get(comp.id)
+                if existing:
+                    new_gap_vals.append((0, 0, {
+                        'competency_id': comp.id,
+                        'required_level': req_lvl,
+                        'initial_level': existing.initial_level,
+                        'snapshot_date': existing.snapshot_date or today,
+                    }))
+                elif is_gap:
+                    new_gap_vals.append((0, 0, {
+                        'competency_id': comp.id,
+                        'required_level': req_lvl,
+                        'initial_level': curr_lvl,
+                        'snapshot_date': today,
+                    }))
+
+            # Clear old snapshot lines and write new ones
+            rec.write({'gap_line_ids': [(5, 0, 0)] + new_gap_vals})
+            count = len(new_gap_vals)
+            rec.message_post(
+                body=_("Competency gap snapshot updated from assessment %s: %d targeted gap(s) tracked as of %s.") % (assessment.name, count, today)
+            )
 
     def action_submit(self):
         for rec in self:
@@ -408,29 +891,268 @@ class HrCareerIdp(models.Model):
                 rec.employee_commitment_date = fields.Date.today()
         self.write({'state': 'submitted'})
         for rec in self:
-            rec.message_post(body=_("IDP submitted to Manager for review."))
+            rec.message_post(body=_("IDP submitted to Immediate Manager for review and endorsement."))
+            rec_sudo = rec.sudo()
+            emp = rec_sudo.employee_id
+            mgr = rec_sudo.manager_id or (emp and emp.parent_id)
+            if mgr and mgr.user_id:
+                try:
+                    rec_sudo.activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        summary=_('IDP Review Required: %s') % (emp.name if emp else ''),
+                        note=_('%s has submitted their Individual Development Plan %s for your review and endorsement.') % (
+                            emp.name if emp else '', rec.name),
+                        user_id=mgr.user_id.id,
+                    )
+                except Exception:
+                    pass
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Submitted Successfully'),
+                    'message': _('Individual Development Plan "%s" has been submitted to your manager for review.') % self.name,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
 
-    def action_activate(self):
+    def action_manager_approve(self):
+        """Immediate Manager reviews and approves the plan directly, activating it."""
         is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
         current_emp = self.env.user.employee_id
         for rec in self:
-            # Maker-Checker Rule: Employee cannot self-approve their own IDP
             is_self = bool(
                 (rec.employee_id and rec.sudo().employee_id.user_id == self.env.user) or
                 (rec.employee_id and current_emp and rec.employee_id.id == current_emp.id)
             )
             if is_self and not is_admin:
-                raise ValidationError(_("Maker-Checker Violation: You cannot approve or activate your own Individual Development Plan. It must be reviewed and approved by your Direct Supervisor / Line Manager."))
+                raise ValidationError(_("Maker-Checker Violation: You cannot approve your own Individual Development Plan. It must be reviewed and approved by your Direct Supervisor / Line Manager."))
             if not rec.line_ids:
-                raise ValidationError(_("Development Activities are mandatory. An Individual Career Development Plan must have at least one Development Activity before it can be approved and activated."))
+                raise ValidationError(_("Development Activities are mandatory. An Individual Career Development Plan must have at least one Development Activity before approval."))
             if not rec.supervisor_feedback or not rec.supervisor_feedback.strip():
-                raise ValidationError(_("Supervisor Review & Feedback is mandatory. Please provide your review and development feedback before approving and activating this plan."))
+                raise ValidationError(_("Supervisor Review & Feedback is mandatory. Please provide your review and development feedback before approving this plan."))
             if not rec.supervisor_feedback_date:
                 rec.supervisor_feedback_date = fields.Date.today()
-        self.write({'state': 'active'})
-        for rec in self:
+
+            rec.write({
+                'state': 'active',
+                'manager_approved_by_id': self.env.user.id,
+                'manager_approval_date': fields.Date.today(),
+            })
             rec.line_ids.filtered(lambda l: l.status in ('pending', False)).write({'status': 'in_progress'})
-            rec.message_post(body=_("IDP Approved and Activated by Manager. All activities are now In Progress."))
+
+            # Auto-snapshot competency gaps at the moment of IDP activation
+            try:
+                rec.action_snapshot_gaps()
+            except Exception:
+                pass
+
+            rec.message_post(
+                body=_("<b>IDP Approved &amp; Activated by Manager %s:</b><br/>"
+                       "• <b>Supervisor Feedback:</b> %s<br/>"
+                       "All underlying development activities are now In Progress.") % (
+                    self.env.user.name, rec.supervisor_feedback)
+            )
+
+            try:
+                rec.activity_feedback(['mail.mail_activity_data_todo'])
+            except Exception:
+                pass
+
+            rec_sudo = rec.sudo()
+            emp = rec_sudo.employee_id
+            if emp and emp.user_id:
+                try:
+                    rec_sudo.activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        summary=_('IDP Approved & Active!'),
+                        note=_('Your Individual Development Plan %s has been approved by Manager %s and is now active.') % (
+                            rec.name, self.env.user.name),
+                        user_id=emp.user_id.id,
+                    )
+                except Exception:
+                    pass
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Approved Successfully'),
+                    'message': _('Individual Development Plan "%s" has been approved and activated.') % self.name,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
+
+    def action_manager_return_to_draft(self):
+        """Manager returns plan to draft for employee revision."""
+        for rec in self:
+            rec.write({'state': 'draft'})
+            rec.message_post(body=_("IDP returned to Draft for revision by Manager %s.") % self.env.user.name)
+            rec_sudo = rec.sudo()
+            emp = rec_sudo.employee_id
+            if emp and emp.user_id:
+                try:
+                    rec_sudo.activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        summary=_('IDP Returned for Revision: %s') % rec.name,
+                        note=_('Your manager %s has returned your Development Plan to draft for revisions.') % self.env.user.name,
+                        user_id=emp.user_id.id,
+                    )
+                except Exception:
+                    pass
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Returned to Draft'),
+                    'message': _('Individual Development Plan "%s" has been returned to draft for revision.') % self.name,
+                    'type': 'warning',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
+
+    def action_ppdd_approve(self):
+        """PPDD Officer / Manager gives final approval and activates the plan."""
+        is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
+        current_emp = self.env.user.employee_id
+        is_ppdd_group = (
+            self.env.user.has_group('hr_employee_custom.group_career_path_officer') or
+            self.env.user.has_group('hr_employee_custom.group_career_path_admin') or
+            is_admin
+        )
+        if not is_ppdd_group:
+            raise ValidationError(_("Security Restriction: Only PPDD Officers or PPDD Managers can give final approval and activate this plan."))
+
+        for rec in self:
+            is_self = bool(
+                (rec.employee_id and rec.sudo().employee_id.user_id == self.env.user) or
+                (rec.employee_id and current_emp and rec.employee_id.id == current_emp.id)
+            )
+            if is_self and not is_admin:
+                raise ValidationError(_("Maker-Checker Violation: You cannot give final PPDD approval to your own Development Plan."))
+
+            # Maker-Checker Violation: Line Manager who endorsed or supervises the plan cannot activate it as PPDD
+            is_endorsing_mgr = bool(
+                (rec.manager_approved_by_id and rec.manager_approved_by_id == self.env.user) or
+                (rec.manager_id and rec.sudo().manager_id.user_id == self.env.user) or
+                (rec.employee_id and rec.sudo().employee_id.parent_id and rec.sudo().employee_id.parent_id.user_id == self.env.user)
+            )
+            if is_endorsing_mgr and not is_admin:
+                raise ValidationError(_("Maker-Checker Violation: As the Line Manager who endorsed this plan, you cannot also activate it as PPDD. Final activation must be performed by an independent PPDD reviewer."))
+
+            rec.write({
+                'state': 'active',
+                'ppdd_approved_by_id': self.env.user.id,
+                'ppdd_approval_date': fields.Date.today(),
+            })
+            rec.line_ids.filtered(lambda l: l.status in ('pending', False)).write({'status': 'in_progress'})
+
+            # Auto-snapshot competency gaps at the moment of IDP activation
+            try:
+                rec.action_snapshot_gaps()
+            except Exception:
+                pass  # Non-blocking: snapshot failure must not block approval
+
+            rec.message_post(
+                body=_(
+                    "<b>IDP Fully Approved &amp; Activated by PPDD (%s):</b>%s<br/>"
+                    "All underlying development activities are now In Progress."
+                ) % (self.env.user.name, f"<br/>• <b>PPDD Comments:</b> {rec.ppdd_comments}" if rec.ppdd_comments else "")
+            )
+
+            try:
+                rec.activity_feedback(['mail.mail_activity_data_todo'])
+            except Exception:
+                pass
+
+            rec_sudo = rec.sudo()
+            emp = rec_sudo.employee_id
+            if emp and emp.user_id:
+                try:
+                    rec_sudo.activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        summary=_('IDP Approved & Active!'),
+                        note=_('Your Individual Development Plan %s has been officially approved by PPDD and is now active.') % rec.name,
+                        user_id=emp.user_id.id,
+                    )
+                except Exception:
+                    pass
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('PPDD Approved Successfully'),
+                    'message': _('Individual Development Plan "%s" has received final PPDD approval and is now active.') % self.name,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
+
+    def action_ppdd_return_to_manager(self):
+        """PPDD returns plan for manager review / revision."""
+        is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
+        is_ppdd_group = (
+            self.env.user.has_group('hr_employee_custom.group_career_path_officer') or
+            self.env.user.has_group('hr_employee_custom.group_career_path_admin') or
+            is_admin
+        )
+        if not is_ppdd_group:
+            raise ValidationError(_("Security Restriction: Only PPDD Officers or PPDD Managers can return plans to the manager."))
+
+        for rec in self:
+            is_self = bool(
+                (rec.employee_id and rec.sudo().employee_id.user_id == self.env.user) or
+                (rec.employee_id and self.env.user.employee_id and rec.employee_id.id == self.env.user.employee_id.id)
+            )
+            if is_self and not is_admin:
+                raise ValidationError(_("Maker-Checker Violation: You cannot return your own Development Plan."))
+
+            rec.write({'state': 'submitted'})
+            comments_note = f"<br/>• <b>PPDD Comments:</b> {rec.ppdd_comments}" if rec.ppdd_comments else ""
+            rec.message_post(body=_("IDP returned for revision by PPDD Officer %s.%s") % (self.env.user.name, comments_note))
+            rec_sudo = rec.sudo()
+            emp = rec_sudo.employee_id
+            mgr = rec_sudo.manager_id or (emp and emp.parent_id)
+            if mgr and mgr.user_id:
+                try:
+                    rec_sudo.activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        summary=_('IDP Returned by PPDD: %s') % (emp.name if emp else ''),
+                        note=_('PPDD has returned Development Plan %s for revisions.%s') % (
+                            rec.name, f"\nComments: {rec.ppdd_comments}" if rec.ppdd_comments else ""),
+                        user_id=mgr.user_id.id,
+                    )
+                except Exception:
+                    pass
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Returned for Review'),
+                    'message': _('Individual Development Plan "%s" has been returned for manager review.') % self.name,
+                    'type': 'warning',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
+
+    def action_activate(self):
+        """Backward compatibility wrapper: routes to manager endorsement or PPDD final approval."""
+        for rec in self:
+            if rec.state == 'submitted':
+                return rec.action_manager_approve()
+            elif rec.state == 'ppdd_review':
+                return rec.action_ppdd_approve()
 
     def action_complete(self):
         is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
@@ -450,17 +1172,29 @@ class HrCareerIdp(models.Model):
                 'completion_date': fields.Date.context_today(self)
             })
             rec.write({'state': 'completed'})
+            targeted_comp_ids = set(rec.line_ids.mapped('competency_id').ids)
+            if not rec.gap_line_ids or (targeted_comp_ids and set(rec.gap_line_ids.mapped('competency_id').ids) != targeted_comp_ids):
+                try:
+                    rec.action_snapshot_gaps()
+                except Exception:
+                    pass
             rec.message_post(body=_("IDP successfully completed. All underlying activities have been marked as Completed."))
-            
-            # Automatically update the linked Career Aspiration to "Achieved"
-            if rec.aspiration_id and rec.aspiration_id.state == 'approved':
-                rec.aspiration_id.with_context(force_write=True).write({'state': 'achieved'})
-                rec.aspiration_id.message_post(
-                    body=_('Congratulations! Your Development Plan has been completed, and this Career Aspiration is now officially Achieved.')
-                )
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Completed Successfully'),
+                    'message': _('Individual Development Plan "%s" has been marked as Completed.') % self.name,
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
         
     def action_cancel(self):
-        self.write({'state': 'cancelled'})
+        """Deprecated: IDP cancellation is not part of the career development workflow."""
+        raise UserError(_("Individual Development Plans cannot be cancelled."))
 
     def action_request_extension_wizard(self):
         """Open the extension request wizard for the employee."""
@@ -476,18 +1210,17 @@ class HrCareerIdp(models.Model):
             }
         }
 
-    def action_approve_extension(self):
-        """Manager approves the proposed completion date extension."""
+    def action_manager_approve_extension(self):
+        """Immediate Manager reviews and approves the proposed completion date extension directly."""
         is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
         current_emp = self.env.user.employee_id
         for rec in self:
-            # Maker-Checker Rule: Employee cannot self-approve their own extension request
             is_self = bool(
                 (rec.employee_id and rec.sudo().employee_id.user_id == self.env.user) or
                 (rec.employee_id and current_emp and rec.employee_id.id == current_emp.id)
             )
             if is_self and not is_admin:
-                raise ValidationError(_("Maker-Checker Violation: You cannot approve your own completion date extension request. It must be approved by your Direct Supervisor / Line Manager or HR."))
+                raise ValidationError(_("Maker-Checker Violation: You cannot approve your own completion date extension request."))
 
             if not rec.proposed_completion_date:
                 raise ValidationError(_("No proposed completion date found to approve."))
@@ -497,6 +1230,8 @@ class HrCareerIdp(models.Model):
             days_added = (new_date - (old_date or fields.Date.today())).days
             new_count = rec.extension_count + 1
 
+            rec_sudo = rec.sudo()
+            emp = rec_sudo.employee_id
             # Log to extension history
             self.env['hr.career.idp.extension.log'].create({
                 'idp_id': rec.id,
@@ -504,7 +1239,10 @@ class HrCareerIdp(models.Model):
                 'new_date': new_date,
                 'days_added': days_added,
                 'reason': rec.extension_reason or '',
-                'requested_by_id': rec.employee_id.user_id.id if rec.employee_id and rec.employee_id.user_id else self.env.user.id,
+                'requested_by_id': emp.user_id.id if emp and emp.user_id else self.env.user.id,
+                'manager_approved_by_id': self.env.user.id,
+                'manager_approval_date': fields.Datetime.now(),
+                'manager_feedback': rec.extension_manager_feedback or '',
                 'approved_by_id': self.env.user.id,
                 'approval_date': fields.Datetime.now(),
             })
@@ -514,31 +1252,178 @@ class HrCareerIdp(models.Model):
                 'proposed_completion_date': False,
                 'extension_reason': False,
                 'extension_count': new_count,
+                'extension_manager_approved_by_id': self.env.user.id,
+                'extension_manager_approval_date': fields.Datetime.now(),
                 'state': 'active',
             })
 
+            remarks = f"<br/>â€¢ <b>Manager Remarks:</b> {rec.extension_manager_feedback}" if rec.extension_manager_feedback else ""
             rec.message_post(
-                body=_("<b>IDP Date Extension Approved by %s:</b><br/>"
-                       "• Revised Target Completion Date: %s (+%d days)<br/>"
-                       "• Extension Cycle: #%d<br/>"
-                       "The plan continues as Active / In Progress.") % (
-                    self.env.user.name, new_date, days_added, new_count)
+                body=_(
+                    "<b>Completion Date Extension Approved by Manager %s:</b><br/>"
+                    "â€¢ Revised Target Completion Date: %s (+%d days)<br/>"
+                    "â€¢ Extension Cycle: #%d<br/>"
+                    "â€¢ Justification: %s%s<br/>"
+                    "The plan continues as Active / In Progress."
+                ) % (self.env.user.name, new_date, days_added, new_count, rec.extension_reason or '', remarks)
             )
 
-            if rec.employee_id and rec.employee_id.user_id:
-                rec.activity_schedule(
-                    'mail.mail_activity_data_todo',
-                    summary=_('IDP Date Extension Approved!'),
-                    note=_('Your completion date extension request has been approved by your manager. '
-                           'Your new Target Completion Date is %s.') % new_date,
-                    user_id=rec.employee_id.user_id.id,
-                )
+            try:
+                rec.activity_feedback(['mail.mail_activity_data_todo'])
+            except Exception:
+                pass
+
+            if emp and emp.user_id:
+                try:
+                    rec_sudo.activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        summary=_('IDP Date Extension Approved!'),
+                        note=_('Your completion date extension request has been approved by Manager %s. '
+                               'Your new Target Completion Date is %s.') % (self.env.user.name, new_date),
+                        user_id=emp.user_id.id,
+                    )
+                except Exception:
+                    pass
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('Extension Approved'),
+                    'message': _('Completion date extension approved for IDP "%s". New target date: %s.') % (self.name, self.target_completion_date),
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
+
+    def action_ppdd_approve_extension(self):
+        """PPDD reviews comments and grants final approval for the completion date extension."""
+        is_admin = self.env.is_superuser() or self.env.user._is_admin() or self.env.user.id in (1, 2)
+        current_emp = self.env.user.employee_id
+        is_ppdd_group = (
+            self.env.user.has_group('hr_employee_custom.group_career_path_officer') or
+            self.env.user.has_group('hr_employee_custom.group_career_path_admin') or
+            is_admin
+        )
+        if not is_ppdd_group:
+            raise ValidationError(_("Security Restriction: Only PPDD Officers or PPDD Managers can grant final extension approval."))
+
+        for rec in self:
+            is_self = bool(
+                (rec.employee_id and rec.sudo().employee_id.user_id == self.env.user) or
+                (rec.employee_id and current_emp and rec.employee_id.id == current_emp.id)
+            )
+            if is_self and not is_admin:
+                raise ValidationError(_("Maker-Checker Violation: You cannot approve your own completion date extension request."))
+
+            # Maker-Checker: Line Manager who endorsed extension cannot approve as PPDD
+            is_endorsing_mgr = bool(
+                (rec.extension_manager_approved_by_id and rec.extension_manager_approved_by_id == self.env.user) or
+                (rec.manager_id and rec.sudo().manager_id.user_id == self.env.user) or
+                (rec.employee_id and rec.sudo().employee_id.parent_id and rec.sudo().employee_id.parent_id.user_id == self.env.user)
+            )
+            if is_endorsing_mgr and not is_admin:
+                raise ValidationError(_("Maker-Checker Violation: As the Line Manager who endorsed this extension, you cannot also give final PPDD approval."))
+
+            if not rec.proposed_completion_date:
+                raise ValidationError(_("No proposed completion date found to approve."))
+
+            old_date = rec.target_completion_date
+            new_date = rec.proposed_completion_date
+            days_added = (new_date - (old_date or fields.Date.today())).days
+            new_count = rec.extension_count + 1
+
+            rec_sudo = rec.sudo()
+            emp = rec_sudo.employee_id
+            # Log to extension history with dual approval details
+            self.env['hr.career.idp.extension.log'].create({
+                'idp_id': rec.id,
+                'previous_date': old_date,
+                'new_date': new_date,
+                'days_added': days_added,
+                'reason': rec.extension_reason or '',
+                'requested_by_id': emp.user_id.id if emp and emp.user_id else self.env.user.id,
+                'manager_approved_by_id': rec.extension_manager_approved_by_id.id or self.env.user.id,
+                'manager_approval_date': rec.extension_manager_approval_date or fields.Datetime.now(),
+                'manager_feedback': rec.extension_manager_feedback or '',
+                'ppdd_approved_by_id': self.env.user.id,
+                'ppdd_approval_date': fields.Datetime.now(),
+                'ppdd_comments': rec.extension_ppdd_comments or '',
+                'approved_by_id': self.env.user.id,
+                'approval_date': fields.Datetime.now(),
+            })
+
+            rec.write({
+                'target_completion_date': new_date,
+                'proposed_completion_date': False,
+                'extension_reason': False,
+                'extension_count': new_count,
+                'extension_ppdd_approved_by_id': self.env.user.id,
+                'extension_ppdd_approval_date': fields.Datetime.now(),
+                'state': 'active',
+            })
+
+            ppdd_note = f"<br/>â€¢ <b>PPDD Comments:</b> {rec.extension_ppdd_comments}" if rec.extension_ppdd_comments else ""
+            rec.message_post(
+                body=_(
+                    "<b>IDP Date Extension Fully Approved by PPDD (%s):</b><br/>"
+                    "â€¢ Revised Target Completion Date: %s (+%d days)<br/>"
+                    "â€¢ Extension Cycle: #%d<br/>"
+                    "â€¢ Manager Endorsement: %s%s<br/>"
+                    "The plan continues as Active / In Progress."
+                ) % (
+                    self.env.user.name, new_date, days_added, new_count,
+                    rec.extension_manager_approved_by_id.name if rec.extension_manager_approved_by_id else 'Manager',
+                    ppdd_note)
+            )
+
+            try:
+                rec.activity_feedback(['mail.mail_activity_data_todo'])
+            except Exception:
+                pass
+
+            if emp and emp.user_id:
+                try:
+                    rec_sudo.activity_schedule(
+                        'mail.mail_activity_data_todo',
+                        summary=_('IDP Date Extension Approved by PPDD!'),
+                        note=_('Your completion date extension request has received final approval from PPDD. '
+                               'Your new Target Completion Date is %s.') % new_date,
+                        user_id=emp.user_id.id,
+                    )
+                except Exception:
+                    pass
+        if len(self) == 1:
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('PPDD Extension Approved'),
+                    'message': _('Completion date extension approved by PPDD for IDP "%s". New target date: %s.') % (self.name, self.target_completion_date),
+                    'type': 'success',
+                    'sticky': False,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                }
+            }
+
+    def action_ppdd_reject_extension_wizard(self):
+        """Open the extension rejection wizard for PPDD."""
+        return self.action_reject_extension_wizard()
+
+    def action_approve_extension(self):
+        """Backward compatibility wrapper: routes to manager endorsement or PPDD final approval."""
+        for rec in self:
+            if rec.state == 'extension_requested':
+                rec.action_manager_approve_extension()
+            elif rec.state == 'extension_ppdd_review':
+                rec.action_ppdd_approve_extension()
 
     def action_reject_extension_wizard(self):
-        """Open the extension rejection wizard for the reviewing manager."""
+        """Open the extension rejection wizard for the reviewing manager or PPDD."""
         self.ensure_one()
         return {
-            'name': _('Reject Extension Request'),
+            'name': _('Decline Extension Request'),
             'type': 'ir.actions.act_window',
             'res_model': 'hr.career.idp.extension.reject.wizard',
             'view_mode': 'form',
@@ -564,6 +1449,70 @@ class HrCareerIdp(models.Model):
                     "Please archive this IDP (Action > Archive) to retain historical development records."
                 ) % (rec_sudo.name, state_label))
         return super(HrCareerIdp, self.sudo()).unlink()
+
+    @api.model
+    def action_export_excel(self, domain=None, visible_fields=None):
+        """Export filtered IDP records to a styled Bunna Bank Excel report."""
+        from .hr_career_excel_export import export_idp_excel_file
+        return export_idp_excel_file(self.env, domain=domain, visible_fields=visible_fields)
+
+    @api.model
+    def action_open_employees_without_idp(self):
+        """Open the list of active employees who do not have an Individual Development Plan."""
+        idp_emp_ids = self.sudo().search([]).mapped('employee_id.id')
+        v_list = self.env.ref('hr_employee_custom.view_employee_without_idp_list', raise_if_not_found=False)
+        v_search = self.env.ref('hr_employee_custom.view_employee_without_idp_search', raise_if_not_found=False)
+        v_list_id = v_list.id if v_list else False
+        v_search_id = v_search.id if v_search else False
+
+        return {
+            'name': _('Employees Without Development Plan'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'hr.employee',
+            'view_mode': 'list,form',
+            'views': [[v_list_id, 'list'], [False, 'form']],
+            'view_id': v_list_id,
+            'search_view_id': [v_search_id, 'hr.employee.without.idp.search'] if v_search_id else False,
+            'domain': [('active', '=', True), ('id', 'not in', idp_emp_ids)],
+            'target': 'current',
+            'context': {
+                'create': False,
+                'search_view_id': v_search_id,
+                'search_default_filter_active': 1,
+            },
+        }
+
+    @api.model
+    def action_open_all_idps(self):
+        """Navigate back to All Development Plans."""
+        return self.action_open_all_idps_with_filter('all')
+
+    @api.model
+    def action_open_all_idps_with_filter(self, filter_name='all'):
+        """Navigate back to All Development Plans with a specific filter."""
+        try:
+            action = self.env["ir.actions.actions"]._for_xml_id("hr_employee_custom.action_all_career_idp")
+        except Exception:
+            action = self.env.ref('hr_employee_custom.action_all_career_idp').read()[0]
+        ctx = dict(self.env.context or {})
+        raw_ctx = action.get('context')
+        if isinstance(raw_ctx, str):
+            try:
+                from odoo.tools.safe_eval import safe_eval
+                raw_ctx = safe_eval(raw_ctx)
+            except Exception:
+                raw_ctx = {}
+        if isinstance(raw_ctx, dict):
+            ctx.update(raw_ctx)
+        for k in list(ctx.keys()):
+            if k.startswith('search_default_idp_'):
+                del ctx[k]
+        if filter_name and filter_name != 'all':
+            ctx[f'search_default_{filter_name}'] = 1
+        action['context'] = ctx
+        action['target'] = 'current'
+        return action
+
 
 
 class HrCareerIdpLine(models.Model):
@@ -611,9 +1560,22 @@ class HrCareerIdpLine(models.Model):
         ('completed', 'Completed')
     ], string='Progress / Status', default='pending')
     
+    is_overdue = fields.Boolean(
+        string='Overdue',
+        compute='_compute_is_overdue',
+        store=True,
+        index=True,
+        help="Indicates whether this milestone is past its target date and not yet completed."
+    )
+
+    @api.depends('target_date', 'status')
+    def _compute_is_overdue(self):
+        today = fields.Date.today()
+        for rec in self:
+            rec.is_overdue = bool(rec.target_date and rec.target_date < today and rec.status != 'completed')
+    
     # 8. Employee Commitment
     employee_commitment = fields.Text(string='Employee Commitment', help='Employee personal commitment, planned approach, and reflections')
-    employee_comment = fields.Text(string='Employee Comment')
     
     # 9. Supervisor Feedback
     supervisor_feedback = fields.Text(string='Supervisor Feedback', help="Manager's evaluation and milestone feedback")
@@ -624,7 +1586,7 @@ class HrCareerIdpLine(models.Model):
     idp_state = fields.Selection(related='idp_id.state', string="IDP Status")
     is_manager = fields.Boolean(compute='_compute_is_manager', string="Is Manager")
 
-    # IDs of competencies where the employee has a gap vs the target role —
+    # IDs of competencies where the employee has a gap vs the target role â€”
     # used as a domain on competency_id so the dropdown only shows gap items.
     gap_competency_ids = fields.Many2many(
         'competency.competency',
@@ -632,36 +1594,31 @@ class HrCareerIdpLine(models.Model):
         string='Gap Competencies',
     )
 
-    @api.depends('idp_id.target_job_id', 'idp_id.employee_id')
+    @api.depends('idp_id.employee_id')
     def _compute_gap_competency_ids(self):
         for rec in self:
             gap_ids = []
             idp = rec.idp_id
-            if idp and idp.target_job_id and idp.employee_id and 'competency.role.mapping' in self.env:
-                mapping = self.env['competency.role.mapping'].sudo().search(
-                    [('job_position_id', '=', idp.target_job_id.id)], limit=1
-                )
-                if mapping and mapping.line_ids:
-                    # Get the latest approved/locked assessment for the employee
-                    assessment = self.env['competency.assessment'].search([
-                        ('employee_id', '=', idp.employee_id.id),
-                        ('state', 'in', ['approved', 'locked']),
-                    ], order='id desc', limit=1)
+            if idp and idp.employee_id and 'competency.assessment' in self.env:
+                assessment = idp._get_latest_rated_assessment(idp.employee_id)
+                if assessment and assessment.line_ids:
+                    # Find competencies already covered by OTHER active/open IDPs for this employee
+                    idp_db_id = idp._origin.id if idp._origin else (idp.id if isinstance(idp.id, int) else 0)
+                    other_domain = [
+                        ('idp_id.employee_id', '=', idp.employee_id.id),
+                        ('idp_id.state', 'in', ['draft', 'submitted', 'ppdd_review', 'active', 'extension_requested', 'extension_ppdd_review']),
+                    ]
+                    if idp_db_id:
+                        other_domain.append(('idp_id', '!=', idp_db_id))
+                    other_idp_lines = self.env['hr.career.idp.line'].sudo().search(other_domain)
+                    covered_in_other_idps = set(other_idp_lines.mapped('competency_id.id'))
 
-                    for line in mapping.line_ids:
-                        comp = line.competency_id
-                        if not comp:
+                    for aline in assessment.line_ids:
+                        comp = aline.competency_id
+                        if not comp or comp.id in covered_in_other_idps:
                             continue
-                        req_lvl = float(line.required_proficiency) if getattr(line, 'required_proficiency', False) else 0.0
-                        curr_lvl = 0.0
-                        if assessment:
-                            match = assessment.line_ids.filtered(lambda c: c.competency_id.id == comp.id)
-                            if match and match[0].current_level:
-                                try:
-                                    curr_lvl = float(match[0].current_level)
-                                except Exception:
-                                    pass
-                        if curr_lvl < req_lvl:
+                        _curr_lvl, req_lvl, is_gap, _gap_val, _exceeds = idp._extract_assessment_line_metrics(aline)
+                        if req_lvl and is_gap:
                             gap_ids.append(comp.id)
             rec.gap_competency_ids = [(6, 0, gap_ids)]
 
@@ -704,6 +1661,7 @@ class HrCareerIdpLine(models.Model):
 class HrCareerIdpExtensionLog(models.Model):
     """
     Audit log tracking all approved date extensions on an Individual Development Plan.
+    Tracks both Manager endorsement (Level 1) and PPDD final approval (Level 2).
     """
     _name = 'hr.career.idp.extension.log'
     _description = 'IDP Extension Audit Log'
@@ -718,6 +1676,177 @@ class HrCareerIdpExtensionLog(models.Model):
     days_added = fields.Integer(string='Days Added', readonly=True)
     reason = fields.Text(string='Justification', readonly=True)
     requested_by_id = fields.Many2one('res.users', string='Requested By', readonly=True)
+
+    # Level 1 Endorsement: Immediate Manager
+    manager_approved_by_id = fields.Many2one('res.users', string='Manager Endorsed By', readonly=True)
+    manager_approval_date = fields.Datetime(string='Manager Endorsement Date', readonly=True)
+    manager_feedback = fields.Text(string='Manager Remarks', readonly=True)
+
+    # Level 2 Approval: PPDD
+    ppdd_approved_by_id = fields.Many2one('res.users', string='PPDD Approved By', readonly=True)
+    ppdd_approval_date = fields.Datetime(string='PPDD Approval Date', readonly=True)
+    ppdd_comments = fields.Text(string='PPDD Comments', readonly=True)
+
     approved_by_id = fields.Many2one('res.users', string='Approved By', readonly=True)
     approval_date = fields.Datetime(string='Approval Date', readonly=True)
+
+
+class HrCareerIdpGap(models.Model):
+    """
+    Competency Gap Snapshot for an Individual Development Plan.
+    Created/refreshed when an IDP is activated. Tracks initial gap,
+    current competency level, and whether the gap has been closed.
+    """
+    _name = 'hr.career.idp.gap'
+    _description = 'IDP Competency Gap Tracking'
+    _order = 'competency_id asc, id desc'
+
+    idp_id = fields.Many2one(
+        'hr.career.idp', string='Development Plan',
+        required=True, ondelete='cascade', index=True
+    )
+    employee_id = fields.Many2one(
+        'hr.employee', related='idp_id.employee_id', store=True, readonly=True
+    )
+    competency_id = fields.Many2one(
+        'competency.competency', string='Competency',
+        required=True, ondelete='cascade'
+    )
+    pillar = fields.Char(
+        string='Pillar',
+        compute='_compute_pillar', store=True
+    )
+    required_level = fields.Float(string='Required Level', readonly=True)
+    initial_level = fields.Float(
+        string='Level at Start (Snapshot)',
+        readonly=True,
+        help='Employee proficiency level when this gap was first recorded.'
+    )
+    current_level = fields.Float(
+        string='Current Level',
+        compute='_compute_current_level', store=False,
+        help='Latest competency level from the most recent approved/locked assessment.'
+    )
+    initial_gap = fields.Float(
+        string='Initial Gap',
+        compute='_compute_gaps', store=True,
+    )
+    remaining_gap = fields.Float(
+        string='Remaining Gap',
+        compute='_compute_current_level', store=False,
+        help='Gap remaining based on the latest assessment.'
+    )
+    status = fields.Selection([
+        ('open', 'Gap Open'),
+        ('in_progress', 'In Progress'),
+        ('closed', 'Gap Closed'),
+    ], string='Status', compute='_compute_current_level', store=False,
+        help='Open = no activity / gap open; In Progress = targeted in IDP; Closed = met via assessment or IDP completion.')
+    resolution_basis = fields.Char(
+        string='Progress / Verification',
+        compute='_compute_current_level', store=False,
+    )
+    snapshot_date = fields.Date(string='Snapshot Date', readonly=True)
+
+    @api.depends('competency_id')
+    def _compute_pillar(self):
+        for rec in self:
+            comp = rec.competency_id
+            if comp and hasattr(comp, 'pillar') and comp.pillar:
+                rec.pillar = dict(comp._fields['pillar'].selection).get(comp.pillar, '') or ''
+            else:
+                rec.pillar = ''
+
+    @api.depends('required_level', 'initial_level')
+    def _compute_gaps(self):
+        for rec in self:
+            rec.initial_gap = max(0.0, rec.required_level - rec.initial_level)
+
+    @api.depends(
+        'competency_id', 'employee_id', 'required_level',
+        'idp_id.state', 'idp_id.line_ids.competency_id', 'idp_id.line_ids.status',
+    )
+    def _compute_current_level(self):
+        # Cache assessments per employee to avoid repeated searches
+        emp_assessment_cache = {}
+        for rec in self:
+            emp = rec.employee_id
+            if not emp or not rec.competency_id:
+                rec.current_level = 0.0
+                rec.remaining_gap = rec.required_level
+                rec.status = 'open'
+                rec.resolution_basis = ''
+                continue
+            if emp.id not in emp_assessment_cache:
+                emp_assessment_cache[emp.id] = (
+                    rec.idp_id._get_latest_rated_assessment(emp)
+                    if rec.idp_id
+                    else self.env['competency.assessment'].sudo().search([
+                        ('employee_id', '=', emp.id),
+                        ('state', 'in', ['submitted', 'approved', 'locked']),
+                    ], order='id desc', limit=1)
+                )
+            assessment = emp_assessment_cache[emp.id]
+            curr = 0.0
+            match = False
+            is_gap_still_open = True
+            if assessment:
+                match = assessment.line_ids.filtered(
+                    lambda c: c.competency_id.id == rec.competency_id.id
+                )
+                if match:
+                    curr, _req, is_gap_still_open, _gval, _exc = self.env['hr.career.idp']._extract_assessment_line_metrics(match[0])
+            rec.current_level = curr
+
+            matching_lines = rec.idp_id.line_ids.filtered(
+                lambda l: l.competency_id.id == rec.competency_id.id
+            ) if rec.idp_id else self.env['hr.career.idp.line']
+
+            if (match and not is_gap_still_open) or curr >= rec.required_level:
+                rec.remaining_gap = 0.0
+                rec.status = 'closed'
+                rec.resolution_basis = _('Verified by Assessment')
+            elif (rec.idp_id and rec.idp_id.state == 'completed') or (
+                matching_lines and all(l.status == 'completed' for l in matching_lines)
+            ):
+                rec.remaining_gap = 0.0
+                rec.status = 'closed'
+                rec.resolution_basis = _('Closed via IDP Completion')
+            elif matching_lines:
+                rec.remaining_gap = max(0.0, rec.required_level - curr)
+                rec.status = 'in_progress'
+                if any(l.status == 'in_progress' for l in matching_lines):
+                    rec.resolution_basis = _('IDP Activity In Progress')
+                elif any(l.status == 'completed' for l in matching_lines):
+                    rec.resolution_basis = _('Partially Completed')
+                else:
+                    rec.resolution_basis = _('Planned in This IDP')
+            else:
+                rec.remaining_gap = max(0.0, rec.required_level - curr)
+                rec.status = 'open'
+                rec.resolution_basis = _('No Activity in This IDP')
+
+
+class HrEmployeeIdpExtension(models.Model):
+    """
+    Extends hr.employee to provide export and reporting capabilities for IDP tracking.
+    """
+    _inherit = 'hr.employee'
+
+    @api.model
+    def action_export_employees_without_idp_excel(self, domain=None, visible_fields=None):
+        """Export filtered active employees without IDP to Excel with dynamic visible fields."""
+        from .hr_career_excel_export import export_employees_without_idp_excel
+        return export_employees_without_idp_excel(self.env, domain=domain, visible_fields=visible_fields)
+
+    def action_export_employees_without_idp_excel_server(self):
+        """Export selected or filtered active employees without IDP to Excel."""
+        from .hr_career_excel_export import export_employees_without_idp_excel
+        if self:
+            domain = [('id', 'in', self.ids)]
+        else:
+            domain = []
+        return export_employees_without_idp_excel(self.env, domain=domain)
+
+
 

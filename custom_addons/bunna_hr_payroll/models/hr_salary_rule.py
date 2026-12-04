@@ -226,6 +226,31 @@ class HrSalaryRule(models.Model):
                     "IFB Credit Account '%s' on rule '%s' must have Account Type 'Credit / Liability' or 'Debit & Credit'."
                 ) % (rule.account_credit_ifb.display_name, rule.name))
 
+    @api.model
+    def _ensure_allowance_accounts(self):
+        """Link (or create) debit accounts on rules without duplicating existing manual records."""
+        account_specs = [
+            ('bunna_hr_payroll.rule_bunna_wrapping', '0155010085', 'WRAPPING ALLOWANCE'),
+            ('bunna_hr_payroll.rule_bunna_no_accident', '0155020220', 'NO ACCIDENT ALLOWANCE'),
+        ]
+        company_id = self.env.ref('base.main_company').id
+        Account = self.env['hr.payroll.account']
+        for xml_id, code, name in account_specs:
+            rule = self.env.ref(xml_id, raise_if_not_found=False)
+            if not rule:
+                continue
+            acc = Account.search([('code', '=', code)], limit=1)
+            if not acc:
+                acc = Account.create({
+                    'code': code,
+                    'name': name,
+                    'account_type': 'debit',
+                    'active': True,
+                    'company_id': company_id,
+                })
+            if rule.account_debit != acc:
+                rule.account_debit = acc.id
+
     def get_rule_account_debit(self, is_ifb=False):
         """Return the appropriate debit account for this salary rule based on operating unit IFB flag."""
         self.ensure_one()

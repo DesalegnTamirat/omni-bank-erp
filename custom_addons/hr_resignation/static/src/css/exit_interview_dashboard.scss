@@ -69,15 +69,37 @@
 
 /* ========== FILTERS ROW ========== */
 .eid_filters {
-    display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-end;
-    margin-bottom: 24px;
+    display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end;
+    margin-bottom: 20px;
 }
 .eid_sel {
-    font: inherit; font-size: 14px;
+    font: inherit; font-size: 13.5px;
     background: var(--card); color: var(--ink);
     border: 1px solid var(--line); border-radius: 6px;
-    padding: 8px 32px 8px 12px; cursor: pointer;
-    appearance: auto; min-width: 200px; width: 100%;
+    padding: 8px 28px 8px 12px; cursor: pointer;
+    appearance: auto; min-width: 155px; width: 100%;
+}
+.eid_period_row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+    margin: -8px 0 18px;
+}
+.eid_custom_dates {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.eid_date_inp {
+    font: inherit; font-size: 13px;
+    background: var(--card); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 10px;
+}
+.eid_date_inp:focus { outline: 2px solid var(--teal); }
+.eid_date_sep { font-size: 12.5px; color: var(--mut); }
+.eid_period_badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 600;
+    color: var(--teal); background: var(--soft_t);
+    border: 1px solid #c9d9c4; border-radius: 16px;
+    padding: 4px 12px;
 }
 .eid_sel:focus { outline: 2px solid var(--teal); }
 .eid_lock {
@@ -403,6 +425,213 @@
     background: #faece8;
     border-color: #e5c4bc;
     color: #541718;
+}
+
+/* ========== SECTION NAVIGATION TABS & PLAIN TOTAL ========== */
+.eid_subbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 22px;
+}
+.eid_sec_tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.eid_total_plain {
+    margin-left: auto;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--mut);
+    cursor: pointer;
+    white-space: nowrap;
+    padding: 4px 2px;
+    transition: color 0.15s ease;
+}
+.eid_total_plain:hover {
+    color: var(--teal);
+}
+.eid_total_num {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--ink);
+    margin-left: 4px;
+    font-variant-numeric: tabular-nums;
+}
+.eid_sec_tab {
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--mut);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 6px 16px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+.eid_sec_tab:hover {
+    color: var(--ink);
+    border-color: var(--teal);
+}
+.eid_sec_tab.active {
+    background: var(--teal);
+    color: #ffffff;
+    border-color: var(--teal);
+    font-weight: 600;
+    box-shadow: 0 2px 6px rgba(66, 87, 39, 0.18);
+}
+
+/* ========== SECTION BLOCKS & 6-COLUMN GRID ========== */
+.eid_sec_block {
+    margin-bottom: 28px;
+}
+.eid_sec_hd_bar {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+.eid_sec_title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+}
+.eid_sec_count {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--mut);
+}
+.eid_sec_grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 16px;
+    align-items: stretch;
+}
+.eid_sec_card {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+.eid_choice_card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+.eid_bar_row_cnt {
+    grid-template-columns: minmax(120px, 44%) 1fr auto;
+    border-radius: 6px;
+}
+.eid_bar_row_cnt:hover .eid_bar_lbl {
+    color: var(--teal);
+}
+.eid_bar_cnt {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--mut);
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.eid_yn_row_cnt {
+    grid-template-columns: minmax(150px, 1.35fr) 130px auto;
+    gap: 10px;
+}
+.eid_yn_row_cnt .eid_yn_lbl {
+    line-height: 1.35;
+}
+.eid_yn_row_cnt:hover .eid_yn_lbl {
+    color: var(--teal);
+}
+.eid_yn_cnt {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--pos);
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.eid_lk_row_cnt {
+    display: grid;
+    grid-template-columns: minmax(200px, 1.4fr) 1fr auto;
+    gap: 12px;
+    align-items: center;
+    padding: 3px 0;
+}
+.eid_lk_row_cnt .eid_lk_lbl {
+    line-height: 1.35;
+}
+.eid_lk_row_cnt:hover .eid_lk_lbl {
+    color: var(--teal);
+}
+.eid_lk_sum {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.eid_text_card {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+}
+.eid_text_q {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.4;
+    margin-bottom: 12px;
+}
+.eid_text_ico {
+    font-size: 20px;
+    color: var(--ink);
+    margin-bottom: 8px;
+}
+.eid_text_num {
+    font-size: 36px;
+    font-weight: 800;
+    color: var(--ink);
+    line-height: 1;
+}
+.eid_text_lbl {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    margin: 4px 0 16px;
+}
+.eid_text_btn {
+    font-weight: 600;
+    color: var(--mut);
+}
+
+@media (max-width: 960px) {
+    .eid_sec_grid {
+        grid-template-columns: 1fr;
+    }
+    .eid_sec_card {
+        grid-column: auto !important;
+        grid-row: auto !important;
+    }
+}
+@media (max-width: 600px) {
+    .eid_lk_row_cnt,
+    .eid_yn_row_cnt,
+    .eid_bar_row_cnt {
+        grid-template-columns: 1fr;
+        gap: 6px;
+    }
+    .eid_bar_cnt,
+    .eid_yn_cnt,
+    .eid_lk_sum {
+        text-align: left;
+    }
 }
 
 /* ================================================================

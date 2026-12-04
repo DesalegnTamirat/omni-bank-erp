@@ -58,6 +58,7 @@
                                     <field name="branch_submission_destination"/>
                                     <field name="district_submission_destination"/>
                                     <field name="ho_submission_destination"/>
+                                    <field name="chief_submission_destination"/>
                                 </group>
                                 <group string="Required Submission Privileges">
                                     <field name="submission_required_privilege_id"/>

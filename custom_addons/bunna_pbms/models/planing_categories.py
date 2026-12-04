@@ -312,13 +312,17 @@ class HrEmployeeGrade(models.Model):
 
 def _generate_dropdown_code_for_vals(env, model_name, prefix, vals_list):
     """Auto-generate sequential codes like DT_001, DT_002 for dropdown models if not provided."""
-    records = env[model_name].sudo().search([("code", "=like", f"{prefix}_%")])
     max_idx = 0
-    for r in records:
-        if r.code and r.code.startswith(f"{prefix}_"):
-            suffix = r.code[len(prefix) + 1:]
-            if suffix.isdigit():
-                max_idx = max(max_idx, int(suffix))
+    if _safe_table_exists(env, model_name):
+        try:
+            records = env[model_name].sudo().search([("code", "=like", f"{prefix}_%")])
+            for r in records:
+                if r.code and r.code.startswith(f"{prefix}_"):
+                    suffix = r.code[len(prefix) + 1:]
+                    if suffix.isdigit():
+                        max_idx = max(max_idx, int(suffix))
+        except Exception:
+            max_idx = 0
     for vals in vals_list:
         if not vals.get("code") or vals.get("code") in ("/", "New", ""):
             max_idx += 1
@@ -326,13 +330,17 @@ def _generate_dropdown_code_for_vals(env, model_name, prefix, vals_list):
 
 def _get_dropdown_next_code(self_model, prefix):
     """Return next sequential code like DT_001, DT_002 for dropdown models."""
-    records = self_model.sudo().search([("code", "=like", f"{prefix}_%")])
     max_idx = 0
-    for r in records:
-        if r.code and r.code.startswith(f"{prefix}_"):
-            suffix = r.code[len(prefix) + 1:]
-            if suffix.isdigit():
-                max_idx = max(max_idx, int(suffix))
+    if _safe_table_exists(self_model.env, self_model._name):
+        try:
+            records = self_model.sudo().search([("code", "=like", f"{prefix}_%")])
+            for r in records:
+                if r.code and r.code.startswith(f"{prefix}_"):
+                    suffix = r.code[len(prefix) + 1:]
+                    if suffix.isdigit():
+                        max_idx = max(max_idx, int(suffix))
+        except Exception:
+            max_idx = 0
     return f"{prefix}_{max_idx + 1:03d}"
 
 class PbmsDepositType(models.Model):
@@ -504,6 +512,118 @@ class PbmsLoanProduct(models.Model):
         _generate_dropdown_code_for_vals(self.env, "pbms.loan.product", "LP", vals_list)
         return super().create(vals_list)
 
+    def _load_records_create(self, vals_list):
+        records = self.browse()
+        for vals in vals_list:
+            code = vals.get("code")
+            name = vals.get("name")
+            existing = self.search([
+                "|", ("code", "=", code), ("name", "=", name)
+            ], limit=1) if (code or name) else self.browse()
+            if existing:
+                existing.write(vals)
+                records |= existing
+            else:
+                records |= super()._load_records_create([vals])
+        return records
+
+class PbmsLoanDisbursementCollection(models.Model):
+
+    """Configurable items for Loan Disbursement & Collection planning (Disbursement, Collection, etc.)."""
+
+    _name = "pbms.loan.disbursement.collection"
+
+    _description = "Loan Disbursement & Collection Type"
+
+    _order = "sequence, name"
+
+    name = fields.Char(string="Name", required=True)
+
+    code = fields.Char(string="Code", required=True)
+
+    sequence = fields.Integer(string="Sequence", default=10)
+
+    flow_type = fields.Selection([
+        ("disbursement", "Disbursement"),
+        ("collection", "Collection"),
+        ("other", "Other"),
+    ], string="Flow Type", default="disbursement")
+
+    active = fields.Boolean(string="Active", default=True)
+
+    _code_uniq = models.Constraint("unique(code)", "Loan disbursement & collection code must be unique.")
+
+    @api.model
+    def default_get(self, fields_list):
+        res = super().default_get(fields_list)
+        if "code" in fields_list and (not res.get("code") or res.get("code") == "/"):
+            res["code"] = _get_dropdown_next_code(self, "LDC")
+        return res
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        _generate_dropdown_code_for_vals(self.env, "pbms.loan.disbursement.collection", "LDC", vals_list)
+        return super().create(vals_list)
+
+    def _load_records_create(self, vals_list):
+        records = self.browse()
+        for vals in vals_list:
+            code = vals.get("code")
+            name = vals.get("name")
+            existing = self.search([
+                "|", ("code", "=", code), ("name", "=", name)
+            ], limit=1) if (code or name) else self.browse()
+            if existing:
+                existing.write(vals)
+                records |= existing
+            else:
+                records |= super()._load_records_create([vals])
+        return records
+
+    def init(self):
+        """Auto-seed Disbursement and Collection if missing, and link existing lines."""
+        super().init()
+        cr = self.env.cr
+        try:
+            cr.execute("SELECT to_regclass('pbms_loan_disbursement_collection') IS NOT NULL")
+            row = cr.fetchone()
+            if not row or not row[0]:
+                return
+            default_items = [
+                ("Disbursement", "LDC_001", "disbursement", 10),
+                ("Collection", "LDC_002", "collection", 20),
+            ]
+            for d_name, d_code, d_flow, d_seq in default_items:
+                cr.execute("""
+                    SELECT id FROM pbms_loan_disbursement_collection
+                    WHERE code = %s OR name = %s LIMIT 1
+                """, (d_code, d_name))
+                if not cr.fetchone():
+                    cr.execute("""
+                        INSERT INTO pbms_loan_disbursement_collection
+                        (name, code, flow_type, sequence, active, create_date, write_date)
+                        VALUES (%s, %s, %s, %s, true, NOW(), NOW())
+                    """, (d_name, d_code, d_flow, d_seq))
+            cr.execute("""
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'pbms_plan_category_line' AND column_name = 'loan_disbursement_collection_id'
+            """)
+            if cr.fetchone():
+                cr.execute("""
+                    UPDATE pbms_plan_category_line l
+                    SET loan_disbursement_collection_id = c.id
+                    FROM pbms_loan_disbursement_collection c
+                    WHERE l.loan_disbursement_collection_id IS NULL
+                      AND l.line_type = 'loan_disbursement_collection'
+                      AND (
+                          (l.loan_flow_type = 'disbursement' AND c.flow_type = 'disbursement')
+                          OR (l.loan_flow_type = 'collection' AND c.flow_type = 'collection')
+                          OR LOWER(TRIM(c.name)) = LOWER(TRIM(COALESCE(l.loan_flow_type, '')))
+                      )
+                """)
+        except Exception:
+            pass
+
 class PbmsCreditPortfolioItem(models.Model):
 
     _name = "pbms.credit.portfolio.item"
@@ -552,6 +672,21 @@ class PbmsCreditPortfolioItem(models.Model):
         _generate_dropdown_code_for_vals(self.env, "pbms.credit.portfolio.item", "CP", vals_list)
         return super().create(vals_list)
 
+    def _load_records_create(self, vals_list):
+        records = self.browse()
+        for vals in vals_list:
+            code = vals.get("code")
+            name = vals.get("name")
+            existing = self.search([
+                "|", ("code", "=", code), ("name", "=", name)
+            ], limit=1) if (code or name) else self.browse()
+            if existing:
+                existing.write(vals)
+                records |= existing
+            else:
+                records |= super()._load_records_create([vals])
+        return records
+
 class PbmsDigitalChannel(models.Model):
 
     _name = "pbms.digital.channel"
@@ -588,6 +723,21 @@ class PbmsDigitalChannel(models.Model):
         _generate_dropdown_code_for_vals(self.env, "pbms.digital.channel", "DC", vals_list)
         return super().create(vals_list)
 
+    def _load_records_create(self, vals_list):
+        records = self.browse()
+        for vals in vals_list:
+            code = vals.get("code")
+            name = vals.get("name")
+            existing = self.search([
+                "|", ("code", "=", code), ("name", "=", name)
+            ], limit=1) if (code or name) else self.browse()
+            if existing:
+                existing.write(vals)
+                records |= existing
+            else:
+                records |= super()._load_records_create([vals])
+        return records
+
 class PbmsExpenseAccount(models.Model):
 
     _name = "pbms.expense.account"
@@ -618,6 +768,21 @@ class PbmsExpenseAccount(models.Model):
         _generate_dropdown_code_for_vals(self.env, "pbms.expense.account", "EA", vals_list)
         return super().create(vals_list)
 
+    def _load_records_create(self, vals_list):
+        records = self.browse()
+        for vals in vals_list:
+            code = vals.get("code")
+            name = vals.get("name")
+            existing = self.search([
+                "|", ("code", "=", code), ("name", "=", name)
+            ], limit=1) if (code or name) else self.browse()
+            if existing:
+                existing.write(vals)
+                records |= existing
+            else:
+                records |= super()._load_records_create([vals])
+        return records
+
 class PbmsFixedAssetCategory(models.Model):
 
     _name = "pbms.fixed.asset.category"
@@ -642,6 +807,12 @@ class PbmsFixedAssetCategory(models.Model):
 
     active = fields.Boolean(default=True)
 
+    subcategory_ids = fields.One2many(
+        "pbms.fixed.asset.subcategory",
+        "category_id",
+        string="Sub Categories",
+    )
+
     _code_uniq = models.Constraint("unique(code)", "Fixed asset category code must be unique.")
 
     @api.model
@@ -655,6 +826,139 @@ class PbmsFixedAssetCategory(models.Model):
     def create(self, vals_list):
         _generate_dropdown_code_for_vals(self.env, "pbms.fixed.asset.category", "FA", vals_list)
         return super().create(vals_list)
+
+    def _load_records_create(self, vals_list):
+        records = self.browse()
+        for vals in vals_list:
+            code = vals.get("code")
+            name = vals.get("name")
+            existing = self.search([
+                "|", ("code", "=", code), ("name", "=", name)
+            ], limit=1) if (code or name) else self.browse()
+            if existing:
+                existing.write(vals)
+                records |= existing
+            else:
+                records |= super()._load_records_create([vals])
+        return records
+
+    def action_open_subcategories(self):
+        self.ensure_one()
+        return {
+            "name": f"Subcategories - {self.name}",
+            "type": "ir.actions.act_window",
+            "res_model": "pbms.fixed.asset.subcategory",
+            "view_mode": "list,form",
+            "domain": [("category_id", "=", self.id)],
+            "context": {"default_category_id": self.id},
+        }
+
+class PbmsFixedAssetSubcategory(models.Model):
+
+    _name = "pbms.fixed.asset.subcategory"
+
+    _description = "Fixed Asset Subcategory / Item Description"
+
+    _order = "category_id, sequence, name"
+
+    name = fields.Char(string="Subcategory / Item Description", required=True, index=True)
+
+    code = fields.Char(string="Code")
+
+    sequence = fields.Integer(default=10)
+
+    category_id = fields.Many2one(
+        "pbms.fixed.asset.category",
+        string="Fixed Asset Category",
+        required=True,
+        ondelete="cascade",
+        index=True,
+    )
+
+    reference_unit_price = fields.Monetary(
+        string="Reference Unit Price",
+        currency_field="currency_id",
+    )
+
+    currency_id = fields.Many2one(
+        "res.currency",
+        related="category_id.currency_id",
+        store=True,
+        readonly=True,
+    )
+
+    active = fields.Boolean(string="Active", default=True, index=True)
+
+    @api.model
+    def default_get(self, fields_list):
+        res = super().default_get(fields_list)
+        if "code" in fields_list and (not res.get("code") or res.get("code") == "/"):
+            res["code"] = _get_dropdown_next_code(self, "FAS")
+        return res
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        _generate_dropdown_code_for_vals(self.env, "pbms.fixed.asset.subcategory", "FAS", vals_list)
+        return super().create(vals_list)
+
+    def _load_records_create(self, vals_list):
+        records = self.browse()
+        for vals in vals_list:
+            code = vals.get("code")
+            name = vals.get("name")
+            cat_id = vals.get("category_id")
+            existing = self.browse()
+            if cat_id and (code or name):
+                dom = [("category_id", "=", cat_id)]
+                if code and name:
+                    dom.extend(["|", ("code", "=", code), ("name", "=", name)])
+                elif code:
+                    dom.append(("code", "=", code))
+                else:
+                    dom.append(("name", "=", name))
+                existing = self.search(dom, limit=1)
+            elif code:
+                existing = self.search([("code", "=", code)], limit=1)
+            if existing:
+                existing.write(vals)
+                records |= existing
+            else:
+                records |= super()._load_records_create([vals])
+        return records
+
+    def init(self):
+        """Safely ensure table exists and link existing legacy lines on first upgrade."""
+        super().init()
+        cr = self.env.cr
+        try:
+            cr.execute("""
+                SELECT to_regclass('pbms_fixed_asset_subcategory') IS NOT NULL
+                   AND to_regclass('pbms_plan_category_line') IS NOT NULL
+            """)
+            row = cr.fetchone()
+            if not row or not row[0]:
+                return
+            cr.execute("""
+                SELECT 1 FROM information_schema.columns 
+                WHERE table_name = 'pbms_plan_category_line' AND column_name = 'item_description_id'
+            """)
+            if not cr.fetchone():
+                return
+            cr.execute("""
+                UPDATE pbms_plan_category_line l
+                SET item_description_id = s.id
+                FROM pbms_fixed_asset_subcategory s
+                WHERE l.item_description_id IS NULL
+                  AND l.line_type = 'fixed_asset'
+                  AND l.item_description IS NOT NULL
+                  AND (
+                      LOWER(TRIM(l.item_description)) = LOWER(TRIM(s.name))
+                      OR (s.name ILIKE '%' || TRIM(l.item_description) || '%')
+                  )
+                  AND (l.category_id IS NULL OR l.category_id = s.category_id)
+            """)
+        except Exception:
+            pass
 
 class PbmsFxSourceType(models.Model):
 
@@ -687,6 +991,21 @@ class PbmsFxSourceType(models.Model):
     def create(self, vals_list):
         _generate_dropdown_code_for_vals(self.env, "pbms.fx.source.type", "FS", vals_list)
         return super().create(vals_list)
+
+    def _load_records_create(self, vals_list):
+        records = self.browse()
+        for vals in vals_list:
+            code = vals.get("code")
+            name = vals.get("name")
+            existing = self.search([
+                "|", ("code", "=", code), ("name", "=", name)
+            ], limit=1) if (code or name) else self.browse()
+            if existing:
+                existing.write(vals)
+                records |= existing
+            else:
+                records |= super()._load_records_create([vals])
+        return records
 
 class PbmsJustificationCategory(models.Model):
 
@@ -732,6 +1051,21 @@ class PbmsJustificationCategory(models.Model):
         _generate_dropdown_code_for_vals(self.env, "pbms.justification.category", "JC", vals_list)
         return super().create(vals_list)
 
+    def _load_records_create(self, vals_list):
+        records = self.browse()
+        for vals in vals_list:
+            code = vals.get("code")
+            name = vals.get("name")
+            existing = self.search([
+                "|", ("code", "=", code), ("name", "=", name)
+            ], limit=1) if (code or name) else self.browse()
+            if existing:
+                existing.write(vals)
+                records |= existing
+            else:
+                records |= super()._load_records_create([vals])
+        return records
+
 class PbmsPositionType(models.Model):
 
     """Configurable Request Types / Position Types for Manpower planning."""
@@ -773,6 +1107,21 @@ class PbmsPositionType(models.Model):
     def create(self, vals_list):
         _generate_dropdown_code_for_vals(self.env, "pbms.position.type", "PT", vals_list)
         return super().create(vals_list)
+
+    def _load_records_create(self, vals_list):
+        records = self.browse()
+        for vals in vals_list:
+            code = vals.get("code")
+            name = vals.get("name")
+            existing = self.search([
+                "|", ("code", "=", code), ("name", "=", name)
+            ], limit=1) if (code or name) else self.browse()
+            if existing:
+                existing.write(vals)
+                records |= existing
+            else:
+                records |= super()._load_records_create([vals])
+        return records
 
     def init(self):
 
@@ -962,11 +1311,11 @@ class PbmsExistingManpowerSummary(models.Model):
 
     grade_id = fields.Many2one("employee.grade", string="Job Grade")
 
-    approved_plan_count = fields.Integer(string="Authorized Baseline", default=0)
+    approved_plan_count = fields.Float(string="Authorized Baseline", default=0.0, digits=(16, 0))
 
-    active_employee_count = fields.Integer(string="Active Staff Count", default=0)
+    active_employee_count = fields.Float(string="Active Staff Count", default=0.0, digits=(16, 0))
 
-    vacant_position_count = fields.Integer(string="Vacant Positions", default=0)
+    vacant_position_count = fields.Float(string="Vacant Positions", default=0.0, digits=(16, 0))
 
     monthly_salary = fields.Monetary(string="Monthly Gross Salary", currency_field="currency_id", default=0.0)
 
@@ -1449,9 +1798,9 @@ class PbmsPlanCategoryLine(models.Model):
 
             )
 
-    quantity = fields.Integer(
+    quantity = fields.Float(
 
-        string="Quantity", compute="_compute_quantity", store=True, readonly=False,
+        string="Quantity", compute="_compute_quantity", store=True, readonly=False, digits=(16, 0),
 
     )
 
@@ -1499,6 +1848,17 @@ class PbmsPlanCategoryLine(models.Model):
 
     loan_product_id = fields.Many2one("pbms.loan.product", string="Loan Product", index=True)
 
+    loan_disbursement_collection_id = fields.Many2one(
+        "pbms.loan.disbursement.collection",
+        string="Loan Disbursement & Collection",
+        index=True,
+    )
+
+    loan_disbursement_collection_domain = fields.Char(
+        compute="_compute_loan_disbursement_collection_domain",
+        store=False,
+    )
+
     loan_flow_type = fields.Selection(
 
         [
@@ -1509,7 +1869,7 @@ class PbmsPlanCategoryLine(models.Model):
 
         ],
 
-        string="Loan Disbursement & Collection",
+        string="Loan Flow Type",
 
     )
 
@@ -1542,50 +1902,16 @@ class PbmsPlanCategoryLine(models.Model):
     # ---- Configurable dropdown domains (from planning config) ----
 
     deposit_type_domain = fields.Char(compute="_compute_deposit_type_domain", store=False)
-
+    customer_type_domain = fields.Char(compute="_compute_customer_type_domain", store=False)
     channel_domain = fields.Char(compute="_compute_channel_domain", store=False)
-
     expense_account_domain = fields.Char(compute="_compute_expense_account_domain", store=False)
-
     fa_category_domain = fields.Char(compute="_compute_fa_category_domain", store=False)
-
+    item_description_domain = fields.Char(compute="_compute_item_description_domain", store=False)
+    position_type_domain = fields.Char(compute="_compute_position_type_domain", store=False)
     justification_category_domain = fields.Char(compute="_compute_justification_category_domain", store=False)
-
     fx_source_type_domain = fields.Char(compute="_compute_fx_source_type_domain", store=False)
-
     loan_product_domain = fields.Char(compute="_compute_loan_product_domain", store=False)
-
     credit_portfolio_item_domain = fields.Char(compute="_compute_credit_portfolio_item_domain", store=False)
-
-    @api.depends("line_type", "plan_id.org_unit_id")
-
-    def _compute_loan_product_domain(self):
-
-        import json
-
-        Config = self.env["pbms.planning.config"]
-
-        for line in self:
-
-            domain = []
-
-            plan = line.plan_id
-
-            config = False
-
-            if plan and plan.org_unit_id:
-
-                config = Config.get_config_for_unit(plan.org_unit_id)
-
-            if config and config.loan_product_ids:
-
-                domain.append(("id", "in", config.loan_product_ids.ids))
-
-            else:
-
-                domain.append(("active", "=", True))
-
-            line.loan_product_domain = json.dumps(domain)
 
     # ---- Deposit ----
 
@@ -1866,11 +2192,12 @@ class PbmsPlanCategoryLine(models.Model):
 
     )
 
-    proposed_plan = fields.Integer(
+    proposed_plan = fields.Float(
         string="Proposed Plan",
         compute="_compute_proposed_plan",
         store=True,
         readonly=False,
+        digits=(16, 0),
         help="Planner's original proposed headcount or quantity for workforce and fixed asset before review adjustments."
     )
 
@@ -1908,23 +2235,27 @@ class PbmsPlanCategoryLine(models.Model):
 
     )
 
-    fulfilled_quantity = fields.Integer(
+    fulfilled_quantity = fields.Float(
 
         string="Fulfilled Quantity / Hires",
 
-        default=0,
+        default=0.0,
+
+        digits=(16, 0),
 
         help="Number of filled/hired candidates linked to this plan line."
 
     )
 
-    remaining_approved_annual_total = fields.Integer(
+    remaining_approved_annual_total = fields.Float(
 
         string="Remaining Approved Plan",
 
         compute="_compute_remaining_approved_annual_total",
 
         store=True,
+
+        digits=(16, 0),
 
         help="Remaining unfulfilled approved plan (Approved Plan - Fulfilled Quantity)."
 
@@ -1940,7 +2271,7 @@ class PbmsPlanCategoryLine(models.Model):
 
             line.remaining_approved_annual_total = int(round(max(0.0, float(base_val) - float(line.fulfilled_quantity or 0))))
 
-    display_approved_annual_total = fields.Integer(
+    display_approved_annual_total = fields.Float(
 
         string="Approved Plan",
 
@@ -1948,13 +2279,15 @@ class PbmsPlanCategoryLine(models.Model):
 
         compute_sudo=False,
 
+        digits=(16, 0),
+
     )
 
-    approved_quantity = fields.Integer(
+    approved_quantity = fields.Float(
 
         string="Approved Quantity / Items",
 
-        compute="_compute_approved_quantity", store=True, readonly=False,
+        compute="_compute_approved_quantity", store=True, readonly=False, digits=(16, 0),
 
     )
 
@@ -2081,33 +2414,23 @@ class PbmsPlanCategoryLine(models.Model):
                     line.line_type = "deposit"
 
     def _is_same_line(self, other_line):
-
         """Check if self and other_line represent the same logical record (handling in-memory NewId vs persisted IDs)."""
-
         if not other_line:
-
             return False
-
         if self == other_line:
-
             return True
-
-        self_orig = getattr(self, "_origin", self) or self
-
-        other_orig = getattr(other_line, "_origin", other_line) or other_line
-
-        if self_orig == other_orig or self == other_orig or self_orig == other_line:
-
+        self_orig = getattr(self, "_origin", False)
+        other_orig = getattr(other_line, "_origin", False)
+        if bool(self_orig) and bool(other_orig) and self_orig == other_orig:
             return True
-
-        id_self = self_orig.id if isinstance(self_orig.id, int) else (self.id if isinstance(self.id, int) else False)
-
-        id_other = other_orig.id if isinstance(other_orig.id, int) else (other_line.id if isinstance(other_line.id, int) else False)
-
+        if bool(self_orig) and self_orig == other_line:
+            return True
+        if bool(other_orig) and self == other_orig:
+            return True
+        id_self = self_orig.id if (bool(self_orig) and isinstance(self_orig.id, int)) else (self.id if isinstance(self.id, int) else False)
+        id_other = other_orig.id if (bool(other_orig) and isinstance(other_orig.id, int)) else (other_line.id if isinstance(other_line.id, int) else False)
         if id_self and id_other and id_self == id_other:
-
             return True
-
         return False
 
     # -------------------------------------------------------------------------
@@ -2116,714 +2439,618 @@ class PbmsPlanCategoryLine(models.Model):
 
     # -------------------------------------------------------------------------
 
+    def _get_target_operating_unit(self):
+        self.ensure_one()
+        return (
+            self.org_unit_id
+            or self.source_unit_id
+            or (self.plan_id.org_unit_id if self.plan_id else False)
+            or self.env.user.default_operating_unit_id
+            or (self.env.user.operating_unit_ids and self.env.user.operating_unit_ids[0])
+            or False
+        )
+
+    def _get_target_config(self):
+        self.ensure_one()
+        Config = self.env["pbms.planning.config"]
+        unit = self._get_target_operating_unit()
+        if unit:
+            config = Config.get_config_for_unit(unit)
+            if not config and unit.work_unit_type:
+                config = Config.get_config_for_type(unit.work_unit_type)
+            return config
+        return False
+
+    def _get_used_dropdown_ids(self, line_type, field_name):
+        """Find IDs of already planned items for the same plan / operating unit and cycle.
+        Customer base is EXEMPT per user requirement (returns empty list).
+        """
+        self.ensure_one()
+        if line_type == "customer_base":
+            return []
+
+        used_ids = set()
+        if self.plan_id:
+            plan = self.plan_id
+            field_line_map = {
+                "deposit": "deposit_line_ids",
+                "customer_base": "customer_base_line_ids",
+                "fx": "fx_line_ids",
+                "digital_banking": "digital_banking_line_ids",
+                "loan_disbursement_collection": "loan_disbursement_line_ids",
+                "loan_outstanding": "loan_outstanding_line_ids",
+                "general_expense": "expense_line_ids",
+                "manpower": "manpower_line_ids",
+                "fixed_asset": "fixed_asset_line_ids",
+                "credit_portfolio": "credit_portfolio_line_ids",
+                "initiative_budget": "initiative_budget_line_ids",
+            }
+            specific_field = field_line_map.get(line_type)
+            lines = False
+            if specific_field and hasattr(plan, specific_field):
+                lines = getattr(plan, specific_field)
+            if not lines and hasattr(plan, "_get_category_lines"):
+                try:
+                    lines = plan._get_category_lines(line_type)
+                except Exception:
+                    pass
+            if not lines and hasattr(plan, "line_ids"):
+                lines = plan.line_ids.filtered(lambda l: l.line_type == line_type)
+
+            if lines:
+                siblings = lines.filtered(lambda l: not self._is_same_line(l))
+                for val in siblings.mapped(field_name):
+                    if val:
+                        val_id = val.id if hasattr(val, "id") else val
+                        if val_id and isinstance(val_id, int):
+                            used_ids.add(val_id)
+        else:
+            unit = self._get_target_operating_unit()
+            cycle = self.cycle_id or (self.plan_id.cycle_id if self.plan_id else False)
+            dom = [("line_type", "=", line_type), (field_name, "!=", False)]
+            if unit:
+                dom.append(("source_unit_id", "=", unit.id))
+            if cycle:
+                dom.append(("cycle_id", "=", cycle.id))
+            if self.id and isinstance(self.id, int):
+                dom.append(("id", "!=", self.id))
+            existing_lines = self.sudo().search(dom)
+            for val in existing_lines.mapped(field_name):
+                if val:
+                    val_id = val.id if hasattr(val, "id") else val
+                    if val_id and isinstance(val_id, int):
+                        used_ids.add(val_id)
+        return list(used_ids)
+
     def _get_cached_config_for_plan(self, plan, config_cache):
-
         if not plan or not plan.org_unit_id:
-
             return False
-
         ou_id = plan.org_unit_id.id
-
         if ou_id not in config_cache:
-
             Config = self.env["pbms.planning.config"]
-
             config = Config.get_config_for_unit(plan.org_unit_id)
-
             if not config and plan.org_unit_id.work_unit_type:
-
                 config = Config.get_config_for_type(plan.org_unit_id.work_unit_type)
-
             config_cache[ou_id] = config
-
         return config_cache[ou_id]
 
-    # 1. Deposit Mobilization & Customer Base
-
-    @api.depends("line_type", "plan_id.org_unit_id")
-
+    # 1. Deposit Mobilization
+    @api.depends("line_type", "plan_id.org_unit_id", "plan_id.deposit_line_ids.deposit_type_id", "source_unit_id", "org_unit_id")
     def _compute_deposit_type_domain(self):
-
         import json
-
         default_domain_json = json.dumps([("active", "=", True)])
-
-        config_cache = {}
-
         for line in self:
-
-            if line.line_type not in ("deposit", "customer_base", False):
-
+            if line.line_type not in ("deposit", False):
                 line.deposit_type_domain = default_domain_json
-
                 continue
-
+            config = line._get_target_config()
             domain = []
-
-            plan = line.plan_id
-
-            config = self._get_cached_config_for_plan(plan, config_cache)
-
-            if config and config.deposit_type_ids:
-
+            if config:
                 domain.append(("id", "in", config.deposit_type_ids.ids))
-
             else:
-
                 domain.append(("active", "=", True))
-
-            if plan:
-
-                if line.line_type == "deposit":
-
-                    other_lines = plan.deposit_line_ids.filtered(
-
-                        lambda l: not line._is_same_line(l) and l.deposit_type_id
-
-                    )
-
-                    used_ids = other_lines.mapped("deposit_type_id.id")
-
-                    if used_ids:
-
-                        domain.append(("id", "not in", used_ids))
-
-                elif line.line_type == "customer_base":
-
-                    other_lines = plan.customer_base_line_ids.filtered(
-
-                        lambda l: not line._is_same_line(l) and l.deposit_type_id
-
-                    )
-
-                    used_ids = other_lines.mapped("deposit_type_id.id")
-
-                    if used_ids:
-
-                        domain.append(("id", "not in", used_ids))
-
+            used_ids = line._get_used_dropdown_ids("deposit", "deposit_type_id")
+            if used_ids:
+                domain.append(("id", "not in", used_ids))
             line.deposit_type_domain = json.dumps(domain)
 
-    @api.onchange("deposit_type_id", "line_type", "plan_id")
-
+    @api.onchange("deposit_type_id", "line_type", "plan_id", "source_unit_id")
     def _onchange_deposit_type_update_domain(self):
-
-        Config = self.env["pbms.planning.config"]
-
-        plan = self.plan_id
-
-        config = False
-
-        if plan and plan.org_unit_id:
-
-            config = Config.get_config_for_unit(plan.org_unit_id)
-
-        elif plan and plan.org_unit_id and plan.org_unit_id.work_unit_type:
-
-            config = Config.get_config_for_type(plan.org_unit_id.work_unit_type)
-
+        config = self._get_target_config()
         domain = []
-
-        if config and config.deposit_type_ids:
-
+        if config:
             domain.append(("id", "in", config.deposit_type_ids.ids))
-
         else:
-
             domain.append(("active", "=", True))
-
-        if self.deposit_type_id and config and config.deposit_type_ids and self.deposit_type_id not in config.deposit_type_ids:
-            val_name = self.deposit_type_id.display_name or self.deposit_type_id.name
-            self.deposit_type_id = False
-            cycle_name = (self.plan_id.cycle_id.name if self.plan_id and self.plan_id.cycle_id else False) or (self.cycle_id.name if self.cycle_id else False) or _("the selected planning period")
-            return {
-                "domain": {"deposit_type_id": domain},
-                "warning": {
-                    "title": _("Unplanned Dropdown Selection"),
-                    "message": _("Deposit Type '%(val)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {
-                        "val": val_name,
-                        "cycle": cycle_name,
-                    }
-                }
-            }
-
-        if plan:
-
-            if self.line_type == "deposit":
-
-                other_lines = plan.deposit_line_ids.filtered(
-
-                    lambda l: not self._is_same_line(l) and l.deposit_type_id
-
-                )
-
-                used_ids = other_lines.mapped("deposit_type_id.id")
-
-                if used_ids:
-
-                    domain.append(("id", "not in", used_ids))
-
-            elif self.line_type == "customer_base":
-
-                other_lines = plan.customer_base_line_ids.filtered(
-
-                    lambda l: not self._is_same_line(l) and l.deposit_type_id
-
-                )
-
-                used_ids = other_lines.mapped("deposit_type_id.id")
-
-                if used_ids:
-
-                    domain.append(("id", "not in", used_ids))
-
+        used_ids = self._get_used_dropdown_ids("deposit", "deposit_type_id")
+        if used_ids:
+            domain.append(("id", "not in", used_ids))
         return {"domain": {"deposit_type_id": domain}}
 
-    # 2. Digital Banking Channels
-
-    @api.depends("line_type", "plan_id.org_unit_id")
-
-    def _compute_channel_domain(self):
-
+    # 2. Customer Base (EXEMPT from once-planned exclusion)
+    @api.depends("line_type", "plan_id.org_unit_id", "source_unit_id", "org_unit_id")
+    def _compute_customer_type_domain(self):
         import json
-
         default_domain_json = json.dumps([("active", "=", True)])
-
-        config_cache = {}
-
         for line in self:
-
-            if line.line_type not in ("digital_banking", False):
-
-                line.channel_domain = default_domain_json
-
+            if line.line_type not in ("customer_base", False):
+                line.customer_type_domain = default_domain_json
                 continue
-
+            config = line._get_target_config()
             domain = []
-
-            plan = line.plan_id
-
-            config = self._get_cached_config_for_plan(plan, config_cache)
-
-            if config and config.digital_channel_ids:
-
-                domain.append(("id", "in", config.digital_channel_ids.ids))
-
+            if config:
+                domain.append(("id", "in", config.customer_type_ids.ids))
             else:
-
                 domain.append(("active", "=", True))
+            # Customer Base is strictly exempt from exclusion (allows repeating for new acquisition / quality customer)
+            line.customer_type_domain = json.dumps(domain)
 
-            if plan and line.line_type == "digital_banking":
+    @api.onchange("customer_type_id", "line_type", "plan_id", "source_unit_id")
+    def _onchange_customer_type_update_domain(self):
+        config = self._get_target_config()
+        domain = []
+        if config:
+            domain.append(("id", "in", config.customer_type_ids.ids))
+        else:
+            domain.append(("active", "=", True))
+        return {"domain": {"customer_type_id": domain}}
 
-                other_lines = plan.digital_banking_line_ids.filtered(
-
-                    lambda l: not line._is_same_line(l) and l.channel_id
-
-                )
-
-                used_ids = other_lines.mapped("channel_id.id")
-
-                if used_ids:
-
-                    domain.append(("id", "not in", used_ids))
-
+    # 3. Digital Banking Channels
+    @api.depends("line_type", "plan_id.org_unit_id", "plan_id.digital_banking_line_ids.channel_id", "source_unit_id", "org_unit_id")
+    def _compute_channel_domain(self):
+        import json
+        default_domain_json = json.dumps([("active", "=", True)])
+        for line in self:
+            if line.line_type not in ("digital_banking", False):
+                line.channel_domain = default_domain_json
+                continue
+            config = line._get_target_config()
+            domain = []
+            if config:
+                domain.append(("id", "in", config.digital_channel_ids.ids))
+            else:
+                domain.append(("active", "=", True))
+            used_ids = line._get_used_dropdown_ids("digital_banking", "channel_id")
+            if used_ids:
+                domain.append(("id", "not in", used_ids))
             line.channel_domain = json.dumps(domain)
 
-    @api.onchange("channel_id", "line_type", "plan_id")
-
+    @api.onchange("channel_id", "line_type", "plan_id", "source_unit_id")
     def _onchange_channel_update_domain(self):
-
-        Config = self.env["pbms.planning.config"]
-
-        plan = self.plan_id
-
-        config = False
-
-        if plan and plan.org_unit_id:
-
-            config = Config.get_config_for_unit(plan.org_unit_id)
-
-        elif plan and plan.org_unit_id and plan.org_unit_id.work_unit_type:
-
-            config = Config.get_config_for_type(plan.org_unit_id.work_unit_type)
-
+        config = self._get_target_config()
         domain = []
-
-        if config and config.digital_channel_ids:
-
+        if config:
             domain.append(("id", "in", config.digital_channel_ids.ids))
-
         else:
-
             domain.append(("active", "=", True))
-
-        if self.channel_id and config and config.digital_channel_ids and self.channel_id not in config.digital_channel_ids:
-            val_name = self.channel_id.display_name or self.channel_id.name
-            self.channel_id = False
-            cycle_name = (self.plan_id.cycle_id.name if self.plan_id and self.plan_id.cycle_id else False) or (self.cycle_id.name if self.cycle_id else False) or _("the selected planning period")
-            return {
-                "domain": {"channel_id": domain},
-                "warning": {
-                    "title": _("Unplanned Dropdown Selection"),
-                    "message": _("Digital Channel '%(val)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {
-                        "val": val_name,
-                        "cycle": cycle_name,
-                    }
-                }
-            }
-
-        if plan and self.line_type == "digital_banking":
-
-            other_lines = plan.digital_banking_line_ids.filtered(
-
-                lambda l: not self._is_same_line(l) and l.channel_id
-
-            )
-
-            used_ids = other_lines.mapped("channel_id.id")
-
-            if used_ids:
-
-                domain.append(("id", "not in", used_ids))
-
+        used_ids = self._get_used_dropdown_ids("digital_banking", "channel_id")
+        if used_ids:
+            domain.append(("id", "not in", used_ids))
         return {"domain": {"channel_id": domain}}
 
-    # 3. FX Source Types
-
-    @api.depends("line_type", "plan_id.org_unit_id")
-
+    # 4. FX Mobilization
+    @api.depends("line_type", "plan_id.org_unit_id", "plan_id.fx_line_ids.fx_source_type", "source_unit_id", "org_unit_id")
     def _compute_fx_source_type_domain(self):
-
         import json
-
         default_domain_json = json.dumps([("active", "=", True)])
-
-        config_cache = {}
-
         for line in self:
-
             if line.line_type not in ("fx", False):
-
                 line.fx_source_type_domain = default_domain_json
-
                 continue
-
+            config = line._get_target_config()
             domain = []
-
-            plan = line.plan_id
-
-            config = self._get_cached_config_for_plan(plan, config_cache)
-
-            if config and config.fx_source_type_ids:
-
+            if config:
                 domain.append(("id", "in", config.fx_source_type_ids.ids))
-
             else:
-
                 domain.append(("active", "=", True))
-
-            if plan and line.line_type == "fx":
-
-                other_lines = plan.fx_line_ids.filtered(
-
-                    lambda l: not line._is_same_line(l) and l.fx_source_type
-
-                )
-
-                used_ids = other_lines.mapped("fx_source_type.id")
-
-                if used_ids:
-
-                    domain.append(("id", "not in", used_ids))
-
+            used_ids = line._get_used_dropdown_ids("fx", "fx_source_type")
+            if used_ids:
+                domain.append(("id", "not in", used_ids))
             line.fx_source_type_domain = json.dumps(domain)
 
-    @api.onchange("fx_source_type", "line_type", "plan_id")
-
+    @api.onchange("fx_source_type", "line_type", "plan_id", "source_unit_id")
     def _onchange_fx_source_type_update_domain(self):
-
-        Config = self.env["pbms.planning.config"]
-
-        plan = self.plan_id
-
-        config = False
-
-        if plan and plan.org_unit_id:
-
-            config = Config.get_config_for_unit(plan.org_unit_id)
-
-        elif plan and plan.org_unit_id and plan.org_unit_id.work_unit_type:
-
-            config = Config.get_config_for_type(plan.org_unit_id.work_unit_type)
-
+        config = self._get_target_config()
         domain = []
-
-        if config and config.fx_source_type_ids:
-
+        if config:
             domain.append(("id", "in", config.fx_source_type_ids.ids))
-
         else:
-
             domain.append(("active", "=", True))
-
-        if self.fx_source_type and config and config.fx_source_type_ids and self.fx_source_type not in config.fx_source_type_ids:
-            val_name = self.fx_source_type.display_name or self.fx_source_type.name
-            self.fx_source_type = False
-            cycle_name = (self.plan_id.cycle_id.name if self.plan_id and self.plan_id.cycle_id else False) or (self.cycle_id.name if self.cycle_id else False) or _("the selected planning period")
-            return {
-                "domain": {"fx_source_type": domain},
-                "warning": {
-                    "title": _("Unplanned Dropdown Selection"),
-                    "message": _("FX Source '%(val)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {
-                        "val": val_name,
-                        "cycle": cycle_name,
-                    }
-                }
-            }
-
-        if plan and self.line_type == "fx":
-
-            other_lines = plan.fx_line_ids.filtered(
-
-                lambda l: not self._is_same_line(l) and l.fx_source_type
-
-            )
-
-            used_ids = other_lines.mapped("fx_source_type.id")
-
-            if used_ids:
-
-                domain.append(("id", "not in", used_ids))
-
+        used_ids = self._get_used_dropdown_ids("fx", "fx_source_type")
+        if used_ids:
+            domain.append(("id", "not in", used_ids))
         return {"domain": {"fx_source_type": domain}}
 
-    # 4. Expense Accounts
-
-    @api.depends("line_type", "plan_id.org_unit_id")
-
+    # 5. General Expense
+    @api.depends("line_type", "plan_id.org_unit_id", "plan_id.expense_line_ids.expense_account_id", "source_unit_id", "org_unit_id")
     def _compute_expense_account_domain(self):
-
         import json
-
         default_domain_json = json.dumps([("active", "=", True)])
-
-        config_cache = {}
-
         for line in self:
-
             if line.line_type not in ("general_expense", False):
-
                 line.expense_account_domain = default_domain_json
-
                 continue
-
+            config = line._get_target_config()
             domain = []
-
-            plan = line.plan_id
-
-            config = self._get_cached_config_for_plan(plan, config_cache)
-
-            if config and config.expense_account_ids:
-
+            if config:
                 domain.append(("id", "in", config.expense_account_ids.ids))
-
             else:
-
                 domain.append(("active", "=", True))
-
-            if plan and line.line_type == "general_expense":
-
-                other_lines = plan.expense_line_ids.filtered(
-
-                    lambda l: not line._is_same_line(l) and l.expense_account_id
-
-                )
-
-                used_ids = other_lines.mapped("expense_account_id.id")
-
-                if used_ids:
-
-                    domain.append(("id", "not in", used_ids))
-
+            used_ids = line._get_used_dropdown_ids("general_expense", "expense_account_id")
+            if used_ids:
+                domain.append(("id", "not in", used_ids))
             line.expense_account_domain = json.dumps(domain)
 
-    @api.onchange("expense_account_id", "line_type", "plan_id")
-
+    @api.onchange("expense_account_id", "line_type", "plan_id", "source_unit_id")
     def _onchange_expense_account_update_domain(self):
-
-        Config = self.env["pbms.planning.config"]
-
-        plan = self.plan_id
-
-        config = False
-
-        if plan and plan.org_unit_id:
-
-            config = Config.get_config_for_unit(plan.org_unit_id)
-
-        elif plan and plan.org_unit_id and plan.org_unit_id.work_unit_type:
-
-            config = Config.get_config_for_type(plan.org_unit_id.work_unit_type)
-
+        config = self._get_target_config()
         domain = []
-
-        if config and config.expense_account_ids:
-
+        if config:
             domain.append(("id", "in", config.expense_account_ids.ids))
-
         else:
-
             domain.append(("active", "=", True))
+        used_ids = self._get_used_dropdown_ids("general_expense", "expense_account_id")
+        if used_ids:
+            domain.append(("id", "not in", used_ids))
 
-        if plan and self.line_type == "general_expense":
+        res = {"domain": {"expense_account_id": domain}}
 
-            other_lines = plan.expense_line_ids.filtered(
-
-                lambda l: not self._is_same_line(l) and l.expense_account_id
-
-            )
-
-            used_ids = other_lines.mapped("expense_account_id.id")
-
-            if used_ids:
-
-                domain.append(("id", "not in", used_ids))
-
-        return {"domain": {"expense_account_id": domain}}
-
-    # 5. Fixed Asset Categories
-
-    @api.depends("line_type", "plan_id.org_unit_id")
-
-    def _compute_fa_category_domain(self):
-
-        import json
-
-        default_domain_json = json.dumps([("active", "=", True)])
-
-        config_cache = {}
-
-        for line in self:
-
-            if line.line_type not in ("fixed_asset", False):
-
-                line.fa_category_domain = default_domain_json
-
-                continue
-
-            domain = []
-
-            plan = line.plan_id
-
-            config = self._get_cached_config_for_plan(plan, config_cache)
-
-            if config and config.fixed_asset_category_ids:
-
-                domain.append(("id", "in", config.fixed_asset_category_ids.ids))
-
-            else:
-
-                domain.append(("active", "=", True))
-
-            if plan and line.line_type == "fixed_asset":
-
-                other_lines = plan.fixed_asset_line_ids.filtered(
-
-                    lambda l: not line._is_same_line(l) and l.category_id
-
+        # Instant duplicate detection on the fly
+        if self.expense_account_id and self.plan_id:
+            plan = self.plan_id
+            lines = getattr(plan, "expense_line_ids", False)
+            if not lines and hasattr(plan, "_get_category_lines"):
+                try:
+                    lines = plan._get_category_lines("general_expense")
+                except Exception:
+                    pass
+            if lines:
+                duplicates = lines.filtered(
+                    lambda l: not self._is_same_line(l) and l.expense_account_id == self.expense_account_id
                 )
+                if duplicates:
+                    acc_name = self.expense_account_id.display_name or self.expense_account_id.name
+                    self.expense_account_id = False
+                    res["warning"] = {
+                        "title": _("Duplicate Expense Description"),
+                        "message": _(
+                            "Expense Account '%(name)s' is already planned on this form. "
+                            "Each expense description can only be planned once per plan. "
+                            "Please update the existing line instead of adding a duplicate.",
+                            name=acc_name,
+                        ),
+                    }
+        return res
 
-                used_ids = other_lines.mapped("category_id.id")
-
-                if used_ids:
-
-                    domain.append(("id", "not in", used_ids))
-
+    # 6. Fixed Asset Categories & Item Descriptions (Subcategories)
+    @api.depends("line_type", "plan_id.org_unit_id", "source_unit_id", "org_unit_id")
+    def _compute_fa_category_domain(self):
+        import json
+        default_domain_json = json.dumps([("active", "=", True)])
+        for line in self:
+            if line.line_type not in ("fixed_asset", False):
+                line.fa_category_domain = default_domain_json
+                continue
+            config = line._get_target_config()
+            domain = []
+            if config:
+                domain.append(("id", "in", config.fixed_asset_category_ids.ids))
+            else:
+                domain.append(("active", "=", True))
             line.fa_category_domain = json.dumps(domain)
 
-    @api.onchange("category_id", "nature", "line_type", "plan_id")
+    @api.depends("line_type", "category_id", "plan_id.org_unit_id", "source_unit_id", "org_unit_id")
+    def _compute_item_description_domain(self):
+        import json
+        default_domain_json = json.dumps([("active", "=", True)])
+        for line in self:
+            if line.line_type not in ("fixed_asset", False):
+                line.item_description_domain = default_domain_json
+                continue
+            config = line._get_target_config()
+            domain = [("active", "=", True)]
+            if config and config.fixed_asset_category_ids:
+                domain.append(("category_id", "in", config.fixed_asset_category_ids.ids))
+            elif config:
+                domain.append(("category_id", "in", []))
+            if line.category_id:
+                domain.append(("category_id", "=", line.category_id.id))
+            line.item_description_domain = json.dumps(domain)
 
+    @api.onchange("category_id", "nature", "line_type", "plan_id", "source_unit_id")
     def _onchange_fa_category_update_domain(self):
-
-        Config = self.env["pbms.planning.config"]
-
-        plan = self.plan_id
-
-        config = False
-
-        if plan and plan.org_unit_id:
-
-            config = Config.get_config_for_unit(plan.org_unit_id)
-
-        elif plan and plan.org_unit_id and plan.org_unit_id.work_unit_type:
-
-            config = Config.get_config_for_type(plan.org_unit_id.work_unit_type)
-
-        domain = []
-
-        if config and config.fixed_asset_category_ids:
-
-            domain.append(("id", "in", config.fixed_asset_category_ids.ids))
-
+        config = self._get_target_config()
+        cat_domain = []
+        if config:
+            cat_domain.append(("id", "in", config.fixed_asset_category_ids.ids))
         else:
+            cat_domain.append(("active", "=", True))
+        subcat_domain = [("active", "=", True)]
+        if config and config.fixed_asset_category_ids:
+            subcat_domain.append(("category_id", "in", config.fixed_asset_category_ids.ids))
+        elif config:
+            subcat_domain.append(("category_id", "in", []))
+        if self.category_id:
+            subcat_domain.append(("category_id", "=", self.category_id.id))
+        return {"domain": {"category_id": cat_domain, "item_description_id": subcat_domain}}
 
-            domain.append(("active", "=", True))
-
-        if plan and self.line_type == "fixed_asset":
-
-            other_lines = plan.fixed_asset_line_ids.filtered(
-
-                lambda l: not self._is_same_line(l) and l.category_id
-
+    @api.onchange("nature", "category_id", "item_description_id", "purpose", "line_type", "plan_id")
+    def _onchange_fixed_asset_duplicate_check(self):
+        if self.line_type != "fixed_asset":
+            return
+        plan = (
+            self.plan_id
+            or getattr(self, "_parent", False)
+            or (self.env["pbms.planning.category"].browse(self.env.context.get("default_plan_id")) if self.env.context.get("default_plan_id") else False)
+        )
+        if not plan:
+            return
+        if not (self.nature and self.category_id and self.item_description_id and self.purpose):
+            return
+        if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
+            return
+        lines = getattr(plan, "fixed_asset_line_ids", False)
+        if not lines and hasattr(plan, "_get_category_lines"):
+            try:
+                lines = plan._get_category_lines("fixed_asset")
+            except Exception:
+                pass
+        if not lines and hasattr(plan, "line_ids"):
+            lines = plan.line_ids.filtered(lambda l: l.line_type == "fixed_asset")
+        if lines:
+            duplicates = lines.filtered(
+                lambda l: not self._is_same_line(l)
+                and (l.nature or False) == (self.nature or False)
+                and l.category_id == self.category_id
+                and l.item_description_id == self.item_description_id
+                and l.purpose == self.purpose
             )
+            if duplicates:
+                self.purpose = False
+                return {
+                    "warning": {
+                        "title": _("Duplicate Fixed Asset Line"),
+                        "message": _(
+                            "A Fixed Asset line with the same Nature of the Request, Fixed Asset Category, "
+                            "Item Description, and Users Position/Purpose is already planned on this form. "
+                            "Please update the existing line or change one of those fields."
+                        ),
+                    }
+                }
 
-            used_ids = other_lines.mapped("category_id.id")
-
+    # 6b. Loan Disbursement & Collection
+    @api.depends("line_type", "plan_id.org_unit_id", "plan_id.loan_disbursement_line_ids.loan_disbursement_collection_id", "source_unit_id", "org_unit_id")
+    def _compute_loan_disbursement_collection_domain(self):
+        import json
+        default_domain_json = json.dumps([("active", "=", True)])
+        for line in self:
+            if line.line_type not in ("loan_disbursement_collection", False):
+                line.loan_disbursement_collection_domain = default_domain_json
+                continue
+            config = line._get_target_config()
+            domain = []
+            if config and hasattr(config, "loan_disbursement_collection_ids") and config.loan_disbursement_collection_ids:
+                domain.append(("id", "in", config.loan_disbursement_collection_ids.ids))
+            else:
+                domain.append(("active", "=", True))
+            used_ids = line._get_used_dropdown_ids("loan_disbursement_collection", "loan_disbursement_collection_id")
             if used_ids:
-
                 domain.append(("id", "not in", used_ids))
+            line.loan_disbursement_collection_domain = json.dumps(domain)
 
-        return {"domain": {"category_id": domain}}
+    @api.onchange("loan_disbursement_collection_id", "line_type", "plan_id", "source_unit_id")
+    def _onchange_loan_disbursement_collection_update_domain(self):
+        config = self._get_target_config()
+        domain = []
+        if config and hasattr(config, "loan_disbursement_collection_ids") and config.loan_disbursement_collection_ids:
+            domain.append(("id", "in", config.loan_disbursement_collection_ids.ids))
+        else:
+            domain.append(("active", "=", True))
+        used_ids = self._get_used_dropdown_ids("loan_disbursement_collection", "loan_disbursement_collection_id")
+        if used_ids:
+            domain.append(("id", "not in", used_ids))
+        if self.loan_disbursement_collection_id and self.loan_disbursement_collection_id.flow_type:
+            self.loan_flow_type = self.loan_disbursement_collection_id.flow_type
 
-    # 6. Justification Categories
+        res = {"domain": {"loan_disbursement_collection_id": domain}}
 
-    @api.depends("plan_id", "plan_id.org_unit_id", "plan_id.org_unit_id.work_unit_type")
-
-    def _compute_justification_category_domain(self):
-
-        import json
-
-        default_domain_json = json.dumps([("active", "=", True)])
-
-        config_cache = {}
-
-        for line in self:
-
-            if line.line_type not in ("manpower", False):
-
-                line.justification_category_domain = default_domain_json
-
-                continue
-
-            domain = []
-
-            plan = line.plan_id
-
-            config = self._get_cached_config_for_plan(plan, config_cache)
-
-            if config and config.justification_category_ids:
-
-                domain.append(("id", "in", config.justification_category_ids.ids))
-
-            else:
-
-                domain.append(("active", "=", True))
-
-            line.justification_category_domain = json.dumps(domain)
-
-    # 7. Credit Portfolio Items (BB-APF-15)
-
-    @api.depends(
-
-        "line_type", "plan_id", "plan_id.org_unit_id", "plan_id.org_unit_id.work_unit_type",
-
-        "plan_id.credit_portfolio_line_ids.credit_portfolio_item_id",
-
-    )
-
-    def _compute_credit_portfolio_item_domain(self):
-
-        import json
-
-        default_domain_json = json.dumps([("active", "=", True)])
-
-        config_cache = {}
-
-        for line in self:
-
-            if line.line_type not in ("credit_portfolio", False):
-
-                line.credit_portfolio_item_domain = default_domain_json
-
-                continue
-
-            domain = []
-
-            plan = line.plan_id
-
-            config = self._get_cached_config_for_plan(plan, config_cache)
-
-            if config and config.credit_portfolio_item_ids:
-
-                domain.append(("id", "in", config.credit_portfolio_item_ids.ids))
-
-            else:
-
-                domain.append(("active", "=", True))
-
-            if plan and line.line_type == "credit_portfolio":
-
-                other_lines = plan.credit_portfolio_line_ids.filtered(
-
-                    lambda l: not line._is_same_line(l) and l.credit_portfolio_item_id
-
+        # Instant duplicate detection on the fly
+        if self.loan_disbursement_collection_id and self.plan_id:
+            plan = self.plan_id
+            lines = getattr(plan, "loan_disbursement_line_ids", False)
+            if not lines and hasattr(plan, "_get_category_lines"):
+                try:
+                    lines = plan._get_category_lines("loan_disbursement_collection")
+                except Exception:
+                    pass
+            if lines:
+                duplicates = lines.filtered(
+                    lambda l: not self._is_same_line(l) and l.loan_disbursement_collection_id == self.loan_disbursement_collection_id
                 )
+                if duplicates:
+                    item_name = self.loan_disbursement_collection_id.display_name or self.loan_disbursement_collection_id.name
+                    self.loan_disbursement_collection_id = False
+                    res["warning"] = {
+                        "title": _("Duplicate Loan Disbursement & Collection"),
+                        "message": _(
+                            "Loan Disbursement & Collection '%(name)s' is already planned on this form. "
+                            "Each item can only be planned once per plan. "
+                            "Please update the existing line instead of adding a duplicate.",
+                            name=item_name,
+                        ),
+                    }
+        return res
 
-                used_ids = other_lines.mapped("credit_portfolio_item_id.id")
+    # 7. Loan & Advances (Loan Outstanding)
+    @api.depends("line_type", "plan_id.org_unit_id", "plan_id.loan_outstanding_line_ids.loan_product_id", "source_unit_id", "org_unit_id")
+    def _compute_loan_product_domain(self):
+        import json
+        for line in self:
+            domain = [("active", "=", True)]
+            config = line._get_target_config()
+            if config:
+                allowed = config.loan_product_ids.filtered(lambda p: p.active)
+                domain = [("id", "in", allowed.ids)]
+            used_ids = line._get_used_dropdown_ids("loan_outstanding", "loan_product_id")
+            if used_ids:
+                domain.append(("id", "not in", used_ids))
+            line.loan_product_domain = json.dumps(domain)
 
-                if used_ids:
+    @api.onchange("loan_product_id", "line_type", "plan_id", "source_unit_id")
+    def _onchange_loan_product_update_domain(self):
+        config = self._get_target_config()
+        domain = [("active", "=", True)]
+        if config:
+            allowed = config.loan_product_ids.filtered(lambda p: p.active)
+            domain = [("id", "in", allowed.ids)]
+        used_ids = self._get_used_dropdown_ids("loan_outstanding", "loan_product_id")
+        if used_ids:
+            domain.append(("id", "not in", used_ids))
 
-                    domain.append(("id", "not in", used_ids))
+        res = {"domain": {"loan_product_id": domain}}
 
+        # Instant duplicate detection on the fly
+        if self.loan_product_id and self.plan_id:
+            plan = self.plan_id
+            lines = getattr(plan, "loan_outstanding_line_ids", False)
+            if not lines and hasattr(plan, "_get_category_lines"):
+                try:
+                    lines = plan._get_category_lines("loan_outstanding")
+                except Exception:
+                    pass
+            if lines:
+                duplicates = lines.filtered(
+                    lambda l: not self._is_same_line(l) and l.loan_product_id == self.loan_product_id
+                )
+                if duplicates:
+                    p_name = self.loan_product_id.display_name or self.loan_product_id.name
+                    self.loan_product_id = False
+                    res["warning"] = {
+                        "title": _("Duplicate Loan Product"),
+                        "message": _(
+                            "Loan Product '%(name)s' is already planned on this form. "
+                            "Each loan product can only be planned once per plan. "
+                            "Please update the existing line instead of adding a duplicate.",
+                            name=p_name,
+                        ),
+                    }
+        return res
+
+    # 8. Credit Portfolio Items (BB-APF-15)
+    @api.depends("line_type", "plan_id.org_unit_id", "plan_id.credit_portfolio_line_ids.credit_portfolio_item_id", "source_unit_id", "org_unit_id")
+    def _compute_credit_portfolio_item_domain(self):
+        import json
+        default_domain_json = json.dumps([("active", "=", True)])
+        for line in self:
+            if line.line_type not in ("credit_portfolio", False):
+                line.credit_portfolio_item_domain = default_domain_json
+                continue
+            config = line._get_target_config()
+            domain = []
+            if config:
+                domain.append(("id", "in", config.credit_portfolio_item_ids.ids))
+            else:
+                domain.append(("active", "=", True))
+            used_ids = line._get_used_dropdown_ids("credit_portfolio", "credit_portfolio_item_id")
+            if used_ids:
+                domain.append(("id", "not in", used_ids))
             line.credit_portfolio_item_domain = json.dumps(domain)
 
-    @api.onchange("credit_portfolio_item_id", "line_type", "plan_id")
-
+    @api.onchange("credit_portfolio_item_id", "line_type", "plan_id", "source_unit_id")
     def _onchange_credit_portfolio_item_update_domain(self):
-
         if self.credit_portfolio_item_id:
-
             self.totals_basis = self.credit_portfolio_item_id.totals_basis or "sum_of_months"
-
-        Config = self.env["pbms.planning.config"]
-
-        plan = self.plan_id
-
-        config = False
-
-        if plan and plan.org_unit_id:
-
-            config = Config.get_config_for_unit(plan.org_unit_id)
-
-        elif plan and plan.org_unit_id and plan.org_unit_id.work_unit_type:
-
-            config = Config.get_config_for_type(plan.org_unit_id.work_unit_type)
-
+        config = self._get_target_config()
         domain = []
-
-        if config and config.credit_portfolio_item_ids:
-
+        if config:
             domain.append(("id", "in", config.credit_portfolio_item_ids.ids))
-
         else:
-
             domain.append(("active", "=", True))
+        used_ids = self._get_used_dropdown_ids("credit_portfolio", "credit_portfolio_item_id")
+        if used_ids:
+            domain.append(("id", "not in", used_ids))
 
-        if plan and self.line_type == "credit_portfolio":
+        res = {"domain": {"credit_portfolio_item_id": domain}}
 
-            other_lines = plan.credit_portfolio_line_ids.filtered(
+        # Instant duplicate detection on the fly
+        if self.credit_portfolio_item_id and self.plan_id:
+            plan = self.plan_id
+            lines = getattr(plan, "credit_portfolio_line_ids", False)
+            if not lines and hasattr(plan, "_get_category_lines"):
+                try:
+                    lines = plan._get_category_lines("credit_portfolio")
+                except Exception:
+                    pass
+            if lines:
+                duplicates = lines.filtered(
+                    lambda l: not self._is_same_line(l) and l.credit_portfolio_item_id == self.credit_portfolio_item_id
+                )
+                if duplicates:
+                    item_name = self.credit_portfolio_item_id.display_name or self.credit_portfolio_item_id.name
+                    self.credit_portfolio_item_id = False
+                    res["warning"] = {
+                        "title": _("Duplicate Source of Income"),
+                        "message": _(
+                            "Source of Income '%(name)s' is already planned on this form. "
+                            "Each source of income can only be planned once per plan. "
+                            "Please update the existing line instead of adding a duplicate.",
+                            name=item_name,
+                        ),
+                    }
+        return res
 
-                lambda l: not self._is_same_line(l) and l.credit_portfolio_item_id
+    # 9. Manpower Position Types & Justification Categories
+    @api.depends("line_type", "plan_id.org_unit_id", "source_unit_id", "org_unit_id")
+    def _compute_position_type_domain(self):
+        import json
+        default_domain_json = json.dumps([("active", "=", True)])
+        for line in self:
+            if line.line_type not in ("manpower", False):
+                line.position_type_domain = default_domain_json
+                continue
+            config = line._get_target_config()
+            domain = []
+            if config:
+                domain.append(("id", "in", config.position_type_ids.ids))
+            else:
+                domain.append(("active", "=", True))
+            line.position_type_domain = json.dumps(domain)
 
-            )
+    @api.onchange("position_type_id", "line_type", "plan_id", "source_unit_id")
+    def _onchange_position_type_update_domain(self):
+        config = self._get_target_config()
+        domain = []
+        if config:
+            domain.append(("id", "in", config.position_type_ids.ids))
+        else:
+            domain.append(("active", "=", True))
+        return {"domain": {"position_type_id": domain}}
 
-            used_ids = other_lines.mapped("credit_portfolio_item_id.id")
+    @api.depends("line_type", "plan_id.org_unit_id", "source_unit_id", "org_unit_id")
+    def _compute_justification_category_domain(self):
+        import json
+        default_domain_json = json.dumps([("active", "=", True)])
+        for line in self:
+            if line.line_type not in ("manpower", False):
+                line.justification_category_domain = default_domain_json
+                continue
+            config = line._get_target_config()
+            domain = []
+            if config:
+                domain.append(("id", "in", config.justification_category_ids.ids))
+            else:
+                domain.append(("active", "=", True))
+            line.justification_category_domain = json.dumps(domain)
 
-            if used_ids:
-
-                domain.append(("id", "not in", used_ids))
-
-        return {"domain": {"credit_portfolio_item_id": domain}}
+    @api.onchange("justification_category_id", "line_type", "plan_id", "source_unit_id")
+    def _onchange_justification_category_update_domain(self):
+        config = self._get_target_config()
+        domain = []
+        if config:
+            domain.append(("id", "in", config.justification_category_ids.ids))
+        else:
+            domain.append(("active", "=", True))
+        return {"domain": {"justification_category_id": domain}}
 
     # ---- Manpower (Configurable Request / Position Type) ----
 
@@ -2999,7 +3226,7 @@ class PbmsPlanCategoryLine(models.Model):
 
     new_job_title = fields.Char(string="New Job Title")
 
-    new_job_grade = fields.Char(string="New Job Grade", compute="_compute_new_job_grade", store=True, readonly=False)
+    new_job_grade = fields.Char(string="New Job Grade Code", compute="_compute_new_job_grade", store=True, readonly=False)
 
     new_job_grade_id = fields.Many2one("employee.grade", string="New Job Grade")
 
@@ -3017,45 +3244,45 @@ class PbmsPlanCategoryLine(models.Model):
 
     business_justification = fields.Text(string="Detailed Business Justification")
 
-    existing_establishment = fields.Integer(compute="_compute_workforce_establishment", store=True, readonly=True, string="Approved (Baseline)")
+    existing_establishment = fields.Float(compute="_compute_workforce_establishment", store=True, readonly=True, string="Approved (Baseline)", digits=(16, 0))
 
-    active_staff_count = fields.Integer(compute="_compute_workforce_establishment", store=True, readonly=True, string="Active Staff")
+    active_staff_count = fields.Float(compute="_compute_workforce_establishment", store=True, readonly=True, string="Active Staff", digits=(16, 0))
 
-    vacant_count = fields.Integer(compute="_compute_workforce_establishment", store=True, readonly=True, string="Vacancies")
+    vacant_count = fields.Float(compute="_compute_workforce_establishment", store=True, readonly=True, string="Vacancies", digits=(16, 0))
 
-    total_establishment = fields.Integer(compute="_compute_total_establishment", store=True, readonly=True, string="Total Establishment")
+    total_establishment = fields.Float(compute="_compute_total_establishment", store=True, readonly=True, string="Total Establishment", digits=(16, 0))
 
-    hc_m01 = fields.Integer(string="Jul Headcount", default=0)
+    hc_m01 = fields.Float(string="Jul Headcount", default=0.0, digits=(16, 0))
 
-    hc_m02 = fields.Integer(string="Aug Headcount", default=0)
+    hc_m02 = fields.Float(string="Aug Headcount", default=0.0, digits=(16, 0))
 
-    hc_m03 = fields.Integer(string="Sep Headcount", default=0)
+    hc_m03 = fields.Float(string="Sep Headcount", default=0.0, digits=(16, 0))
 
-    hc_m04 = fields.Integer(string="Oct Headcount", default=0)
+    hc_m04 = fields.Float(string="Oct Headcount", default=0.0, digits=(16, 0))
 
-    hc_m05 = fields.Integer(string="Nov Headcount", default=0)
+    hc_m05 = fields.Float(string="Nov Headcount", default=0.0, digits=(16, 0))
 
-    hc_m06 = fields.Integer(string="Dec Headcount", default=0)
+    hc_m06 = fields.Float(string="Dec Headcount", default=0.0, digits=(16, 0))
 
-    hc_m07 = fields.Integer(string="Jan Headcount", default=0)
+    hc_m07 = fields.Float(string="Jan Headcount", default=0.0, digits=(16, 0))
 
-    hc_m08 = fields.Integer(string="Feb Headcount", default=0)
+    hc_m08 = fields.Float(string="Feb Headcount", default=0.0, digits=(16, 0))
 
-    hc_m09 = fields.Integer(string="Mar Headcount", default=0)
+    hc_m09 = fields.Float(string="Mar Headcount", default=0.0, digits=(16, 0))
 
-    hc_m10 = fields.Integer(string="Apr Headcount", default=0)
+    hc_m10 = fields.Float(string="Apr Headcount", default=0.0, digits=(16, 0))
 
-    hc_m11 = fields.Integer(string="May Headcount", default=0)
+    hc_m11 = fields.Float(string="May Headcount", default=0.0, digits=(16, 0))
 
-    hc_m12 = fields.Integer(string="Jun Headcount", default=0)
+    hc_m12 = fields.Float(string="Jun Headcount", default=0.0, digits=(16, 0))
 
-    q1 = fields.Integer(string="QI Headcount", compute="_compute_manpower_quarters", store=True, readonly=False)
+    q1 = fields.Float(string="QI Headcount", compute="_compute_manpower_quarters", store=True, readonly=False, digits=(16, 0))
 
-    q2 = fields.Integer(string="QII Headcount", compute="_compute_manpower_quarters", store=True, readonly=False)
+    q2 = fields.Float(string="QII Headcount", compute="_compute_manpower_quarters", store=True, readonly=False, digits=(16, 0))
 
-    q3 = fields.Integer(string="QIII Headcount", compute="_compute_manpower_quarters", store=True, readonly=False)
+    q3 = fields.Float(string="QIII Headcount", compute="_compute_manpower_quarters", store=True, readonly=False, digits=(16, 0))
 
-    q4 = fields.Integer(string="QIV Headcount", compute="_compute_manpower_quarters", store=True, readonly=False)
+    q4 = fields.Float(string="QIV Headcount", compute="_compute_manpower_quarters", store=True, readonly=False, digits=(16, 0))
 
     base_salary = fields.Float(compute="_compute_base_salary", store=True, readonly=False, digits=(16, 2))
 
@@ -3098,15 +3325,15 @@ class PbmsPlanCategoryLine(models.Model):
 
     # ---- Manpower Sourcing & Fulfillment Strategy ----
 
-    fulfillment_promotion = fields.Integer(string="Promotion", default=0)
+    fulfillment_promotion = fields.Float(string="Promotion", default=0.0, digits=(16, 0))
 
-    fulfillment_transfer = fields.Integer(string="Transfer", default=0)
+    fulfillment_transfer = fields.Float(string="Transfer", default=0.0, digits=(16, 0))
 
-    fulfillment_lateral = fields.Integer(string="Lateral", default=0)
+    fulfillment_lateral = fields.Float(string="Lateral", default=0.0, digits=(16, 0))
 
-    fulfillment_external = fields.Integer(string="External Vacancy", default=0)
+    fulfillment_external = fields.Float(string="External Vacancy", default=0.0, digits=(16, 0))
 
-    fulfillment_total = fields.Integer(
+    fulfillment_total = fields.Float(
 
         string="Total Sourced",
 
@@ -3114,15 +3341,19 @@ class PbmsPlanCategoryLine(models.Model):
 
         store=True,
 
+        digits=(16, 0),
+
     )
 
-    fulfillment_balance = fields.Integer(
+    fulfillment_balance = fields.Float(
 
         string="Sourcing Balance",
 
         compute="_compute_manpower_fulfillment",
 
         store=True,
+
+        digits=(16, 0),
 
         help="Difference between Committee Approved Headcount and Total Sourced. Must be zero.",
 
@@ -3414,7 +3645,36 @@ class PbmsPlanCategoryLine(models.Model):
 
     category_id = fields.Many2one("pbms.fixed.asset.category", string="Asset Category", index=True)
 
-    item_description = fields.Char(string="Item Description")
+    item_description_id = fields.Many2one(
+        "pbms.fixed.asset.subcategory",
+        string="Item Description",
+        domain="[('category_id', '=?', category_id)]",
+        index=True,
+    )
+
+    item_description = fields.Char(string="Item Description (Text)")
+
+    @api.onchange("item_description_id")
+    def _onchange_item_description_id(self):
+        if self.item_description_id:
+            if self.item_description_id.category_id:
+                self.category_id = self.item_description_id.category_id
+            self.item_description = self.item_description_id.name
+            if self.item_description_id.reference_unit_price:
+                self.estimated_unit_price = self.item_description_id.reference_unit_price
+                self.unit_cost = self.item_description_id.reference_unit_price
+        return self._onchange_fa_category_update_domain()
+
+    @api.onchange("category_id")
+    def _onchange_category_id(self):
+        if self.category_id:
+            if self.item_description_id and self.item_description_id.category_id != self.category_id:
+                self.item_description_id = False
+                self.item_description = False
+            if self.category_id.reference_unit_price and not self.estimated_unit_price:
+                self.estimated_unit_price = self.category_id.reference_unit_price
+                self.unit_cost = self.category_id.reference_unit_price
+        return self._onchange_fa_category_update_domain()
 
     purpose = fields.Many2one(
 
@@ -3430,13 +3690,13 @@ class PbmsPlanCategoryLine(models.Model):
 
     estimated_unit_price = fields.Float(digits=(16, 2))
 
-    fa_q1 = fields.Integer(string="QI Fixed Asset", default=0)
+    fa_q1 = fields.Float(string="QI Fixed Asset", default=0.0, digits=(16, 0))
 
-    fa_q2 = fields.Integer(string="QII Fixed Asset", default=0)
+    fa_q2 = fields.Float(string="QII Fixed Asset", default=0.0, digits=(16, 0))
 
-    fa_q3 = fields.Integer(string="QIII Fixed Asset", default=0)
+    fa_q3 = fields.Float(string="QIII Fixed Asset", default=0.0, digits=(16, 0))
 
-    fa_q4 = fields.Integer(string="QIV Fixed Asset", default=0)
+    fa_q4 = fields.Float(string="QIV Fixed Asset", default=0.0, digits=(16, 0))
 
     fa_q1_cost = fields.Float(compute="_compute_fa_quarter_costs", store=True, digits=(16, 2))
 
@@ -3642,7 +3902,12 @@ class PbmsPlanCategoryLine(models.Model):
             return self.channel_id.display_name or self.channel_id.name
         if lt == "general_expense" and self.expense_account_id:
             return self.expense_account_id.display_name or self.expense_account_id.name
-        if lt in ("loan_disbursement_collection", "loan_outstanding"):
+        if lt == "loan_disbursement_collection":
+            if self.loan_disbursement_collection_id:
+                return self.loan_disbursement_collection_id.name
+            flow = dict(self._fields["loan_flow_type"].selection).get(self.loan_flow_type, self.loan_flow_type) if self.loan_flow_type else ""
+            return flow or ""
+        if lt == "loan_outstanding":
             prod = self.loan_product_id.display_name if self.loan_product_id else ""
             flow = dict(self._fields["loan_flow_type"].selection).get(self.loan_flow_type, self.loan_flow_type) if self.loan_flow_type else ""
             if prod and flow:
@@ -3651,7 +3916,11 @@ class PbmsPlanCategoryLine(models.Model):
         if lt == "manpower":
             return self.job_id.name or self.new_job_title or (self.position_type_id.name if self.position_type_id else "")
         if lt == "fixed_asset":
-            return self.item_description or (self.category_id.name if self.category_id else "")
+            return (
+                self.item_description_id.name
+                if self.item_description_id
+                else (self.item_description or (self.category_id.name if self.category_id else ""))
+            )
         if lt == "credit_portfolio" and self.credit_portfolio_item_id:
             return self.credit_portfolio_item_id.display_name or self.credit_portfolio_item_id.name
         if lt == "initiative_budget":
@@ -3775,8 +4044,13 @@ class PbmsPlanCategoryLine(models.Model):
 
             # Only consolidation overview and merged plans aggregate multiple branches/units
 
-            if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
-
+            if (
+                getattr(plan, "is_consolidation_overview", False)
+                or getattr(plan, "is_merged", False)
+                or getattr(plan, "is_consolidated", False)
+                or getattr(plan, "is_consolidated_ho_plan", False)
+                or getattr(plan, "is_consolidated_district_plan", False)
+            ):
                 continue
 
             # Check for sibling lines with the same deposit_type_id (excluding self)
@@ -3864,7 +4138,7 @@ class PbmsPlanCategoryLine(models.Model):
         org_unit = self.source_unit_id or self.org_unit_id or (self.plan_id.org_unit_id if self.plan_id else False)
         config = Config.get_config_for_unit(org_unit) if org_unit else False
         if config and config.loan_product_ids:
-            allowed = config.loan_product_ids.filtered(lambda p: p.applies_to in ("outstanding", "both") and p.active)
+            allowed = config.loan_product_ids.filtered(lambda p: p.active)
             if self.loan_product_id not in allowed:
                 val_name = self.loan_product_id.display_name or self.loan_product_id.name
                 self.loan_product_id = False
@@ -3906,6 +4180,7 @@ class PbmsPlanCategoryLine(models.Model):
         "channel_id",
         "loan_flow_type",
         "loan_product_id",
+        "loan_disbursement_collection_id",
     )
     def _check_dropdown_planned_for_period(self):
         """Enforce validation for all dropdown fields under the 6 planning categories:
@@ -3929,10 +4204,16 @@ class PbmsPlanCategoryLine(models.Model):
             plan = line.plan_id
             if not plan:
                 continue
-            if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
+            if (
+                getattr(plan, "is_consolidation_overview", False)
+                or getattr(plan, "is_merged", False)
+                or getattr(plan, "is_consolidated", False)
+                or getattr(plan, "is_consolidated_ho_plan", False)
+                or getattr(plan, "is_consolidated_district_plan", False)
+            ):
                 continue
             unit_type = plan.org_unit_type or (plan.org_unit_id.work_unit_type if plan.org_unit_id else False)
-            if unit_type in ("district_office", "head_office", "regional_office") and not self.env.context.get("force_validate_dropdowns"):
+            if unit_type in ("district_office", "regional_office") and not self.env.context.get("force_validate_dropdowns"):
                 continue
 
             cycle_name = line.cycle_id.name or plan.cycle_id.name or _("the selected planning period")
@@ -3991,15 +4272,15 @@ class PbmsPlanCategoryLine(models.Model):
                     )
 
             elif cat == "loan_disbursement_collection":
-                val = line.loan_flow_type
+                val = line.loan_disbursement_collection_id
                 if not val:
                     continue
                 field_name = _("Loan Disbursement & Collection")
-                if val not in ("disbursement", "collection"):
-                    val_str = dict(line._fields["loan_flow_type"].selection).get(val, val or _("Empty"))
+                available = config.loan_disbursement_collection_ids if (config and hasattr(config, "loan_disbursement_collection_ids") and config.loan_disbursement_collection_ids) else self.env["pbms.loan.disbursement.collection"].search([("active", "=", True)])
+                if val not in available:
                     raise ValidationError(
                         _("%(field)s '%(val)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.")
-                        % {"field": field_name, "val": val_str, "cycle": cycle_name}
+                        % {"field": field_name, "val": val.display_name or val.name, "cycle": cycle_name}
                     )
 
             elif cat == "loan_outstanding":
@@ -4008,9 +4289,9 @@ class PbmsPlanCategoryLine(models.Model):
                     continue
                 field_name = _("Loan Product")
                 if config and config.loan_product_ids:
-                    available = config.loan_product_ids.filtered(lambda p: p.applies_to in ("outstanding", "both") and p.active)
+                    available = config.loan_product_ids.filtered(lambda p: p.active)
                 else:
-                    available = self.env["pbms.loan.product"].search([("active", "=", True), ("applies_to", "in", ("outstanding", "both"))])
+                    available = self.env["pbms.loan.product"].search([("active", "=", True)])
                 if val not in available:
                     raise ValidationError(
                         _("%(field)s '%(val)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.")
@@ -4042,8 +4323,13 @@ class PbmsPlanCategoryLine(models.Model):
 
             plan = line.plan_id
 
-            if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
-
+            if (
+                getattr(plan, "is_consolidation_overview", False)
+                or getattr(plan, "is_merged", False)
+                or getattr(plan, "is_consolidated", False)
+                or getattr(plan, "is_consolidated_ho_plan", False)
+                or getattr(plan, "is_consolidated_district_plan", False)
+            ):
                 continue
 
             siblings = plan.digital_banking_line_ids.filtered(
@@ -4084,8 +4370,13 @@ class PbmsPlanCategoryLine(models.Model):
 
             plan = line.plan_id
 
-            if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
-
+            if (
+                getattr(plan, "is_consolidation_overview", False)
+                or getattr(plan, "is_merged", False)
+                or getattr(plan, "is_consolidated", False)
+                or getattr(plan, "is_consolidated_ho_plan", False)
+                or getattr(plan, "is_consolidated_district_plan", False)
+            ):
                 continue
 
             siblings = plan.fx_line_ids.filtered(
@@ -4109,18 +4400,34 @@ class PbmsPlanCategoryLine(models.Model):
                 ))
 
     @api.constrains("expense_account_id", "line_type")
-
     def _check_general_expense_fields(self):
-
         for line in self:
-
             if line.line_type != "general_expense":
-
                 continue
-
             if not line.expense_account_id:
-
                 raise ValidationError(_("Expense Account is required for General Expense lines."))
+
+    @api.constrains("expense_account_id", "line_type", "plan_id")
+    def _check_expense_account_unique_per_plan(self):
+        """Prevent the same Expense Account from being planned more than once per plan."""
+        for line in self:
+            if line.line_type != "general_expense":
+                continue
+            if not line.expense_account_id or not line.plan_id:
+                continue
+            plan = line.plan_id
+            if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
+                continue
+            siblings = plan.expense_line_ids.filtered(
+                lambda l: l.id != line.id and l.expense_account_id == line.expense_account_id
+            )
+            if siblings:
+                raise ValidationError(_(
+                    "Expense Account '%(name)s' is already planned on this form. "
+                    "Each expense description can only be planned once per plan. "
+                    "Please update the existing line instead of adding a duplicate.",
+                    name=line.expense_account_id.display_name or line.expense_account_id.name,
+                ))
 
     @api.constrains("credit_portfolio_item_id", "line_type")
 
@@ -4136,42 +4443,122 @@ class PbmsPlanCategoryLine(models.Model):
 
                 raise ValidationError(_("Portfolio Item is required for Income Plan lines."))
 
-    @api.constrains("credit_portfolio_item_id", "line_type", "plan_id")
-
-    def _check_credit_portfolio_item_unique(self):
-
+    @api.constrains("loan_product_id", "line_type", "plan_id")
+    def _check_loan_product_unique_per_plan(self):
+        """Prevent the same Loan Product from being planned more than once per plan."""
         for line in self:
-
-            if line.line_type != "credit_portfolio" or not line.credit_portfolio_item_id or not line.plan_id:
-
+            if line.line_type != "loan_outstanding" or not line.loan_product_id or not line.plan_id:
                 continue
-
             plan = line.plan_id
-
-            same_plan_lines = [
-
-                l for l in plan.line_ids
-
-                if l.line_type == "credit_portfolio" and not line._is_same_line(l)
-
-            ]
-
-            dups = [
-
-                l for l in same_plan_lines
-
-                if l.credit_portfolio_item_id == line.credit_portfolio_item_id
-
-            ]
-
-            if dups:
-
+            if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
+                continue
+            siblings = plan.loan_outstanding_line_ids.filtered(
+                lambda l: l.id != line.id and l.loan_product_id == line.loan_product_id
+            )
+            if siblings:
                 raise ValidationError(_(
+                    "Loan Product '%(name)s' is already planned on this form. "
+                    "Each loan product can only be planned once per plan. "
+                    "Please update the existing line instead of adding a duplicate.",
+                    name=line.loan_product_id.display_name or line.loan_product_id.name,
+                ))
 
-                    "Credit portfolio item '%(item)s' is already included in this plan.",
+    @api.constrains("loan_disbursement_collection_id", "line_type", "plan_id")
+    def _check_loan_disbursement_collection_unique_per_plan(self):
+        """Prevent the same Loan Disbursement & Collection item from being planned more than once per plan."""
+        for line in self:
+            if line.line_type != "loan_disbursement_collection" or not line.loan_disbursement_collection_id or not line.plan_id:
+                continue
+            plan = line.plan_id
+            if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
+                continue
+            siblings = plan.loan_disbursement_line_ids.filtered(
+                lambda l: l.id != line.id and l.loan_disbursement_collection_id == line.loan_disbursement_collection_id
+            )
+            if siblings:
+                raise ValidationError(_(
+                    "Loan Disbursement & Collection '%(name)s' is already planned on this form. "
+                    "Each item can only be planned once per plan. "
+                    "Please update the existing line instead of adding a duplicate.",
+                    name=line.loan_disbursement_collection_id.display_name or line.loan_disbursement_collection_id.name,
+                ))
 
-                    item=line.credit_portfolio_item_id.name,
+    @api.constrains("credit_portfolio_item_id", "line_type", "plan_id")
+    def _check_credit_portfolio_item_unique(self):
+        """Prevent the same Source of Income from being planned more than once per plan."""
+        for line in self:
+            if line.line_type != "credit_portfolio" or not line.credit_portfolio_item_id or not line.plan_id:
+                continue
+            plan = line.plan_id
+            if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
+                continue
+            lines = getattr(plan, "credit_portfolio_line_ids", False)
+            if not lines and hasattr(plan, "_get_category_lines"):
+                try:
+                    lines = plan._get_category_lines("credit_portfolio")
+                except Exception:
+                    pass
+            if not lines and hasattr(plan, "line_ids"):
+                lines = plan.line_ids.filtered(lambda l: l.line_type == "credit_portfolio")
+            if lines:
+                siblings = lines.filtered(
+                    lambda l: not line._is_same_line(l) and l.credit_portfolio_item_id == line.credit_portfolio_item_id
+                )
+                if siblings:
+                    raise ValidationError(_(
+                        "Source of Income '%(item)s' is already planned on this form. "
+                        "Each source of income can only be planned once per plan. "
+                        "Please update the existing line instead of adding a duplicate.",
+                        item=line.credit_portfolio_item_id.display_name or line.credit_portfolio_item_id.name,
+                    ))
 
+    @api.constrains("nature", "category_id", "item_description_id", "purpose", "line_type", "plan_id")
+    def _check_fixed_asset_unique_per_plan(self):
+        """Prevent duplicate Fixed Asset lines only when Nature of the Request, Fixed Asset Category,
+        Item Description, and Users Position/Purpose are all identical on the same plan.
+        Uses direct SQL to avoid ORM cache staleness when multiple lines are written simultaneously."""
+        for line in self:
+            if line.line_type != "fixed_asset" or not line.plan_id:
+                continue
+            if not (line.nature and line.category_id and line.item_description_id and line.purpose):
+                continue
+            plan = line.plan_id
+            if (
+                getattr(plan, "is_consolidation_overview", False)
+                or getattr(plan, "is_merged", False)
+                or getattr(plan, "is_consolidated", False)
+                or getattr(plan, "is_consolidated_ho_plan", False)
+                or getattr(plan, "is_consolidated_district_plan", False)
+            ):
+                continue
+            # Use direct SQL to avoid ORM cache staleness (multiple lines written simultaneously)
+            line_id = line.id if isinstance(line.id, int) else 0
+            self.env.cr.execute(
+                """
+                SELECT COUNT(*) FROM pbms_plan_category_line
+                WHERE plan_id = %s
+                  AND line_type = 'fixed_asset'
+                  AND nature = %s
+                  AND category_id = %s
+                  AND item_description_id = %s
+                  AND purpose = %s
+                  AND id != %s
+                """,
+                (
+                    plan.id,
+                    line.nature,
+                    line.category_id.id,
+                    line.item_description_id.id,
+                    line.purpose.id,
+                    line_id,
+                ),
+            )
+            count = self.env.cr.fetchone()[0]
+            if count > 0:
+                raise ValidationError(_(
+                    "Duplicate Fixed Asset line detected. A line with the same Nature of the Request, "
+                    "Fixed Asset Category, Item Description, and Users Position/Purpose is already planned on this form. "
+                    "Please update the existing line instead of adding a duplicate."
                 ))
 
     @api.constrains("initiative_name", "initiative_cost", "line_type")
@@ -4675,7 +5062,7 @@ class PbmsPlanCategoryLine(models.Model):
 
                     ))
 
-    @api.constrains("category_id", "item_description", "line_type")
+    @api.constrains("category_id", "item_description", "item_description_id", "line_type")
 
     def _check_fixed_asset_fields(self):
 
@@ -4689,7 +5076,7 @@ class PbmsPlanCategoryLine(models.Model):
 
                 raise ValidationError(_("Asset Category is required for Fixed Asset lines."))
 
-            if not line.item_description:
+            if not line.item_description and not line.item_description_id:
 
                 raise ValidationError(_("Item Description is required for Fixed Asset lines."))
 
@@ -6970,33 +7357,24 @@ class PbmsPlanCategoryLine(models.Model):
         ])
 
     def _pbms_check_parent_plan_editable(self):
-
         if (
-
             self.env.is_admin()
-
             or self.env.user._pbms_is_sppmd_admin()
-
-            or self.env.user._pbms_is_sppmd_approver()
-
             or self.env.su
-
             or self.env.context.get("pbms_target_cascade")
-
             or self.env.context.get("bypass_plan_lock")
-
         ):
-
             return
-
         for line in self:
-
             if line.plan_id:
-
+                if line.plan_id.state in ("approved", "rejected", "closed"):
+                    raise AccessError(_(
+                        "You do not have permission to edit this plan at its current workflow stage."
+                    ))
                 is_authorized_review_edit = (
                     (line.line_type == "manpower" and line.plan_id.state == "people_solutions_review" and self.env.user._pbms_is_people_solutions())
-                    or (line.plan_id.state == "committee_review" and self.env.user._pbms_is_budget_hiring_committee())
-                    or (line.plan_id.state in ("ceo_approval", "board_ceo_approval") and (self.env.user._pbms_is_ceo() or self.env.user._pbms_is_sppmd_admin()))
+                    or (line.line_type in ("manpower", "fixed_asset", "initiative_budget", "general_expense") and line.plan_id.state == "committee_review" and self.env.user._pbms_is_budget_hiring_committee())
+                    or (line.line_type == "manpower" and line.plan_id.state in ("ceo_approval", "board_ceo_approval") and (self.env.user._pbms_is_ceo() or self.env.user._pbms_is_sppmd_admin()))
                 )
                 if is_authorized_review_edit:
                     continue
@@ -7110,6 +7488,44 @@ class PbmsPlanCategoryLine(models.Model):
         )
 
         for vals in vals_list:
+
+            if _safe_table_exists(self.env, "pbms.fixed.asset.subcategory"):
+                try:
+                    if vals.get("item_description_id"):
+                        subcat = self.env["pbms.fixed.asset.subcategory"].browse(vals["item_description_id"])
+                        if subcat.exists():
+                            if subcat.category_id:
+                                vals["category_id"] = subcat.category_id.id
+                            if not vals.get("item_description"):
+                                vals["item_description"] = subcat.name
+                    elif vals.get("item_description") and not vals.get("item_description_id"):
+                        cat_id = vals.get("category_id")
+                        dom = [("name", "=ilike", vals["item_description"])]
+                        if cat_id:
+                            dom.append(("category_id", "=", cat_id))
+                        subcat = self.env["pbms.fixed.asset.subcategory"].search(dom, limit=1)
+                        if subcat:
+                            vals["item_description_id"] = subcat.id
+                            if subcat.category_id:
+                                vals["category_id"] = subcat.category_id.id
+                except Exception:
+                    pass
+
+            if _safe_table_exists(self.env, "pbms.loan.disbursement.collection"):
+                try:
+                    if vals.get("loan_disbursement_collection_id"):
+                        ldc = self.env["pbms.loan.disbursement.collection"].browse(vals["loan_disbursement_collection_id"])
+                        if ldc.exists() and ldc.flow_type:
+                            vals["loan_flow_type"] = ldc.flow_type
+                    elif vals.get("loan_flow_type") and not vals.get("loan_disbursement_collection_id"):
+                        ldc = self.env["pbms.loan.disbursement.collection"].search([
+                            "|", ("flow_type", "=", vals["loan_flow_type"]),
+                            ("name", "=ilike", vals["loan_flow_type"])
+                        ], limit=1)
+                        if ldc:
+                            vals["loan_disbursement_collection_id"] = ldc.id
+                except Exception:
+                    pass
 
             _validate_month_values_not_text(vals)
 
@@ -7299,41 +7715,38 @@ class PbmsPlanCategoryLine(models.Model):
                 vals["plan_id"] = plan_id
 
             if plan_id and not is_admin:
-
                 plan = Plan.browse(plan_id)
-
-                if not is_bypass and (user._pbms_is_district_reviewer() or user._pbms_is_ho_reviewer() or user._pbms_is_respective_chief()):
-
-                    if not plan._is_own_operating_unit_plan():
-
-                        raise UserError(_(
-
-                            "Reviewers and Chiefs cannot add new lines to subordinate operating unit plans. "
-
-                            "You can only edit lines submitted by the operating unit, or add lines to your own operating unit's plan."
-
+                is_approver_ho_review_add = (
+                    user._pbms_is_sppmd_approver()
+                    and plan.state == "ho_reviewed"
+                    and plan.org_unit_type == "head_office"
+                    and not plan._is_plan_self_submitted(user)
+                )
+                if not is_bypass and not is_approver_ho_review_add:
+                    if plan.is_consolidated_district_plan or plan.is_consolidated_ho_plan:
+                        raise AccessError(_(
+                            "Consolidated overview plans aggregate subordinate unit plans and cannot receive manual requirement lines."
                         ))
-
+                    if plan.state not in PBMS_BRANCH_EDITABLE_STATES:
+                        state_label = dict(plan._fields["state"].selection).get(plan.state, plan.state)
+                        raise AccessError(_(
+                            "You cannot add new requirement lines after the plan has been submitted (current stage: %s)."
+                        ) % state_label)
+                    if not plan._is_own_operating_unit_plan():
+                        raise UserError(_(
+                            "Reviewers and Chiefs cannot add new lines to subordinate operating unit plans. "
+                            "You can only add lines to your own operating unit's editable plan."
+                        ))
                 if plan.cycle_id and plan.cycle_id.state != "open":
-
                     cycle_label = dict(plan.cycle_id._fields["state"].selection).get(plan.cycle_id.state, plan.cycle_id.state)
-
                     raise AccessError(_(
-
                         "Planning cycle '%s' is currently '%s' and is not open for unit input. "
-
                         "You cannot add requirement lines until the cycle is officially opened by SPPMD."
-
                     ) % (plan.cycle_id.name, cycle_label))
-
                 if plan and not plan._pbms_can_edit_plan_content():
-
                     raise AccessError(_(
-
                         "You cannot add requirement lines while the parent plan is view-only "
-
                         "at its current workflow stage."
-
                     ))
 
         vals_list = [self._pbms_mirror_manpower_months(v) for v in vals_list]
@@ -7457,6 +7870,44 @@ class PbmsPlanCategoryLine(models.Model):
             vals["plan_category"] = "customer"
         elif any(l.line_type == "customer_base" for l in self) and vals.get("plan_category") == "amount":
             vals["plan_category"] = "customer"
+
+        if _safe_table_exists(self.env, "pbms.fixed.asset.subcategory"):
+            try:
+                if vals.get("item_description_id"):
+                    subcat = self.env["pbms.fixed.asset.subcategory"].browse(vals["item_description_id"])
+                    if subcat.exists():
+                        if subcat.category_id:
+                            vals["category_id"] = subcat.category_id.id
+                        if "item_description" not in vals:
+                            vals["item_description"] = subcat.name
+                elif vals.get("item_description") and not vals.get("item_description_id"):
+                    cat_id = vals.get("category_id") or (self[0].category_id.id if self and self[0].category_id else False)
+                    dom = [("name", "=ilike", vals["item_description"])]
+                    if cat_id:
+                        dom.append(("category_id", "=", cat_id))
+                    subcat = self.env["pbms.fixed.asset.subcategory"].search(dom, limit=1)
+                    if subcat:
+                        vals["item_description_id"] = subcat.id
+                        if subcat.category_id:
+                            vals["category_id"] = subcat.category_id.id
+            except Exception:
+                pass
+
+        if _safe_table_exists(self.env, "pbms.loan.disbursement.collection"):
+            try:
+                if vals.get("loan_disbursement_collection_id"):
+                    ldc = self.env["pbms.loan.disbursement.collection"].browse(vals["loan_disbursement_collection_id"])
+                    if ldc.exists() and ldc.flow_type:
+                        vals["loan_flow_type"] = ldc.flow_type
+                elif vals.get("loan_flow_type") and "loan_disbursement_collection_id" not in vals:
+                    ldc = self.env["pbms.loan.disbursement.collection"].search([
+                        "|", ("flow_type", "=", vals["loan_flow_type"]),
+                        ("name", "=ilike", vals["loan_flow_type"])
+                    ], limit=1)
+                    if ldc:
+                        vals["loan_disbursement_collection_id"] = ldc.id
+            except Exception:
+                pass
 
         _validate_month_values_not_text(vals)
 
@@ -7636,18 +8087,23 @@ class PbmsPlanCategoryLine(models.Model):
 
         )
 
-        if not is_bypass and (user._pbms_is_district_reviewer() or user._pbms_is_ho_reviewer() or user._pbms_is_respective_chief()):
-
+        if not is_bypass:
             for line in self:
-
-                if line.plan_id and not line.plan_id._is_own_operating_unit_plan():
-
+                if not line.plan_id:
+                    continue
+                if line.plan_id.is_consolidated_district_plan or line.plan_id.is_consolidated_ho_plan:
+                    raise AccessError(_(
+                        "Consolidated overview plans cannot have requirement lines manually deleted."
+                    ))
+                if line.plan_id.state not in PBMS_BRANCH_EDITABLE_STATES:
+                    state_label = dict(line.plan_id._fields["state"].selection).get(line.plan_id.state, line.plan_id.state)
+                    raise AccessError(_(
+                        "You cannot delete requirement lines after the plan has been submitted (current stage: %s)."
+                    ) % state_label)
+                if not line.plan_id._is_own_operating_unit_plan():
                     raise UserError(_(
-
                         "Reviewers and Chiefs cannot delete lines from subordinate operating unit plans. "
-
                         "You can only edit lines submitted by the operating unit, or manage lines for your own operating unit's plan."
-
                     ))
 
         self._pbms_check_parent_plan_editable()
@@ -7718,11 +8174,10 @@ class PbmsPlanCategoryLine(models.Model):
 
         NON_EXPORTABLE_LINE_FIELDS = {
 
-            "deposit_type_domain", "channel_domain", "expense_account_domain",
-
-            "fa_category_domain", "justification_category_domain", "fx_source_type_domain",
-
-            "credit_portfolio_item_domain", "is_monetary", "new_job_grade",
+            "deposit_type_domain", "customer_type_domain", "channel_domain", "expense_account_domain",
+            "fa_category_domain", "item_description_domain", "position_type_domain",
+            "justification_category_domain", "fx_source_type_domain",
+            "loan_product_domain", "credit_portfolio_item_domain", "is_monetary", "new_job_grade",
 
         }
 
@@ -9658,7 +10113,7 @@ class PbmsPlanningCategory(models.Model):
     )
 
     @api.depends("state", "org_unit_id", "org_unit_id.parent_unit", "org_unit_type", "category", "cycle_id", "cycle_id.state")
-
+    @api.depends_context("uid")
     def _compute_access_flags(self):
 
         fields_to_protect = [self._fields[f] for f in self.PBMS_PLAN_ACCESS_FLAG_FIELDS if f in self._fields]
@@ -10007,64 +10462,27 @@ class PbmsPlanningCategory(models.Model):
 
                     rec.can_add_lines = bool(rec.cycle_id and rec.cycle_id.state == "open")
 
-            # District Reviewer and Head Office Reviewer reviewing child unit plans CANNOT add lines (they can only edit lines created by branch)
-
-            elif is_dist or is_ho:
-
-                rec.can_add_lines = False
-
-            elif rec.can_chief_review and rec.state == "chief_review":
-
-                rec.can_add_lines = rec._is_own_operating_unit_plan()
-
-            elif is_appr and not is_admin:
-
-                rec.can_add_lines = False
-
+            # Reviewers, Chiefs, Committee, Approvers, and planners cannot add lines after submission
             else:
-
                 rec.can_add_lines = False
 
             # Category-specific flags for Expense, Fixed Asset, and Manpower
-
             is_own = rec._is_own_operating_unit_plan()
-
             cycle_open = bool(rec.cycle_id and rec.cycle_id.state == "open")
-
-            default_addable = (is_own and cycle_open) or is_admin
+            default_addable = (not rec.state or rec.state in PBMS_BRANCH_EDITABLE_STATES) and ((is_own and cycle_open) or is_admin)
 
             def _sibling_flags(sib):
-
                 if not sib:
-
                     return default_addable, default_addable
-
                 sib_user = sib.with_user(user).sudo(False)
-
                 sib_state = sib.state
-
                 sib_editable = sib_user._pbms_can_edit_plan_content()
-
                 if is_admin:
-
                     sib_addable = sib_state in PBMS_BRANCH_EDITABLE_STATES
-
                 elif sib_state in PBMS_BRANCH_EDITABLE_STATES and is_own:
-
                     sib_addable = cycle_open
-
-                elif is_dist or is_ho:
-
-                    sib_addable = False
-
-                elif sib_state == "chief_review" and is_own and sib_editable:
-
-                    sib_addable = True
-
                 else:
-
                     sib_addable = False
-
                 return sib_addable, sib_editable
 
             # 1. General Expense
@@ -11476,7 +11894,7 @@ class PbmsPlanningCategory(models.Model):
 
         domain=[("line_type", "=", "loan_disbursement_collection")],
 
-        context={"default_line_type": "loan_disbursement_collection", "default_loan_flow_type": "disbursement"},
+        context={"default_line_type": "loan_disbursement_collection"},
 
     )
 
@@ -11765,6 +12183,22 @@ class PbmsPlanningCategory(models.Model):
 
     )
 
+    used_item_description_ids = fields.Many2many(
+        "pbms.fixed.asset.subcategory", compute="_compute_used_dropdown_options", store=False,
+    )
+
+    available_credit_portfolio_item_ids = fields.Many2many(
+        "pbms.credit.portfolio.item", compute="_compute_available_dropdown_options", store=False,
+    )
+
+    used_credit_portfolio_item_ids = fields.Many2many(
+        "pbms.credit.portfolio.item", compute="_compute_used_dropdown_options", store=False,
+    )
+
+    available_justification_category_ids = fields.Many2many(
+        "pbms.justification.category", compute="_compute_available_dropdown_options", store=False,
+    )
+
     available_position_type_ids = fields.Many2many(
 
         "pbms.position.type", compute="_compute_available_dropdown_options", store=False,
@@ -11783,6 +12217,14 @@ class PbmsPlanningCategory(models.Model):
 
     )
 
+    available_loan_disbursement_collection_ids = fields.Many2many(
+        "pbms.loan.disbursement.collection", compute="_compute_available_dropdown_options", store=False,
+    )
+
+    used_loan_disbursement_collection_ids = fields.Many2many(
+        "pbms.loan.disbursement.collection", compute="_compute_used_dropdown_options", store=False,
+    )
+
     available_job_ids = fields.Many2many(
 
         "hr.job", compute="_compute_available_dropdown_options", store=False,
@@ -11790,232 +12232,184 @@ class PbmsPlanningCategory(models.Model):
     )
 
     @api.depends("org_unit_id", "org_unit_id.work_unit_type")
-
     def _compute_available_dropdown_options(self):
-
         Config = self.env["pbms.planning.config"]
-
         LineModel = self.env["pbms.plan.category.line"]
-
         defaults = {}
 
         def _default_all(model_name):
-
             if model_name not in defaults:
-
                 defaults[model_name] = self.env[model_name].sudo().search([("active", "=", True)])
-
             return defaults[model_name]
 
         for plan in self:
-
             config = Config.get_config_for_unit(plan.org_unit_id) if plan.org_unit_id else False
 
             # Deposit / Customer Base
-
             if config and config.deposit_type_ids:
-
                 plan.available_deposit_type_ids = config.deposit_type_ids
-
+            elif config:
+                plan.available_deposit_type_ids = self.env["pbms.deposit.type"]
             else:
-
                 plan.available_deposit_type_ids = _default_all("pbms.deposit.type")
 
             if config and config.customer_type_ids:
-
                 plan.available_customer_type_ids = config.customer_type_ids
-
+            elif config:
+                plan.available_customer_type_ids = self.env["pbms.customer.type"]
             else:
-
                 plan.available_customer_type_ids = _default_all("pbms.customer.type")
 
             # Digital Banking
-
             if config and config.digital_channel_ids:
-
                 plan.available_channel_ids = config.digital_channel_ids
-
+            elif config:
+                plan.available_channel_ids = self.env["pbms.digital.channel"]
             else:
-
                 plan.available_channel_ids = _default_all("pbms.digital.channel")
 
             # FX
-
             if config and config.fx_source_type_ids:
-
                 plan.available_fx_source_type_ids = config.fx_source_type_ids
-
+            elif config:
+                plan.available_fx_source_type_ids = self.env["pbms.fx.source.type"]
             else:
-
                 plan.available_fx_source_type_ids = _default_all("pbms.fx.source.type")
 
             # General Expense
-
             if config and config.expense_account_ids:
-
                 plan.available_expense_account_ids = config.expense_account_ids
-
+            elif config:
+                plan.available_expense_account_ids = self.env["pbms.expense.account"]
             else:
-
                 plan.available_expense_account_ids = _default_all("pbms.expense.account")
 
             # Fixed Asset
-
             if config and config.fixed_asset_category_ids:
-
                 plan.available_fa_category_ids = config.fixed_asset_category_ids
-
+            elif config:
+                plan.available_fa_category_ids = self.env["pbms.fixed.asset.category"]
             else:
-
                 plan.available_fa_category_ids = _default_all("pbms.fixed.asset.category")
 
             # Manpower Position Types
-
             if config and config.position_type_ids:
-
                 plan.available_position_type_ids = config.position_type_ids
-
+            elif config:
+                plan.available_position_type_ids = self.env["pbms.position.type"]
             else:
-
                 plan.available_position_type_ids = _default_all("pbms.position.type")
+
+            # Loan Disbursement & Collection
+            if config and hasattr(config, "loan_disbursement_collection_ids") and config.loan_disbursement_collection_ids:
+                plan.available_loan_disbursement_collection_ids = config.loan_disbursement_collection_ids.filtered(lambda x: x.active)
+            elif config:
+                plan.available_loan_disbursement_collection_ids = self.env["pbms.loan.disbursement.collection"]
+            else:
+                plan.available_loan_disbursement_collection_ids = _default_all("pbms.loan.disbursement.collection")
 
             # Loan Outstanding
             if config and config.loan_product_ids:
-                plan.available_loan_product_ids = config.loan_product_ids.filtered(
-                    lambda p: p.applies_to in ("outstanding", "both") and p.active
-                )
+                plan.available_loan_product_ids = config.loan_product_ids.filtered(lambda p: p.active)
+            elif config:
+                plan.available_loan_product_ids = self.env["pbms.loan.product"]
             else:
                 plan.available_loan_product_ids = self.env["pbms.loan.product"].search([
-                    ("active", "=", True), ("applies_to", "in", ("outstanding", "both"))
+                    ("active", "=", True)
                 ])
 
-            # Active Job Positions for Operating Unit
-
-            job_ids = LineModel._get_operating_unit_job_ids(plan.org_unit_id) if plan.org_unit_id else []
-
-            if job_ids:
-
-                plan.available_job_ids = self.env["hr.job"].browse(job_ids)
-
+            # Credit Portfolio Items
+            if config and config.credit_portfolio_item_ids:
+                plan.available_credit_portfolio_item_ids = config.credit_portfolio_item_ids
+            elif config:
+                plan.available_credit_portfolio_item_ids = self.env["pbms.credit.portfolio.item"]
             else:
+                plan.available_credit_portfolio_item_ids = _default_all("pbms.credit.portfolio.item")
 
+            # Justification Categories
+            if config and config.justification_category_ids:
+                plan.available_justification_category_ids = config.justification_category_ids
+            elif config:
+                plan.available_justification_category_ids = self.env["pbms.justification.category"]
+            else:
+                plan.available_justification_category_ids = _default_all("pbms.justification.category")
+
+            # Active Job Positions for Operating Unit
+            job_ids = LineModel._get_operating_unit_job_ids(plan.org_unit_id) if plan.org_unit_id else []
+            if job_ids:
+                plan.available_job_ids = self.env["hr.job"].browse(job_ids)
+            else:
                 plan.available_job_ids = _default_all("hr.job")
 
     @api.depends(
-
         "line_ids.deposit_type_id",
-
         "line_ids.channel_id",
-
         "line_ids.fx_source_type",
-
         "line_ids.expense_account_id",
-
         "line_ids.category_id",
-
+        "line_ids.item_description_id",
+        "line_ids.loan_product_id",
+        "line_ids.loan_disbursement_collection_id",
+        "line_ids.credit_portfolio_item_id",
         "deposit_line_ids.deposit_type_id",
-
-        "customer_base_line_ids.deposit_type_id",
-
         "digital_banking_line_ids.channel_id",
-
         "fx_line_ids.fx_source_type",
-
         "expense_line_ids.expense_account_id",
-
         "fixed_asset_line_ids.category_id",
-
+        "fixed_asset_line_ids.item_description_id",
+        "loan_disbursement_line_ids.loan_disbursement_collection_id",
+        "loan_outstanding_line_ids.loan_product_id",
+        "credit_portfolio_line_ids.credit_portfolio_item_id",
     )
-
     def _compute_used_dropdown_options(self):
         for plan in self:
-
             plan.used_deposit_type_ids = plan.deposit_line_ids.mapped("deposit_type_id")
-
             plan.used_channel_ids = plan.digital_banking_line_ids.mapped("channel_id")
-
             plan.used_fx_source_type_ids = plan.fx_line_ids.mapped("fx_source_type")
-
             plan.used_expense_account_ids = plan.expense_line_ids.mapped("expense_account_id")
-
-            plan.used_fa_category_ids = plan.fixed_asset_line_ids.mapped("category_id")
-
+            # Fixed Asset is exempt from dropdown exclusion (same category/item allowed for different nature/purpose)
+            plan.used_fa_category_ids = self.env["pbms.fixed.asset.category"]
+            plan.used_item_description_ids = self.env["pbms.fixed.asset.subcategory"]
+            plan.used_loan_disbursement_collection_ids = plan.loan_disbursement_line_ids.mapped("loan_disbursement_collection_id")
             plan.used_loan_product_ids = plan.loan_outstanding_line_ids.mapped("loan_product_id")
+            plan.used_credit_portfolio_item_ids = plan.credit_portfolio_line_ids.mapped("credit_portfolio_item_id")
+            # Customer Base is strictly exempt from exclusion (allows repeating for new acquisition / quality customer)
+            plan.used_customer_type_ids = self.env["pbms.customer.type"]
+            plan.used_customer_base_deposit_type_ids = self.env["pbms.deposit.type"]
 
-            # Customer Base: Each product (Savings, Demand, Time, IFB) must be planned twice:
-
-            # once for New Customer Acquisition and once for Quality Customer.
-
-            # A customer type is only fully "used" (hidden from dropdown) when BOTH base types are present!
-
-            all_cust_types = self.env["pbms.customer.type"].sudo().search([("active", "=", True)])
-
-            used_ct_ids = []
-
-            for ct in all_cust_types:
-
-                matching = plan.customer_base_line_ids.filtered(
-
-                    lambda l: (l.customer_type_id == ct or (l.deposit_type_id and l.deposit_type_id.code == ct.code)) and l.base_type
-
-                )
-
-                btypes = set(matching.mapped("base_type"))
-
-                if {"new_acquisition", "dormant_reduction"}.issubset(btypes):
-
-                    used_ct_ids.append(ct.id)
-
-            plan.used_customer_type_ids = self.env["pbms.customer.type"].sudo().browse(used_ct_ids)
-
-            plan.used_customer_base_deposit_type_ids = self.env["pbms.deposit.type"].search([("code", "in", [c.code for c in plan.used_customer_type_ids])])
-
-    @api.onchange("deposit_line_ids", "customer_base_line_ids", "digital_banking_line_ids", "fx_line_ids", "loan_outstanding_line_ids", "expense_line_ids", "fixed_asset_line_ids")
-
+    @api.onchange(
+        "deposit_line_ids", "digital_banking_line_ids", "fx_line_ids",
+        "loan_disbursement_line_ids", "loan_outstanding_line_ids", "expense_line_ids", "fixed_asset_line_ids", "credit_portfolio_line_ids"
+    )
     def _onchange_lines_update_used_options(self):
-
+        self.used_loan_disbursement_collection_ids = self.loan_disbursement_line_ids.mapped("loan_disbursement_collection_id")
         self.used_loan_product_ids = self.loan_outstanding_line_ids.mapped("loan_product_id")
-
         self.used_deposit_type_ids = self.deposit_line_ids.mapped("deposit_type_id")
-
-        self.used_customer_base_deposit_type_ids = self.customer_base_line_ids.mapped("deposit_type_id")
-
+        self.used_customer_base_deposit_type_ids = self.env["pbms.deposit.type"]
+        self.used_customer_type_ids = self.env["pbms.customer.type"]
         self.used_channel_ids = self.digital_banking_line_ids.mapped("channel_id")
-
         self.used_fx_source_type_ids = self.fx_line_ids.mapped("fx_source_type")
-
         self.used_expense_account_ids = self.expense_line_ids.mapped("expense_account_id")
-
-        self.used_fa_category_ids = self.fixed_asset_line_ids.mapped("category_id")
+        self.used_fa_category_ids = self.env["pbms.fixed.asset.category"]
+        self.used_item_description_ids = self.env["pbms.fixed.asset.subcategory"]
+        self.used_credit_portfolio_item_ids = self.credit_portfolio_line_ids.mapped("credit_portfolio_item_id")
 
     def onchange(self, values: dict, field_names: list[str], fields_spec: dict):
-
         result = super().onchange(values, field_names, fields_spec)
-
         if not isinstance(result, dict):
-
             result = {}
-
         val_dict = result.setdefault("value", {})
 
         # Dynamically inject used IDs for planning lines into the onchange result.
-
-        # Optimized to avoid expensive self.new(values) re-instantiations on every cell edit.
-
+        # Customer Base and Fixed Asset are EXEMPT from dropdown exclusion per user instruction.
         category_line_map = [
-
             ("deposit_line_ids", "used_deposit_type_ids", "deposit_type_id"),
-
-            ("customer_base_line_ids", "used_customer_base_deposit_type_ids", "deposit_type_id"),
-
             ("digital_banking_line_ids", "used_channel_ids", "channel_id"),
-
             ("fx_line_ids", "used_fx_source_type_ids", "fx_source_type"),
-
             ("expense_line_ids", "used_expense_account_ids", "expense_account_id"),
-
-            ("fixed_asset_line_ids", "used_fa_category_ids", "category_id"),
-
+            ("loan_disbursement_line_ids", "used_loan_disbursement_collection_ids", "loan_disbursement_collection_id"),
+            ("loan_outstanding_line_ids", "used_loan_product_ids", "loan_product_id"),
+            ("credit_portfolio_line_ids", "used_credit_portfolio_item_ids", "credit_portfolio_item_id"),
         ]
 
         # Only process if at least one line field or used field is relevant to this onchange
@@ -12029,60 +12423,35 @@ class PbmsPlanningCategory(models.Model):
         if is_relevant:
 
             for line_field, used_field, target_rel in category_line_map:
-
-                if used_field in self._fields and (not fields_spec or used_field in fields_spec):
-
+                if used_field in self._fields:
                     used_ids = set()
-
                     if self and line_field in self._fields:
-
                         for line in self[line_field]:
-
                             rel_val = line[target_rel]
-
                             if rel_val:
-
                                 used_ids.add(rel_val.id if hasattr(rel_val, "id") else rel_val)
-
                     if line_field in values and isinstance(values[line_field], (list, tuple)):
-
                         for cmd in values[line_field]:
-
                             if isinstance(cmd, (list, tuple)) and len(cmd) >= 2:
-
                                 if cmd[0] in (0, 1) and len(cmd) >= 3 and isinstance(cmd[2], dict):
-
                                     val = cmd[2].get(target_rel)
-
                                     if val:
-
                                         tid = val[0] if isinstance(val, (list, tuple)) else val
-
                                         if tid:
-
                                             used_ids.add(tid)
-
                                 elif cmd[0] in (2, 3) and self and line_field in self._fields:
-
                                     line_id = cmd[1]
-
                                     del_line = self[line_field].filtered(lambda l: l.id == line_id)
-
                                     if del_line:
-
                                         for dl in del_line:
-
                                             rel_val = dl[target_rel]
-
                                             if rel_val:
-
                                                 used_ids.discard(rel_val.id if hasattr(rel_val, "id") else rel_val)
-
                                 elif cmd[0] == 5:
-
                                     used_ids.clear()
-
                     val_dict[used_field] = [(6, 0, sorted(list(used_ids)))]
+                    if fields_spec is not None and used_field not in fields_spec:
+                        fields_spec[used_field] = {}
 
         return result
 
@@ -12258,31 +12627,31 @@ class PbmsPlanningCategory(models.Model):
 
     manpower_line_count = fields.Integer(compute="_compute_category_summaries", store=True)
 
-    manpower_total_headcount = fields.Integer(compute="_compute_category_summaries", store=True, string="Total Requested Headcount")
+    manpower_total_headcount = fields.Float(compute="_compute_category_summaries", store=True, string="Total Requested Headcount", digits=(16, 0))
 
-    manpower_approved_headcount = fields.Integer(compute="_compute_category_summaries", store=True, string="Committee Approved Headcount")
+    manpower_approved_headcount = fields.Float(compute="_compute_category_summaries", store=True, string="Committee Approved Headcount", digits=(16, 0))
 
-    manpower_total_promotion = fields.Integer(compute="_compute_category_summaries", store=True, string="Sourced via Promotion")
+    manpower_total_promotion = fields.Float(compute="_compute_category_summaries", store=True, string="Sourced via Promotion", digits=(16, 0))
 
-    manpower_total_transfer = fields.Integer(compute="_compute_category_summaries", store=True, string="Sourced via Transfer")
+    manpower_total_transfer = fields.Float(compute="_compute_category_summaries", store=True, string="Sourced via Transfer", digits=(16, 0))
 
-    manpower_total_lateral = fields.Integer(compute="_compute_category_summaries", store=True, string="Sourced via Lateral")
+    manpower_total_lateral = fields.Float(compute="_compute_category_summaries", store=True, string="Sourced via Lateral", digits=(16, 0))
 
-    manpower_total_external = fields.Integer(compute="_compute_category_summaries", store=True, string="Sourced via External Vacancy")
+    manpower_total_external = fields.Float(compute="_compute_category_summaries", store=True, string="Sourced via External Vacancy", digits=(16, 0))
 
-    manpower_total_fulfillment = fields.Integer(compute="_compute_category_summaries", store=True, string="Total Headcount Sourced")
+    manpower_total_fulfillment = fields.Float(compute="_compute_category_summaries", store=True, string="Total Headcount Sourced", digits=(16, 0))
 
-    manpower_fulfillment_balance = fields.Integer(compute="_compute_category_summaries", store=True, string="Sourcing Balance")
+    manpower_fulfillment_balance = fields.Float(compute="_compute_category_summaries", store=True, string="Sourcing Balance", digits=(16, 0))
 
     manpower_needs_ceo_approval = fields.Boolean(compute="_compute_category_summaries", store=True, string="Needs CEO Approval")
 
     fixed_asset_line_count = fields.Integer(compute="_compute_category_summaries", store=True)
 
-    fixed_asset_total_quantity = fields.Integer(compute="_compute_category_summaries", store=True, string="Total Fixed Asset Quantity")
+    fixed_asset_total_quantity = fields.Float(compute="_compute_category_summaries", store=True, string="Total Fixed Asset Quantity", digits=(16, 0))
 
     fixed_asset_approved_total = fields.Monetary(compute="_compute_category_summaries", store=True, string="Total Approved Fixed Asset Cost", currency_field="currency_id")
 
-    fixed_asset_approved_quantity = fields.Integer(compute="_compute_category_summaries", store=True, string="Total Approved Fixed Asset Items")
+    fixed_asset_approved_quantity = fields.Float(compute="_compute_category_summaries", store=True, string="Total Approved Fixed Asset Items", digits=(16, 0))
 
     proposed_annual_total = fields.Float(
 
@@ -12552,7 +12921,7 @@ class PbmsPlanningCategory(models.Model):
 
     )
 
-    existing_total_authorized = fields.Integer(
+    existing_total_authorized = fields.Float(
 
         string="Total Authorized Baseline",
 
@@ -12560,9 +12929,11 @@ class PbmsPlanningCategory(models.Model):
 
         store=True,
 
+        digits=(16, 0),
+
     )
 
-    existing_total_active = fields.Integer(
+    existing_total_active = fields.Float(
 
         string="Total Active Employees",
 
@@ -12570,15 +12941,19 @@ class PbmsPlanningCategory(models.Model):
 
         store=True,
 
+        digits=(16, 0),
+
     )
 
-    existing_total_vacancies = fields.Integer(
+    existing_total_vacancies = fields.Float(
 
         string="Total Vacant Positions",
 
         compute="_compute_existing_manpower_data",
 
         store=True,
+
+        digits=(16, 0),
 
     )
 
@@ -12658,7 +13033,7 @@ class PbmsPlanningCategory(models.Model):
 
     # Fixed Asset quarter totals
 
-    fa_q1 = fields.Integer(
+    fa_q1 = fields.Float(
 
         string="FA Q1",
 
@@ -12666,11 +13041,13 @@ class PbmsPlanningCategory(models.Model):
 
         store=True,
 
+        digits=(16, 0),
+
         help="Total Q1 fixed asset quantity",
 
     )
 
-    fa_q2 = fields.Integer(
+    fa_q2 = fields.Float(
 
         string="FA Q2",
 
@@ -12678,11 +13055,13 @@ class PbmsPlanningCategory(models.Model):
 
         store=True,
 
+        digits=(16, 0),
+
         help="Total Q2 fixed asset quantity",
 
     )
 
-    fa_q3 = fields.Integer(
+    fa_q3 = fields.Float(
 
         string="FA Q3 ",
 
@@ -12690,17 +13069,21 @@ class PbmsPlanningCategory(models.Model):
 
         store=True,
 
+        digits=(16, 0),
+
         help="Total Q3 fixed asset quantity",
 
     )
 
-    fa_q4 = fields.Integer(
+    fa_q4 = fields.Float(
 
         string="FA Q4 ",
 
         compute="_compute_fa_quarter_quantities",
 
         store=True,
+
+        digits=(16, 0),
 
         help="Total Q4 fixed asset quantity",
 
@@ -17031,9 +17414,9 @@ class PbmsPlanningCategory(models.Model):
 
                     'deposit': 'bunna_pbms.view_pbms_planning_category_list_retail',
 
-                    'customer_base': 'bunna_pbms.view_pbms_planning_category_list_retail',
+                    'customer_base': 'bunna_pbms.view_pbms_planning_category_list_retail_no_sum',
 
-                    'loan_disbursement_collection': 'bunna_pbms.view_pbms_planning_category_list_retail',
+                    'loan_disbursement_collection': 'bunna_pbms.view_pbms_planning_category_list_retail_no_sum',
 
                     'loan_outstanding': 'bunna_pbms.view_pbms_planning_category_list_retail',
 
@@ -20167,6 +20550,12 @@ class PbmsPlanningCategory(models.Model):
 
         category_view_map = {
 
+            "customer_base": "bunna_pbms.view_pbms_plan_category_line_drilldown_list_no_sum",
+
+            "digital_banking": "bunna_pbms.view_pbms_plan_category_line_drilldown_list_no_sum",
+
+            "loan_disbursement_collection": "bunna_pbms.view_pbms_plan_category_line_drilldown_list_no_sum",
+
             "manpower": "bunna_pbms.view_pbms_plan_category_line_review_list_manpower",
 
             "general_expense": "bunna_pbms.view_pbms_plan_category_line_review_list_expense",
@@ -20290,6 +20679,12 @@ class PbmsPlanningCategory(models.Model):
         title = _("District Breakdown - %s") % category_titles.get(target_category, target_category)
 
         category_view_map = {
+
+            "customer_base": "bunna_pbms.view_pbms_plan_category_line_drilldown_list_no_sum",
+
+            "digital_banking": "bunna_pbms.view_pbms_plan_category_line_drilldown_list_no_sum",
+
+            "loan_disbursement_collection": "bunna_pbms.view_pbms_plan_category_line_drilldown_list_no_sum",
 
             "manpower": "bunna_pbms.view_pbms_plan_category_line_review_list_manpower",
 
@@ -20523,14 +20918,29 @@ class PbmsPlanningCategory(models.Model):
 
                             ))
 
-    @api.constrains("deposit_line_ids", "customer_base_line_ids", "digital_banking_line_ids", "fx_line_ids", "loan_disbursement_line_ids")
+    @api.constrains(
+        "deposit_line_ids",
+        "customer_base_line_ids",
+        "digital_banking_line_ids",
+        "fx_line_ids",
+        "loan_disbursement_line_ids",
+        "loan_outstanding_line_ids",
+        "expense_line_ids",
+        "credit_portfolio_line_ids",
+        "fixed_asset_line_ids",
+    )
 
     def _check_unique_lines_in_plan(self):
 
         for plan in self:
 
-            if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
-
+            if (
+                getattr(plan, "is_consolidation_overview", False)
+                or getattr(plan, "is_merged", False)
+                or getattr(plan, "is_consolidated", False)
+                or getattr(plan, "is_consolidated_ho_plan", False)
+                or getattr(plan, "is_consolidated_district_plan", False)
+            ):
                 continue
 
             if plan.deposit_line_ids:
@@ -20600,18 +21010,61 @@ class PbmsPlanningCategory(models.Model):
                     ))
 
             if plan.loan_disbursement_line_ids:
-
-                flow_types = plan.loan_disbursement_line_ids.filtered(lambda l: l.loan_flow_type).mapped("loan_flow_type")
-
-                if len(flow_types) < len(plan.loan_disbursement_line_ids.filtered(lambda l: l.loan_flow_type)):
-
+                items = plan.loan_disbursement_line_ids.filtered(lambda l: l.loan_disbursement_collection_id).mapped("loan_disbursement_collection_id")
+                if len(items) < len(plan.loan_disbursement_line_ids.filtered(lambda l: l.loan_disbursement_collection_id)):
                     raise ValidationError(_(
-
-                        "Duplicate Loan Disbursement & Collection type detected. Each type (Disbursement / Collection) can only be planned once per plan. "
-
+                        "Duplicate Loan Disbursement & Collection detected. Each item can only be planned once per plan. "
                         "Please update the existing line instead of adding a duplicate."
-
                     ))
+                flow_types = plan.loan_disbursement_line_ids.filtered(lambda l: l.loan_flow_type).mapped("loan_flow_type")
+                if len(flow_types) < len(plan.loan_disbursement_line_ids.filtered(lambda l: l.loan_flow_type)):
+                    raise ValidationError(_(
+                        "Duplicate Loan Disbursement & Collection type detected. Each type (Disbursement / Collection) can only be planned once per plan. "
+                        "Please update the existing line instead of adding a duplicate."
+                    ))
+
+            if plan.loan_outstanding_line_ids:
+                products = plan.loan_outstanding_line_ids.filtered(lambda l: l.loan_product_id).mapped("loan_product_id")
+                if len(products) < len(plan.loan_outstanding_line_ids.filtered(lambda l: l.loan_product_id)):
+                    raise ValidationError(_(
+                        "Duplicate Loan Product detected in Loan & Advances Outstanding. Each product can only be planned once per plan. "
+                        "Please update the existing line instead of adding a duplicate."
+                    ))
+
+            if plan.expense_line_ids:
+                accounts = plan.expense_line_ids.filtered(lambda l: l.expense_account_id).mapped("expense_account_id")
+                if len(accounts) < len(plan.expense_line_ids.filtered(lambda l: l.expense_account_id)):
+                    raise ValidationError(_(
+                        "Duplicate Expense Account detected. Each expense description can only be planned once per plan. "
+                        "Please update the existing line instead of adding a duplicate."
+                    ))
+
+            if plan.credit_portfolio_line_ids:
+                cp_items = plan.credit_portfolio_line_ids.filtered(lambda l: l.credit_portfolio_item_id).mapped("credit_portfolio_item_id")
+                if len(cp_items) < len(plan.credit_portfolio_line_ids.filtered(lambda l: l.credit_portfolio_item_id)):
+                    raise ValidationError(_(
+                        "Duplicate Source of Income detected in Income Plan. Each source can only be planned once per plan. "
+                        "Please update the existing line instead of adding a duplicate."
+                    ))
+
+            if plan.fixed_asset_line_ids:
+                seen_fa = set()
+                for l in plan.fixed_asset_line_ids:
+                    if not (l.nature and l.category_id and l.item_description_id and l.purpose):
+                        continue
+                    key = (
+                        l.nature or False,
+                        l.category_id.id if l.category_id else False,
+                        l.item_description_id.id if l.item_description_id else False,
+                        l.purpose.id if l.purpose else False,
+                    )
+                    if key in seen_fa:
+                        raise ValidationError(_(
+                            "Duplicate Fixed Asset line detected. A line with the same Nature of the Request, "
+                            "Fixed Asset Category, Item Description, and Users Position/Purpose already exists on this plan. "
+                            "Please update the existing line instead of adding a duplicate."
+                        ))
+                    seen_fa.add(key)
 
     @api.constrains("category")
 
@@ -22485,13 +22938,19 @@ class PbmsPlanningCategory(models.Model):
         Config = self.env.get("pbms.planning.config")
 
         for plan in self:
-            if getattr(plan, "is_consolidation_overview", False) or getattr(plan, "is_merged", False):
+            if (
+                getattr(plan, "is_consolidation_overview", False)
+                or getattr(plan, "is_merged", False)
+                or getattr(plan, "is_consolidated", False)
+                or getattr(plan, "is_consolidated_ho_plan", False)
+                or getattr(plan, "is_consolidated_district_plan", False)
+            ):
                 continue
             if plan.state not in ("draft", "returned", "info_requested", False) and not self.env.context.get("force_validate_dropdowns"):
                 continue
 
             unit_type = plan.org_unit_type or (plan.org_unit_id.work_unit_type if plan.org_unit_id else False)
-            if unit_type in ("district_office", "head_office", "regional_office") and not self.env.context.get("force_validate_dropdowns"):
+            if unit_type in ("district_office", "regional_office") and not self.env.context.get("force_validate_dropdowns"):
                 # Consolidations aggregate across branches
                 continue
 
@@ -22513,7 +22972,17 @@ class PbmsPlanningCategory(models.Model):
 
             cycle_name = plan.cycle_id.name if plan.cycle_id else _("the selected planning period")
             config = Config.get_config_for_unit(plan.org_unit_id) if (Config and plan.org_unit_id) else False
-            is_submit_or_forced = bool(self.env.context.get("force_validate_dropdowns") or plan.state not in ("draft", "returned", "info_requested"))
+            is_submit_or_forced = bool(self.env.context.get("force_validate_dropdowns") or plan.state not in ("draft", "returned", "info_requested", False))
+
+            def _ensure_monthly_figures(lines, field_label, get_line_name):
+                if not is_submit_or_forced:
+                    return
+                for l in lines:
+                    if not any(l[m] not in (0.0, 0, False, None) for m in MONTH_FIELDS):
+                        raise ValidationError(
+                            _("%(field)s '%(names)s' has no planned monthly figures entered for planning period '%(cycle)s'. Please enter monthly target amounts before proceeding.")
+                            % {"field": field_label, "names": get_line_name(l), "cycle": cycle_name}
+                        )
 
             if cat == "deposit":
                 field_name = _("Deposit Type")
@@ -22524,11 +22993,12 @@ class PbmsPlanningCategory(models.Model):
                 if unplanned_used:
                     names = ", ".join(unplanned_used.mapped("display_name") or unplanned_used.mapped("name"))
                     raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": names, "cycle": cycle_name})
-                # Check that selected lines have actual plan figures configured
-                for l in plan.deposit_line_ids.filtered(lambda l: bool(l.deposit_type_id)):
-                    if not any(l[m] not in (0.0, 0, False, None) for m in MONTH_FIELDS):
-                        l_name = l.deposit_type_id.display_name or l.deposit_type_id.name
-                        raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": l_name, "cycle": cycle_name})
+                # Check that selected lines have actual plan figures configured on submit
+                _ensure_monthly_figures(
+                    plan.deposit_line_ids.filtered(lambda l: bool(l.deposit_type_id)),
+                    field_name,
+                    lambda l: l.deposit_type_id.display_name or l.deposit_type_id.name,
+                )
 
             elif cat == "customer_base":
                 field_name = _("Customer Type")
@@ -22539,10 +23009,11 @@ class PbmsPlanningCategory(models.Model):
                     if c_code and c_code not in avail_codes:
                         l_name = l.customer_type_id.display_name or (l.deposit_type_id.display_name if l.deposit_type_id else c_code)
                         raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": l_name, "cycle": cycle_name})
-                for l in plan.customer_base_line_ids.filtered(lambda l: bool(l.customer_type_id or l.deposit_type_id)):
-                    if not any(l[m] not in (0.0, 0, False, None) for m in MONTH_FIELDS):
-                        l_name = l.customer_type_id.display_name if l.customer_type_id else (l.deposit_type_id.display_name if l.deposit_type_id else _("Customer Type"))
-                        raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": l_name, "cycle": cycle_name})
+                _ensure_monthly_figures(
+                    plan.customer_base_line_ids.filtered(lambda l: bool(l.customer_type_id or l.deposit_type_id)),
+                    field_name,
+                    lambda l: l.customer_type_id.display_name if l.customer_type_id else (l.deposit_type_id.display_name if l.deposit_type_id else _("Customer Type")),
+                )
 
             elif cat == "fx":
                 field_name = _("FX Source")
@@ -22552,10 +23023,11 @@ class PbmsPlanningCategory(models.Model):
                 if unplanned_used:
                     names = ", ".join(unplanned_used.mapped("display_name") or unplanned_used.mapped("name"))
                     raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": names, "cycle": cycle_name})
-                for l in plan.fx_line_ids.filtered(lambda l: bool(l.fx_source_type)):
-                    if not any(l[m] not in (0.0, 0, False, None) for m in MONTH_FIELDS):
-                        l_name = l.fx_source_type.display_name or l.fx_source_type.name
-                        raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": l_name, "cycle": cycle_name})
+                _ensure_monthly_figures(
+                    plan.fx_line_ids.filtered(lambda l: bool(l.fx_source_type)),
+                    field_name,
+                    lambda l: l.fx_source_type.display_name or l.fx_source_type.name,
+                )
 
             elif cat == "digital_banking":
                 field_name = _("Digital Channel")
@@ -22565,33 +23037,42 @@ class PbmsPlanningCategory(models.Model):
                 if unplanned_used:
                     names = ", ".join(unplanned_used.mapped("display_name") or unplanned_used.mapped("name"))
                     raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": names, "cycle": cycle_name})
-                for l in plan.digital_banking_line_ids.filtered(lambda l: bool(l.channel_id)):
-                    if not any(l[m] not in (0.0, 0, False, None) for m in MONTH_FIELDS):
-                        l_name = l.channel_id.display_name or l.channel_id.name
-                        raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": l_name, "cycle": cycle_name})
+                _ensure_monthly_figures(
+                    plan.digital_banking_line_ids.filtered(lambda l: bool(l.channel_id)),
+                    field_name,
+                    lambda l: l.channel_id.display_name or l.channel_id.name,
+                )
 
             elif cat == "loan_disbursement_collection":
                 field_name = _("Loan Disbursement & Collection")
-                for l in plan.loan_disbursement_line_ids.filtered(lambda l: bool(l.loan_flow_type)):
-                    if not any(l[m] not in (0.0, 0, False, None) for m in MONTH_FIELDS):
-                        l_name = dict(l._fields["loan_flow_type"].selection).get(l.loan_flow_type, l.loan_flow_type or _("Flow Type"))
-                        raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": l_name, "cycle": cycle_name})
+                available = plan.available_loan_disbursement_collection_ids or (config.loan_disbursement_collection_ids if (config and hasattr(config, "loan_disbursement_collection_ids") and config.loan_disbursement_collection_ids) else self.env["pbms.loan.disbursement.collection"].search([("active", "=", True)]))
+                used = plan.loan_disbursement_line_ids.filtered(lambda l: bool(l.loan_disbursement_collection_id)).mapped("loan_disbursement_collection_id")
+                unplanned_used = used - available
+                if unplanned_used:
+                    names = ", ".join(unplanned_used.mapped("display_name") or unplanned_used.mapped("name"))
+                    raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": names, "cycle": cycle_name})
+                _ensure_monthly_figures(
+                    plan.loan_disbursement_line_ids.filtered(lambda l: bool(l.loan_disbursement_collection_id or l.loan_flow_type)),
+                    field_name,
+                    lambda l: (l.loan_disbursement_collection_id.display_name or l.loan_disbursement_collection_id.name) if l.loan_disbursement_collection_id else (dict(l._fields["loan_flow_type"].selection).get(l.loan_flow_type, l.loan_flow_type) if l.loan_flow_type else _("Flow Type")),
+                )
 
             elif cat == "loan_outstanding":
                 field_name = _("Loan Product")
                 if config and config.loan_product_ids:
-                    available = config.loan_product_ids.filtered(lambda p: p.applies_to in ("outstanding", "both") and p.active)
+                    available = config.loan_product_ids.filtered(lambda p: p.active)
                 else:
-                    available = self.env["pbms.loan.product"].search([("active", "=", True), ("applies_to", "in", ("outstanding", "both"))])
+                    available = self.env["pbms.loan.product"].search([("active", "=", True)])
                 used = plan.loan_outstanding_line_ids.filtered(lambda l: bool(l.loan_product_id)).mapped("loan_product_id")
                 unplanned_used = used - available
                 if unplanned_used:
                     names = ", ".join(unplanned_used.mapped("display_name") or unplanned_used.mapped("name"))
                     raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": names, "cycle": cycle_name})
-                for l in plan.loan_outstanding_line_ids.filtered(lambda l: bool(l.loan_product_id)):
-                    if not any(l[m] not in (0.0, 0, False, None) for m in MONTH_FIELDS):
-                        l_name = l.loan_product_id.display_name or l.loan_product_id.name
-                        raise ValidationError(_("%(field)s '%(names)s' does not have a corresponding plan configured for the selected planning period '%(cycle)s'. A plan must be configured before proceeding.") % {"field": field_name, "names": l_name, "cycle": cycle_name})
+                _ensure_monthly_figures(
+                    plan.loan_outstanding_line_ids.filtered(lambda l: bool(l.loan_product_id)),
+                    field_name,
+                    lambda l: l.loan_product_id.display_name or l.loan_product_id.name,
+                )
 
 
     @api.constrains("business_justification", "other_justification")
@@ -22613,7 +23094,7 @@ class PbmsPlanningCategory(models.Model):
 
     def action_save_plan(self):
 
-        self.with_context(force_validate_dropdowns=True)._check_all_dropdowns_planned()
+        self._check_all_dropdowns_planned()
 
 
         """Explicit Save action to persist draft inputs and workflow edits.
@@ -23622,6 +24103,7 @@ class OperatingUnitPbmsPlanActions(models.Model):
         domain = [("org_unit_id", "in", self.ids), ("active", "=", True)]
         if category:
             domain.append(("category", "=", category))
+        open_cycles = False
         if cycle_id:
             domain.append(("cycle_id", "=", cycle_id))
         else:
@@ -23633,11 +24115,17 @@ class OperatingUnitPbmsPlanActions(models.Model):
         plans = self.env["pbms.planning.category"].search(domain)
         if not plans and category:
             # Fallback for legacy plans where category was not set on the card
-            plans = self.env["pbms.planning.category"].search([
+            legacy_domain = [
                 ("org_unit_id", "in", self.ids),
                 ("active", "=", True),
+                ("category", "=", False),
                 ("line_ids.line_type", "=", category),
-            ])
+            ]
+            if cycle_id:
+                legacy_domain.append(("cycle_id", "=", cycle_id))
+            elif open_cycles:
+                legacy_domain.append(("cycle_id", "in", open_cycles.ids))
+            plans = self.env["pbms.planning.category"].search(legacy_domain)
         return plans
 
     @api.depends_context("default_line_type", "default_category", "default_cycle_id", "uid")
@@ -23693,9 +24181,9 @@ class OperatingUnitPbmsPlanActions(models.Model):
 
             unit.pbms_has_unit_plan = True
 
-            # If all plans for this operating unit in this category are approved or rejected,
+            # If all plans for this operating unit in this category are approved, rejected, or closed,
             # ALL review/approval/reset/return/reject action buttons MUST BE HIDDEN.
-            all_finished = bool(all(p.state in ("approved", "rejected") for p in plans))
+            all_finished = bool(all(p.state in ("approved", "rejected", "closed") for p in plans))
             if all_finished:
                 unit.pbms_can_unit_submit = False
                 unit.pbms_can_unit_refresh_workforce = False
@@ -23804,7 +24292,7 @@ class OperatingUnitPbmsPlanActions(models.Model):
             can_reviewer_wizards = False
 
             for p in plans:
-                if p.can_use_reviewer_actions and p.state not in ("draft", "approved", "rejected"):
+                if p.can_use_reviewer_actions and p.state not in ("draft", "returned", "approved", "rejected", "closed"):
                     if not (p.category == "manpower" and p.state in ("ho_endorse", "cpco_endorse")):
                         can_reviewer_wizards = True
                 next_act = p._bulk_approve_next_action()
@@ -23864,7 +24352,7 @@ class OperatingUnitPbmsPlanActions(models.Model):
 
             # 4. Reset to Draft: available if any unit plan can be reset to draft
             can_reset = False
-            if is_admin or g_approver:
+            if is_admin:
                 can_reset = any(
                     p.state in (
                         "submitted", "district_approved", "district_endorsed", "ho_reviewed",
@@ -24453,7 +24941,7 @@ class OperatingUnitPbmsPlanActions(models.Model):
             or self.env.su
             or (hasattr(self.env.user, "_pbms_is_sppmd_admin") and self.env.user._pbms_is_sppmd_admin())
         )
-        if is_admin or self.env.user.has_group("bunna_pbms.group_pbms_approver"):
+        if is_admin:
             target = plans.filtered(
                 lambda p: p.state in (
                     "submitted", "district_approved", "district_endorsed", "ho_reviewed",
