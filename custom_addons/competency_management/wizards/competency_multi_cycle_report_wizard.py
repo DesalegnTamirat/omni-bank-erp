@@ -488,6 +488,8 @@ class CompetencyMultiCycleReportWizard(models.TransientModel):
         attachment = self.env['ir.attachment'].create({
             'name': f'Multi_Cycle_Gap_Analysis_{first_cyc.name}_to_{last_cyc.name}.xlsx',
             'datas': base64.b64encode(xlsx_bytes),
+            'res_model': self._name,
+            'res_id': self.id,
             'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         })
 

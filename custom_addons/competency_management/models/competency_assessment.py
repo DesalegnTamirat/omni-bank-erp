@@ -1138,8 +1138,8 @@ class CompetencyAssessment(models.Model):
     active = fields.Boolean(string='Active', default=True)
     cycle_id = fields.Many2one(
         'competency.assessment.cycle', string='Assessment Cycle', required=True,
-        domain="[('state', '=', 'open')]", ondelete='cascade', tracking=True)
-    employee_id = fields.Many2one('hr.employee', string='Employee', required=True, tracking=True)
+        domain="[('state', '=', 'open')]", ondelete='cascade', tracking=True, index=True)
+    employee_id = fields.Many2one('hr.employee', string='Employee', required=True, tracking=True, index=True)
     department_id = fields.Many2one(related='employee_id.department_id', string='Department', store=True, readonly=True)
     job_id = fields.Many2one('hr.job', string='Job Position', compute='_compute_job_id', store=True, readonly=True)
     grade_id = fields.Many2one('employee.grade', string='Job Grade', compute='_compute_grade_id', store=True, readonly=True)
@@ -1209,7 +1209,7 @@ class CompetencyAssessment(models.Model):
 
 
 
-    assessor_id = fields.Many2one('res.users', string='Assessor', default=lambda self: self.env.user, readonly=True)
+    assessor_id = fields.Many2one('res.users', string='Assessor', default=lambda self: self.env.user, readonly=True, index=True)
     assessor_employee_id = fields.Many2one(
         'hr.employee', string='Assessor Employee',
         compute='_compute_assessor_employee_id', store=True, index=True
@@ -1228,7 +1228,7 @@ class CompetencyAssessment(models.Model):
     )
     assessment_type = fields.Selection(
         selection='_get_assessment_type_selection', string='Assessment Type',
-        required=True, tracking=True)
+        required=True, tracking=True, index=True)
 
     @api.depends('assessor_id', 'assessor_id.employee_id')
     def _compute_assessor_employee_id(self):
@@ -1623,7 +1623,7 @@ class CompetencyAssessment(models.Model):
     state = fields.Selection([
         ('draft', 'Draft'),
         ('submitted', 'Submitted'),
-    ], string='Status', default='draft', tracking=True)
+    ], string='Status', default='draft', tracking=True, index=True)
     line_ids = fields.One2many('competency.assessment.line', 'assessment_id', string='Competency Ratings')
     core_line_ids = fields.One2many('competency.assessment.line', 'assessment_id', string='Core Competencies', domain=[('pillar', '=', 'core')])
     leadership_line_ids = fields.One2many('competency.assessment.line', 'assessment_id', string='Leadership Competencies', domain=[('pillar', '=', 'leadership')])
@@ -2703,22 +2703,29 @@ class CompetencyAssessment(models.Model):
                         if 'eds.tna.entry' in self.env:
                             eds_cycle = self.env['eds.tna.cycle'].search([('state', 'in', ['draft', 'collecting'])], limit=1)
                             if eds_cycle:
+                                emp_ids = list({a.employee_id.id for a in all_emp_asms if a.employee_id})
+                                existing_entries = self.env['eds.tna.entry'].search([
+                                    ('cycle_id', '=', eds_cycle.id),
+                                    ('employee_id', 'in', emp_ids),
+                                    ('competency_id', '!=', False),
+                                ])
+                                existing_keys = {(e.employee_id.id, e.competency_id.id) for e in existing_entries}
+                                tna_vals_list = []
                                 for emp_asm in all_emp_asms:
                                     gap_lines = emp_asm.line_ids.filtered(lambda l: int(l.current_level or 1) < int(l.required_level or 1))
                                     for line in gap_lines:
-                                        existing_tna = self.env['eds.tna.entry'].search([
-                                            ('cycle_id', '=', eds_cycle.id),
-                                            ('employee_id', '=', emp_asm.employee_id.id),
-                                            ('competency_id', '=', line.competency_id.id),
-                                        ], limit=1)
-                                        if not existing_tna:
-                                            self.env['eds.tna.entry'].create({
+                                        key = (emp_asm.employee_id.id, line.competency_id.id)
+                                        if key not in existing_keys:
+                                            existing_keys.add(key)
+                                            tna_vals_list.append({
                                                 'cycle_id': eds_cycle.id,
                                                 'employee_id': emp_asm.employee_id.id,
                                                 'competency_id': line.competency_id.id,
                                                 'source': 'competency_gap',
                                                 'justification': _('Auto-generated from Competency Assessment %s gap.') % emp_asm.name,
                                             })
+                                if tna_vals_list:
+                                    self.env['eds.tna.entry'].create(tna_vals_list)
 
     def compute_aggregate_360_ratings(self):
         return self.action_consolidate_multi_source()
@@ -2869,7 +2876,7 @@ class CompetencyAssessmentLine(models.Model):
         return super().read_group(domain, fields, groupby, offset=offset, limit=limit, orderby=orderby, lazy=lazy)
 
     assessment_id = fields.Many2one(
-        'competency.assessment', string='Assessment', required=True, ondelete='cascade')
+        'competency.assessment', string='Assessment', required=True, ondelete='cascade', index=True)
     cycle_id = fields.Many2one(related='assessment_id.cycle_id', string='Assessment Cycle', store=True, readonly=True, index=True)
     is_current_or_latest_cycle = fields.Boolean(
         string='Current or Latest Cycle',
@@ -3135,23 +3142,24 @@ class CompetencyAssessmentLine(models.Model):
                 rec.indicator_level_3 = l3
                 rec.indicator_level_4 = l4
 
+                e_l1, e_l2, e_l3, e_l4 = escape(l1), escape(l2), escape(l3), escape(l4)
                 rec.behavioral_guide_html = f"""
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; width: 100%; margin-top: 6px; font-family: inherit;">
                     <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-top: 4px solid #726732; border-radius: 6px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); display: flex; flex-direction: column;">
                         <div style="font-size: 11px; font-weight: 800; color: #726732; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Level 1 &bull; Basic</div>
-                        <div style="font-size: 12.5px; color: #334155; line-height: 1.5; flex-grow: 1;">{l1}</div>
+                        <div style="font-size: 12.5px; color: #334155; line-height: 1.5; flex-grow: 1;">{e_l1}</div>
                     </div>
                     <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-top: 4px solid #1d2b32; border-radius: 6px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); display: flex; flex-direction: column;">
                         <div style="font-size: 11px; font-weight: 800; color: #1d2b32; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Level 2 &bull; Intermediate</div>
-                        <div style="font-size: 12.5px; color: #334155; line-height: 1.5; flex-grow: 1;">{l2}</div>
+                        <div style="font-size: 12.5px; color: #334155; line-height: 1.5; flex-grow: 1;">{e_l2}</div>
                     </div>
                     <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-top: 4px solid #c17540; border-radius: 6px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); display: flex; flex-direction: column;">
                         <div style="font-size: 11px; font-weight: 800; color: #c17540; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Level 3 &bull; Advanced</div>
-                        <div style="font-size: 12.5px; color: #334155; line-height: 1.5; flex-grow: 1;">{l3}</div>
+                        <div style="font-size: 12.5px; color: #334155; line-height: 1.5; flex-grow: 1;">{e_l3}</div>
                     </div>
                     <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-top: 4px solid #541718; border-radius: 6px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); display: flex; flex-direction: column;">
                         <div style="font-size: 11px; font-weight: 800; color: #541718; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Level 4 &bull; Expert</div>
-                        <div style="font-size: 12.5px; color: #334155; line-height: 1.5; flex-grow: 1;">{l4}</div>
+                        <div style="font-size: 12.5px; color: #334155; line-height: 1.5; flex-grow: 1;">{e_l4}</div>
                     </div>
                 </div>
                 """
@@ -3436,6 +3444,21 @@ class CompetencyAssessmentLine(models.Model):
     ], string='Gap Priority', compute='_compute_achievement_status_and_priority', store=True)
     comments = fields.Text(string='Comments')
     evidence_attachment_ids = fields.Many2many('ir.attachment', string='Supporting Evidence')
+
+    @api.constrains('evidence_attachment_ids')
+    def _check_evidence_attachments(self):
+        max_bytes = 15 * 1024 * 1024
+        blocked_ext = ('.html', '.htm', '.svg', '.js', '.mjs', '.exe', '.bat', '.cmd', '.sh', '.php', '.py')
+        blocked_mimes = ('text/html', 'image/svg+xml', 'application/javascript', 'text/javascript', 'application/x-msdownload')
+        for rec in self:
+            for att in rec.evidence_attachment_ids:
+                name_low = (att.name or '').lower()
+                mime_low = (att.mimetype or '').lower()
+                if any(name_low.endswith(ext) for ext in blocked_ext) or mime_low in blocked_mimes:
+                    raise ValidationError(_('Unsupported evidence file type: "%s".') % (att.name or 'Attachment'))
+                size = att.file_size or (len(att.datas) * 3 // 4 if att.datas else 0)
+                if size > max_bytes:
+                    raise ValidationError(_('Evidence file "%s" exceeds the 15 MB maximum limit.') % (att.name or 'Attachment'))
 
     is_primary_reporting_line = fields.Boolean(
         string='Is Primary Reporting Line', compute='_compute_is_primary_reporting_line', store=True, index=True,

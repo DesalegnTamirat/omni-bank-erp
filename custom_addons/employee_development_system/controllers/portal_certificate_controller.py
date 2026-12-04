@@ -82,6 +82,14 @@ class PortalCertificateController(http.Controller):
     def public_verify_certificate(self, token, **kw):
         """Public certificate verification page (accessible via QR code or verification link)."""
         clean_token = (token or '').strip()
+        if len(clean_token) < 4:
+            return request.render('employee_development_system.portal_certificate_verify_template', {
+                'cert': False,
+                'token': clean_token,
+                'is_valid': False,
+                'is_void': False,
+                'found': False,
+            })
         # Search by verification token, or code fallback
         cert = request.env['eds.certificate'].sudo().search([
             '|',
@@ -101,8 +109,9 @@ class PortalCertificateController(http.Controller):
     @http.route(['/eds/certificate/verify'], type='http', auth='public', website=True)
     def public_verify_search(self, cno=None, **kw):
         """Public search page allowing manual certificate number entry."""
-        if cno:
-            return request.redirect(f"/eds/certificate/verify/{cno.strip()}")
+        if cno and cno.strip():
+            from urllib.parse import quote
+            return request.redirect(f"/eds/certificate/verify/{quote(cno.strip(), safe='')}")
         return request.render('employee_development_system.portal_certificate_verify_template', {
             'cert': False,
             'token': '',

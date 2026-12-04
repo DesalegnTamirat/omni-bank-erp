@@ -862,13 +862,17 @@ class EdsAssessment(models.Model):
                 'No enrolled participant has an active internal user account. '
                 'Enter or import their answers through L&D instead.'
             ))
+        existing_by_emp = {
+            a.employee_id.id: a
+            for a in self.search([
+                ('session_id', '=', session.id),
+                ('employee_id', 'in', participants.ids),
+                ('assessment_type', '=', assessment_type),
+            ])
+        }
         newly_distributed = self.browse()
         for employee in participants:
-            assessment = self.search([
-                ('session_id', '=', session.id),
-                ('employee_id', '=', employee.id),
-                ('assessment_type', '=', assessment_type),
-            ], limit=1)
+            assessment = existing_by_emp.get(employee.id)
             if assessment:
                 if assessment.state in ('distributed', 'submitted', 'graded'):
                     continue

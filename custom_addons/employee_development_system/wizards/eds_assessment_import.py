@@ -159,7 +159,10 @@ class EdsAssessmentImport(models.TransientModel):
         if not self.csv_file:
             raise ValidationError(_('Choose a completed assessment CSV file.'))
         try:
-            content = base64.b64decode(self.csv_file, validate=True).decode('utf-8-sig')
+            raw_bytes = base64.b64decode(self.csv_file, validate=True)
+            if len(raw_bytes) > 15 * 1024 * 1024:
+                raise ValidationError(_('Uploaded CSV file exceeds the 15 MB maximum limit.'))
+            content = raw_bytes.decode('utf-8-sig')
         except (ValueError, UnicodeError, binascii.Error) as error:
             raise ValidationError(_('Read the CSV as UTF-8: %s') % error) from error
         reader = csv.DictReader(io.StringIO(content, newline=''))

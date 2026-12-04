@@ -1129,13 +1129,14 @@ class EdsSession(models.Model):
                     cal_day = (att_date - start_date).days + 1 if start_date else slot_idx
                     slot_label = 'Morning' if slot == 'morning' else ('Afternoon' if slot == 'afternoon' else '')
                     time_desc = f"{date_str} {slot_label} (Day {cal_day})" if slot_label else f"{date_str} (Day {cal_day})"
+                    safe_emp_name = escape(emp.name or '')
                     if att is None:
                         # Empty / Unrecorded slot
                         cell_html = (
                             f'<span class="eds-att-cell is-empty" '
                             f'data-session-id="{session_real_id}" data-emp-id="{emp.id}" '
                             f'data-date="{att_date}" data-slot="{slot}" '
-                            f'title="Unrecorded. Click to mark Present for {emp.name} on {time_desc}" '
+                            f'title="Unrecorded. Click to mark Present for {safe_emp_name} on {time_desc}" '
                             f'style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 4px; font-weight: bold; font-size: 0.8rem; cursor: pointer; user-select: none; background-color: #f8f9fa; color: #6c757d; border: 1px dashed #ced4da;">'
                             f'&nbsp;</span>'
                         )
@@ -1145,7 +1146,7 @@ class EdsSession(models.Model):
                             f'<span class="eds-att-cell is-present" '
                             f'data-session-id="{session_real_id}" data-emp-id="{emp.id}" '
                             f'data-date="{att_date}" data-slot="{slot}" '
-                            f'title="Present. Click to mark Absent for {emp.name} on {time_desc}" '
+                            f'title="Present. Click to mark Absent for {safe_emp_name} on {time_desc}" '
                             f'style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 4px; font-weight: bold; font-size: 0.8rem; cursor: pointer; user-select: none; background-color: #d1e7dd; color: #0f5132; border: 1px solid #badbcc;">'
                             f'P</span>'
                         )
@@ -1155,7 +1156,7 @@ class EdsSession(models.Model):
                             f'<span class="eds-att-cell is-absent" '
                             f'data-session-id="{session_real_id}" data-emp-id="{emp.id}" '
                             f'data-date="{att_date}" data-slot="{slot}" '
-                            f'title="Absent. Click to clear for {emp.name} on {time_desc}" '
+                            f'title="Absent. Click to clear for {safe_emp_name} on {time_desc}" '
                             f'style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 4px; font-weight: bold; font-size: 0.8rem; cursor: pointer; user-select: none; background-color: #f8d7da; color: #842029; border: 1px solid #f5c2c7;">'
                             f'A</span>'
                         )
@@ -1177,14 +1178,16 @@ class EdsSession(models.Model):
 
                 dept_parts = [p for p in (enrollment.work_unit_id.name, enrollment.department_id.name) if p]
                 dept_label = ' / '.join(dept_parts) if dept_parts else '-'
+                safe_emp_name = escape(emp.name or '')
+                safe_dept_label = escape(dept_label)
 
                 table_rows.append(
                     f'<tr data-emp-id="{emp.id}" data-session-id="{session_real_id}">'
                     f'<td class="text-center text-muted small" style="width: 45px !important; min-width: 45px !important; max-width: 45px !important; position: sticky; left: 0; background-color: #ffffff; z-index: 5; border-right: 1px solid #dee2e6; border-bottom: 1px solid #e9ecef;">{emp_idx}</td>'
                     f'<td class="text-start fw-bold text-nowrap" style="width: 220px !important; min-width: 220px !important; max-width: 220px !important; position: sticky; left: 45px; background-color: #ffffff; z-index: 5; border-right: 2px solid #ced4da; border-bottom: 1px solid #e9ecef; padding-left: 8px; box-shadow: 2px 0 4px rgba(0,0,0,0.06);">'
-                    f'<i class="fa fa-user-circle-o text-primary me-1"></i>{emp.name}'
+                    f'<i class="fa fa-user-circle-o text-primary me-1"></i>{safe_emp_name}'
                     f'</td>'
-                    f'<td class="text-start small text-muted text-nowrap" style="width: 180px !important; min-width: 180px !important; max-width: 180px !important; padding-left: 8px; border-right: 1px solid #dee2e6; border-bottom: 1px solid #e9ecef;">{dept_label}</td>'
+                    f'<td class="text-start small text-muted text-nowrap" style="width: 180px !important; min-width: 180px !important; max-width: 180px !important; padding-left: 8px; border-right: 1px solid #dee2e6; border-bottom: 1px solid #e9ecef;">{safe_dept_label}</td>'
                     + ''.join(day_cells) +
                     f'<td class="text-center fw-bold text-success eds-row-present" style="width: 65px !important; min-width: 65px !important; max-width: 65px !important; border-right: 1px solid #e9ecef; border-bottom: 1px solid #e9ecef;">{present_count}</td>'
                     f'<td class="text-center fw-bold text-danger eds-row-absent" style="width: 65px !important; min-width: 65px !important; max-width: 65px !important; border-right: 1px solid #e9ecef; border-bottom: 1px solid #e9ecef;">{absent_count}</td>'

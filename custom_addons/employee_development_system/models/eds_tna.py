@@ -1445,13 +1445,6 @@ class EdsTnaEntry(models.Model):
     _order = 'id desc'
     _rec_name = 'name'
 
-    def init(self):
-        super().init()
-        self.env.cr.execute("""
-            ALTER TABLE eds_tna_entry ADD COLUMN IF NOT EXISTS catalog_status varchar;
-            ALTER TABLE eds_tna_entry ADD COLUMN IF NOT EXISTS course_mapping_status varchar;
-        """)
-
     def _default_employee_id(self):
         return self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
 
@@ -1896,15 +1889,38 @@ class EdsTnaEntry(models.Model):
             else:
                 rec.cycle_course_status = 'mapped' if courses else 'unmapped'
 
+    def _criterion_score_fields(self):
+        return (
+            ('score_strategic_alignment', _('Strategic Alignment Score')),
+            ('score_tom_impact', _('TOM Impact Score')),
+            ('score_risk_level', _('Risk Level Score')),
+            ('score_future_capability', _('Future Capability Score')),
+        )
+
+    @api.onchange('score_strategic_alignment', 'score_tom_impact', 'score_risk_level', 'score_future_capability')
+    def _onchange_criterion_scores(self):
+        warnings = []
+        for fname, label in self._criterion_score_fields():
+            val = self[fname]
+            if val is not False and (val < 0.0 or val > 100.0):
+                prev = self._origin[fname] if self._origin else 50.0
+                fallback = prev if (prev is not False and 0.0 <= prev <= 100.0) else 50.0
+                self[fname] = fallback
+                warnings.append(
+                    _('%s must be between 0 and 100 (got %.2f). Reverted to %.2f.') % (label, val, fallback)
+                )
+        if warnings:
+            return {
+                'warning': {
+                    'title': _('Invalid Score'),
+                    'message': '\n'.join(warnings),
+                }
+            }
+
     @api.constrains('score_strategic_alignment', 'score_tom_impact', 'score_risk_level', 'score_future_capability')
     def _check_criterion_scores_range(self):
         for rec in self:
-            for fname, label in (
-                ('score_strategic_alignment', _('Strategic Alignment Score')),
-                ('score_tom_impact', _('TOM Impact Score')),
-                ('score_risk_level', _('Risk Level Score')),
-                ('score_future_capability', _('Future Capability Score')),
-            ):
+            for fname, label in rec._criterion_score_fields():
                 val = rec[fname]
                 if val < 0.0 or val > 100.0:
                     raise ValidationError(_('%s must be between 0 and 100 (got %.2f).') % (label, val))

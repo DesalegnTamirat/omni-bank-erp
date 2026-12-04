@@ -77,10 +77,16 @@ class EdsSessionLevel1Privacy(models.Model):
     @api.depends('level1_feedback_ids')
     def _compute_level1_questions_locked(self):
         Survey = self.env['eds.evaluation.level1'].sudo()
+        ids = [s.id for s in self if s.id]
+        locked_ids = set()
+        if ids:
+            for session_rec, _cnt in Survey._read_group(
+                [('session_id', 'in', ids)], ['session_id'], ['__count']
+            ):
+                if session_rec:
+                    locked_ids.add(session_rec.id)
         for session in self:
-            session.level1_questions_locked = bool(Survey.search_count([
-                ('session_id', '=', session.id),
-            ]))
+            session.level1_questions_locked = session.id in locked_ids
 
     def action_prepare_level1_questions(self):
         self._require_ld_delivery_access()

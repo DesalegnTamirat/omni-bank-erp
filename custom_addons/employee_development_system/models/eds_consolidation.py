@@ -318,9 +318,12 @@ class EdsTnaConsolidation(models.Model):
     def _flag_non_training(self):
         """Auto-suggest exclusion_type for needs that look like process/system/structural
         items (no employee, no competency, no proposed program)."""
-        for entry in self.entry_ids.filtered(lambda e: e.state in ('submitted', 'validated')):
-            if not entry.exclusion_type and not entry.employee_id and not entry.proposed_program:
-                entry.write({'exclusion_type': 'process'})
+        to_flag = self.entry_ids.filtered(
+            lambda e: e.state in ('submitted', 'validated')
+            and not e.exclusion_type and not e.employee_id and not e.proposed_program
+        )
+        if to_flag:
+            to_flag.write({'exclusion_type': 'process'})
 
     def action_compute_priority(self):
         """Re-run the weighted scoring engine over all needs."""

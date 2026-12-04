@@ -8,13 +8,13 @@ from odoo.exceptions import ValidationError
 
 ALLOWED_EDS_EXTENSIONS = {
     '.pdf',
-    '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tiff', '.tif', '.svg',
+    '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tiff', '.tif',
 }
 ALLOWED_EDS_MIMETYPES = {
     'application/pdf',
     'image/png', 'image/jpeg', 'image/pjpeg', 'image/webp', 'image/gif',
-    'image/bmp', 'image/x-ms-bmp', 'image/tiff', 'image/svg+xml', 'image/x-icon',
-    'application/octet-stream',  # generic binary, will fall back to filename extension
+    'image/bmp', 'image/x-ms-bmp', 'image/tiff', 'image/x-icon',
+    'application/octet-stream',  # generic binary, verified via magic bytes
 }
 
 
@@ -34,9 +34,6 @@ def _is_pdf_or_image_bytes(data):
     if data.startswith(b'BM'):
         return True
     if data.startswith(b'II*\x00') or data.startswith(b'MM\x00*'):
-        return True
-    sample = data[:1024].lstrip().lower()
-    if (sample.startswith(b'<?xml') or sample.startswith(b'<svg')) and b'<svg' in sample:
         return True
     return False
 
@@ -118,16 +115,13 @@ class IrAttachment(models.Model):
             except Exception:
                 sample_bytes = b''
 
-        # Format validation: only PDF or Image allowed
-        is_pdf_or_image = False
-        if ext in ALLOWED_EDS_EXTENSIONS:
-            is_pdf_or_image = True
-        elif mimetype and (mimetype.startswith('image/') or mimetype == 'application/pdf'):
-            is_pdf_or_image = True
-        elif _is_pdf_or_image_bytes(sample_bytes):
-            is_pdf_or_image = True
-
+        # Format validation: require magic-byte match when bytes are available, and disallow unaccepted extensions/mimetypes
         has_data = bool(vals.get('raw') or vals.get('datas') or (record and (record.raw or record.datas)))
+        ext_ok = (not ext) or (ext in ALLOWED_EDS_EXTENSIONS)
+        mime_ok = (not mimetype) or (mimetype in ALLOWED_EDS_MIMETYPES)
+        bytes_ok = _is_pdf_or_image_bytes(sample_bytes) if sample_bytes else (ext in ALLOWED_EDS_EXTENSIONS or (mimetype in ALLOWED_EDS_MIMETYPES and mimetype != 'application/octet-stream'))
+        is_pdf_or_image = ext_ok and mime_ok and bytes_ok
+
         if has_data and not is_pdf_or_image:
             raise ValidationError(
                 _('Upload restricted: Only PDF documents and image files are allowed in EDS. ("%s" is not an accepted format)') % filename
@@ -148,10 +142,8 @@ class IrAttachment(models.Model):
             size = len(vals['raw'])
         elif 'datas' in vals and vals['datas']:
             data = vals['datas']
-            if isinstance(data, str):
+            if isinstance(data, (str, bytes)):
                 size = (len(data) * 3) // 4
-            elif isinstance(data, bytes):
-                size = len(data)
         elif record and record.file_size:
             size = record.file_size
 

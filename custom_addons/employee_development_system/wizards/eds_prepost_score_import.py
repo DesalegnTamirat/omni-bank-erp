@@ -26,6 +26,8 @@ class EdsPrePostScoreImport(models.TransientModel):
             raise ValidationError(_("Please select an Excel or CSV file to import."))
 
         data = base64.b64decode(self.file)
+        if len(data) > 15 * 1024 * 1024:
+            raise ValidationError(_("Uploaded file exceeds the 15 MB maximum limit."))
         if data.startswith(b'PK\x03\x04') or (self.filename and self.filename.lower().endswith(('.xlsx', '.xlsm'))):
             return self._import_excel(data)
         else:

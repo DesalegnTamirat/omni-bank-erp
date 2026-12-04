@@ -263,6 +263,8 @@ class CompetencyRoleMappingImportWizard(models.TransientModel):
         attachment = self.env['ir.attachment'].create({
             'name': 'Role_Competency_Mapping_Template.xlsx',
             'datas': base64.b64encode(xlsx_data),
+            'res_model': self._name,
+            'res_id': self.id,
             'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         })
 
@@ -280,7 +282,16 @@ class CompetencyRoleMappingImportWizard(models.TransientModel):
 
         try:
             file_bytes = base64.b64decode(self.file)
-            wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
+        except Exception as e:
+            raise UserError(_("Invalid base64 file content: %s") % str(e))
+
+        if len(file_bytes) > 15 * 1024 * 1024:
+            raise UserError(_("Uploaded Excel file exceeds the 15 MB limit."))
+        if not file_bytes.startswith(b'PK\x03\x04'):
+            raise UserError(_("Invalid file format: Please upload a valid .xlsx Excel workbook."))
+
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=True)
         except Exception as e:
             raise UserError(_("Invalid or corrupted Excel file: %s") % str(e))
 

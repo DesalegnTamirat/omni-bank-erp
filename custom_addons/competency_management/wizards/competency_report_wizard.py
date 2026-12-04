@@ -841,6 +841,8 @@ class CompetencyReportWizard(models.TransientModel):
         attachment = self.env['ir.attachment'].create({
             'name': f'Competency_{self.report_type}_{self.cycle_id.name}.csv',
             'datas': base64.b64encode(csv_bytes),
+            'res_model': self._name,
+            'res_id': self.id,
             'mimetype': 'text/csv',
         })
         return {
@@ -867,10 +869,29 @@ class CompetencyReportWizard(models.TransientModel):
             key = (l.employee_id.id, l.competency_id.id)
             grouped.setdefault(key, []).append(l)
 
+        all_emp_ids = list({eid for eid, _ in grouped.keys()})
+        all_comp_ids = list({cid for _, cid in grouped.keys()})
+        emps_by_id = {e.id: e for e in self.env['hr.employee'].sudo().browse(all_emp_ids)}
+        comps_by_id = {c.id: c for c in self.env['competency.competency'].sudo().browse(all_comp_ids)}
+        job_ids = list({
+            (getattr(e, 'job_position', False) or e.job_id).id
+            for e in emps_by_id.values()
+            if (getattr(e, 'job_position', False) or e.job_id)
+        })
+        role_maps_by_job = {}
+        if job_ids:
+            for rm in self.env['competency.role.mapping'].sudo().search([
+                ('job_position_id', 'in', job_ids),
+                ('state', '=', 'approved'),
+            ]):
+                role_maps_by_job.setdefault(rm.job_position_id.id, {
+                    ml.competency_id.id: ml.required_proficiency for ml in rm.line_ids if ml.competency_id
+                })
+
         res = {}
         for (emp_id, comp_id), comp_lines in grouped.items():
-            emp = self.env['hr.employee'].sudo().browse(emp_id)
-            comp = self.env['competency.competency'].sudo().browse(comp_id)
+            emp = emps_by_id[emp_id]
+            comp = comps_by_id[comp_id]
 
             self_lines = [l for l in comp_lines if l.assessment_id.assessment_type == 'self' and l.current_level]
             peer_lines = [l for l in comp_lines if l.assessment_id.assessment_type == 'peer' and l.current_level]
@@ -900,16 +921,12 @@ class CompetencyReportWizard(models.TransientModel):
             final_rating = round(weighted_num / weighted_den, 2) if weighted_den > 0 else (self_val or 0.0)
 
             emp_job = getattr(emp, 'job_position', False) or emp.job_id
-            role_map = self.env['competency.role.mapping'].sudo().search([
-                ('job_position_id', '=', emp_job.id if emp_job else 0),
-                ('state', '=', 'approved')
-            ], limit=1)
             req_val = None
-            if role_map:
-                map_line = role_map.line_ids.filtered(lambda l: l.competency_id.id == comp.id)
-                if map_line and map_line[0].required_proficiency:
+            if emp_job and emp_job.id in role_maps_by_job:
+                req_prof = role_maps_by_job[emp_job.id].get(comp.id)
+                if req_prof:
                     try:
-                        req_val = int(map_line[0].required_proficiency)
+                        req_val = int(req_prof)
                     except (ValueError, TypeError):
                         req_val = None
             if req_val is None:
@@ -1318,6 +1335,8 @@ class CompetencyReportWizard(models.TransientModel):
         attachment = self.env['ir.attachment'].create({
             'name': f'Competency_{self.report_type}_{self.cycle_id.name}.xlsx',
             'datas': base64.b64encode(xlsx_bytes),
+            'res_model': self._name,
+            'res_id': self.id,
             'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         })
         return {
@@ -1435,11 +1454,25 @@ class CompetencyReportWizard(models.TransientModel):
             
         top_gaps = sorted(comp_gap_counts.items(), key=lambda x: x[1], reverse=True)[:5]
         
+        dept_stats = {}
+        if departments:
+            grouped_asms = self.env['competency.assessment']._read_group(
+                [('cycle_id', '=', cycle.id), ('department_id', 'in', departments.ids)],
+                ['department_id', 'state'],
+                ['__count'],
+            )
+            for dept_rec, st, cnt in grouped_asms:
+                did = dept_rec.id
+                bucket = dept_stats.setdefault(did, {'total': 0, 'approved': 0})
+                bucket['total'] += cnt
+                if st == 'submitted':
+                    bucket['approved'] += cnt
+
         dept_completion = []
         for dept in departments:
-            dept_asms = self.env['competency.assessment'].search([('cycle_id', '=', cycle.id), ('department_id', '=', dept.id)])
-            total_d = len(dept_asms)
-            approved_d = len(dept_asms.filtered(lambda a: a.state == 'submitted'))
+            st_data = dept_stats.get(dept.id, {'total': 0, 'approved': 0})
+            total_d = st_data['total']
+            approved_d = st_data['approved']
             pct_d = round((approved_d / total_d * 100), 1) if total_d else 0.0
             dept_completion.append({
                 'name': dept.name,
