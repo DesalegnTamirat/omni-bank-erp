@@ -20,7 +20,7 @@
               name="Dashboard"
               parent="menu_assessment_root"
               action="action_assessment_dashboard"
-              groups="group_assessment_officer,group_assessment_manager,group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator"
+              groups="group_assessment_workunit_manager,group_assessment_officer,group_assessment_manager,group_assessment_administrator,custom_recruitment.group_recruitment_officer,custom_recruitment.group_recruitment_manager,custom_recruitment.group_recruitment_administrator"
               sequence="1"/>
 
     <!-- ============================================ -->

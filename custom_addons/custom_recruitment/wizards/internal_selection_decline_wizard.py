@@ -162,6 +162,77 @@ class InternalSelectionDeclineWizard(models.TransientModel):
                 raise UserError(_("Please provide a reason for declining the offer."))
             return self.action_confirm_decline()
 
+    @api.depends('transfer_request_id', 'transfer_letter_id', 'candidate_id')
+    def _compute_offer_details(self):
+        for rec in self:
+            if rec.transfer_request_id:
+                req = rec.transfer_request_id.sudo()
+                rec.employee_name = req.employee_name or (req.employee_id.name if req.employee_id else "")
+                rec.current_operating_unit_name = req.current_operating_unit_id.name if req.current_operating_unit_id else ""
+                rec.target_operating_unit_name = (
+                    (req.requested_operating_unit_id.name if req.requested_operating_unit_id else "")
+                    or (req.target_operating_unit_id.name if req.target_operating_unit_id else "")
+                )
+                rec.target_job_position_name = req.target_job_position_id.name if req.target_job_position_id else ""
+
+                grade_name = ""
+                try:
+                    if req.id:
+                        self.env.cr.execute("""
+                            SELECT COALESCE(eg.grade_name, eg.grade_code, '')
+                            FROM employee_transfer_request tr
+                            JOIN employee_grade eg ON eg.id = tr.current_job_grade_id
+                            WHERE tr.id = %s
+                        """, (req.id,))
+                        row = self.env.cr.fetchone()
+                        if row and row[0]:
+                            grade_name = row[0]
+                except Exception:
+                    pass
+                if not grade_name:
+                    try:
+                        g = req.current_job_grade_id
+                        grade_name = getattr(g, 'grade_name', '') or getattr(g, 'grade_code', '') or ""
+                    except Exception:
+                        grade_name = ""
+                rec.current_job_grade_name = grade_name
+            elif rec.transfer_letter_id:
+                let = rec.transfer_letter_id.sudo()
+                rec.employee_name = let.employee_name
+                rec.current_operating_unit_name = let.current_work_unit_name
+                rec.target_operating_unit_name = let.new_work_unit_name
+                rec.target_job_position_name = let.new_position_name
+                rec.current_job_grade_name = let.job_grade_name or ""
+            elif rec.candidate_id:
+                cand = rec.candidate_id.sudo()
+                rec.employee_name = cand.employee_id.name if cand.employee_id else ""
+                rec.current_operating_unit_name = ""
+                rec.target_operating_unit_name = ""
+                rec.target_job_position_name = ""
+                rec.current_job_grade_name = ""
+            else:
+                rec.employee_name = ""
+                rec.current_operating_unit_name = ""
+                rec.target_operating_unit_name = ""
+                rec.target_job_position_name = ""
+                rec.current_job_grade_name = ""
+
+    def action_confirm_response(self):
+        """Processes candidate response (Accept or Decline)."""
+        self.ensure_one()
+        if self.response_action == 'accept':
+            if self.transfer_request_id:
+                return self.transfer_request_id.sudo().with_context(skip_transfer_write_check=True).action_accept_transfer()
+            elif self.transfer_letter_id:
+                return self.transfer_letter_id.sudo().action_accept_transfer()
+            elif self.candidate_id and hasattr(self.candidate_id, 'action_accept_selection'):
+                return self.candidate_id.sudo().action_accept_selection()
+            return {'type': 'ir.actions.act_window_close'}
+        else:
+            if not self.rejection_reason or not self.rejection_reason.strip():
+                raise UserError(_("Please provide a reason for declining the offer."))
+            return self.action_confirm_decline()
+
     def action_confirm_decline(self):
         self.ensure_one()
         if not self.rejection_reason or not self.rejection_reason.strip():

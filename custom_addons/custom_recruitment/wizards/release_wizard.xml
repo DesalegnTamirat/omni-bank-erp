@@ -134,4 +134,11 @@
             </p>
         </field>
     </record>
+
+    <!-- Navigation Menu: Employees => Employee Service => Release Form -->
+    <menuitem id="menu_candidate_release_forms"
+              name="Release Form"
+              parent="hr.menu_hr_employee_payroll"
+              action="action_candidate_release_forms"
+              sequence="25"/>
 </odoo>

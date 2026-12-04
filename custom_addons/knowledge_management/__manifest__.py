@@ -2,7 +2,7 @@
 {
     'name': "Bunna Knowledge Management System (KMS)",
     'summary': "Governed document repository, digital library, tacit knowledge capture, Communities of Practice, and SME directory.",
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.2',
     'category': 'Human Resources/Knowledge',
     'author': 'Bunna Bank S.C.',
     'website': 'https://www.bunnabanksc.com',
@@ -29,7 +29,6 @@ Operationalizes BRD Part 3 Module 1 requirements for institutional knowledge man
         'portal',
         'hr_employee_custom',
         'competency_management',
-        'recognition_engine',
     ],
     'data': [
         'security/kms_security_groups.xml',
@@ -37,7 +36,6 @@ Operationalizes BRD Part 3 Module 1 requirements for institutional knowledge man
         'security/ir.model.access.csv',
         'data/kms_sequence.xml',
         'data/kms_default_data.xml',
-        'data/kms_ldap_data.xml',
         'views/kms_category_views.xml',
         'views/kms_document_views.xml',
         'views/kms_digital_library_views.xml',
