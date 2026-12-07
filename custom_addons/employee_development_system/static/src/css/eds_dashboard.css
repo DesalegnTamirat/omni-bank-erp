@@ -1,5 +1,12 @@
 .o_form_sheet_bg:has(.o_eds_dashboard) {
-    padding-top: 12px !important;
+    padding-top: 8px !important;
+}
+
+/* Hide Form Save/Discard buttons on EDS Dashboard (filters apply live) */
+.o_form_view:has(.o_eds_dashboard) .o_form_status_indicator_buttons,
+.o_form_view:has(.o_eds_dashboard) .o_form_button_save,
+.o_form_view:has(.o_eds_dashboard) .o_form_button_cancel {
+    display: none !important;
 }
 
 .o_eds_dashboard {
@@ -11,7 +18,7 @@
     width: 100%;
     max-width: 1440px !important;
     margin: 0 auto !important;
-    padding: 18px 34px 38px !important;
+    padding: 12px 28px 18px !important;
     background: #fcfbfa;
 }
 
@@ -19,14 +26,14 @@
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 18px;
+    gap: 14px;
 }
 
 .o_eds_dashboard .eds-dashboard-header {
     display: flex;
     align-items: center;
-    padding: 14px 20px 16px;
-    margin-bottom: 22px;
+    padding: 10px 18px 12px;
+    margin-bottom: 12px;
     color: #fff;
     background: var(--eds-dashboard-accent);
     border-top: 3px solid var(--eds-dashboard-bronze);
@@ -49,7 +56,7 @@
 
 .o_eds_dashboard .eds-eyebrow {
     display: block;
-    margin-bottom: 7px;
+    margin-bottom: 2px;
     color: var(--eds-dashboard-accent);
     font-size: 11px;
     font-weight: 700;
@@ -106,15 +113,15 @@
 }
 
 .o_eds_dashboard .eds-section-heading {
-    margin-bottom: 14px;
+    margin-bottom: 8px;
 }
 
 .o_eds_dashboard .eds-kpi-card {
     display: flex;
     flex-direction: column;
-    min-height: 212px;
+    min-height: 138px;
     height: 100%;
-    padding: 21px 22px 18px;
+    padding: 12px 16px 10px;
     background: #fff;
     border: 1px solid var(--eds-dashboard-border);
     border-top: 3px solid var(--eds-dashboard-accent);
@@ -126,13 +133,13 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
-    margin-bottom: 16px;
+    width: 28px;
+    height: 28px;
+    margin-bottom: 8px;
     color: var(--eds-dashboard-accent);
     background: #f7eeee;
-    border-radius: 9px;
-    font-size: 15px;
+    border-radius: 8px;
+    font-size: 13px;
 }
 
 .o_eds_dashboard .eds-kpi-label {
@@ -143,9 +150,9 @@
 }
 
 .o_eds_dashboard .eds-kpi-value {
-    margin: 6px 0 5px;
+    margin: 3px 0 2px;
     color: var(--eds-dashboard-accent);
-    font-size: 38px;
+    font-size: 28px;
     font-weight: 700;
     letter-spacing: -0.04em;
     line-height: 1.05;
@@ -158,10 +165,10 @@
 }
 
 .o_eds_dashboard .eds-kpi-card p {
-    margin-bottom: 13px;
+    margin-bottom: 8px;
     color: var(--eds-dashboard-muted);
-    font-size: 12px;
-    line-height: 1.45;
+    font-size: 11.5px;
+    line-height: 1.35;
 }
 
 .o_eds_dashboard button.eds-card-link {
@@ -256,7 +263,8 @@
    Training Demand Grouping Panel & Sub-Cards
    ══════════════════════════════════════════════════════════════════════════ */
 .o_eds_dashboard .eds-demand-group-panel {
-    padding: 22px 24px;
+    padding: 14px 18px;
+    margin-bottom: 12px !important;
     background: #fff;
     border: 1px solid var(--eds-dashboard-border);
     border-top: 3px solid var(--eds-dashboard-bronze);
@@ -269,9 +277,9 @@
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 16px;
-    padding-bottom: 14px;
-    margin-bottom: 18px;
+    gap: 12px;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
     border-bottom: 1px solid #f2efec;
 }
 
@@ -346,9 +354,9 @@
 .o_eds_dashboard .eds-subkpi-card {
     display: flex;
     flex-direction: column;
-    min-height: 188px;
+    min-height: 132px;
     height: 100%;
-    padding: 18px 20px 16px;
+    padding: 12px 14px 10px;
     background: #faf9f8;
     border: 1px solid var(--eds-dashboard-border);
     border-radius: 12px;
@@ -380,7 +388,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 12px;
+    margin-bottom: 6px;
 }
 
 .o_eds_dashboard .eds-subkpi-badge {
@@ -425,8 +433,8 @@
 }
 
 .o_eds_dashboard .eds-subkpi-value {
-    margin: 5px 0 4px;
-    font-size: 32px;
+    margin: 3px 0 2px;
+    font-size: 26px;
     font-weight: 750;
     letter-spacing: -0.03em;
     line-height: 1.05;
@@ -449,10 +457,10 @@
 }
 
 .o_eds_dashboard .eds-subkpi-desc {
-    margin-bottom: 12px;
+    margin-bottom: 6px;
     color: var(--eds-dashboard-muted);
     font-size: 11px;
-    line-height: 1.4;
+    line-height: 1.35;
 }
 
 @media (max-width: 767px) {
