@@ -1106,7 +1106,8 @@ class CompetencyAssessment(models.Model):
     """A single employee assessment within a cycle."""
     _name = 'competency.assessment'
     _description = 'Competency Assessment'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'competency.active.parent.mixin']
+    _active_parent_fields = ('cycle_id',)
     _order = 'id desc'
     _rec_name = 'name'
 
@@ -2850,6 +2851,8 @@ class CompetencyAssessmentLine(models.Model):
     """One competency rating line inside an assessment."""
     _name = 'competency.assessment.line'
     _description = 'Competency Assessment Line'
+    _inherit = ['competency.active.parent.mixin']
+    _active_parent_fields = ('cycle_id', 'assessment_id', 'assessment_id.cycle_id', 'competency_id')
 
     @api.model
     def _search(self, domain, offset=0, limit=None, order=None, *, active_test=True, bypass_access=False):

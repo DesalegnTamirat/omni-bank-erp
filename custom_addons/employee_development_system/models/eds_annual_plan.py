@@ -874,6 +874,8 @@ class EdsAnnualPlanLine(models.Model):
     """
     _name = 'eds.annual.plan.line'
     _description = 'Annual L&D Plan Line'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('plan_id',)
     _rec_name = 'program_name'
     _order = 'plan_id, scheduled_month, create_date desc, id desc'
 
@@ -1455,6 +1457,8 @@ class EdsAnnualPlanBudgetLine(models.Model):
     """
     _name = 'eds.annual.plan.budget.line'
     _description = 'Annual Plan Program Budget Item'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('plan_line_id.plan_id',)
     _order = 'create_date desc, id desc'
 
     @staticmethod

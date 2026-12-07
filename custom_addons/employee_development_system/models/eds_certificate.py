@@ -50,7 +50,8 @@ class EdsCertificateRule(models.Model):
 class EdsCertificate(models.Model):
     _name = 'eds.certificate'
     _description = 'EDS Training Completion Certificate'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'id desc'
 
     def web_read(self, specification):

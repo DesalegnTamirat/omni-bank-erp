@@ -119,7 +119,8 @@ class EdsTnaConsolidation(models.Model):
     """
     _name = 'eds.tna.consolidation'
     _description = 'TNA Consolidation'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('cycle_id',)
     _order = 'id desc'
     _rec_name = 'name'
 

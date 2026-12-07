@@ -16,7 +16,8 @@ class EdsVenueRequirement(models.Model):
     """
     _name = 'eds.venue.requirement'
     _description = 'Venue Requirement Specification (VRS)'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'id desc'
     _rec_name = 'name'
 
@@ -850,7 +851,8 @@ class EdsCourseVendorSelection(models.Model):
     """
     _name = 'eds.course.vendor.selection'
     _description = 'Course Vendor Selection & Evaluation'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('annual_plan_id', 'plan_line_id.plan_id')
     _order = 'id desc'
     _rec_name = 'name'
 

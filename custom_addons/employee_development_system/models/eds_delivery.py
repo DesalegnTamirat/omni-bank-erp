@@ -49,7 +49,8 @@ class EdsSessionAttendance(models.Model):
     """
     _name = 'eds.session.attendance'
     _description = 'Session Attendance Record'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'session_id, attendance_date, attendance_slot, employee_id'
     _rec_name = 'name'
 
@@ -267,6 +268,8 @@ class EdsSessionAttendanceSummary(models.Model):
     """Aggregated attendance summary per participant for a session."""
     _name = 'eds.session.attendance.summary'
     _description = 'Participant Attendance Summary & Report'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'session_id, employee_id'
     _rec_name = 'employee_id'
 
@@ -661,6 +664,8 @@ class EdsFeedback(models.Model):
     """Daily participant feedback line captured during delivery."""
     _name = 'eds.feedback'
     _description = 'Daily Participant Feedback'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'feedback_date desc, id desc'
     _rec_name = 'id'
 
@@ -715,7 +720,8 @@ class EdsAssessment(models.Model):
     """
     _name = 'eds.assessment'
     _description = 'Pre / Post Training Assessment'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'session_id, employee_id, assessment_type'
     _rec_name = 'id'
 
@@ -1282,7 +1288,8 @@ class EdsInternationalTraining(models.Model):
     """
     _name = 'eds.international.training'
     _description = 'International Training'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'id desc'
     _rec_name = 'name'
 
@@ -1499,7 +1506,8 @@ class EdsKnowledgeSharing(models.Model):
     def web_read(self, specification):
         return safe_employee_web_read(
             self, specification, super().web_read, ('employee_id',))
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'session_date desc, id desc'
 
     name = fields.Char(string='Debrief Ref', required=True, copy=False, default=lambda self: _('New'))

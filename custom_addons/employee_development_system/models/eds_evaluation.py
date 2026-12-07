@@ -138,7 +138,8 @@ class EdsEvaluationInstrumentQuestion(models.Model):
 class EdsEvaluationLevel1(models.Model):
     _name = 'eds.evaluation.level1'
     _description = 'EDS Level 1 Reaction & Satisfaction Feedback'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'create_date desc, id desc'
 
     def web_read(self, specification):
@@ -362,7 +363,8 @@ class EdsEvaluationLevel1Line(models.Model):
 class EdsEvaluationLevel2(models.Model):
     _name = 'eds.evaluation.level2'
     _description = 'EDS Level 2 Learning Evaluation (Pre vs Post Gain)'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'create_date desc, id desc'
 
     def web_read(self, specification):
@@ -537,7 +539,8 @@ class EdsEvaluationLevel2(models.Model):
 class EdsEvaluationLevel3(models.Model):
     _name = 'eds.evaluation.level3'
     _description = 'EDS Level 3 Behavioral Application Assessment (Post 30-90 Days)'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'create_date desc, id desc'
 
     def web_read(self, specification):
@@ -682,7 +685,8 @@ class EdsEvaluationLevel3Line(models.Model):
 class EdsEvaluationLevel4(models.Model):
     _name = 'eds.evaluation.level4'
     _description = 'EDS Level 4 Aggregate Organizational Impact & ROI'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'create_date desc, id desc'
 
     name = fields.Char(string='Impact Assessment Reference', required=True, default=lambda self: _('New'))

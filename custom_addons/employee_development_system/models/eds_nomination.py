@@ -26,7 +26,8 @@ class EdsNomination(models.Model):
     """
     _name = 'eds.nomination'
     _description = 'Training Nomination'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'id desc'
     _rec_name = 'name'
 
@@ -622,7 +623,8 @@ class EdsEnrollment(models.Model):
     """
     _name = 'eds.enrollment'
     _description = 'Session Enrollment'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'session_id, priority_score desc, source_count desc, waitlist_position, create_date desc, id desc'
     _rec_name = 'name'
 

@@ -7,6 +7,8 @@ class CompetencySkillsTest(models.Model):
     """Formal skills test/examination record that feeds verified proficiency into a competency assessment."""
     _name = 'competency.skills.test'
     _description = 'Competency Skills Test / Examination'
+    _inherit = ['competency.active.parent.mixin']
+    _active_parent_fields = ('competency_id',)
     _order = 'test_date desc, id desc'
 
     name = fields.Char(string='Test Title / Reference', required=True)

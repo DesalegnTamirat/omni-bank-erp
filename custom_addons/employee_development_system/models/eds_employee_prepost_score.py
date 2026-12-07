@@ -11,6 +11,8 @@ from odoo import fields, models, tools
 class EdsEmployeePrepostScore(models.Model):
     _name = 'eds.employee.prepost.score'
     _description = 'My Pre/Post Learning Score'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _auto = False
     _rec_name = 'session_id'
     _order = 'id desc'

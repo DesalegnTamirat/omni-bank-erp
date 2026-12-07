@@ -1441,7 +1441,8 @@ class EdsTnaEntry(models.Model):
     """A single training need within a cycle."""
     _name = 'eds.tna.entry'
     _description = 'TNA Training Need Entry'
-    _inherit = ['mail.thread']
+    _inherit = ['mail.thread', 'eds.active.parent.mixin']
+    _active_parent_fields = ('cycle_id',)
     _order = 'id desc'
     _rec_name = 'name'
 
@@ -2834,6 +2835,8 @@ class EdsTnaCycleCourseLine(models.Model):
     """
     _name = 'eds.tna.cycle.course.line'
     _description = 'TNA Cycle Course Demand Summary Line'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('cycle_id',)
     _order = 'total_employees desc, id'
 
     cycle_id = fields.Many2one(
@@ -2904,6 +2907,8 @@ class EdsTnaCycleCourseEmployee(models.Model):
 
     _name = 'eds.tna.cycle.course.employee'
     _description = 'Course Demand Employee'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('course_line_id.cycle_id',)
     _order = 'overall_priority_score desc, source_count desc, id'
     _rec_name = 'employee_id'
 
@@ -3151,6 +3156,8 @@ class EdsTnaCycleCourseEvidence(models.Model):
 
     _name = 'eds.tna.cycle.course.evidence'
     _description = 'Course Demand Source Evidence'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('entry_id.cycle_id', 'demand_id.course_line_id.cycle_id')
     _order = 'id'
 
     demand_id = fields.Many2one('eds.tna.cycle.course.employee', required=True,

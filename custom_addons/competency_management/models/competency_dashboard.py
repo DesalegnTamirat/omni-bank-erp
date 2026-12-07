@@ -44,7 +44,7 @@ class CompetencyDashboard(models.TransientModel):
                 if cycle._includes_employee(employee):
                     return cycle
             self.env.cr.execute(
-                "SELECT DISTINCT cycle_id FROM competency_assessment WHERE employee_id = %s",
+                "SELECT DISTINCT cycle_id FROM competency_assessment WHERE employee_id = %s AND active = TRUE",
                 (employee.id,),
             )
             assessed_cycle_ids = {row[0] for row in self.env.cr.fetchall()}
@@ -636,7 +636,8 @@ class CompetencyDashboard(models.TransientModel):
             self.env.cr.execute("""
                 SELECT DISTINCT cycle_id
                 FROM competency_assessment
-                WHERE assessor_id = %s OR employee_id = ANY(%s)
+                WHERE (assessor_id = %s OR employee_id = ANY(%s))
+                  AND active = TRUE
             """, (user.id, list(visible_employee_ids) or [0]))
             assigned_cycle_ids = {row[0] for row in self.env.cr.fetchall()}
             available_cycles = available_cycles.filtered(

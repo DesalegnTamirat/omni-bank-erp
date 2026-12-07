@@ -10,6 +10,8 @@ class CompetencyDashboardSnapshot(models.Model):
     """Stored periodic snapshot for cycle-over-cycle trend analytics."""
     _name = 'competency.dashboard.snapshot'
     _description = 'Competency Dashboard Cycle Snapshot'
+    _inherit = ['competency.active.parent.mixin']
+    _active_parent_fields = ('cycle_id',)
     _order = 'snapshot_date desc, cycle_id desc, department_id asc'
 
     name = fields.Char(string='Snapshot Reference', compute='_compute_name', store=True)

@@ -6,6 +6,8 @@ from .eds_employee_projection import safe_employee_web_read
 class EdsReportTna(models.Model):
     _name = 'eds.report.tna'
     _description = 'Bank-wide TNA Summary Report'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('cycle_id',)
     _auto = False
     _order = 'id desc'
 
@@ -45,6 +47,8 @@ class EdsReportTna(models.Model):
 class EdsReportAnnualPlan(models.Model):
     _name = 'eds.report.annual.plan'
     _description = 'Annual L&D Plan Variance Report'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('annual_plan_id',)
     _auto = False
     _order = 'id desc'
 
@@ -102,6 +106,8 @@ class EdsReportAnnualPlan(models.Model):
 class EdsReportDelivery(models.Model):
     _name = 'eds.report.delivery'
     _description = 'Session Participation and Certification Report'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _auto = False
     _order = 'id desc'
 
@@ -227,6 +233,8 @@ class EdsReportDelivery(models.Model):
 class EdsReportEvaluation(models.Model):
     _name = 'eds.report.evaluation'
     _description = 'Learning Evaluation Summary'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _auto = False
     _order = 'id desc'
 
@@ -264,6 +272,8 @@ class EdsReportEvaluation(models.Model):
 class EdsReportTranscript(models.Model):
     _name = 'eds.report.transcript'
     _description = 'Employee Learning & Certification Transcript'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _auto = False
     _order = 'session_end_date desc, id desc'
 

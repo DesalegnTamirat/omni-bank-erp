@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import models, api
+from odoo.fields import Domain
 
 
 class EdsHrCompat(models.AbstractModel):
@@ -432,3 +433,22 @@ class EdsHrCompat(models.AbstractModel):
                 """, (label, xml_name))
         except Exception:
             pass
+
+
+class EdsActiveParentMixin(models.AbstractModel):
+    """Automatically exclude records whose parent record is archived/deleted."""
+    _name = 'eds.active.parent.mixin'
+    _description = 'EDS Active Parent Filter Mixin'
+    _active_parent_fields = ()
+
+    @api.model
+    def _search(self, domain, offset=0, limit=None, order=None, *, active_test=True, bypass_access=False):
+        if active_test and self.env.context.get('active_test', True) and self._active_parent_fields:
+            domain = Domain(domain)
+            for field_path in self._active_parent_fields:
+                if field_path.split('.')[0] in self._fields:
+                    domain = domain & Domain(['|', (field_path, '=', False), (f'{field_path}.active', '=', True)])
+        return super()._search(
+            domain, offset=offset, limit=limit, order=order,
+            active_test=active_test, bypass_access=bypass_access,
+        )

@@ -27,9 +27,25 @@ class EdsDashboard(models.TransientModel):
     # ══════════════════════════════════════════════════════════════════════════
     # Dashboard Filters
     # ══════════════════════════════════════════════════════════════════════════
+    @api.model
+    def _default_cycle_id(self):
+        Cycle = self.env['eds.tna.cycle'].sudo()
+        collecting = Cycle.search(
+            [('active', '=', True), ('state', '=', 'collecting')],
+            order='id desc', limit=1,
+        )
+        if collecting:
+            return collecting.id
+        latest = Cycle.search(
+            [('active', '=', True), ('state', '!=', 'archived')],
+            order='id desc', limit=1,
+        )
+        return latest.id if latest else False
+
     cycle_id = fields.Many2one(
         'eds.tna.cycle',
         string='TNA Cycle',
+        default=lambda self: self._default_cycle_id(),
         help='Filter dashboard metrics by specific TNA cycle, or clear to view all cycles.',
     )
     department_id = fields.Many2one(

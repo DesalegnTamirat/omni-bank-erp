@@ -11,7 +11,8 @@ class EdsHotelSelection(models.Model):
 
     _name = 'eds.hotel.selection'
     _description = 'Hotel / Venue Selection'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('annual_plan_id', 'plan_line_id.plan_id')
     _order = 'id desc'
 
     name = fields.Char(required=True, default=lambda self: _('New'), readonly=True, copy=False)

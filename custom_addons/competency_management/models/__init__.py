@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from . import competency_active_parent_mixin
 from . import competency_competency
 from . import competency_cluster
 from . import competency_role_mapping

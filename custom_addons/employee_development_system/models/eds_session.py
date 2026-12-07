@@ -140,6 +140,8 @@ class EdsVenueHall(models.Model):
     """Specific hall / room inside a training venue."""
     _name = 'eds.venue.hall'
     _description = 'Training Venue Hall'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('venue_id',)
     _order = 'sequence, name, id'
     _rec_name = 'name'
 
@@ -181,6 +183,8 @@ class EdsVenueBooking(models.Model):
     """
     _name = 'eds.venue.booking'
     _description = 'Venue Booking'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id', 'venue_id')
     _order = 'create_date desc, id desc'
     _rec_name = 'name'
 
@@ -347,7 +351,8 @@ class EdsSession(models.Model):
     """
     _name = 'eds.session'
     _description = 'Training Session'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('approved_plan_id', 'plan_line_id.plan_id')
     _order = 'date_start desc, id desc'
     _rec_name = 'name'
 

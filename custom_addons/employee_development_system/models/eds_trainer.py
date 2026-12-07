@@ -464,6 +464,8 @@ class EdsTrainerFeedback(models.Model):
     """Trainer-linked participant feedback, including employee Level-1 responses."""
     _name = 'eds.trainer.feedback'
     _description = 'Trainer Participant Feedback'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'date desc, create_date desc, id desc'
 
     def web_read(self, specification):

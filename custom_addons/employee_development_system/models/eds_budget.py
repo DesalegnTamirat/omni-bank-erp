@@ -154,6 +154,8 @@ class EdsBudget(models.Model):
 class EdsBudgetLine(models.Model):
     _name = 'eds.budget.line'
     _description = 'EDS Budget Line Item'
+    _inherit = ['eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'create_date desc, id desc'
 
     budget_id = fields.Many2one('eds.budget', string='Parent Budget', ondelete='cascade', required=True)
@@ -211,7 +213,8 @@ class EdsBudgetLine(models.Model):
 class EdsCost(models.Model):
     _name = 'eds.cost'
     _description = 'EDS Session Actual Cost Entry'
-    _inherit = ['mail.thread']
+    _inherit = ['mail.thread', 'eds.active.parent.mixin']
+    _active_parent_fields = ('session_id', 'session_id.approved_plan_id')
     _order = 'create_date desc, id desc'
 
     session_id = fields.Many2one('eds.session', string='Training Session', required=True,

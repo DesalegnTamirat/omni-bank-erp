@@ -17,7 +17,8 @@ class EdsUnscheduledRequest(models.Model):
     """
     _name = 'eds.unscheduled.request'
     _description = 'Unscheduled Training Request'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'eds.active.parent.mixin']
+    _active_parent_fields = ('annual_plan_id',)
     _order = 'id desc'
     _rec_name = 'name'
 
