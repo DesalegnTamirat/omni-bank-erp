@@ -128,17 +128,18 @@ class ResUsers(models.Model):
         return self.env['hr.job'].sudo().browse(list(allowed_job_ids))
 
     def is_competency_supervisor(self):
-        """Dynamically detect if a user has supervisor/manager permissions:
-        - Admin, HR Officer, or System Admin automatically have supervisor rights.
+        """Dynamically detect if a user has supervisor/manager permissions in Competency:
+        - Competency Admin, Competency Officer, or Competency Supervisor group.
         - Any internal user who is a coach, direct manager (parent_id), or department manager
-          automatically has supervisor rights for team dashboards, assessments, and reports.
+          for team dashboards, assessments, and reports.
+        Note: Admin rights in unrelated modules (e.g. base.group_system / Employee Master)
+        do NOT grant competency supervisor visibility on their own.
         """
         self.ensure_one()
         if (
             self.has_group('competency_management.group_competency_admin')
             or self.has_group('competency_management.group_competency_officer')
-            or self.has_group('base.group_system')
-            or self._is_admin()
+            or self.has_group('competency_management.group_competency_supervisor')
         ):
             return True
         emp = self.employee_id
