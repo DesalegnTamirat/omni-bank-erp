@@ -3,7 +3,6 @@
 
 import base64
 import mimetypes
-from html import escape
 from urllib.parse import urlparse
 
 from odoo import http
@@ -45,34 +44,22 @@ class EdsMaterialController(http.Controller):
                 return Response('Forbidden', status=403)
 
         type_labels = dict(request.env['eds.material']._fields['material_type'].selection)
-        rows = ''.join(
-            '<tr><td>{title}</td><td>{kind}</td><td>{version}</td>'
-            '<td><a href="/eds/material/{id}" target="_blank" rel="noopener">Open / Download</a></td></tr>'.format(
-                title=escape(material.title or ''),
-                kind=escape(type_labels.get(material.material_type, 'Other')),
-                version=escape(material.version or ''),
-                id=material.id,
-            ) for material in materials
-        )
-        table = (
-            '<table><thead><tr><th>Material</th><th>Type</th><th>Version</th><th></th></tr></thead>'
-            f'<tbody>{rows}</tbody></table>' if rows else
-            '<p>No materials are available for your role on this session yet.</p>'
-        )
-        html = (
-            '<!doctype html><html><head><meta charset="utf-8"><title>Training Materials</title>'
-            '<style>body{font:16px system-ui,sans-serif;background:#f7f8f5;color:#222;'
-            'max-width:960px;margin:40px auto;padding:0 20px}h1{color:#531719}'
-            'table{width:100%;border-collapse:collapse;background:white}th,td{padding:13px;'
-            'text-align:left;border-bottom:1px solid #dde2db}th{background:#edf1e9}'
-            'a{color:#4b641f;font-weight:600}</style></head><body>'
-            f'<h1>Training Materials</h1><p>{escape(session.course_id.name or session.program_name or session.name)}</p>'
-            f'{table}</body></html>'
-        )
-        return Response(html, content_type='text/html; charset=utf-8', headers=[
-            ('Cache-Control', 'private, no-store'),
-            ('X-Content-Type-Options', 'nosniff'),
-        ])
+        material_rows = [
+            {
+                'id': material.id,
+                'title': material.title or '',
+                'kind': type_labels.get(material.material_type, 'Other'),
+                'version': material.version or '',
+            }
+            for material in materials
+        ]
+        response = request.render('employee_development_system.session_materials_page', {
+            'session_title': session.course_id.name or session.program_name or session.name,
+            'material_rows': material_rows,
+        })
+        response.headers['Cache-Control'] = 'private, no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
 
     @http.route('/eds/material/<int:material_id>', type='http', auth='user')
     def open_material(self, material_id, **kwargs):

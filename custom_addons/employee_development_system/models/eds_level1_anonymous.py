@@ -6,7 +6,7 @@ sanitized server-side before it is sent to the client.
 """
 
 from collections import defaultdict
-from hashlib import md5
+from hashlib import sha256
 import re
 
 from odoo import api, fields, models, tools, _
@@ -34,7 +34,7 @@ def anonymous_level1_labels(surveys):
     labels = {}
     for session_id, ids in by_session.items():
         ordered = sorted(ids, key=lambda survey_id: (
-            md5(f'{salt}:{session_id}:{survey_id}'.encode()).hexdigest(),
+            sha256(f'{salt}:{session_id}:{survey_id}'.encode()).hexdigest(),
             survey_id,
         ))
         labels.update({survey_id: 'Employee %s' % sequence

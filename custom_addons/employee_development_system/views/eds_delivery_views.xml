@@ -592,5 +592,51 @@
             <field name="view_mode">list,form</field>
         </record>
 
+        <template id="session_materials_page" name="Training Materials">
+            <html>
+                <head>
+                    <meta charset="utf-8"/>
+                    <title>Training Materials</title>
+                    <style>
+                        body { font: 16px system-ui, sans-serif; background: #f7f8f5; color: #222; max-width: 960px; margin: 40px auto; padding: 0 20px; }
+                        h1 { color: #531719; }
+                        table { width: 100%; border-collapse: collapse; background: white; }
+                        th, td { padding: 13px; text-align: left; border-bottom: 1px solid #dde2db; }
+                        th { background: #edf1e9; }
+                        a { color: #4b641f; font-weight: 600; }
+                    </style>
+                </head>
+                <body>
+                    <h1>Training Materials</h1>
+                    <p t-esc="session_title"/>
+                    <t t-if="material_rows">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Material</th>
+                                    <th>Type</th>
+                                    <th>Version</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="material_rows" t-as="row">
+                                    <td t-esc="row['title']"/>
+                                    <td t-esc="row['kind']"/>
+                                    <td t-esc="row['version']"/>
+                                    <td>
+                                        <a t-attf-href="/eds/material/{{ row['id'] }}" target="_blank" rel="noopener">Open / Download</a>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </t>
+                    <t t-else="">
+                        <p>No materials are available for your role on this session yet.</p>
+                    </t>
+                </body>
+            </html>
+        </template>
+
     </data>
 </odoo>
