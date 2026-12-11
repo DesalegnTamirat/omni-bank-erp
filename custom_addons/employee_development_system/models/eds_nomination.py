@@ -446,7 +446,14 @@ class EdsNomination(models.Model):
                        'withdrawn_by': self.env.user.id,
                        'withdrawn_date': fields.Datetime.now()})
             if rec.enrollment_id:
-                rec.enrollment_id.action_cancel()
+                rec.enrollment_id.sudo().write({
+                    'state': 'declined',
+                    'selected': False,
+                    'response_date': fields.Datetime.now(),
+                    'response_note': rec.decline_reason,
+                    'manager_replacement_decision': 'pending',
+                })
+                rec.enrollment_id.sudo()._notify_response_supervisors(False)
             emp_name = rec.employee_id.sudo().name
             rec._notify(
                 _('Your training nomination %s was withdrawn: %s') % (rec.name, rec.withdraw_reason),
@@ -504,7 +511,14 @@ class EdsNomination(models.Model):
                        'employee_confirmed': 'declined',
                        'confirmation_date': fields.Datetime.now()})
             if rec.enrollment_id:
-                rec.enrollment_id.action_cancel()
+                rec.enrollment_id.sudo().write({
+                    'state': 'declined',
+                    'selected': False,
+                    'response_date': fields.Datetime.now(),
+                    'response_note': rec.decline_reason,
+                    'manager_replacement_decision': 'pending',
+                })
+                rec.enrollment_id.sudo()._notify_response_supervisors(False)
             emp_name = rec.employee_id.sudo().name
             rec._notify(
                 _('You declined training nomination %s: %s') % (rec.name, rec.decline_reason),
@@ -648,10 +662,17 @@ class EdsEnrollment(models.Model):
                                          compute='_compute_venue_location_details')
     job_position_id = fields.Many2one('hr.job', string='Job Position',
                                       related='employee_id.job_position', readonly=True, store=True)
-    department_id = fields.Many2one('hr.department', string='Department',
+    job_grade_id = fields.Many2one('employee.grade', string='Job Grade',
+                                   related='employee_id.job_grade', readonly=True, store=True)
+    department_id = fields.Many2one('hr.department', string='Area / Department',
                                     related='employee_id.department_id', readonly=True, store=True)
     work_unit_id = fields.Many2one('operating.unit', string='Work Unit',
                                    related='employee_id.default_operating_unit_id', readonly=True, store=True)
+    competency_ids = fields.Many2many(
+        'competency.competency', string='Competencies',
+        compute='_compute_competency_info', compute_sudo=True)
+    competency_summary = fields.Char(
+        string='Competency', compute='_compute_competency_info', compute_sudo=True)
     course_demand_employee_id = fields.Many2one(
         'eds.tna.cycle.course.employee', string='TNA Course Demand', ondelete='set null')
     priority_score = fields.Float(
@@ -734,7 +755,9 @@ class EdsEnrollment(models.Model):
         string='Can Respond to Invitation')
 
     @api.depends('state', 'manager_replacement_decision',
-                 'employee_id.parent_id.user_id', 'employee_id.coach_id.user_id')
+                 'employee_id.user_id',
+                 'employee_id.parent_id.user_id', 'employee_id.coach_id.user_id',
+                 'employee_id.department_id.manager_id.user_id')
     @api.depends_context('uid')
     def _compute_can_manage_replacement(self):
         current_uid = self.env.uid
@@ -743,7 +766,6 @@ class EdsEnrollment(models.Model):
             current_user.has_group('employee_development_system.group_eds_officer')
             or current_user.has_group('employee_development_system.group_eds_manager')
             or current_user.has_group('employee_development_system.group_eds_admin')
-            or current_user.has_group('base.group_system')
             or self.env.is_superuser()
             or self.env.su
         )
@@ -751,10 +773,16 @@ class EdsEnrollment(models.Model):
         user_emp_ids = current_user.employee_ids.ids if current_user.employee_ids else []
         for rec in self:
             employee = rec.employee_id.sudo()
+            is_self = bool(employee.user_id and current_uid == employee.user_id.id)
+            if is_self:
+                rec.can_manage_replacement = False
+                continue
             decision_user = employee.parent_id.user_id or employee.coach_id.user_id
             dept_manager_user = employee.department_id.manager_id.user_id
             is_boss = bool(
-                (decision_user and current_uid == decision_user.id)
+                (employee.parent_id.user_id and current_uid == employee.parent_id.user_id.id)
+                or (employee.coach_id.user_id and current_uid == employee.coach_id.user_id.id)
+                or (decision_user and current_uid == decision_user.id)
                 or (dept_manager_user and current_uid == dept_manager_user.id)
                 or (employee.id in user_emp_children)
                 or (employee.parent_id and employee.parent_id.id in user_emp_ids)
@@ -778,6 +806,20 @@ class EdsEnrollment(models.Model):
                 continue
             employee = rec.employee_id.sudo()
             rec.can_respond_invitation = bool(employee.user_id and employee.user_id.id == current_uid)
+
+    @api.depends(
+        'course_demand_employee_id.evidence_ids.competency_id',
+        'session_id.course_id.competency_line_ids.competency_id',
+    )
+    def _compute_competency_info(self):
+        for rec in self:
+            comps = rec.course_demand_employee_id.evidence_ids.mapped('competency_id')
+            if not comps and rec.session_id.course_id:
+                comps = rec.session_id.course_id.competency_line_ids.mapped('competency_id')
+            rec.competency_ids = comps
+            rec.competency_summary = ', '.join(
+                name for name in comps.mapped('name') if name
+            )
 
     def action_open_manager_replacement(self):
         self.ensure_one()
@@ -830,17 +872,32 @@ class EdsEnrollment(models.Model):
                                           else '\n'.join(rec._invitation_location_lines()))
 
     def _notify_response_supervisors(self, accepted):
-        """Notify the employee's coach (or direct manager) with course, schedule dates,
+        """Notify the employee's immediate supervisor/manager and coach with course, schedule dates,
         and work absence note, or rejection reason and action to choose a replacement.
         Admins, officers, and higher managers are not spammed with notifications."""
         for rec in self:
             employee = rec.employee_id.sudo()
             session = rec.session_id.sudo()
-            # Notify ONLY the employee's coach (fallback to direct manager if no coach assigned).
-            coach_user = employee.coach_id.user_id or employee.parent_id.user_id
-            if not coach_user or not coach_user.active or coach_user.share or coach_user == employee.user_id:
+            candidate_users = [
+                employee.parent_id.user_id,
+                employee.coach_id.user_id,
+            ]
+            if not any(u and u.active and not u.share and u != employee.user_id for u in candidate_users):
+                candidate_users.append(employee.department_id.manager_id.user_id)
+            seen_ids = set()
+            recipients = []
+            for supervisor_user in candidate_users:
+                if (
+                    supervisor_user
+                    and supervisor_user.active
+                    and not supervisor_user.share
+                    and supervisor_user != employee.user_id
+                    and supervisor_user.id not in seen_ids
+                ):
+                    seen_ids.add(supervisor_user.id)
+                    recipients.append((supervisor_user, True))
+            if not recipients:
                 continue
-            recipients = [(coach_user, True)]
 
             action_enrollment = rec.env.ref('employee_development_system.action_eds_enrollment')
             form_enrollment = rec.env.ref('employee_development_system.view_eds_enrollment_form')

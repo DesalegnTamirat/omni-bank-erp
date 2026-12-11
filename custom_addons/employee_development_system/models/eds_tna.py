@@ -2113,6 +2113,26 @@ class EdsTnaEntry(models.Model):
                 'message': _('Courses outside this cycle’s selected catalog were removed from the request.'),
             }}
 
+    @api.onchange('requested_course_ids', 'is_custom_course', 'custom_course_title', 'request_level', 'source')
+    def _onchange_requested_course_limit(self):
+        if self.request_level != 'individual' or self.source != 'manual':
+            return
+        max_courses = max(1, int(self.env['ir.config_parameter'].sudo().get_param(
+            'eds.max_tna_courses_per_employee', '3')))
+        extra_custom = 1 if (self.is_custom_course and self.custom_course_title) else 0
+        allowed_from_list = max(0, max_courses - extra_custom)
+        if len(self.requested_course_ids) > allowed_from_list:
+            self.requested_course_ids = self.requested_course_ids[:allowed_from_list]
+            return {
+                'warning': {
+                    'title': _('Course Selection Limit Reached'),
+                    'message': _(
+                        'You can select at most %d courses in an individual TNA request. '
+                        'The extra course has been removed.'
+                    ) % max_courses,
+                }
+            }
+
     @api.onchange('urgency')
     def _onchange_urgency(self):
         if self.urgency:

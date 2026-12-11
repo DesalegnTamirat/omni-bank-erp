@@ -42,6 +42,8 @@ Comprehensive banking Learning & Development management suite for Bunna Bank:
             'employee_development_system/static/src/xml/action_alerts.xml',
             'employee_development_system/static/src/js/eds_upload_restriction.js',
             'employee_development_system/static/src/js/eds_attendance_matrix.js',
+            'employee_development_system/static/src/js/eds_participant_filter.js',
+            'employee_development_system/static/src/xml/eds_participant_filter.xml',
         ],
     },
     'data': [

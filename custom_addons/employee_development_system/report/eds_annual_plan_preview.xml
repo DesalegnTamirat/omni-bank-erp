@@ -32,6 +32,44 @@
                                 </div>
                             </t>
                         </div>
+                        <t t-if="summary['by_category']">
+                            <h4 style="color: #541718; margin-top: 18px;">Breakdown by Program Category</h4>
+                            <table class="table table-sm table-bordered" style="width:100%;">
+                                <thead><tr>
+                                    <th>Category</th>
+                                    <th style="text-align:right;">Programs</th>
+                                    <th style="text-align:right;">Planned Participants</th>
+                                    <th style="text-align:right;">Total Budget</th>
+                                </tr></thead>
+                                <tbody>
+                                    <tr t-foreach="summary['by_category']" t-as="cat">
+                                        <td t-esc="cat['label']"/>
+                                        <td style="text-align:right;" t-esc="cat['program_count']"/>
+                                        <td style="text-align:right;" t-esc="cat['participants']"/>
+                                        <td style="text-align:right;" t-esc="'{:,.2f}'.format(cat['budget'])"/>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </t>
+                        <t t-if="summary['by_target_group']">
+                            <h4 style="color: #541718; margin-top: 18px;">Breakdown by Target Group</h4>
+                            <table class="table table-sm table-bordered" style="width:100%;">
+                                <thead><tr>
+                                    <th>Target Group</th>
+                                    <th style="text-align:right;">Programs</th>
+                                    <th style="text-align:right;">Planned Participants</th>
+                                    <th style="text-align:right;">Total Budget</th>
+                                </tr></thead>
+                                <tbody>
+                                    <tr t-foreach="summary['by_target_group']" t-as="tg">
+                                        <td t-esc="tg['label']"/>
+                                        <td style="text-align:right;" t-esc="tg['program_count']"/>
+                                        <td style="text-align:right;" t-esc="tg['participants']"/>
+                                        <td style="text-align:right;" t-esc="'{:,.2f}'.format(tg['budget'])"/>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </t>
                         <t t-set="delivery_changes" t-value="o.line_ids.filtered(lambda line: line.actual_delivery_method and line.actual_delivery_method != line.delivery_method)"/>
                         <t t-if="delivery_changes">
                             <h4 style="color: #541718; margin-top: 18px;">Delivery Changes During Execution</h4>
@@ -52,13 +90,15 @@
                                 <h4 style="color: #541718; margin-top: 18px;" t-esc="group['label']"/>
                                 <table class="table table-sm table-bordered" style="width:100%;">
                                     <thead><tr>
-                                        <th>Course / Program</th><th>Quarter</th><th>Participants</th>
+                                        <th>Course / Program</th><th>Category</th><th>Target Group</th><th>Quarter</th><th>Participants</th>
                                         <th>Days</th><th>Currency</th><th style="text-align:right;">Budget</th>
                                     </tr></thead>
                                     <tbody>
                                         <t t-foreach="group['lines']" t-as="line">
                                             <tr>
                                                 <td t-esc="line.program_name or line.course_id.name"/>
+                                                <td t-esc="dict(line._fields['program_category'].selection).get(line.program_category, '')"/>
+                                                <td t-esc="dict(line._fields['target_audience'].selection).get(line.target_audience, '')"/>
                                                 <td t-esc="dict(line._fields['quarter'].selection).get(line.quarter, '')"/>
                                                 <td t-esc="line.planned_participants"/>
                                                 <td t-esc="line.duration_days"/>
@@ -66,7 +106,7 @@
                                                 <td style="text-align:right;" t-esc="'{:,.2f}'.format(line.budget_allocated)"/>
                                             </tr>
                                             <tr t-if="line.budget_line_ids.filtered(lambda item: item.remark)">
-                                                <td colspan="6" style="padding: 4px 10px 8px 18px; font-size: 9px;">
+                                                <td colspan="8" style="padding: 4px 10px 8px 18px; font-size: 9px;">
                                                     <t t-foreach="line.budget_line_ids.filtered(lambda item: item.remark)" t-as="item">
                                                         <div><strong t-esc="item.name"/>: <span t-esc="item.remark"/></div>
                                                     </t>

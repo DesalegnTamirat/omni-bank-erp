@@ -190,8 +190,10 @@
                     <field name="source_summary"/>
                     <field name="source_count"/>
                     <field name="work_unit_id"/>
-                    <field name="department_id"/>
+                    <field name="department_id" string="Area / Department"/>
                     <field name="job_position_id"/>
+                    <field name="job_grade_id"/>
+                    <field name="competency_ids"/>
                     <field name="replacement_employee_id" optional="hide" options="{'no_create': True, 'no_open': True}"/>
                     <field name="manager_replacement_decision" optional="hide"/>
                     <field name="waitlist_position"/>
@@ -216,8 +218,10 @@
                     <field name="employee_id" context="{'eds_employee_select': True}"/>
                     <field name="session_id"/>
                     <field name="work_unit_id"/>
-                    <field name="department_id"/>
+                    <field name="department_id" string="Area / Department"/>
                     <field name="job_position_id"/>
+                    <field name="job_grade_id"/>
+                    <field name="competency_ids"/>
                     <filter string="Invited" name="invited" domain="[('state','=','invited')]"/>
                     <filter string="Suggested" name="suggested" domain="[('state','=','suggested')]"/>
                     <filter string="Declined" name="declined" domain="[('state','=','declined')]"/>

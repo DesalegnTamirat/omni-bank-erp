@@ -71,22 +71,27 @@ class EdsEnrollmentReplacementWizard(models.TransientModel):
 
     def _check_manager(self, enrollment):
         enrollment.check_access('read')
+        employee = enrollment.employee_id.sudo()
+        if employee.user_id and self.env.uid == employee.user_id.id:
+            raise UserError(_(
+                'You cannot choose a replacement for your own declined invitation. '
+                'Your immediate supervisor or manager must decide on a replacement.'))
         is_officer = bool(
             self.env.user.has_group('employee_development_system.group_eds_officer')
             or self.env.user.has_group('employee_development_system.group_eds_manager')
             or self.env.user.has_group('employee_development_system.group_eds_admin')
-            or self.env.user.has_group('base.group_system')
             or self.env.su
             or self.env.is_superuser()
         )
         if is_officer:
             return
-        employee = enrollment.employee_id.sudo()
         decision_user = employee.parent_id.user_id or employee.coach_id.user_id
         user_emp_children = self.env.user.employee_ids.child_ids.ids if self.env.user.employee_ids else []
         user_emp_ids = self.env.user.employee_ids.ids if self.env.user.employee_ids else []
         is_boss = bool(
-            (decision_user and self.env.uid == decision_user.id)
+            (employee.parent_id.user_id and self.env.uid == employee.parent_id.user_id.id)
+            or (employee.coach_id.user_id and self.env.uid == employee.coach_id.user_id.id)
+            or (decision_user and self.env.uid == decision_user.id)
             or (employee.id in user_emp_children)
             or (employee.parent_id and employee.parent_id.id in user_emp_ids)
             or (employee.coach_id and employee.coach_id.id in user_emp_ids)

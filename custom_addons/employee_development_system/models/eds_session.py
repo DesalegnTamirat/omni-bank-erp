@@ -63,9 +63,9 @@ class EdsVenue(models.Model):
     capacity = fields.Integer(string='Seating / Hall Capacity', default=30, tracking=True)
     hall_ids = fields.One2many('eds.venue.hall', 'venue_id', string='Training Halls')
     hall_count = fields.Integer(
-        string='Number of Halls', compute='_compute_hall_metrics', store=True, readonly=False, tracking=True)
+        string='Number of Halls', compute='_compute_hall_count', store=True, readonly=False, tracking=True)
     total_seats = fields.Integer(
-        string='Total Seating Capacity', compute='_compute_hall_metrics', store=True)
+        string='Total Seating Capacity', compute='_compute_total_seats', store=True)
     facilities = fields.Text(string='Facilities / Equipment (Audio/Visual, Projector, WiFi)')
     has_lodging = fields.Boolean(string='Hotel Lodging Available', default=False)
     has_catering = fields.Boolean(string='Catering & Refreshments Available', default=True)
@@ -77,16 +77,24 @@ class EdsVenue(models.Model):
     booking_ids = fields.One2many('eds.venue.booking', 'venue_id', string='Bookings')
     booking_count = fields.Integer(string='Booking Count', compute='_compute_booking_count')
 
-    @api.depends('hall_ids', 'hall_ids.seat_capacity', 'hall_ids.active')
-    def _compute_hall_metrics(self):
+    @api.depends('hall_ids', 'hall_ids.active')
+    def _compute_hall_count(self):
         for rec in self:
             active_halls = rec.hall_ids.filtered(lambda h: h.active)
             if active_halls:
                 rec.hall_count = len(active_halls)
-                rec.total_seats = sum(active_halls.mapped('seat_capacity'))
-                rec.capacity = rec.total_seats
             else:
                 rec.hall_count = rec.hall_count or 0
+
+    @api.depends('hall_ids', 'hall_ids.seat_capacity', 'hall_ids.active', 'capacity')
+    def _compute_total_seats(self):
+        for rec in self:
+            active_halls = rec.hall_ids.filtered(lambda h: h.active)
+            if active_halls:
+                rec.total_seats = sum(active_halls.mapped('seat_capacity'))
+                if rec.capacity != rec.total_seats:
+                    rec.capacity = rec.total_seats
+            else:
                 rec.total_seats = rec.capacity or 0
 
     @api.onchange('location_scope')
@@ -915,6 +923,7 @@ class EdsSession(models.Model):
         string='Enrolled Employee IDs',
         help='Employee IDs confirmed or attended for this session, used by form filters.')
     enrolled_count = fields.Integer(string='Enrolled', compute='_compute_enrollment_counts')
+    suggested_count = fields.Integer(string='Suggested', compute='_compute_enrollment_counts')
     invited_count = fields.Integer(string='Invited', compute='_compute_enrollment_counts')
     declined_count = fields.Integer(string='Declined', compute='_compute_enrollment_counts')
     replaced_count = fields.Integer(string='Replaced', compute='_compute_enrollment_counts')
@@ -1055,6 +1064,7 @@ class EdsSession(models.Model):
     def _compute_enrollment_counts(self):
         """Show employee responses, independently of capacity and planned demand."""
         for rec in self:
+            rec.suggested_count = len(rec.enrollment_ids.filtered(lambda e: e.state == 'suggested'))
             rec.invited_count = len(rec.enrollment_ids.filtered(lambda e: e.state == 'invited'))
             rec.declined_count = len(rec.enrollment_ids.filtered(lambda e: e.state == 'declined'))
             rec.replaced_count = len(rec.enrollment_ids.filtered(lambda e: e.state == 'replaced'))
@@ -1071,6 +1081,8 @@ class EdsSession(models.Model):
 
             rec.roster_status_summary = (
                 f'<div class="d-inline-flex flex-wrap align-items-center gap-2 py-1">'
+                f'<span class="badge rounded-pill text-bg-info fs-6 px-3 py-2 shadow-sm" style="font-weight: 500;">'
+                f'<i class="fa fa-lightbulb-o me-1"></i>Suggested - {rec.suggested_count}</span>'
                 f'<span class="badge rounded-pill text-bg-primary fs-6 px-3 py-2 shadow-sm" style="font-weight: 500;">'
                 f'<i class="fa fa-envelope-o me-1"></i>Invite - {rec.invited_count}</span>'
                 f'<span class="badge rounded-pill text-bg-danger fs-6 px-3 py-2 shadow-sm" style="font-weight: 500;">'

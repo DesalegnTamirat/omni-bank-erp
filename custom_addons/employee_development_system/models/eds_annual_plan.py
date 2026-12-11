@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import math
 from datetime import date, timedelta
 from html import escape
 
@@ -230,6 +231,39 @@ class EdsAnnualPlan(models.Model):
                 )
             ),
         } for key, label in methods]
+
+        category_selection = dict(self.env['eds.annual.plan.line']._fields['program_category'].selection)
+        by_category = []
+        for cat_key, cat_label in category_selection.items():
+            cat_lines = lines.filtered(lambda l, k=cat_key: l.program_category == k)
+            if cat_lines:
+                by_category.append({
+                    'key': cat_key,
+                    'label': cat_label,
+                    'program_count': len(cat_lines),
+                    'participants': sum(cat_lines.mapped('planned_participants')),
+                    'budget': sum(cat_lines.mapped('budget_allocated')),
+                })
+
+        target_groups = [
+            ('bod', _('Board of Directors (BOD)'), True),
+            ('smc', _('Senior Management Committee (SMC)'), False),
+            ('mlm', _('Middle-Level Management'), True),
+            ('below_mlm', _('Lower-Level Management & Non-Managers'), True),
+            ('all_staff', _('All Staff'), False),
+        ]
+        by_target_group = []
+        for tg_key, tg_label, always_show in target_groups:
+            tg_lines = lines.filtered(lambda l, k=tg_key: l.target_audience == k)
+            if tg_lines or always_show:
+                by_target_group.append({
+                    'key': tg_key,
+                    'label': tg_label,
+                    'program_count': len(tg_lines),
+                    'participants': sum(tg_lines.mapped('planned_participants')),
+                    'budget': sum(tg_lines.mapped('budget_allocated')),
+                })
+
         currency_totals = {}
         for line in lines:
             currency = line.budget_currency_id or self.budget_currency_id
@@ -241,6 +275,8 @@ class EdsAnnualPlan(models.Model):
                 demand.request_count for demand in
                 (line.course_demand_ids | line.course_demand_id)) for line in lines),
             'by_method': by_method,
+            'by_category': by_category,
+            'by_target_group': by_target_group,
             'currency_totals': sorted(currency_totals.items(), key=lambda item: item[0].name),
         }
 
@@ -987,7 +1023,7 @@ class EdsAnnualPlanLine(models.Model):
         ('q4', 'Q4 (Apr–Jun)'),
         ('unallocated', 'Q1–Q4 / TBD (Unallocated)'),
     ], string='Quarter', compute='_compute_quarter', store=True, readonly=False)
-    duration_days = fields.Integer(string='Duration (Days)', default=1)
+    duration_days = fields.Float(string='Duration (Days)', default=1.0, digits=(16, 2))
     planned_participants = fields.Integer(string='Planned Participants', default=25)
     num_sessions = fields.Integer(string='Number of Sessions', default=1)
     est_provider_cost_per_pax = fields.Monetary(
@@ -1297,7 +1333,7 @@ class EdsAnnualPlanLine(models.Model):
                 start = date(y, m, 1)
             except (ValueError, TypeError):
                 pass
-        duration_days = self.course_id.duration_days or 1
+        duration_days = self.duration_days or self.course_id.duration_days or 1.0
         # The session model resolves the capacity default from EDS settings itself.
         return self.env['eds.session'].create({
             'plan_line_id': self.id,
@@ -1305,7 +1341,7 @@ class EdsAnnualPlanLine(models.Model):
             'source_type': 'unscheduled' if self.unscheduled_request_id else 'annual_plan',
             'unscheduled_request_id': self.unscheduled_request_id.id or False,
             'date_start': start,
-            'date_end': start + timedelta(days=duration_days - 1),
+            'date_end': start + timedelta(days=max(0, math.ceil(duration_days) - 1)),
             'duration_hours': duration_days * 8.0,
         })
 

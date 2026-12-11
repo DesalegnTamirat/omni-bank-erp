@@ -539,7 +539,7 @@
                                     <field name="justification" placeholder="Provide detailed justification for this training need (business gap, competency shortfall, operational impact)..." readonly="state != 'draft'"/>
                                 </group>
                             </page>
-                            <page string="L&amp;D Consolidation &amp; Priority Analysis" groups="employee_development_system.group_eds_officer">
+                            <page string="L&amp;D Consolidation &amp; Priority Analysis" groups="employee_development_system.group_eds_officer" invisible="state == 'draft'">
                                 <group>
                                     <group string="Consolidation Status &amp; Scheduling">
                                         <field name="priority_score" readonly="1"/>

@@ -510,10 +510,11 @@
                             <group string="Participants Breakdown">
                                 <field name="planned_participant_count" readonly="1"/>
                                 <field name="enrolled_count" string="Enrolled" readonly="1"/>
-                                <field name="invited_count" string="Invited" readonly="1"/>
-                                <field name="declined_count" string="Declined" readonly="1"/>
-                                <field name="replaced_count" string="Replaced" readonly="1"/>
-                                <field name="expired_count" string="Expired" readonly="1"/>
+                                <field name="suggested_count" invisible="1"/>
+                                <field name="invited_count" invisible="1"/>
+                                <field name="declined_count" invisible="1"/>
+                                <field name="replaced_count" invisible="1"/>
+                                <field name="expired_count" invisible="1"/>
                             </group>
                             <group string="Waitlist &amp; Capacity">
                                 <field name="capacity" readonly="1"/>
@@ -536,7 +537,7 @@
                         <notebook class="o_eds_notebook">
                             <page string="Participants" name="participants">
                                 <div class="mb-3" invisible="status in ('draft', 'cancelled') and not enrollment_ids">
-                                    <field name="roster_status_summary" widget="html" readonly="1"/>
+                                    <field name="roster_status_summary" widget="eds_participant_filter" readonly="1" nolabel="1"/>
                                 </div>
                                 <div class="alert alert-info" role="alert" invisible="status != 'draft'">Employees from the plan’s selected TNA cycles appear by priority score. Remove or deselect anyone who should not be invited. Confirming the schedule sends the selected employees the session details and response deadline.</div>
                                 <div class="alert alert-warning" role="alert" invisible="status != 'rescheduled'">The previous enrollment and commitment acceptance no longer count. Update the schedule and commitment, then confirm the reschedule to send fresh invitations. Employees must accept again.</div>
@@ -551,6 +552,11 @@
                                         <field name="create_date" column_invisible="True"/>
                                         <field name="selected" widget="boolean_toggle"/>
                                         <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
+                                        <field name="job_position_id" string="Job Title" readonly="1" optional="show"/>
+                                        <field name="job_grade_id" string="Job Grade" readonly="1" optional="show"/>
+                                        <field name="department_id" string="Area / Department" readonly="1" optional="show"/>
+                                        <field name="work_unit_id" string="Work Unit" readonly="1" optional="show"/>
+                                        <field name="competency_summary" string="Competency" readonly="1" optional="show"/>
                                         <field name="priority_score" readonly="1" optional="show"/>
                                         <field name="source_count" readonly="1" optional="show"/>
                                         <field name="source_summary" readonly="1"/>
@@ -565,6 +571,11 @@
                                         <field name="create_date" column_invisible="True"/>
                                         <field name="selected" widget="boolean_toggle" readonly="state != 'suggested'"/>
                                         <field name="employee_id" options="{'no_create': True, 'no_open': True}" readonly="state != 'suggested'" context="{'eds_employee_select': True}"/>
+                                        <field name="job_position_id" string="Job Title" readonly="1" optional="show"/>
+                                        <field name="job_grade_id" string="Job Grade" readonly="1" optional="show"/>
+                                        <field name="department_id" string="Area / Department" readonly="1" optional="show"/>
+                                        <field name="work_unit_id" string="Work Unit" readonly="1" optional="show"/>
+                                        <field name="competency_summary" string="Competency" readonly="1" optional="show"/>
                                         <field name="priority_score" readonly="1" optional="show"/>
                                         <field name="source_count" readonly="1" optional="show"/>
                                         <field name="source_summary" readonly="1"/>
