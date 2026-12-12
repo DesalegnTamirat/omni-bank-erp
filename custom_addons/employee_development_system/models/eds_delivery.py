@@ -1560,6 +1560,10 @@ class EdsKnowledgeSharing(models.Model):
 
     def action_schedule(self):
         for rec in self:
+            if not rec.session_date:
+                raise UserError(_('Please enter the Debrief Session Date before scheduling.'))
+            if (rec.attendees_count or 0) <= 0:
+                raise UserError(_('Please enter the Number of Peer Attendees (at least 1) before scheduling.'))
             rec.state = 'scheduled'
 
     def action_complete(self):

@@ -74,7 +74,8 @@ def role_users(record, role_xml_id, fallback_xml_id=None):
         group = record.env.ref('employee_development_system.' + xml_id,
                                raise_if_not_found=False)
         members = (group.sudo().user_ids if group else record.env['res.users']).filtered(
-            lambda user: user.active and not user.share and company in user.company_ids
+            lambda user: user.active and not user.share
+            and (not company or company in user.company_ids)
             and user.id != record.env.user.id)
         if members:
             return members
@@ -119,16 +120,16 @@ def notify_action(record, users, title, message, *, action_required=True,
         body += Markup(
             '<p><a href="%s" target="_blank" rel="noopener noreferrer">%s</a></p>'
         ) % (escape(map_url), escape('Open Google Maps'))
-    record.with_context(eds_popup_managed=True).message_post(
+    record.sudo().with_context(eds_popup_managed=True).message_post(
         body=body, message_type='comment', subtype_xmlid='mail.mt_comment',
         author_id=actor_partner.id if actor_partner else actor.partner_id.id, partner_ids=recipients.mapped('partner_id').ids,
         notify_skip_followers=True)
     for user in recipients:
         if action_required:
             summary = 'EDS action: %s' % title
-            if not record.activity_ids.filtered(
+            if not record.sudo().activity_ids.filtered(
                     lambda activity: activity.user_id == user and activity.summary == summary):
-                record.activity_schedule(
+                record.sudo().activity_schedule(
                     'mail.mail_activity_data_todo', user_id=user.id,
                     summary=summary, note=message)
     push_action_popup(
@@ -151,7 +152,7 @@ def notify_employee_batch(record, employees, title, message, *, action_id=None,
     body = Markup('<p>%s</p><p><a href="%s">%s</a></p>') % (
         escape(message), Markup(link), escape(link_label or 'Open training needs'))
     if partners:
-        record.with_context(eds_popup_managed=True).message_post(
+        record.sudo().with_context(eds_popup_managed=True).message_post(
             body=body, message_type='comment', subtype_xmlid='mail.mt_comment',
             author_id=record.env.user.partner_id.id, partner_ids=partners.ids,
             notify_skip_followers=True)

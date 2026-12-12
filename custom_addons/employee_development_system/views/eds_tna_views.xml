@@ -550,7 +550,7 @@
                                         <field name="hr_target_quarter" readonly="state in ('converted', 'excluded')"/>
                                         <field name="hr_target_delivery_date" readonly="state in ('converted', 'excluded')"/>
                                     </group>
-                                    <group string="Priority Scoring Breakdown">
+                                    <group string="Priority Scoring Breakdown (0–100% per Criterion)" invisible="request_level == 'individual'">
                                         <field name="score_strategic_alignment"/>
                                         <field name="score_tom_impact"/>
                                         <field name="score_gap_severity"/>

@@ -345,8 +345,11 @@ class EdsTnaCycle(models.Model):
         msg_field = 'comp_gap_pull_message' if pull_kind == 'competency' else 'pms_gap_pull_message'
 
         if getattr(self, state_field) == 'running':
-            label = _('Competency') if pull_kind == 'competency' else _('PMS')
-            raise UserError(_('A %s gap ingestion job is already running for this TNA cycle. Please wait for it to finish.') % label)
+            # Recover automatically if a previous background worker died/timed out (> 10 minutes)
+            stale_cutoff = fields.Datetime.subtract(fields.Datetime.now(), minutes=10)
+            if self.write_date and self.write_date > stale_cutoff:
+                label = _('Competency') if pull_kind == 'competency' else _('PMS')
+                raise UserError(_('A %s gap ingestion job is already running for this TNA cycle. Please wait for it to finish.') % label)
 
         self.sudo().write({
             state_field: 'running',
@@ -423,8 +426,19 @@ class EdsTnaCycle(models.Model):
         created = 0
         for start in range(0, len(vals_list), chunk_size):
             batch = vals_list[start:start + chunk_size]
-            TnaEntry.create(batch)
-            created += len(batch)
+            try:
+                with self.env.cr.savepoint():
+                    TnaEntry.create(batch)
+                created += len(batch)
+            except Exception:
+                # Fall back to per-record savepoints so one invalid row doesn't abort the whole batch
+                for vals in batch:
+                    try:
+                        with self.env.cr.savepoint():
+                            TnaEntry.create([vals])
+                        created += 1
+                    except Exception:
+                        continue
         return created
 
     def _ingest_competency_gaps(self, competency_cycle, min_gap=1, operating_unit_id=False, department_id=False):
@@ -435,7 +449,6 @@ class EdsTnaCycle(models.Model):
             ('is_primary_reporting_line', '=', True),
             ('gap', '<=', -min_gap),
             ('active', '=', True),
-            ('tna_measure', '=', 'below'),
             ('employee_id.active', '=', True),
         ]
         if operating_unit_id:
@@ -1759,11 +1772,11 @@ class EdsTnaEntry(models.Model):
     ], string='Non-Training / Exclusion Type', tracking=True,
         help='Flagged as a non-training item (process/system/structural) or duplicate for review & exclusion.')
 
-    # Priority scoring criteria - each scored 0-100, weighted by eds.tna.priority.rule
-    score_strategic_alignment = fields.Float(string='Strategic Alignment Score', default=50.0)
-    score_tom_impact = fields.Float(string='TOM Impact Score', default=50.0)
+    # Priority scoring criteria - each scored 0-100%, weighted by eds.tna.priority.rule
+    score_strategic_alignment = fields.Float(string='Strategic Alignment Score (0–100%)', default=50.0)
+    score_tom_impact = fields.Float(string='TOM Impact Score (0–100%)', default=50.0)
     score_gap_severity = fields.Float(
-        string='Gap Severity Score', compute='_compute_score_gap_severity', store=True)
+        string='Gap Severity Score (0–100%)', compute='_compute_score_gap_severity', store=True)
     score_risk_level = fields.Float(string='Risk Level Score', default=50.0)
     score_regulatory = fields.Float(
         string='Regulatory Score', compute='_compute_score_regulatory', store=True)

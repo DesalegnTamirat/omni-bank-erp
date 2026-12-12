@@ -611,8 +611,6 @@ class EdsAnnualPlan(models.Model):
             raise UserError(_('Your EDS role cannot perform this approval step.'))
         if self.company_id not in user.company_ids:
             raise UserError(_('Your user does not have access to the plan company.'))
-        if stage == 'creator' and user != self.creator_id:
-            raise UserError(_('Only the plan creator can submit it for review.'))
         if stage == 'team_leader' and user == self.creator_id:
             raise UserError(_('The creator cannot check their own plan.'))
         if stage == 'director' and user in (self.creator_id, self.team_leader_id):
@@ -630,6 +628,7 @@ class EdsAnnualPlan(models.Model):
             if not rec.line_ids:
                 raise UserError(_('Please add courses/programs to the plan before submitting.'))
             rec._write_workflow_values({
+                'creator_id': self.env.user.id,
                 'state': 'team_leader_review',
                 'team_leader_id': False,
                 'reviewer_id': False,
@@ -913,10 +912,13 @@ class EdsAnnualPlanLine(models.Model):
     _inherit = ['eds.active.parent.mixin']
     _active_parent_fields = ('plan_id',)
     _rec_name = 'program_name'
-    _order = 'plan_id, scheduled_month, create_date desc, id desc'
+    _order = 'plan_id, priority_score desc, scheduled_month, id desc'
 
     plan_id = fields.Many2one('eds.annual.plan', string='Annual Plan', required=True,
                               ondelete='cascade', index=True)
+    priority_score = fields.Float(
+        string='Priority Score', compute='_compute_priority_score', store=True,
+        help='Highest consolidated TNA priority score for this planned program.')
     course_id = fields.Many2one('eds.course', string='Training Program',
                                 domain=[('status', 'in', ('draft', 'active'))])
     unscheduled_request_id = fields.Many2one(
@@ -1155,6 +1157,14 @@ class EdsAnnualPlanLine(models.Model):
                 rec.quarter = 'q4'
             elif not rec.quarter:
                 rec.quarter = 'unallocated'
+
+    @api.depends('course_demand_id.employee_demand_ids.overall_priority_score',
+                 'course_demand_ids.employee_demand_ids.overall_priority_score')
+    def _compute_priority_score(self):
+        for rec in self:
+            demands = rec.course_demand_ids | rec.course_demand_id
+            scores = demands.mapped('employee_demand_ids.overall_priority_score')
+            rec.priority_score = max(scores) if scores else 0.0
 
     @api.depends('planned_participants', 'num_sessions', 'duration_days', 'est_provider_cost_per_pax',
                  'est_venue_cost_per_pax_day', 'course_id.duration_days', 'budget_line_ids.total_amount',

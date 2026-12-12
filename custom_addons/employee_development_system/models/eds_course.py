@@ -404,6 +404,8 @@ class EdsCourse(models.Model):
         for rec in self:
             if rec.status != 'draft':
                 raise UserError(_('Only draft courses can be activated.'))
+            if (rec.duration_days or 0) <= 0:
+                raise UserError(_('Please enter a valid Course Duration (Days) greater than zero before activating.'))
             rec.status = 'active'
             rec.message_post(body=_('Course %s activated.') % rec.name)
             if rec.origin_tna_cycle_id:

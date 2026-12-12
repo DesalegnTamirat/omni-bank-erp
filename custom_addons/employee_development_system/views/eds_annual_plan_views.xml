@@ -92,11 +92,42 @@
             </field>
         </record>
 
+        <record id="view_eds_annual_plan_line_report_list" model="ir.ui.view">
+            <field name="name">eds.annual.plan.line.report.list</field>
+            <field name="model">eds.annual.plan.line</field>
+            <field name="arch" type="xml">
+                <list string="Course Completion &amp; Sessions Report"
+                      create="false" edit="false" delete="false"
+                      default_order="priority_score desc, id desc"
+                      decoration-success="is_completed"
+                      decoration-muted="status == 'cancelled'"
+                      decoration-warning="not is_completed and session_count == 0">
+                    <field name="course_id" string="Course / Program" class="fw-bold"/>
+                    <field name="plan_id" string="Annual Plan"/>
+                    <field name="priority_score" string="Priority" optional="show"/>
+                    <field name="fiscal_year" optional="show"/>
+                    <field name="program_category" optional="show"/>
+                    <field name="quarter" optional="show"/>
+                    <field name="delivery_method" optional="show"/>
+                    <field name="planned_participants" string="Planned Pax" sum="Total Planned Pax"/>
+                    <field name="actual_participants" string="Actual Pax" sum="Total Actual Pax" optional="show"/>
+                    <field name="session_count" string="Sessions Conducted" sum="Total Sessions" class="fw-bold text-center"/>
+                    <field name="is_completed" widget="boolean_toggle" string="Completed" readonly="1"/>
+                    <field name="status" widget="badge"
+                           decoration-success="status == 'delivered'"
+                           decoration-info="status == 'scheduled'"
+                           decoration-warning="status in ('planned', 'delayed')"
+                           decoration-danger="status == 'cancelled'"/>
+                    <field name="planned_vs_actual" widget="progressbar" string="Progress" optional="show"/>
+                </list>
+            </field>
+        </record>
+
         <record id="action_eds_report_course_completion" model="ir.actions.act_window">
             <field name="name">Course Completion &amp; Sessions Report</field>
             <field name="res_model">eds.annual.plan.line</field>
-            <field name="view_mode">list,pivot,graph,form</field>
-            <field name="view_id" ref="view_eds_annual_plan_line_list"/>
+            <field name="view_mode">list,pivot,graph</field>
+            <field name="view_id" ref="view_eds_annual_plan_line_report_list"/>
             <field name="search_view_id" ref="view_eds_annual_plan_line_search"/>
             <field name="context">{'search_default_group_by_plan': 1}</field>
             <field name="help" type="html">
@@ -362,8 +393,9 @@
                             <page string="Plan Lines &amp; Budgets" name="lines">
                                 <field name="line_ids" readonly="state in ('chief_approval','published')"
                                        context="{'default_plan_id': id, 'default_fiscal_year': fiscal_year}">
-                                    <list>
+                                    <list default_order="priority_score desc, id desc">
                                         <field name="course_id" optional="show"/>
+                                        <field name="priority_score" string="Priority" readonly="1" optional="show"/>
                                         <field name="program_category" optional="show"/>
                                         <field name="planned_participants" string="Planned Pax"/>
                                         <field name="duration_days" string="Days"/>

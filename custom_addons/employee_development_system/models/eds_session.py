@@ -2185,6 +2185,35 @@ class EdsSession(models.Model):
             }
         return True
 
+    def action_load_all_employees(self):
+        """Add all remaining active company employees as suggested (unselected) so L&D can filter by job position/unit."""
+        self.ensure_one()
+        if not self.env.user.has_group('employee_development_system.group_eds_officer'):
+            raise UserError(_('Only L&D Officers can load all bank employees into a session.'))
+        if self.status not in ('draft', 'scheduled', 'rescheduled'):
+            raise UserError(_('Employees can only be loaded while the session is Draft, Scheduled, or Rescheduled.'))
+        existing_emp_ids = set(self.enrollment_ids.mapped('employee_id').ids)
+        domain = [('active', '=', True)]
+        if self.company_id:
+            domain.append(('company_id', '=', self.company_id.id))
+        if existing_emp_ids:
+            domain.append(('id', 'not in', list(existing_emp_ids)))
+        employees = self.env['hr.employee'].sudo().search(domain, order='name asc')
+        if employees:
+            vals_list = [{
+                'session_id': self.id,
+                'employee_id': emp.id,
+                'state': 'suggested',
+                'selected': False,
+                'source_summary': _('All Bank Employees'),
+                'source_count': 0,
+            } for emp in employees]
+            self.env['eds.enrollment'].sudo().with_context(eds_manual_roster=True).create(vals_list)
+        return {
+            'type': 'ir.actions.client', 'tag': 'bunna_refresh_form',
+            'params': {'res_model': self._name, 'res_id': self.id},
+        }
+
     def action_deselect_all_invitations(self):
         for rec in self:
             if rec.status in ('draft', 'rescheduled'):
@@ -2197,6 +2226,35 @@ class EdsSession(models.Model):
                 'params': {'res_model': self._name, 'res_id': self.id},
             }
         return True
+
+    def action_load_all_employees(self):
+        """Add all remaining active company employees as suggested (unselected) so L&D can filter by job position/unit."""
+        self.ensure_one()
+        if not self.env.user.has_group('employee_development_system.group_eds_officer'):
+            raise UserError(_('Only L&D Officers can load all bank employees into a session.'))
+        if self.status not in ('draft', 'scheduled', 'rescheduled'):
+            raise UserError(_('Employees can only be loaded while the session is Draft, Scheduled, or Rescheduled.'))
+        existing_emp_ids = set(self.enrollment_ids.mapped('employee_id').ids)
+        domain = [('active', '=', True)]
+        if self.company_id:
+            domain.append(('company_id', '=', self.company_id.id))
+        if existing_emp_ids:
+            domain.append(('id', 'not in', list(existing_emp_ids)))
+        employees = self.env['hr.employee'].sudo().search(domain, order='name asc')
+        if employees:
+            vals_list = [{
+                'session_id': self.id,
+                'employee_id': emp.id,
+                'state': 'suggested',
+                'selected': False,
+                'source_summary': _('All Bank Employees'),
+                'source_count': 0,
+            } for emp in employees]
+            self.env['eds.enrollment'].sudo().with_context(eds_manual_roster=True).create(vals_list)
+        return {
+            'type': 'ir.actions.client', 'tag': 'bunna_refresh_form',
+            'params': {'res_model': self._name, 'res_id': self.id},
+        }
 
     def _sync_plan_line_status(self):
         """Derive one plan-line status from every sibling delivery session."""
