@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Expert Skill List View -->
+    <record id="view_kms_expert_skill_list" model="ir.ui.view">
+        <field name="name">kms.expert.skill.list</field>
+        <field name="model">kms.expert.skill</field>
+        <field name="arch" type="xml">
+            <list string="Expert Skills &amp; Knowledge Domains" editable="bottom">
+                <field name="name"/>
+                <field name="code"/>
+                <field name="domain_id"/>
+                <field name="expert_count"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Expert Skill Form View -->
+    <record id="view_kms_expert_skill_form" model="ir.ui.view">
+        <field name="name">kms.expert.skill.form</field>
+        <field name="model">kms.expert.skill</field>
+        <field name="arch" type="xml">
+            <form string="Expertise &amp; Skill Competency">
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Skill / Competency Title"/>
+                        <h1><field name="name" placeholder="e.g. Core Banking (T24) Parameterization"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="code" placeholder="e.g. SKILL-T24"/>
+                            <field name="domain_id"/>
+                        </group>
+                        <group>
+                            <field name="expert_count"/>
+                            <field name="active"/>
+                        </group>
+                    </group>
+                    <group string="Competency Description &amp; Evaluation Benchmark">
+                        <field name="description" placeholder="Defines what qualifications, certifications, or experience validate this expertise..."/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Action -->
+    <record id="action_kms_expert_skill" model="ir.actions.act_window">
+        <field name="name">Expert Skills &amp; Competency Domains</field>
+        <field name="res_model">kms.expert.skill</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Catalog specialized banking skills to enable peer mentoring, SME discovery, and tacit knowledge capture.
+            </p>
+        </field>
+    </record>
+</odoo>

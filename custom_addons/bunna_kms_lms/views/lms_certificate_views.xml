@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_lms_certificate_record_tree" model="ir.ui.view">
+        <field name="name">lms.certificate.record.tree</field>
+        <field name="model">lms.certificate.record</field>
+        <field name="arch" type="xml">
+            <list string="Issued Certificates" decoration-success="status == 'valid'" decoration-warning="status == 'expiring_soon'" decoration-danger="status == 'expired'">
+                <field name="certificate_number"/>
+                <field name="employee_id"/>
+                <field name="department_id"/>
+                <field name="course_id"/>
+                <field name="issue_date"/>
+                <field name="expiry_date"/>
+                <field name="status" widget="badge"/>
+                <field name="verification_hash"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_lms_certificate_record_form" model="ir.ui.view">
+        <field name="name">lms.certificate.record.form</field>
+        <field name="model">lms.certificate.record</field>
+        <field name="arch" type="xml">
+            <form string="Training Certificate">
+                <header>
+                    <button name="action_print_certificate" string="Print Official Certificate (PDF)" type="object" class="oe_highlight" invisible="status == 'revoked'"/>
+                    <button name="action_revoke_certificate" string="Revoke Certificate" type="object" class="btn-danger" invisible="status == 'revoked'" groups="bunna_kms_lms.group_kms_lms_manager"/>
+                    <field name="status" widget="statusbar" statusbar_visible="valid,expiring_soon,expired,revoked"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <span class="o_form_label">Official Certificate Serial</span>
+                        <h1><field name="certificate_number" readonly="1"/></h1>
+                    </div>
+                    <group>
+                        <group string="Recipient Information">
+                            <field name="employee_id" readonly="1"/>
+                            <field name="department_id" readonly="1"/>
+                            <field name="course_id" readonly="1"/>
+                        </group>
+                        <group string="Validity &amp; Security">
+                            <field name="company_id" groups="base.group_multi_company" readonly="1"/>
+                            <field name="issue_date" readonly="1"/>
+                            <field name="validity_months" readonly="1"/>
+                            <field name="expiry_date" readonly="1"/>
+                            <field name="verification_hash" readonly="1"/>
+                        </group>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_lms_certificate" model="ir.actions.act_window">
+        <field name="name">Certificates &amp; Credentials</field>
+        <field name="res_model">lms.certificate.record</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

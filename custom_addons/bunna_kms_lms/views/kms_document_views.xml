@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Tree View -->
+    <record id="view_kms_document_tree" model="ir.ui.view">
+        <field name="name">kms.document.tree</field>
+        <field name="model">kms.document</field>
+        <field name="arch" type="xml">
+            <list string="Governed Documents Repository" decoration-info="state == 'draft'" decoration-warning="state == 'review'" decoration-success="state == 'approved'" decoration-muted="state == 'archived'">
+                <field name="document_code"/>
+                <field name="name"/>
+                <field name="doc_type_id"/>
+                <field name="category_id"/>
+                <field name="department_id"/>
+                <field name="classification_id"/>
+                <field name="current_version_number"/>
+                <field name="effective_date"/>
+                <field name="next_review_date"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Form View -->
+    <record id="view_kms_document_form" model="ir.ui.view">
+        <field name="name">kms.document.form</field>
+        <field name="model">kms.document</field>
+        <field name="arch" type="xml">
+            <form string="Governed Document">
+                <header>
+                    <button name="action_submit_for_review" string="Submit for Review" type="object" class="oe_highlight" invisible="state != 'draft'"/>
+                    <button name="action_approve_and_publish" string="Approve &amp; Publish" type="object" class="btn-success" invisible="state != 'review'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_return_with_feedback" string="Return with Feedback" type="object" class="btn-danger" invisible="state != 'review'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_new_revision" string="Revise / New Version" type="object" class="btn-secondary" invisible="state != 'approved'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_archive_document" string="Archive / Supersede" type="object" invisible="state != 'approved'" groups="bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_view_secure_document" string="Secure In-Browser View" type="object" class="btn-secondary" invisible="state not in ('review', 'approved')"/>
+                    <button name="action_download_watermarked_file" string="Secure Download (Protected PDF)" type="object" class="btn-primary" invisible="state != 'approved' or not user_can_download"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,review,approved,archived"/>
+                </header>
+                <sheet>
+                    <field name="active" invisible="1"/>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <div class="oe_title">
+                        <span class="o_form_label">Governed Document Code</span>
+                        <h1><field name="document_code" readonly="1"/></h1>
+                        <label for="name" string="Document Title"/>
+                        <h2><field name="name" placeholder="e.g. Standard Operating Procedure for Cash Handling &amp; Vault Security" readonly="state in ('approved', 'archived')"/></h2>
+                    </div>
+                    <group>
+                        <group string="Metadata &amp; Taxonomy">
+                            <field name="company_id" groups="base.group_multi_company" readonly="state in ('approved', 'archived')"/>
+                            <field name="doc_type_id" readonly="state in ('approved', 'archived')"/>
+                            <field name="category_id" readonly="state in ('approved', 'archived')"/>
+                            <field name="department_id" readonly="state in ('approved', 'archived')"/>
+                            <field name="operating_unit_id" readonly="state in ('approved', 'archived')"/>
+                            <field name="classification_id" readonly="state in ('approved', 'archived')"/>
+                            <field name="tag_ids" widget="many2many_tags" options="{'color_field': 'color'}" readonly="state in ('approved', 'archived')"/>
+                        </group>
+                        <group string="Governance &amp; Review">
+                            <field name="author_id" readonly="1"/>
+                            <field name="reviewer_id" required="state == 'draft'" readonly="state in ('approved', 'archived')"/>
+                            <field name="effective_date" readonly="state in ('approved', 'archived')"/>
+                            <field name="review_frequency_months" readonly="state in ('approved', 'archived')"/>
+                            <field name="next_review_date" readonly="1"/>
+                            <field name="view_only" readonly="state in ('approved', 'archived')"/>
+                            <field name="is_encrypted" readonly="state in ('approved', 'archived')"/>
+                            <field name="user_can_download" invisible="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Executive Summary &amp; Document File" name="document_content">
+                            <group>
+                                <field name="summary" placeholder="Provide a concise executive summary outlining the purpose, scope, and applicability of this document..." readonly="state in ('approved', 'archived')"/>
+                            </group>
+                            <group string="Working File Upload (Draft / Revision)" invisible="state in ('review', 'approved', 'archived')">
+                                <field name="active_file" filename="active_file_name" readonly="state in ('approved', 'archived')"/>
+                                <field name="active_file_name" invisible="1"/>
+                            </group>
+                            <group string="Reviewer Feedback" invisible="state != 'review' and not review_feedback">
+                                <field name="review_feedback" readonly="state != 'review'" placeholder="Enter revision instructions or approval notes..."/>
+                            </group>
+                        </page>
+                        <page string="Access Control &amp; Distribution Scope" name="access_scope" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor">
+                            <field name="allowed_domain_ou_ids" invisible="1"/>
+                            <field name="allowed_domain_job_ids" invisible="1"/>
+                            <field name="allowed_domain_emp_ids" invisible="1"/>
+                            <field name="download_domain_ou_ids" invisible="1"/>
+                            <field name="download_domain_job_ids" invisible="1"/>
+                            <field name="download_domain_emp_ids" invisible="1"/>
+                            <field name="user_can_edit_download_scope" invisible="1"/>
+                            <group>
+                                <group string="Authorized Readers (Empty = All Employees / Policy Default)">
+                                    <field name="allowed_department_ids" widget="many2many_tags"/>
+                                    <field name="allowed_branch_ids" widget="many2many_tags"
+                                           domain="[('id', 'in', allowed_domain_ou_ids)] if allowed_department_ids else []"/>
+                                    <field name="allowed_job_ids" widget="many2many_tags"
+                                           domain="[('id', 'in', allowed_domain_job_ids)] if (allowed_branch_ids or allowed_department_ids) else []"/>
+                                    <field name="allowed_employee_ids" widget="many2many_tags"
+                                           domain="[('id', 'in', allowed_domain_emp_ids)]"/>
+                                </group>
+                                <group string="Authorized Downloaders &amp; Usage Telemetry">
+                                    <field name="download_department_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"/>
+                                    <field name="download_branch_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"
+                                           domain="[('id', 'in', download_domain_ou_ids)] if download_department_ids else []"/>
+                                    <field name="download_job_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"
+                                           domain="[('id', 'in', download_domain_job_ids)] if (download_branch_ids or download_department_ids) else []"/>
+                                    <field name="download_employee_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"
+                                           domain="[('id', 'in', download_domain_emp_ids)]"/>
+                                    <field name="view_count"/>
+                                    <field name="download_count"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Version History &amp; Audit Lifecycle" name="version_history" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor">
+                            <field name="version_ids" readonly="1">
+                                <list string="Version Records">
+                                    <field name="user_can_download" column_invisible="1"/>
+                                    <field name="version_number"/>
+                                    <field name="file_name"/>
+                                    <field name="change_summary"/>
+                                    <field name="state" widget="badge"/>
+                                    <field name="approved_by"/>
+                                    <field name="approval_date"/>
+                                    <button name="action_view_version_file" string="Inspect Version" type="object" icon="fa-eye" class="btn-secondary"/>
+                                    <button name="action_download_version_file" string="Download PDF" type="object" icon="fa-download" class="btn-secondary" invisible="not user_can_download"/>
+                                </list>
+                                <form string="Version History Record">
+                                    <header>
+                                        <button name="action_view_version_file" string="Inspect Historical Version" type="object" class="oe_highlight"/>
+                                        <button name="action_download_version_file" string="Download Watermarked PDF" type="object" icon="fa-download" class="btn-secondary" invisible="not user_can_download"/>
+                                    </header>
+                                    <sheet>
+                                        <group>
+                                            <group>
+                                                <field name="document_id" readonly="1"/>
+                                                <field name="version_number" readonly="1"/>
+                                                <field name="file_name" readonly="1"/>
+                                                <field name="change_summary" readonly="1"/>
+                                            </group>
+                                            <group>
+                                                <field name="company_id" readonly="1" groups="base.group_multi_company"/>
+                                                <field name="state" widget="badge" readonly="1"/>
+                                                <field name="approved_by" readonly="1"/>
+                                                <field name="approval_date" readonly="1"/>
+                                                <field name="user_can_download" invisible="1"/>
+                                                <field name="file_binary" invisible="1"/>
+                                                <button name="action_download_version_file" string="Download Watermarked File" type="object" icon="fa-download" class="btn-outline-primary" invisible="not user_can_download"/>
+                                            </group>
+                                        </group>
+                                        <div class="alert alert-warning mt-2" role="alert" invisible="user_can_download">
+                                            <b>View-Only / Download Restricted:</b> Direct file download is disabled by organization security policy. Use <b>Inspect Historical Version</b> above or <b>Secure In-Browser View</b> on the governed document.
+                                        </div>
+                                    </sheet>
+                                </form>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search View -->
+    <record id="view_kms_document_search" model="ir.ui.view">
+        <field name="name">kms.document.search</field>
+        <field name="model">kms.document</field>
+        <field name="arch" type="xml">
+            <search string="Search Governed Documents">
+                <field name="fulltext_search" string="Keywords &amp; Full-Text"/>
+                <field name="name" string="Document Title"/>
+                <field name="document_code"/>
+                <field name="extracted_text" string="Exact Phrase in Document"/>
+                <field name="department_id"/>
+                <field name="category_id"/>
+                <field name="tag_ids"/>
+                <filter string="Approved &amp; Published" name="approved" domain="[('state', '=', 'approved')]"/>
+                <filter string="Under Review" name="review" domain="[('state', '=', 'review')]"/>
+                <filter string="Draft" name="draft" domain="[('state', '=', 'draft')]"/>
+                <separator/>
+                <filter string="Archived" name="inactive" domain="[('active', '=', False)]"/>
+                <separator/>
+                <group>
+                    <filter string="Department" name="group_dept" context="{'group_by': 'department_id'}"/>
+                    <filter string="Category" name="group_cat" context="{'group_by': 'category_id'}"/>
+                    <filter string="Document Type" name="group_doc_type" context="{'group_by': 'doc_type_id'}"/>
+                    <filter string="Security Classification" name="group_class" context="{'group_by': 'classification_id'}"/>
+                    <filter string="Lifecycle Status" name="group_state" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Action -->
+    <record id="action_kms_document" model="ir.actions.act_window">
+        <field name="name">Document Repository (SOPs &amp; Policies)</field>
+        <field name="res_model">kms.document</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_approved': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Upload and manage governed Bank SOPs, Policies, Manuals, and Regulatory Content.
+            </p>
+        </field>
+    </record>
+
+    <!-- Download Encryption Password Wizard -->
+    <record id="view_kms_document_download_wizard_form" model="ir.ui.view">
+        <field name="name">kms.document.download.wizard.form</field>
+        <field name="model">kms.document.download.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Set Password for Encrypted PDF Download">
+                <div class="alert alert-info mb-3" role="alert">
+                    This document has <b>Encrypted Download</b> enabled. Enter a password below; every time anyone opens the downloaded PDF, this password will be required.
+                </div>
+                <group>
+                    <field name="document_id" readonly="1"/>
+                    <field name="password" password="True" required="1" placeholder="Minimum 4 characters"/>
+                    <field name="confirm_password" password="True" required="1" placeholder="Re-enter password"/>
+                </group>
+                <footer>
+                    <button name="action_confirm_download" string="Encrypt &amp; Download PDF" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,590 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Lesson Form View (used when clicking View on Chapters & Lessons) -->
+    <record id="view_lms_lesson_form" model="ir.ui.view">
+        <field name="name">lms.lesson.form</field>
+        <field name="model">lms.lesson</field>
+        <field name="arch" type="xml">
+            <form string="Chapter / Lesson">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="course_id" readonly="1"/>
+                            <field name="module_id" domain="[('course_id', '=', course_id)]"/>
+                            <field name="name"/>
+                            <field name="lesson_type"/>
+                        </group>
+                        <group>
+                            <field name="duration_minutes"/>
+                            <field name="can_skip" invisible="lesson_type != 'video'"/>
+                            <field name="prerequisite_lesson_ids" widget="many2many_tags"
+                                   domain="[('course_id', '=', course_id), ('module_id', '=', module_id), ('id', '!=', id)]"/>
+                            <field name="video_asset_id" invisible="lesson_type != 'video'" required="lesson_type == 'video'"/>
+                            <field name="document_id" invisible="lesson_type != 'document'" required="lesson_type == 'document'"/>
+                            <field name="interactive_filename" invisible="1"/>
+                            <field name="interactive_file" filename="interactive_filename" invisible="lesson_type != 'interactive'"/>
+                        </group>
+                    </group>
+                    <div class="mt-3" invisible="lesson_type == 'video'">
+                        <h4 class="o_horizontal_separator mt-2 mb-2">HTML5 Interactive Guide / Lesson Instructions</h4>
+                        <field name="content_html" nolabel="1"
+                               placeholder="Type instructions here, or upload an .html file above to populate automatically..."/>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Course Tree View -->
+    <record id="view_lms_course_tree" model="ir.ui.view">
+        <field name="name">lms.course.tree</field>
+        <field name="model">lms.course</field>
+        <field name="arch" type="xml">
+            <list string="Training Courses" decoration-info="state == 'draft'" decoration-success="state == 'published'" decoration-muted="state == 'archived'">
+                <field name="course_code"/>
+                <field name="name"/>
+                <field name="category_id"/>
+                <field name="course_level" widget="badge"/>
+                <field name="gamification_points" string="XP"/>
+                <field name="avg_feedback_rating" string="Rating / 5"/>
+                <field name="course_version"/>
+                <field name="is_mandatory"/>
+                <field name="total_duration_hours" widget="float_time"/>
+                <field name="enrollment_count"/>
+                <field name="completed_count"/>
+                <field name="compliance_rate" widget="progressbar"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Course Form View -->
+    <record id="view_lms_course_form" model="ir.ui.view">
+        <field name="name">lms.course.form</field>
+        <field name="model">lms.course</field>
+        <field name="arch" type="xml">
+            <form string="Training Course">
+                <header>
+                    <button name="action_submit_for_review" string="Submit for Review" type="object" class="btn-secondary" invisible="state != 'draft'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_approve_course" string="Approve Course" type="object" class="btn-info" invisible="state != 'review'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_return_to_draft" string="Return to Draft" type="object" class="btn-danger" invisible="state != 'review'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_publish_course" string="Publish &amp; Enroll Target Staff" type="object" class="oe_highlight" invisible="state not in ('draft', 'approved')" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_self_enroll" string="Enroll / Start Course" type="object" class="btn-primary" invisible="state != 'published' or is_superseded"/>
+                    <button name="action_open_course_player_ui" string="Open Course Player UI" type="object" class="btn-success" invisible="state != 'published' or is_superseded"/>
+                    <button name="action_minor_correction_mode" string="Minor Correction (Preserve Progress)" type="object" class="btn-secondary" invisible="state != 'published'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_supersede_and_create_version" string="Substantive Change (New Version)" type="object" class="btn-warning" invisible="state != 'published'" groups="bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_archive_course" string="Archive Course" type="object" invisible="state not in ('published', 'approved')" groups="bunna_kms_lms.group_kms_lms_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,review,approved,published,archived"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <span class="o_form_label">Course Code</span>
+                        <h1><field name="course_code" readonly="1"/></h1>
+                        <label for="name" string="Course Title"/>
+                        <h2><field name="name" placeholder="e.g. Mandatory AML/CFT &amp; Sanctions Screening Compliance 2026" readonly="state == 'archived'"/></h2>
+                    </div>
+                    <group>
+                        <group string="Classification &amp; Scope">
+                            <field name="company_id" groups="base.group_multi_company" readonly="state == 'archived'"/>
+                            <field name="category_id" readonly="state == 'archived'"/>
+                            <field name="course_level" readonly="state == 'archived'"/>
+                            <field name="reviewer_id" readonly="state == 'archived'"/>
+                            <field name="certificate_template_id" readonly="state == 'archived'"/>
+                            <field name="certificate_validity_months" readonly="state == 'archived'"/>
+                            <field name="refresher_course_id" readonly="state == 'archived'"/>
+                            <field name="is_mandatory" readonly="state == 'archived'"/>
+                            <field name="pre_assessment_required" readonly="state == 'archived'"/>
+                            <field name="course_version" readonly="1"/>
+                            <field name="is_superseded" readonly="1" invisible="not is_superseded"/>
+                            <field name="superseded_by_id" readonly="1" invisible="not superseded_by_id"/>
+                        </group>
+                        <group string="Target Group &amp; Timeline (Empty = All Employees)">
+                            <field name="target_domain_ou_ids" invisible="1"/>
+                            <field name="target_domain_job_ids" invisible="1"/>
+                            <field name="target_domain_emp_ids" invisible="1"/>
+                            <field name="target_department_ids" widget="many2many_tags" readonly="state == 'archived'"/>
+                            <field name="target_operating_unit_ids" widget="many2many_tags" readonly="state == 'archived'"
+                                   domain="[('id', 'in', target_domain_ou_ids)] if target_department_ids else []"/>
+                            <field name="target_job_ids" widget="many2many_tags" readonly="state == 'archived'"
+                                   domain="[('id', 'in', target_domain_job_ids)] if (target_operating_unit_ids or target_department_ids) else []"/>
+                            <field name="target_employee_ids" widget="many2many_tags" readonly="state == 'archived'"
+                                   domain="[('id', 'in', target_domain_emp_ids)]"/>
+                            <field name="deadline_days" readonly="state == 'archived'"/>
+                            <field name="total_duration_hours" widget="float_time" readonly="1"/>
+                        </group>
+                    </group>
+                    <notebook class="o_kms_lms_notebook">
+                        <page string="Overview &amp; Objectives" name="overview">
+                            <field name="description" placeholder="Course syllabus, expected outcomes, and regulatory references..."/>
+                        </page>
+                        <page string="Modules &amp; Prerequisites" name="modules">
+                            <field name="module_ids" widget="autosave_one2many" context="{'default_course_id': id}" readonly="state == 'archived'">
+                                <list string="Course Modules" editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="course_id" column_invisible="1"/>
+                                    <field name="name"/>
+                                    <field name="prerequisite_module_ids" widget="many2many_tags" domain="[('course_id', '=', parent.id), ('id', '!=', id)]"/>
+                                    <field name="description"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Chapters &amp; Lessons (Anti-Skip Sequence)" name="lessons">
+                            <field name="lesson_ids" widget="autosave_one2many" context="{'default_course_id': id}" readonly="state == 'archived'">
+                                <list string="Chapters / Lessons" editable="bottom" open_form_view="1">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="course_id" column_invisible="1"/>
+                                    <field name="module_id" domain="[('course_id', '=', parent.id)]"/>
+                                    <field name="name"/>
+                                    <field name="lesson_type"/>
+                                    <field name="duration_minutes"/>
+                                    <field name="prerequisite_lesson_ids" widget="many2many_tags" domain="[('course_id', '=', parent.id), ('module_id', '=', module_id), ('id', '!=', id)]"/>
+                                    <field name="video_asset_id" invisible="lesson_type != 'video'"/>
+                                    <field name="document_id" invisible="lesson_type != 'document'"/>
+                                    <field name="can_skip"/>
+                                </list>
+                                <form string="Chapter / Lesson">
+                                    <sheet>
+                                        <group>
+                                            <group>
+                                                <field name="course_id" invisible="1"/>
+                                                <field name="module_id" domain="[('course_id', '=', parent.id)]"/>
+                                                <field name="name"/>
+                                                <field name="lesson_type"/>
+                                            </group>
+                                            <group>
+                                                <field name="duration_minutes"/>
+                                                <field name="can_skip"/>
+                                                <field name="prerequisite_lesson_ids" widget="many2many_tags" domain="[('course_id', '=', parent.id), ('module_id', '=', module_id), ('id', '!=', id)]"/>
+                                                <field name="video_asset_id" invisible="lesson_type != 'video'"/>
+                                                <field name="document_id" invisible="lesson_type != 'document'"/>
+                                            </group>
+                                        </group>
+                                        <group string="HTML5 Interactive Guide / Lesson Instructions">
+                                            <field name="content_html" nolabel="1" placeholder="Enter rich HTML content, step-by-step interactive guide, instructions, tables, or callouts..."/>
+                                        </group>
+                                    </sheet>
+                                </form>
+                            </field>
+                        </page>
+                        <page string="Gamification, Competency &amp; Feedback" name="gamification_feedback">
+                            <group>
+                                <group string="Course XP &amp; Badges (LMS #1)">
+                                    <field name="gamification_points" readonly="state == 'archived'"/>
+                                    <field name="gamification_badge_id" readonly="state == 'archived'"/>
+                                    <field name="leaderboard_eligible" readonly="state == 'archived'"/>
+                                    <field name="monthly_score_weight" readonly="state == 'archived'"/>
+                                    <field name="use_custom_gamification" invisible="1"/>
+                                </group>
+                                <group string="Competency &amp; IDP Mapping (FR-LMS-006)">
+                                    <field name="development_area" readonly="state == 'archived'"/>
+                                    <field name="target_proficiency_level" readonly="state == 'archived'"/>
+                                    <field name="competency_ids" widget="many2many_tags" readonly="state == 'archived'"/>
+                                    <field name="external_competency_ids_str" readonly="state == 'archived'"/>
+                                </group>
+                            </group>
+                            <group string="Course Feedback Builder &amp; Star Rating Policy (LMS #5)">
+                                <group>
+                                    <field name="feedback_required" readonly="state == 'archived'"/>
+                                    <field name="feedback_anonymous" readonly="state == 'archived'"/>
+                                    <field name="feedback_low_rating_threshold" readonly="state == 'archived'"/>
+                                </group>
+                                <group>
+                                    <field name="avg_feedback_rating" readonly="1"/>
+                                    <field name="feedback_count" readonly="1"/>
+                                    <field name="low_rating_flagged" readonly="1"/>
+                                </group>
+                            </group>
+                            <separator string="Custom Course Feedback Questions (Yes/No, True/False, 1-5, 1-10, Choice, Open Text)"/>
+                            <field name="feedback_question_ids" widget="autosave_one2many" readonly="state == 'archived'">
+                                <list string="Feedback Questions" editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="question"/>
+                                    <field name="question_type"/>
+                                    <field name="choice_options" placeholder="Option A, Option B, Option C"/>
+                                    <field name="required"/>
+                                </list>
+                            </field>
+                            <separator string="Submitted Learner Feedback &amp; Ratings"/>
+                            <field name="feedback_ids" readonly="1">
+                                <list string="Course Feedback Summary">
+                                    <field name="respondent_label"/>
+                                    <field name="course_version"/>
+                                    <field name="average_rating" string="Star Rating (/5)"/>
+                                    <field name="comments"/>
+                                    <field name="submitted_at"/>
+                                    <field name="state" widget="badge"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Course Question Bank" name="question_bank">
+                            <field name="question_ids" widget="autosave_one2many" context="{'default_course_id': id, 'default_category_id': category_id}" readonly="state == 'archived'">
+                                <list string="Course Questions" open_form_view="True">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="course_id" column_invisible="1"/>
+                                    <field name="question_text"/>
+                                    <field name="question_type"/>
+                                    <field name="points"/>
+                                    <field name="answer_explanation"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Assessment Gate" name="assessments">
+                            <field name="assessment_ids" widget="autosave_one2many" context="{'default_course_id': id}" readonly="state == 'archived'">
+                                <list string="Assessments" editable="bottom" open_form_view="True">
+                                    <field name="course_id" column_invisible="1"/>
+                                    <field name="name"/>
+                                    <field name="assessment_role"/>
+                                    <field name="prerequisite_lesson_id" domain="[('course_id', '=', parent.id)]"/>
+                                    <field name="question_pool_ids" widget="many2many_tags" domain="[('course_id', '=', parent.id)]"/>
+                                    <field name="time_limit_minutes"/>
+                                    <field name="passing_score_percentage"/>
+                                    <field name="max_attempts"/>
+                                    <field name="sample_size"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Enrollment Tracking &amp; Compliance" name="enrollments">
+                            <group>
+                                <group>
+                                    <field name="enrollment_count"/>
+                                    <field name="completed_count"/>
+                                </group>
+                                <group>
+                                    <field name="compliance_rate" widget="progressbar"/>
+                                </group>
+                            </group>
+                            <field name="enrollment_ids" readonly="1">
+                                <list string="Learners" decoration-success="state == 'completed'" decoration-warning="state == 'in_progress'" decoration-danger="state == 'overdue'">
+                                    <field name="employee_id"/>
+                                    <field name="department_id"/>
+                                    <field name="enrollment_date"/>
+                                    <field name="deadline_date"/>
+                                    <field name="progress_percentage" widget="progressbar"/>
+                                    <field name="state" widget="badge"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search View -->
+    <record id="view_lms_course_search" model="ir.ui.view">
+        <field name="name">lms.course.search</field>
+        <field name="model">lms.course</field>
+        <field name="arch" type="xml">
+            <search string="Search Courses">
+                <field name="name"/>
+                <field name="course_code"/>
+                <field name="category_id"/>
+                <filter string="Active Courses" name="active_courses" domain="[('state', '=', 'published'), ('is_superseded', '=', False)]"/>
+                <filter string="Mandatory" name="mandatory" domain="[('is_mandatory', '=', True)]"/>
+                <filter string="Archived / Superseded (Audit)" name="superseded" domain="[('is_superseded', '=', True)]"/>
+                <group>
+                    <filter string="Category" name="group_category" context="{'group_by': 'category_id'}"/>
+                    <filter string="Status" name="group_status" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Learner Enrollment & Protected Player Views -->
+    <record id="view_lms_enrollment_list" model="ir.ui.view">
+        <field name="name">lms.enrollment.list</field>
+        <field name="model">lms.enrollment</field>
+        <field name="arch" type="xml">
+            <list string="Assigned &amp; Active Courses" decoration-success="state == 'completed'" decoration-warning="state == 'in_progress'" decoration-danger="state == 'overdue'">
+                <field name="course_id"/>
+                <field name="course_level" widget="badge"/>
+                <field name="employee_id"/>
+                <field name="gender"/>
+                <field name="department_id"/>
+                <field name="operating_unit_id"/>
+                <field name="enroll_source"/>
+                <field name="enrollment_date"/>
+                <field name="deadline_date"/>
+                <field name="pre_assessment_score"/>
+                <field name="post_assessment_score"/>
+                <field name="learning_gain"/>
+                <field name="progress_percentage" widget="progressbar"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_lms_enrollment_form" model="ir.ui.view">
+        <field name="name">lms.enrollment.form</field>
+        <field name="model">lms.enrollment</field>
+        <field name="arch" type="xml">
+            <form string="Course Player &amp; Enrollment Progress">
+                <header>
+                    <button name="action_open_player_ui" string="Open Course Player UI" type="object" class="oe_highlight"/>
+                    <button name="action_start_course" string="Start / Resume Course" type="object" class="btn-secondary" invisible="state in ('pending_feedback', 'completed')"/>
+                    <button name="action_complete_current_lesson" string="Complete Current Chapter" type="object" class="btn-success" invisible="state != 'in_progress'"/>
+                    <button name="action_open_feedback_form" string="Submit Course Reaction / Feedback" type="object" class="btn-warning" invisible="state != 'pending_feedback'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="enrolled,in_progress,pending_feedback,completed,overdue"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning mb-2" role="alert" invisible="state != 'pending_feedback'">
+                        <strong>Pending Feedback (Certificate Withheld):</strong> Please click <b>Submit Course Reaction / Feedback</b> to complete this course and unlock your certificate.
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="course_id" readonly="1"/></h1>
+                        <h4>Learner: <field name="employee_id" readonly="1"/></h4>
+                    </div>
+                    <group>
+                        <group string="Progress &amp; Compliance">
+                            <field name="enrollment_date" readonly="1"/>
+                            <field name="deadline_date" readonly="1"/>
+                            <field name="completion_date" readonly="1"/>
+                            <field name="progress_percentage" widget="progressbar"/>
+                            <field name="pre_assessment_passed" readonly="1"/>
+                            <field name="pre_assessment_score" readonly="1"/>
+                            <field name="post_assessment_passed" readonly="1"/>
+                            <field name="post_assessment_score" readonly="1"/>
+                            <field name="learning_gain" readonly="1"/>
+                            <field name="feedback_submitted" readonly="1"/>
+                            <field name="attempt_exhausted" readonly="1"/>
+                        </group>
+                        <group string="Resume State &amp; Player Position">
+                            <field name="current_lesson_id" readonly="1"/>
+                            <field name="last_video_seconds" readonly="1"/>
+                            <field name="max_watched_seconds" readonly="1"/>
+                            <field name="total_watch_seconds" readonly="1"/>
+                        </group>
+                    </group>
+                    <notebook class="o_kms_lms_notebook">
+                        <page string="Protected Lesson Player" name="player">
+                            <field name="current_video_asset_id" widget="lms_video_player" readonly="1"/>
+                        </page>
+                        <page string="Completed Lessons" name="completed_lessons">
+                            <field name="completed_lesson_ids" readonly="1"/>
+                        </page>
+                        <page string="Course Assessments (Take Exam)" name="course_assessments">
+                            <field name="course_assessment_ids" readonly="1">
+                                <list string="Assessments">
+                                    <field name="name"/>
+                                    <field name="assessment_role"/>
+                                    <field name="prerequisite_lesson_id"/>
+                                    <field name="time_limit_minutes"/>
+                                    <field name="passing_score_percentage"/>
+                                    <field name="max_attempts"/>
+                                    <button name="action_start_exam" string="Start Assessment" type="object" class="btn-primary"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Exam Attempts" name="attempts">
+                            <field name="attempt_ids" readonly="1"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_lms_enrollment_search" model="ir.ui.view">
+        <field name="name">lms.enrollment.search</field>
+        <field name="model">lms.enrollment</field>
+        <field name="arch" type="xml">
+            <search string="Search Enrollments &amp; Reporting">
+                <field name="course_id"/>
+                <field name="employee_id"/>
+                <field name="department_id"/>
+                <field name="operating_unit_id"/>
+                <field name="job_id"/>
+                <field name="gender"/>
+                <field name="course_level"/>
+                <field name="enroll_source"/>
+                <filter string="Active / Assigned (Not Completed)" name="active_assigned" domain="[('state', 'in', ('enrolled', 'in_progress', 'overdue', 'pending_feedback'))]"/>
+                <filter string="Overdue" name="overdue" domain="[('state', '=', 'overdue')]"/>
+                <filter string="Completed" name="completed" domain="[('state', '=', 'completed')]"/>
+                <separator/>
+                <filter string="EDS Mandatory" name="eds_mandatory" domain="[('enroll_source', '=', 'eds')]"/>
+                <filter string="Male" name="gender_male" domain="[('gender', '=', 'male')]"/>
+                <filter string="Female" name="gender_female" domain="[('gender', '=', 'female')]"/>
+                <group>
+                    <filter string="Course" name="group_course" context="{'group_by': 'course_id'}"/>
+                    <filter string="Course Level" name="group_level" context="{'group_by': 'course_level'}"/>
+                    <filter string="Department" name="group_dept" context="{'group_by': 'department_id'}"/>
+                    <filter string="Operating Unit" name="group_ou" context="{'group_by': 'operating_unit_id'}"/>
+                    <filter string="Job Position" name="group_job" context="{'group_by': 'job_id'}"/>
+                    <filter string="Gender" name="group_gender" context="{'group_by': 'gender'}"/>
+                    <filter string="Employee" name="group_emp" context="{'group_by': 'employee_id'}"/>
+                    <filter string="Source (EDS vs Catalog)" name="group_source" context="{'group_by': 'enroll_source'}"/>
+                    <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
+                </group>
+                <searchpanel>
+                    <field name="department_id" icon="fa-sitemap" enable_counters="1"/>
+                    <field name="operating_unit_id" icon="fa-building" enable_counters="1"/>
+                    <field name="gender" icon="fa-venus-mars" enable_counters="1"/>
+                    <field name="course_level" icon="fa-signal" enable_counters="1"/>
+                    <field name="state" icon="fa-tasks" enable_counters="1"/>
+                </searchpanel>
+            </search>
+        </field>
+    </record>
+
+    <!-- OWL Learning Hub & Player Client Actions -->
+    <record id="action_lms_hub_client" model="ir.actions.client">
+        <field name="name">Learning Hub, Leaderboard &amp; Courses</field>
+        <field name="tag">bunna_lms_learning_dashboard</field>
+    </record>
+
+    <!-- Action 1: Default Dashboard (Assigned & Active Enrollments Only) -->
+    <record id="action_lms_course_dashboard" model="ir.actions.act_window">
+        <field name="name">My Learning Dashboard (Active)</field>
+        <field name="res_model">lms.enrollment</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_active_assigned': 1}</field>
+    </record>
+
+    <!-- Action 2: Course Library (Catalog + Version Archive for Audit) -->
+    <record id="action_lms_course_library" model="ir.actions.act_window">
+        <field name="name">Course Library &amp; Version Archive</field>
+        <field name="res_model">lms.course</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- Learning Path Views -->
+    <record id="view_lms_learning_path_tree" model="ir.ui.view">
+        <field name="name">lms.learning.path.tree</field>
+        <field name="model">lms.learning.path</field>
+        <field name="arch" type="xml">
+            <list string="Structured Learning Paths">
+                <field name="code"/>
+                <field name="name"/>
+                <field name="enforce_strict_sequence"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_lms_learning_path_form" model="ir.ui.view">
+        <field name="name">lms.learning.path.form</field>
+        <field name="model">lms.learning.path</field>
+        <field name="arch" type="xml">
+            <form string="Structured Learning Path">
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Path Title"/>
+                        <h1><field name="name" placeholder="e.g. New Branch Teller Induction Path"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="code" readonly="1"/>
+                            <field name="enforce_strict_sequence"/>
+                        </group>
+                        <group>
+                            <field name="target_role_ids" widget="many2many_tags"/>
+                        </group>
+                    </group>
+                    <notebook class="o_kms_lms_notebook">
+                        <page string="Ordered Course Sequence" name="courses">
+                            <field name="course_line_ids">
+                                <list string="Courses" editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="course_id"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Description &amp; Goals" name="desc">
+                            <field name="description"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_lms_learning_path" model="ir.actions.act_window">
+        <field name="name">Structured Learning Paths</field>
+        <field name="res_model">lms.learning.path</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- Course Reaction / Feedback Views (FR-LMS-027..029) -->
+    <record id="view_lms_course_feedback_list" model="ir.ui.view">
+        <field name="name">lms.course.feedback.list</field>
+        <field name="model">lms.course.feedback</field>
+        <field name="arch" type="xml">
+            <list string="Course Reaction &amp; Feedback">
+                <field name="course_id"/>
+                <field name="course_version"/>
+                <field name="respondent_label"/>
+                <field name="average_rating"/>
+                <field name="submitted_at"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_lms_course_feedback_form" model="ir.ui.view">
+        <field name="name">lms.course.feedback.form</field>
+        <field name="model">lms.course.feedback</field>
+        <field name="arch" type="xml">
+            <form string="Course Reaction &amp; Feedback">
+                <header>
+                    <button name="action_submit_feedback" string="Submit Feedback &amp; Complete Course" type="object" class="oe_highlight" invisible="state == 'submitted'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,submitted"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-info mb-2" role="alert">
+                        <strong>Course Feedback &amp; Overall Rating:</strong> Answer the course feedback questions below and submit your 1–5 Star Rating and comment.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="course_id" readonly="1"/>
+                            <field name="course_version" readonly="1"/>
+                            <field name="respondent_label" readonly="1"/>
+                            <field name="is_anonymous" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="overall_star_rating" widget="radio" options="{'horizontal': true}" readonly="state == 'submitted'"/>
+                            <field name="average_rating" readonly="1"/>
+                            <field name="submitted_at" readonly="1"/>
+                        </group>
+                    </group>
+                    <separator string="Course Feedback Questions" invisible="not line_ids"/>
+                    <field name="line_ids" invisible="not line_ids" readonly="state == 'submitted'">
+                        <list string="Feedback Questions" editable="bottom" create="0" delete="0">
+                            <field name="question_text" readonly="1"/>
+                            <field name="question_type" readonly="1"/>
+                            <field name="choice_options" readonly="1" column_invisible="1"/>
+                            <field name="answer_yes_no" invisible="question_type != 'yes_no'"/>
+                            <field name="answer_true_false" invisible="question_type != 'true_false'"/>
+                            <field name="answer_rating_5" invisible="question_type != 'rating_5'"/>
+                            <field name="answer_rating_10" invisible="question_type != 'rating_10'"/>
+                            <field name="answer_choice" invisible="question_type != 'choice'" placeholder="Enter choice matching options"/>
+                            <field name="answer_text" invisible="question_type != 'open_text'" placeholder="Write your response..."/>
+                        </list>
+                    </field>
+                    <group string="Legacy Ratings (Optional)" invisible="line_ids">
+                        <group>
+                            <field name="rating_relevance" widget="radio" options="{'horizontal': true}" readonly="state == 'submitted'"/>
+                            <field name="rating_clarity" widget="radio" options="{'horizontal': true}" readonly="state == 'submitted'"/>
+                            <field name="rating_video_quality" widget="radio" options="{'horizontal': true}" readonly="state == 'submitted'"/>
+                        </group>
+                        <group>
+                            <field name="rating_ease_of_use" widget="radio" options="{'horizontal': true}" readonly="state == 'submitted'"/>
+                            <field name="rating_applicability" widget="radio" options="{'horizontal': true}" readonly="state == 'submitted'"/>
+                            <field name="rating_overall" widget="radio" options="{'horizontal': true}" readonly="state == 'submitted'"/>
+                        </group>
+                    </group>
+                    <group string="Course Review &amp; Comment">
+                        <field name="comments" nolabel="1" placeholder="Write your feedback and review comments about this course..." readonly="state == 'submitted'"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_lms_course_feedback" model="ir.actions.act_window">
+        <field name="name">Course Reaction &amp; Feedback</field>
+        <field name="res_model">lms.course.feedback</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

@@ -1,0 +1,190 @@
+# -*- coding: utf-8 -*-
+import datetime
+import hashlib
+from odoo import models, fields, api, _
+from odoo.exceptions import UserError
+
+
+class LmsCertificateRecord(models.Model):
+    """
+    FR-LMS-015..FR-LMS-021: Certification Management
+    Automatic generation, configurable branding & organization prefixes, validity monitoring,
+    PDF archival to employee profile, revocation, and auto-recertification.
+    """
+    _name = 'lms.certificate.record'
+    _description = 'Employee Course Certificate'
+    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _order = 'issue_date desc'
+    _rec_name = 'certificate_number'
+
+    company_id = fields.Many2one('res.company', string='Organization / Company', default=lambda self: self.env.company, required=True, index=True)
+    certificate_number = fields.Char(string='Certificate Serial #', copy=False, readonly=True, index=True, default=lambda self: _('New'))
+    employee_id = fields.Many2one('hr.employee', string='Certified Employee', required=True, index=True)
+    department_id = fields.Many2one('hr.department', string='Department / Unit', related='employee_id.department_id', store=True)
+    course_id = fields.Many2one('lms.course', string='Course Completed', required=True)
+    enrollment_id = fields.Many2one('lms.enrollment', string='Source Enrollment', ondelete='set null')
+    template_id = fields.Many2one('lms.certificate.template', string='Certificate Template', related='course_id.certificate_template_id', store=True)
+
+    issue_date = fields.Date(string='Issue Date', default=fields.Date.context_today, required=True)
+    validity_months = fields.Integer(string='Validity Period (Months)', default=24, help='0 means lifetime certificate without expiration.')
+    expiry_date = fields.Date(string='Expiration Date', compute='_compute_expiry_date', store=True)
+
+    status = fields.Selection([
+        ('valid', 'Valid / Active'),
+        ('expiring_soon', 'Expiring Soon'),
+        ('expired', 'Expired (Recertification Overdue)'),
+        ('revoked', 'Revoked')
+    ], string='Certification Status', default='valid', tracking=True)
+
+    verification_hash = fields.Char(string='Cryptographic Verification Hash', readonly=True)
+
+    @api.depends('issue_date', 'validity_months')
+    def _compute_expiry_date(self):
+        for rec in self:
+            if rec.issue_date and rec.validity_months and rec.validity_months > 0:
+                rec.expiry_date = rec.issue_date + datetime.timedelta(days=int(rec.validity_months * 30.4))
+            else:
+                rec.expiry_date = False
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('certificate_number', _('New')) == _('New'):
+                comp = self.env['res.company'].sudo().browse(vals.get('company_id') or self.env.company.id)
+                org_code = (comp.kms_org_short_code or 'ORG').strip().upper()
+                seq = self.env['ir.sequence'].next_by_code('lms.cert.sequence') or 'CERT-0001'
+                vals['certificate_number'] = f"{org_code}-{seq}" if not seq.startswith(org_code) else seq
+        records = super().create(vals_list)
+        for cert in records:
+            org_code = (cert.company_id.kms_org_short_code or 'ORG').strip().upper()
+            raw = f"{org_code}-CERT-{cert.certificate_number}-{cert.employee_id.id}-{cert.issue_date}"
+            cert.verification_hash = hashlib.sha256(raw.encode()).hexdigest()[:16].upper()
+
+            cert.employee_id.message_post(
+                body=_("Certification Issued: Employee has officially been certified in '%s'. Certificate #: %s.") % (
+                    cert.course_id.name, cert.certificate_number
+                )
+            )
+            self.env['kms.lms.audit.log'].log_event(
+                action='cert_issued',
+                subsystem='lms_cert',
+                res_model='lms.certificate.record',
+                res_id=cert.id,
+                document_name=cert.certificate_number,
+                company_id=cert.company_id.id,
+                details=f"Certificate issued to {cert.employee_id.name} for course {cert.course_id.name}."
+            )
+        return records
+
+    @api.model
+    def _generate_certificate_for_employee(self, employee_id, course_id, enrollment_id=False):
+        """Called automatically upon passing post-training assessment or assessment-free course."""
+        existing = self.search([
+            ('employee_id', '=', employee_id),
+            ('course_id', '=', course_id),
+            ('status', 'in', ('valid', 'expiring_soon'))
+        ], limit=1)
+        if existing:
+            return existing
+
+        course = self.env['lms.course'].sudo().browse(course_id)
+        company = course.company_id or self.env.company
+        if course.certificate_validity_months >= 0:
+            validity = course.certificate_validity_months
+        elif course.certificate_template_id and course.certificate_template_id.validity_months >= 0:
+            validity = course.certificate_template_id.validity_months
+        else:
+            validity = company.lms_certificate_validity_months if company.lms_certificate_validity_months is not None else 24
+
+        return self.create({
+            'company_id': company.id,
+            'employee_id': employee_id,
+            'course_id': course_id,
+            'enrollment_id': enrollment_id,
+            'issue_date': fields.Date.context_today(self),
+            'validity_months': validity,
+            'status': 'valid',
+        })
+
+    def action_print_certificate(self):
+        """Generate branded QWeb PDF certificate using the linked template."""
+        self.ensure_one()
+        return self.env.ref('bunna_kms_lms.action_report_lms_certificate').report_action(self)
+
+    def action_revoke_certificate(self):
+        for rec in self:
+            rec.write({'status': 'revoked'})
+            rec.message_post(body=_("Certificate '%s' has been REVOKED by %s.") % (rec.certificate_number, self.env.user.name))
+            self.env['kms.lms.audit.log'].log_event(
+                action='cert_revoked',
+                subsystem='lms_cert',
+                res_model='lms.certificate.record',
+                res_id=rec.id,
+                document_name=rec.certificate_number,
+                company_id=rec.company_id.id,
+                details=f"Certificate revoked by {self.env.user.name}."
+            )
+
+    @api.model
+    def _cron_check_certificate_expiry(self):
+        """Scheduled job: update expiring/expired certificates and auto-trigger recertification if enabled."""
+        today = fields.Date.context_today(self)
+        active_certs = self.search([('status', 'in', ('valid', 'expiring_soon')), ('expiry_date', '!=', False)])
+        for cert in active_certs:
+            company = cert.company_id or self.env.company
+            lead_days = company.lms_cert_expiry_alert_days or 30
+            if cert.expiry_date < today:
+                cert.status = 'expired'
+                self._maybe_trigger_recertification(cert, company, today)
+            elif (cert.expiry_date - today).days <= lead_days and cert.status != 'expiring_soon':
+                cert.status = 'expiring_soon'
+                cert.employee_id.message_post(
+                    body=_("Certificate '%s' for course '%s' expires on %s. Please complete recertification.") % (
+                        cert.certificate_number, cert.course_id.name, cert.expiry_date
+                    )
+                )
+                self._maybe_trigger_recertification(cert, company, today)
+
+    @api.model
+    def _maybe_trigger_recertification(self, cert, company, today):
+        if not company.lms_auto_recertify_on_expiry:
+            return
+        refresher = cert.course_id.refresher_course_id or cert.course_id
+        if refresher.state != 'published':
+            return
+        existing_open = self.env['lms.enrollment'].sudo().search([
+            ('course_id', '=', refresher.id),
+            ('employee_id', '=', cert.employee_id.id),
+            ('state', 'in', ('enrolled', 'in_progress')),
+        ], limit=1)
+        if not existing_open:
+            self.env['lms.enrollment'].sudo().create({
+                'course_id': refresher.id,
+                'employee_id': cert.employee_id.id,
+                'enrollment_date': today,
+                'deadline_date': today + datetime.timedelta(days=refresher.deadline_days or 30),
+                'state': 'enrolled',
+            })
+
+
+class HrEmployeeLmsCertificates(models.Model):
+    """FR-LMS-021: Link earned LMS certificates directly onto the HR Employee profile."""
+    _inherit = 'hr.employee'
+
+    lms_certificate_ids = fields.One2many('lms.certificate.record', 'employee_id', string='LMS Certifications')
+    lms_certificate_count = fields.Integer(string='Certifications', compute='_compute_lms_certificate_count')
+
+    def _compute_lms_certificate_count(self):
+        for emp in self:
+            emp.lms_certificate_count = len(emp.lms_certificate_ids)
+
+    def action_view_lms_certificates(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Employee Certifications'),
+            'res_model': 'lms.certificate.record',
+            'view_mode': 'list,form',
+            'domain': [('employee_id', '=', self.id)],
+            'context': {'default_employee_id': self.id},
+        }

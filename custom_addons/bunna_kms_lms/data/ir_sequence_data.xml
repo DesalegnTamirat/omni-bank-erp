@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!-- Sequence for Governed Documents -->
+        <record id="seq_kms_document" model="ir.sequence">
+            <field name="name">KMS Governed Document Sequence</field>
+            <field name="code">kms.document.sequence</field>
+            <field name="prefix">DOC/</field>
+            <field name="padding">5</field>
+            <field name="company_id" eval="False"/>
+        </record>
+
+        <!-- Sequence for Communities of Practice -->
+        <record id="seq_kms_cop" model="ir.sequence">
+            <field name="name">KMS Community of Practice Sequence</field>
+            <field name="code">kms.cop.sequence</field>
+            <field name="prefix">COP-</field>
+            <field name="padding">3</field>
+            <field name="company_id" eval="False"/>
+        </record>
+
+        <!-- Sequence for Tacit Knowledge Capture -->
+        <record id="seq_kms_capture" model="ir.sequence">
+            <field name="name">KMS Knowledge Capture Sequence</field>
+            <field name="code">kms.capture.sequence</field>
+            <field name="prefix">KAP-</field>
+            <field name="padding">4</field>
+            <field name="company_id" eval="False"/>
+        </record>
+
+        <!-- Sequence for Mentoring Programs -->
+        <record id="seq_kms_mentoring" model="ir.sequence">
+            <field name="name">KMS Mentoring Program Sequence</field>
+            <field name="code">kms.mentoring.sequence</field>
+            <field name="prefix">MENTOR-</field>
+            <field name="padding">4</field>
+            <field name="company_id" eval="False"/>
+        </record>
+
+        <!-- Sequence for Courses -->
+        <record id="seq_lms_course" model="ir.sequence">
+            <field name="name">LMS Course Sequence</field>
+            <field name="code">lms.course.sequence</field>
+            <field name="prefix">CRS-</field>
+            <field name="padding">4</field>
+            <field name="company_id" eval="False"/>
+        </record>
+
+        <!-- Sequence for Learning Paths -->
+        <record id="seq_lms_path" model="ir.sequence">
+            <field name="name">LMS Learning Path Sequence</field>
+            <field name="code">lms.path.sequence</field>
+            <field name="prefix">PATH-</field>
+            <field name="padding">3</field>
+            <field name="company_id" eval="False"/>
+        </record>
+
+        <!-- Sequence for Internal Video Assets -->
+        <record id="seq_lms_video" model="ir.sequence">
+            <field name="name">LMS Video Asset Sequence</field>
+            <field name="code">lms.video.sequence</field>
+            <field name="prefix">VID-</field>
+            <field name="padding">4</field>
+            <field name="company_id" eval="False"/>
+        </record>
+
+        <!-- Sequence for Certificates (Org prefix added per company in create()) -->
+        <record id="seq_lms_certificate" model="ir.sequence">
+            <field name="name">LMS Certificate Sequence</field>
+            <field name="code">lms.cert.sequence</field>
+            <field name="prefix">CERT-</field>
+            <field name="padding">6</field>
+            <field name="company_id" eval="False"/>
+        </record>
+
+        <!-- Initial Document Categories -->
+        <record id="cat_sop_operations" model="kms.document.category">
+            <field name="name">Branch Operations &amp; Customer Handling</field>
+            <field name="code">BOP</field>
+            <field name="sequence">10</field>
+            <field name="description">Standard operating procedures for branch tellers, customer service officers, and accountants.</field>
+        </record>
+
+        <record id="cat_credit_risk" model="kms.document.category">
+            <field name="name">Credit Appraisal &amp; Risk Policy</field>
+            <field name="code">CRD</field>
+            <field name="sequence">20</field>
+            <field name="description">Policies and manuals governing credit limits, loan analysis, collateral valuation, and NBE directives.</field>
+        </record>
+
+        <record id="cat_compliance_aml" model="kms.document.category">
+            <field name="name">Compliance, AML/CFT &amp; Legal</field>
+            <field name="code">CMP</field>
+            <field name="sequence">30</field>
+            <field name="description">Directives on Anti-Money Laundering, Counter-Terrorist Financing, KYC, and regulatory compliance.</field>
+        </record>
+
+        <record id="cat_it_security" model="kms.document.category">
+            <field name="name">IT Security &amp; Core Banking Operations</field>
+            <field name="code">ITS</field>
+            <field name="sequence">40</field>
+            <field name="description">Information security standards, password policies, core banking procedures, and disaster recovery manuals.</field>
+        </record>
+    </data>
+</odoo>

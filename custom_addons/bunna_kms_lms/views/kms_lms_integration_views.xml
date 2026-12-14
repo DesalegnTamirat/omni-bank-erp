@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="seq_kms_lms_integration_queue" model="ir.sequence">
+            <field name="name">KMS/LMS Integration Queue Sequence</field>
+            <field name="code">kms.lms.integration.queue</field>
+            <field name="padding">5</field>
+            <field name="company_id" eval="False"/>
+        </record>
+    </data>
+
+    <!-- 1. Cross-Module Integration Sync & Exception Queue (Section 9 BRD) -->
+    <record id="view_kms_lms_integration_queue_list" model="ir.ui.view">
+        <field name="name">kms.lms.integration.queue.list</field>
+        <field name="model">kms.lms.integration.queue</field>
+        <field name="arch" type="xml">
+            <list string="Cross-Module Integration Sync Queue" decoration-success="state == 'synced'" decoration-warning="state == 'failed'" decoration-danger="state == 'dead_letter'">
+                <field name="name"/>
+                <field name="employee_id"/>
+                <field name="target_system"/>
+                <field name="payload_summary"/>
+                <field name="retry_count"/>
+                <field name="last_attempt_at"/>
+                <field name="last_sync_at"/>
+                <field name="state" widget="badge"/>
+                <button name="action_retry_sync" string="Retry Now" type="object" icon="fa-refresh" invisible="state == 'synced'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_lms_integration_queue_form" model="ir.ui.view">
+        <field name="name">kms.lms.integration.queue.form</field>
+        <field name="model">kms.lms.integration.queue</field>
+        <field name="arch" type="xml">
+            <form string="Integration Sync Record">
+                <header>
+                    <button name="action_retry_sync" string="Retry / Process Now" type="object" class="oe_highlight" invisible="state == 'synced'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="pending,synced,failed,dead_letter"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Sync Identity">
+                            <field name="name" readonly="1"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="employee_id"/>
+                            <field name="target_system"/>
+                            <field name="source_model"/>
+                            <field name="source_res_id"/>
+                        </group>
+                        <group string="Execution &amp; Retry Metrics">
+                            <field name="retry_count"/>
+                            <field name="max_retries"/>
+                            <field name="last_attempt_at"/>
+                            <field name="last_sync_at"/>
+                            <field name="enrollment_id"/>
+                            <field name="mentoring_id"/>
+                        </group>
+                    </group>
+                    <group string="Payload &amp; Diagnostics">
+                        <field name="payload_summary"/>
+                        <field name="error_message"/>
+                        <field name="payload_json"/>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_kms_lms_integration_queue_search" model="ir.ui.view">
+        <field name="name">kms.lms.integration.queue.search</field>
+        <field name="model">kms.lms.integration.queue</field>
+        <field name="arch" type="xml">
+            <search string="Search Integration Queue">
+                <field name="name"/>
+                <field name="employee_id"/>
+                <field name="payload_summary"/>
+                <filter string="Exceptions &amp; Failed" name="filter_failed" domain="[('state', 'in', ('failed', 'dead_letter'))]"/>
+                <filter string="Synced" name="filter_synced" domain="[('state', '=', 'synced')]"/>
+                <filter string="Target: Career IDP" name="filter_idp" domain="[('target_system', '=', 'idp')]"/>
+                <filter string="Target: Competency" name="filter_comp" domain="[('target_system', '=', 'competency')]"/>
+                <filter string="Target: EDS" name="filter_eds" domain="[('target_system', '=', 'eds')]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_kms_lms_integration_queue" model="ir.actions.act_window">
+        <field name="name">Integration Sync &amp; Exception Queue</field>
+        <field name="res_model">kms.lms.integration.queue</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_kms_lms_integration_queue_search"/>
+    </record>
+
+    <!-- 2. Dynamic Competency & IDP Gap Recommendations (Section 9.1 / 9.2 BRD) -->
+    <record id="view_kms_lms_recommendation_list" model="ir.ui.view">
+        <field name="name">kms.lms.recommendation.list</field>
+        <field name="model">kms.lms.recommendation</field>
+        <field name="arch" type="xml">
+            <list string="Competency &amp; IDP Learning Recommendations">
+                <header>
+                    <button name="action_refresh_my_recommendations" string="Refresh My Recommendations from IDP" type="object" display="always" class="oe_highlight"/>
+                </header>
+                <field name="employee_id"/>
+                <field name="name"/>
+                <field name="source_system"/>
+                <field name="gap_score"/>
+                <field name="recommended_course_ids" widget="many2many_tags"/>
+                <field name="added_to_idp"/>
+                <field name="state" widget="badge"/>
+                <button name="action_add_to_idp" string="Add to IDP" type="object" icon="fa-plus-circle" invisible="added_to_idp"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_lms_recommendation_form" model="ir.ui.view">
+        <field name="name">kms.lms.recommendation.form</field>
+        <field name="model">kms.lms.recommendation</field>
+        <field name="arch" type="xml">
+            <form string="Competency Gap Recommendation">
+                <header>
+                    <button name="action_add_to_idp" string="Add Recommended Courses to Career IDP" type="object" class="oe_highlight" invisible="added_to_idp"/>
+                    <field name="state" widget="statusbar" statusbar_visible="open,in_progress,closed"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Identified Gap">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="employee_id"/>
+                            <field name="name"/>
+                            <field name="source_system"/>
+                            <field name="gap_score"/>
+                            <field name="added_to_idp" readonly="1"/>
+                        </group>
+                        <group string="Matched Knowledge &amp; Learning Assets">
+                            <field name="recommended_course_ids" widget="many2many_tags"/>
+                            <field name="recommended_library_ids" widget="many2many_tags"/>
+                            <field name="recommended_cop_ids" widget="many2many_tags"/>
+                            <field name="recommended_mentor_ids" widget="many2many_tags"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_kms_lms_recommendation" model="ir.actions.act_window">
+        <field name="name">IDP &amp; Competency Recommendations</field>
+        <field name="res_model">kms.lms.recommendation</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

@@ -448,9 +448,9 @@
                                 <field name="planned_delivery_method" readonly="1"
                                        invisible="not plan_line_id or planned_delivery_method == delivery_method"/>
                                 <field name="delivery_method" readonly="1"/>
-                                <field name="sourcing_id" readonly="1" invisible="delivery_method == 'internal'"/>
+                                <field name="sourcing_id" readonly="1" invisible="delivery_method in ('internal', 'elearning')"/>
                                 <field name="internal_fallback" readonly="status != 'draft'"
-                                       invisible="status != 'draft' or (not internal_fallback and (delivery_method == 'internal' or awarded_provider_id))"/>
+                                       invisible="status != 'draft' or delivery_method == 'elearning' or (not internal_fallback and (delivery_method == 'internal' or awarded_provider_id))"/>
                                 <field name="internal_fallback_reason" placeholder="Reason for using internal delivery"
                                        required="internal_fallback" invisible="not internal_fallback"
                                        readonly="status != 'draft'"/>
@@ -466,8 +466,8 @@
                                 <field name="duration_hours" widget="float_time" readonly="status not in ('draft','rescheduled')"/>
                             </group>
                         </group>
-                        <group col="2">
-                            <group string="Venue &amp; Capacity">
+                        <group col="2" invisible="delivery_method == 'elearning'">
+                            <group string="Venue &amp; Capacity" invisible="delivery_method == 'elearning'">
                                 <field name="awarded_venue_id" invisible="1"/>
                                 <field name="allowed_venue_ids" invisible="1"/>
                                 <field name="is_virtual" readonly="status not in ('draft','rescheduled')"/>
@@ -486,12 +486,12 @@
                                        readonly="status not in ('draft','rescheduled')"/>
                                 <field name="hall_seats" string="Hall Seats" invisible="not hall_id"/>
                                 <field name="venue_omission_reason" placeholder="Explain why no hotel or venue is needed"
-                                       required="is_virtual"
-                                       invisible="not is_virtual"
+                                       required="is_virtual and delivery_method != 'elearning'"
+                                       invisible="not is_virtual or delivery_method == 'elearning'"
                                        readonly="status not in ('draft','rescheduled')"/>
                                 <field name="capacity" readonly="status not in ('draft','rescheduled')"/>
                             </group>
-                            <group string="Training Provider &amp; Trainers">
+                            <group string="Training Provider &amp; Trainers" invisible="delivery_method == 'elearning'">
                                 <field name="awarded_bid_id" invisible="1"/>
                                 <field name="allowed_provider_ids" invisible="1"/>
                                 <field name="awarded_provider_id" string="Training Provider"
@@ -545,9 +545,16 @@
                                 <div class="d-flex flex-wrap gap-2 mb-2" invisible="status not in ('draft', 'scheduled', 'rescheduled')">
                                     <button name="action_select_all_invitations" type="object" string="Select All" class="btn btn-sm btn-outline-primary" icon="fa-check-square-o"/>
                                     <button name="action_deselect_all_invitations" type="object" string="Deselect All" class="btn btn-sm btn-outline-secondary" icon="fa-square-o"/>
-                                    <button name="action_load_all_employees" type="object" string="Load All Bank Employees" class="btn btn-sm btn-outline-info" icon="fa-users"
+                                    <button name="action_load_cycle_employees" type="object" string="Load Cycle Employees" class="btn btn-sm btn-outline-primary" icon="fa-filter"
+                                            groups="employee_development_system.group_eds_officer"
+                                            invisible="not plan_line_id and not unscheduled_request_id"
+                                            help="Load employees from the TNA cycle (or unscheduled request) who belong to this course."/>
+                                    <button name="action_load_all_employees" type="object" string="Load Across Bank" class="btn btn-sm btn-outline-info" icon="fa-users"
                                             groups="employee_development_system.group_eds_officer"
                                             help="Add remaining active bank employees as suggested (unselected) so you can filter by job position, area, work unit, or grade with priority candidates at the top."/>
+                                    <button name="action_clear_suggested_employees" type="object" string="Clear Suggested" class="btn btn-sm btn-outline-danger" icon="fa-eraser"
+                                            groups="employee_development_system.group_eds_officer"
+                                            help="Remove all uninvited (Suggested) employees from the list while keeping Invited, Enrolled, Expired, Declined, and Completed participants."/>
                                     <button name="action_invite_selected" type="object" string="Invite Selected" class="btn btn-sm btn-primary" icon="fa-paper-plane" invisible="status != 'scheduled'"/>
                                 </div>
                                 <field name="enrollment_ids" invisible="status != 'draft'" context="{'default_state': 'suggested', 'default_selected': True, 'eds_manual_roster': True}">
@@ -627,8 +634,60 @@
                                     </list>
                                 </field>
                             </page>
+                            <page string="LMS Courses" name="lms_courses"
+                                  invisible="delivery_method != 'elearning'">
+                                <div class="alert alert-info py-2" role="status">
+                                    Select one or more published LMS courses for this E-Learning session. No vendor or hotel sourcing is required; participants are enrolled automatically and notified with the start and end dates.
+                                </div>
+                                <field name="lms_course_line_ids" readonly="status in ('completed', 'cancelled')">
+                                    <list editable="bottom">
+                                        <field name="sequence" widget="handle"/>
+                                        <field name="lms_course_selection" string="LMS Course"/>
+                                        <field name="course_code" readonly="1" optional="show"/>
+                                        <field name="course_name" string="Course Title" readonly="1" optional="show"/>
+                                        <field name="lms_course_id" column_invisible="True"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="LMS Status" name="lms_status"
+                                  invisible="delivery_method != 'elearning'">
+                                <div class="mb-2">
+                                    <button name="action_refresh_lms_status" string="Refresh LMS Status" type="object"
+                                            class="btn btn-primary btn-sm" icon="fa-refresh"
+                                            groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_admin"/>
+                                </div>
+                                <field name="lms_status_ids" readonly="1">
+                                    <list create="false" edit="false" delete="false">
+                                        <field name="employee_id" options="{'no_create': True, 'no_open': True}"/>
+                                        <field name="lms_course_name" string="LMS Course"/>
+                                        <field name="status" widget="badge"
+                                               decoration-success="status == 'completed'"
+                                               decoration-info="status == 'in_progress'"
+                                               decoration-warning="status in ('not_started', 'pending_feedback')"
+                                               decoration-danger="status == 'overdue'"/>
+                                        <field name="current_module" string="Current Module / Section"/>
+                                        <field name="completed_sections" string="Sections Done"/>
+                                        <field name="total_sections" string="Total Sections"/>
+                                        <field name="progress_pct" widget="progressbar" string="Progress (%)"/>
+                                        <field name="completion_date" optional="show"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="Competency Update" name="competency_updates">
+                                <div class="alert alert-info py-2" role="status">
+                                    Select the competency and target proficiency level employees will reach upon completing this session/courses. Only employees who have the competency in their role mapping or latest competency assessment will be updated.
+                                </div>
+                                <field name="competency_target_ids" readonly="status in ('completed', 'cancelled')">
+                                    <list editable="bottom">
+                                        <field name="competency_id" options="{'no_create': True}"/>
+                                        <field name="target_level"/>
+                                        <field name="notes" optional="show"/>
+                                    </list>
+                                </field>
+                            </page>
                             <page string="Attendance &amp; Roster" name="attendance"
-                                  groups="employee_development_system.group_eds_officer">
+                                  groups="employee_development_system.group_eds_officer"
+                                  invisible="delivery_method == 'elearning'">
                                 <div class="mb-2">
                                     <button name="action_populate_attendance" string="Populate Attendance Rows" type="object"
                                             class="btn btn-secondary btn-sm me-2" icon="fa-users"

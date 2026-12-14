@@ -1,0 +1,236 @@
+/** @odoo-module **/
+
+import { Component, useState, onWillStart } from "@odoo/owl";
+import { registry } from "@web/core/registry";
+import { useService } from "@web/core/utils/hooks";
+
+export class KmsDashboard extends Component {
+    static template = "bunna_kms_lms.KmsDashboard";
+
+    setup() {
+        this.orm = useService("orm");
+        this.action = useService("action");
+        this.notification = useService("notification");
+        this.state = useState({
+            loading: true,
+            activeTab: "overview",
+            period: "month",
+            departmentId: "",
+            searchText: "",
+            docStateFilter: "",
+            userInfo: {},
+            departments: [],
+            kpis: {},
+            actionCenter: [],
+            deptBreakdown: [],
+            docs: [],
+            library: [],
+            cops: [],
+            forums: [],
+            captures: [],
+            lessons: [],
+            experts: [],
+            mentoring: [],
+            kmsChannels: [],
+            kmsLeaderboard: [],
+            monthlyWinners: [],
+            activityFeed: [],
+        });
+
+        this.periodOptions = [
+            { value: "month", label: "This Month" },
+            { value: "quarter", label: "This Quarter" },
+            { value: "year", label: "This Year" },
+            { value: "all", label: "All Time" },
+        ];
+
+        onWillStart(async () => {
+            await this.loadDashboard();
+        });
+    }
+
+    async loadDashboard() {
+        this.state.loading = true;
+        try {
+            const deptId = this.state.departmentId ? parseInt(this.state.departmentId, 10) : false;
+            const data = await this.orm.call("kms.document", "get_kms_dashboard_data", [
+                this.state.period,
+                deptId,
+            ]);
+            this.state.userInfo = data.user_info || {};
+            this.state.departments = data.departments || [];
+            this.state.kpis = data.kpis || {};
+            this.state.actionCenter = data.action_center || [];
+            this.state.deptBreakdown = data.dept_breakdown || [];
+            this.state.docs = data.docs || [];
+            this.state.library = data.library || [];
+            this.state.cops = data.cops || [];
+            this.state.forums = data.forums || [];
+            this.state.captures = data.captures || [];
+            this.state.lessons = data.lessons || [];
+            this.state.experts = data.experts || [];
+            this.state.mentoring = data.mentoring || [];
+            this.state.kmsChannels = data.kms_channels || [];
+            this.state.kmsLeaderboard = data.kms_leaderboard || [];
+            this.state.monthlyWinners = data.monthly_winners || [];
+            this.state.activityFeed = data.activity_feed || [];
+        } finally {
+            this.state.loading = false;
+        }
+    }
+
+    setTab(tab) {
+        this.state.activeTab = tab;
+    }
+
+    async onPeriodChange(period) {
+        this.state.period = period;
+        await this.loadDashboard();
+    }
+
+    async onDepartmentChange(ev) {
+        this.state.departmentId = ev.target.value;
+        await this.loadDashboard();
+    }
+
+    setDocStateFilter(st) {
+        this.state.docStateFilter = st;
+    }
+
+    get _query() {
+        return (this.state.searchText || "").trim().toLowerCase();
+    }
+
+    get filteredDocs() {
+        const q = this._query;
+        const st = this.state.docStateFilter;
+        return this.state.docs.filter((d) => {
+            if (st && d.state !== st) return false;
+            if (q && !`${d.code} ${d.name} ${d.category} ${d.department}`.toLowerCase().includes(q)) return false;
+            return true;
+        });
+    }
+
+    get filteredLibrary() {
+        const q = this._query;
+        if (!q) return this.state.library;
+        return this.state.library.filter((l) =>
+            `${l.title} ${l.author} ${l.material_type}`.toLowerCase().includes(q)
+        );
+    }
+
+    get filteredCops() {
+        const q = this._query;
+        if (!q) return this.state.cops;
+        return this.state.cops.filter((c) =>
+            `${c.code} ${c.name} ${c.category} ${c.department} ${c.facilitator}`.toLowerCase().includes(q)
+        );
+    }
+
+    get filteredForums() {
+        const q = this._query;
+        if (!q) return this.state.forums;
+        return this.state.forums.filter((f) =>
+            `${f.code} ${f.name} ${f.creator}`.toLowerCase().includes(q)
+        );
+    }
+
+    get filteredCaptures() {
+        const q = this._query;
+        if (!q) return this.state.captures;
+        return this.state.captures.filter((c) =>
+            `${c.code} ${c.name} ${c.method} ${c.department} ${c.expert}`.toLowerCase().includes(q)
+        );
+    }
+
+    get filteredLessons() {
+        const q = this._query;
+        if (!q) return this.state.lessons;
+        return this.state.lessons.filter((l) =>
+            `${l.code} ${l.name} ${l.department}`.toLowerCase().includes(q)
+        );
+    }
+
+    get filteredExperts() {
+        const q = this._query;
+        if (!q) return this.state.experts;
+        return this.state.experts.filter((e) =>
+            `${e.name} ${e.department} ${e.job} ${e.domain} ${(e.skills || []).join(" ")}`.toLowerCase().includes(q)
+        );
+    }
+
+    get filteredMentoring() {
+        const q = this._query;
+        if (!q) return this.state.mentoring;
+        return this.state.mentoring.filter((m) =>
+            `${m.name} ${m.mentor} ${m.mentee} ${m.department} ${m.competency}`.toLowerCase().includes(q)
+        );
+    }
+
+    get docLifecycleSummary() {
+        const k = this.state.kpis;
+        const total = Math.max(k.docs_total || 0, 1);
+        return {
+            approvedPct: Math.round(((k.docs_approved || 0) / total) * 100),
+            reviewPct: Math.round(((k.docs_review || 0) / total) * 100),
+            draftPct: Math.round(((k.docs_draft || 0) / total) * 100),
+            archivedPct: Math.round(((k.docs_archived || 0) / total) * 100),
+        };
+    }
+
+    async openAction(xmlId) {
+        await this.action.doAction(xmlId);
+    }
+
+    async openRecord(model, resId) {
+        if (!model || !resId) return;
+        await this.action.doAction({
+            type: "ir.actions.act_window",
+            res_model: model,
+            res_id: resId,
+            views: [[false, "form"]],
+            target: "current",
+        });
+    }
+
+    async openNewDocument() {
+        await this.action.doAction({
+            type: "ir.actions.act_window",
+            res_model: "kms.document",
+            views: [[false, "form"]],
+            target: "current",
+        });
+    }
+
+    async openActionCenterItem(item) {
+        if (item.action_xmlid) {
+            await this.openAction(item.action_xmlid);
+        } else if (item.model && item.res_id) {
+            await this.openRecord(item.model, item.res_id);
+        }
+    }
+
+    openSecureDocViewer(docId) {
+        window.open(`/kms/document/view/${docId}`, "_blank");
+    }
+
+    openProtectedFileOpener() {
+        window.open("/kms/protected/open", "_blank");
+    }
+
+    async includeMyselfAsMentor() {
+        const act = await this.orm.call("kms.mentor.profile", "action_include_myself_as_mentor", []);
+        if (act) {
+            if (act.type === "ir.actions.act_window" && !Array.isArray(act.views)) {
+                const modes = (act.view_mode || "form")
+                    .split(",")
+                    .map((m) => m.trim())
+                    .filter(Boolean);
+                act.views = modes.map((m) => [false, m]);
+            }
+            await this.action.doAction(act);
+        }
+    }
+}
+
+registry.category("actions").add("bunna_kms_dashboard", KmsDashboard);

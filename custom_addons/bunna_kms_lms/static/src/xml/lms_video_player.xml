@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="bunna_kms_lms.LmsVideoPlayerField">
+        <div class="o_lms_video_container p-2" t-if="videoId" t-on-contextmenu.prevent="() => {}">
+            <div class="d-flex justify-content-between align-items-center text-white mb-2 px-2">
+                <small class="text-warning"><t t-esc="watermarkLabel"/></small>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-info"><t t-esc="state.progressPct"/>% Watched</span>
+                    <select class="form-select form-select-sm bg-dark text-white border-secondary" t-on-change="onChangeQuality" style="width:auto;">
+                        <option value="1080p" t-att-selected="state.quality === '1080p'">1080p HD</option>
+                        <option value="720p" t-att-selected="state.quality === '720p'">720p HD</option>
+                        <option value="480p" t-att-selected="state.quality === '480p'">480p SD</option>
+                        <option value="360p" t-att-selected="state.quality === '360p'">360p Low-Bandwidth</option>
+                    </select>
+                </div>
+            </div>
+            <div class="position-relative">
+                <video t-ref="videoEl"
+                       class="w-100 rounded-top d-block"
+                       style="max-height:420px;background:#000;"
+                       disablePictureInPicture="1"
+                       t-att-src="streamUrl"
+                       t-on-click="onTogglePlay"
+                       t-on-loadedmetadata="onLoadedMetadata"
+                       t-on-play="onPlay"
+                       t-on-pause="onPause"
+                       t-on-ratechange="onRateChange"
+                       t-on-seeking="onSeeking"
+                       t-on-seeked="onSeeking"
+                       t-on-timeupdate="onTimeUpdate"
+                       t-on-ended="onEnded"/>
+                <div class="d-flex align-items-center gap-2 bg-dark text-white px-3 py-2 rounded-bottom border-top border-secondary">
+                    <button type="button" class="btn btn-sm btn-secondary" t-on-click="onTogglePlay">
+                        <t t-esc="state.vidPaused ? '▶ Play' : '⏸ Pause'"/>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-light" t-on-click="onRewind10" title="Rewind 10s">
+                        ⏪ -10s
+                    </button>
+                    <div class="position-relative flex-grow-1 bg-secondary rounded" style="height:10px;cursor:pointer;overflow:hidden;" t-on-click="onSeekTrackClick" title="Watched progress (rewind allowed; forward skip locked)">
+                        <div class="position-absolute top-0 start-0 h-100 bg-info opacity-50" t-attf-style="width: #{state.vidMaxPct}%;"/>
+                        <div class="position-absolute top-0 start-0 h-100 bg-primary" t-attf-style="width: #{state.vidCurPct}%;"/>
+                    </div>
+                    <small class="text-light text-nowrap" t-esc="state.vidTimeLabel"/>
+                    <button type="button" class="btn btn-sm btn-outline-light" t-on-click="onToggleMute">
+                        <t t-esc="state.vidMuted ? '🔇' : '🔊'"/>
+                    </button>
+                    <span class="badge bg-warning text-dark">1x Sequential</span>
+                </div>
+                <div class="o_kms_watermark_canvas d-flex align-items-center justify-content-center text-white fw-bold" style="font-size:16px;text-shadow:0 0 4px #000;">
+                    <t t-esc="watermarkLabel"/>
+                </div>
+            </div>
+            <div t-if="state.warning" class="alert alert-warning py-1 px-2 mt-2 mb-0 small">
+                <t t-esc="state.warning"/>
+            </div>
+        </div>
+        <div t-else="" class="text-muted small fst-italic">No internal video linked to current lesson.</div>
+    </t>
+</templates>

@@ -1061,9 +1061,10 @@ class EdsEnrollment(models.Model):
         if {'employee_id', 'session_id'} & vals.keys() and any(
                 rec.session_id.status != 'draft' for rec in self):
             raise UserError(_('A scheduled session roster cannot move an employee or change their session. Add a new participant instead.'))
-        if vals.get('state') == 'enrolled' and any(
-                rec.state not in ('invited', 'waitlisted') and not rec.nomination_id
-                for rec in self):
+        if (vals.get('state') == 'enrolled'
+                and not (self.env.su and self.env.context.get('eds_elearning_auto_enroll'))
+                and any(rec.state not in ('invited', 'waitlisted') and not rec.nomination_id
+                        for rec in self)):
             raise UserError(_(
                 'A participant becomes enrolled only after accepting an invitation. '
                 'Send the invitation first.'))

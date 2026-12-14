@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Module Category -->
+    <record id="module_category_kms_lms" model="ir.module.category">
+        <field name="name">Enterprise KMS and LMS</field>
+        <field name="description">Access rights for Knowledge Management and Learning Management Systems</field>
+        <field name="sequence">25</field>
+    </record>
+
+    <!-- Single res.groups.privilege for KMS & LMS -->
+    <record id="privilege_kms_lms" model="res.groups.privilege">
+        <field name="name">Enterprise KMS &amp; LMS</field>
+        <field name="sequence">25</field>
+        <field name="placeholder" eval="False"/>
+        <field name="category_id" ref="module_category_kms_lms"/>
+    </record>
+
+    <!-- Group 1: General Employee (Learner & Reader) - Default for all Internal Users -->
+    <record id="group_kms_lms_employee" model="res.groups">
+        <field name="name">Employee (Learner and Reader)</field>
+        <field name="comment">Basic access: view authorized approved documents, enrolled courses, certificates, and CoPs.</field>
+        <field name="sequence">10</field>
+        <field name="privilege_id" ref="privilege_kms_lms"/>
+    </record>
+
+    <!-- Automatically imply group_kms_lms_employee for all Internal and Default Users -->
+    <record id="base.group_user" model="res.groups">
+        <field name="implied_ids" eval="[(4, ref('bunna_kms_lms.group_kms_lms_employee'))]"/>
+    </record>
+
+    <record id="base.default_user_group" model="res.groups">
+        <field name="implied_ids" eval="[(4, ref('bunna_kms_lms.group_kms_lms_employee'))]"/>
+    </record>
+
+    <!-- Group 2: Content Owner / SME -->
+    <record id="group_kms_lms_content_owner" model="res.groups">
+        <field name="name">Content Owner / SME</field>
+        <field name="comment">Create draft SOPs, knowledge captures, and course content.</field>
+        <field name="sequence">20</field>
+        <field name="privilege_id" ref="privilege_kms_lms"/>
+        <field name="implied_ids" eval="[(4, ref('group_kms_lms_employee'))]"/>
+    </record>
+
+    <!-- Group 3: KM / L&D Reviewer & Facilitator -->
+    <record id="group_kms_lms_kmlid" model="res.groups">
+        <field name="name">KM / L&amp;D Reviewer &amp; Facilitator</field>
+        <field name="comment">Review, validate, approve documents and courses, manage mentoring and CoPs.</field>
+        <field name="sequence">30</field>
+        <field name="privilege_id" ref="privilege_kms_lms"/>
+        <field name="implied_ids" eval="[(4, ref('group_kms_lms_content_owner'))]"/>
+    </record>
+
+    <!-- Group 4: Compliance / Internal Audit (Strictly Read-Only: implies Employee only!) -->
+    <record id="group_kms_lms_auditor" model="res.groups">
+        <field name="name">Compliance and Internal Audit (Read-Only)</field>
+        <field name="comment">Read-only access to documents, superseded courses, compliance records, and immutable audit logs.</field>
+        <field name="sequence">40</field>
+        <field name="privilege_id" ref="privilege_kms_lms"/>
+        <field name="implied_ids" eval="[(6, 0, [ref('group_kms_lms_employee')])]"/>
+    </record>
+
+    <!-- Group 5: KMS/LMS Administrator (Full Access) -->
+    <record id="group_kms_lms_manager" model="res.groups">
+        <field name="name">Administrator</field>
+        <field name="comment">Full management of KMS documents, LMS courses, mentoring programs, gamification, and settings.</field>
+        <field name="sequence">50</field>
+        <field name="privilege_id" ref="privilege_kms_lms"/>
+        <field name="implied_ids" eval="[(4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_auditor'))]"/>
+        <field name="user_ids" eval="[(4, ref('base.user_root')), (4, ref('base.user_admin'))]"/>
+    </record>
+
+    <!-- Enforce Record Rules & Multi-Company Isolation (always updated on module upgrade) -->
+    <data noupdate="0">
+        <function model="kms.lms.config" name="_reset_kms_rule_noupdate"/>
+        <!-- Multi-Company Isolation Rules -->
+        <record id="rule_kms_document_company" model="ir.rule">
+            <field name="name">KMS Documents: Multi-Company</field>
+            <field name="model_id" ref="model_kms_document"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_kms_lms_config_company" model="ir.rule">
+            <field name="name">KMS &amp; LMS Config: Multi-Company</field>
+            <field name="model_id" ref="model_kms_lms_config"/>
+            <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_kms_library_company" model="ir.rule">
+            <field name="name">KMS Digital Library: Multi-Company</field>
+            <field name="model_id" ref="model_kms_digital_library"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_kms_cop_company" model="ir.rule">
+            <field name="name">KMS CoP: Multi-Company</field>
+            <field name="model_id" ref="model_kms_cop"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_kms_capture_company" model="ir.rule">
+            <field name="name">KMS Knowledge Capture: Multi-Company</field>
+            <field name="model_id" ref="model_kms_knowledge_capture"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_kms_mentoring_company" model="ir.rule">
+            <field name="name">KMS Mentoring: Multi-Company</field>
+            <field name="model_id" ref="model_kms_mentoring_assignment"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_lms_course_company" model="ir.rule">
+            <field name="name">LMS Courses: Multi-Company</field>
+            <field name="model_id" ref="model_lms_course"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_lms_enrollment_company" model="ir.rule">
+            <field name="name">LMS Enrollments: Multi-Company</field>
+            <field name="model_id" ref="model_lms_enrollment"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_lms_certificate_company" model="ir.rule">
+            <field name="name">LMS Certificates: Multi-Company</field>
+            <field name="model_id" ref="model_lms_certificate_record"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_kms_lms_recognition_company" model="ir.rule">
+            <field name="name">Recognition: Multi-Company</field>
+            <field name="model_id" ref="model_kms_lms_monthly_recognition"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+
+        <!-- Document Repository: Employee access rule (Approved documents only, unless Author/Reviewer/KM) -->
+        <record id="rule_kms_document_employee" model="ir.rule">
+            <field name="name">KMS Documents: Approved Only for General Employees</field>
+            <field name="model_id" ref="model_kms_document"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">['|', '|', ('state', '=', 'approved'), ('author_id', '=', user.id), ('reviewer_id', '=', user.id)]</field>
+        </record>
+
+        <!-- Document Version History: Employees see ONLY the active approved version; HR/Admin/Owners/Reviewers/Auditors see all historical versions -->
+        <record id="rule_kms_document_version_employee" model="ir.rule">
+            <field name="name">KMS Document Versions: Active Approved Only for General Employees</field>
+            <field name="model_id" ref="model_kms_document_version"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">[('state', '=', 'approved')]</field>
+        </record>
+        <record id="rule_kms_document_version_manager" model="ir.rule">
+            <field name="name">KMS Document Versions: Full History for Owners, Reviewers, HR, Admin &amp; Auditors</field>
+            <field name="model_id" ref="model_kms_document_version"/>
+            <field name="groups" eval="[(6, 0, [ref('group_kms_lms_content_owner'), ref('group_kms_lms_kmlid'), ref('group_kms_lms_manager'), ref('group_kms_lms_auditor')])]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Document Repository: KMLID / Manager / Auditor full state visibility -->
+        <record id="rule_kms_document_manager" model="ir.rule">
+            <field name="name">KMS Documents: Full Lifecycle Access for Reviewers, Managers &amp; Auditors</field>
+            <field name="model_id" ref="model_kms_document"/>
+            <field name="groups" eval="[(6, 0, [ref('group_kms_lms_kmlid'), ref('group_kms_lms_manager'), ref('group_kms_lms_auditor')])]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Course Access: Employees see published non-superseded courses only (FR-LMS-011) -->
+        <record id="rule_lms_course_employee" model="ir.rule">
+            <field name="name">LMS Courses: Published Non-Superseded Only for Learners</field>
+            <field name="model_id" ref="model_lms_course"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">[('state', '=', 'published'), ('is_superseded', '=', False)]</field>
+        </record>
+
+        <!-- Course Access: Content Owners, Reviewers, Managers and Auditors see all versions -->
+        <record id="rule_lms_course_manager" model="ir.rule">
+            <field name="name">LMS Courses: Full Access (Including Drafts &amp; Superseded Archives)</field>
+            <field name="model_id" ref="model_lms_course"/>
+            <field name="groups" eval="[(6, 0, [ref('group_kms_lms_content_owner'), ref('group_kms_lms_kmlid'), ref('group_kms_lms_manager'), ref('group_kms_lms_auditor')])]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Enrollment Access: Employees see own enrollments only; Reviewers/Managers/Auditors see all -->
+        <record id="rule_lms_enrollment_employee" model="ir.rule">
+            <field name="name">LMS Enrollments: Own Enrollments for Employees</field>
+            <field name="model_id" ref="model_lms_enrollment"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+        </record>
+        <record id="rule_lms_enrollment_manager" model="ir.rule">
+            <field name="name">LMS Enrollments: All for Reviewers, Managers &amp; Auditors</field>
+            <field name="model_id" ref="model_lms_enrollment"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_manager')), (4, ref('group_kms_lms_auditor'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Assessment Attempts: Employees see/submit own attempts only -->
+        <record id="rule_lms_attempt_employee" model="ir.rule">
+            <field name="name">LMS Assessment Attempts: Own Attempts for Employees</field>
+            <field name="model_id" ref="model_lms_assessment_attempt"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+        </record>
+        <record id="rule_lms_attempt_manager" model="ir.rule">
+            <field name="name">LMS Assessment Attempts: All for Reviewers, Managers &amp; Auditors</field>
+            <field name="model_id" ref="model_lms_assessment_attempt"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_manager')), (4, ref('group_kms_lms_auditor'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Certificates: Employees see own certificates only -->
+        <record id="rule_lms_certificate_employee" model="ir.rule">
+            <field name="name">LMS Certificates: Own Certificates for Employees</field>
+            <field name="model_id" ref="model_lms_certificate_record"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+        </record>
+        <record id="rule_lms_certificate_manager" model="ir.rule">
+            <field name="name">LMS Certificates: All for Reviewers, Managers &amp; Auditors</field>
+            <field name="model_id" ref="model_lms_certificate_record"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_manager')), (4, ref('group_kms_lms_auditor'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Mentoring: Employees see engagements where they are Mentor or Mentee -->
+        <record id="rule_kms_mentoring_employee" model="ir.rule">
+            <field name="name">KMS Mentoring: Own Engagements for Employees</field>
+            <field name="model_id" ref="model_kms_mentoring_assignment"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">['|', '|', ('mentor_id.user_id', '=', user.id), ('mentee_id.user_id', '=', user.id), ('additional_mentee_ids.user_id', '=', user.id)]</field>
+        </record>
+        <record id="rule_kms_mentoring_manager" model="ir.rule">
+            <field name="name">KMS Mentoring: All for Reviewers, Managers &amp; Auditors</field>
+            <field name="model_id" ref="model_kms_mentoring_assignment"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_manager')), (4, ref('group_kms_lms_auditor'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Mentor Profiles: General Employees & Content Owners see ONLY their own profile; KMLID Reviewers, Managers & Auditors see all -->
+        <record id="rule_kms_mentor_profile_company" model="ir.rule">
+            <field name="name">KMS Mentor Profile: Multi-Company</field>
+            <field name="model_id" ref="model_kms_mentor_profile"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+        <record id="rule_kms_mentor_profile_employee" model="ir.rule">
+            <field name="name">KMS Mentor Profile: Own Profile Only for Employees &amp; Content Owners</field>
+            <field name="model_id" ref="model_kms_mentor_profile"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+        </record>
+        <record id="rule_kms_mentor_profile_manager" model="ir.rule">
+            <field name="name">KMS Mentor Profile: All for Reviewers, Managers &amp; Auditors</field>
+            <field name="model_id" ref="model_kms_mentor_profile"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_manager')), (4, ref('group_kms_lms_auditor'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+        <record id="rule_kms_mentor_comp_line_employee" model="ir.rule">
+            <field name="name">KMS Mentor Competency Lines: Own Profile Only for Employees</field>
+            <field name="model_id" ref="model_kms_mentor_competency_line"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">[('profile_id.employee_id.user_id', '=', user.id)]</field>
+        </record>
+        <record id="rule_kms_mentor_comp_line_manager" model="ir.rule">
+            <field name="name">KMS Mentor Competency Lines: All for Reviewers, Managers &amp; Auditors</field>
+            <field name="model_id" ref="model_kms_mentor_competency_line"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_manager')), (4, ref('group_kms_lms_auditor'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Mobile Devices: Employees manage own devices only -->
+        <record id="rule_kms_mobile_device_employee" model="ir.rule">
+            <field name="name">Mobile Devices: Own Devices for Employees</field>
+            <field name="model_id" ref="model_kms_lms_mobile_device"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">[('user_id', '=', user.id)]</field>
+        </record>
+        <record id="rule_kms_mobile_device_manager" model="ir.rule">
+            <field name="name">Mobile Devices: All for Managers &amp; Auditors</field>
+            <field name="model_id" ref="model_kms_lms_mobile_device"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_manager')), (4, ref('group_kms_lms_auditor'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
+        <!-- Audit Log: Read-only for Auditors and Managers (multi-company) -->
+        <record id="rule_kms_lms_audit_log_access" model="ir.rule">
+            <field name="name">Audit Logs: Accessible to Compliance, Audit &amp; Management</field>
+            <field name="model_id" ref="model_kms_lms_audit_log"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_auditor')), (4, ref('group_kms_lms_manager'))]"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
+
+        <!-- Allow KMS/LMS users to read SME Directory Experts & Approved Mentors despite strict HR hierarchy -->
+        <record id="rule_hr_employee_kms_public_profiles" model="ir.rule">
+            <field name="name">HR Employee: Read Directory Experts &amp; Approved Mentors for KMS</field>
+            <field name="model_id" ref="hr.model_hr_employee"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+            <field name="domain_force">['|', ('id', 'in', user.env['kms.expert.directory'].sudo().search([]).mapped('employee_id').ids if 'kms.expert.directory' in user.env else []), ('id', 'in', user.env['kms.mentor.profile'].sudo().search([('state', '=', 'approved')]).mapped('employee_id').ids if 'kms.mentor.profile' in user.env else [])]</field>
+        </record>
+
+        <!-- Allow KMS/LMS Content Owners, Reviewers, Managers & Auditors to select/read employees for Target Groups & Capture -->
+        <record id="rule_hr_employee_kms_content_creators" model="ir.rule">
+            <field name="name">HR Employee: Read All for KMS/LMS Content Owners, Reviewers, Managers &amp; Auditors</field>
+            <field name="model_id" ref="hr.model_hr_employee"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_content_owner')), (4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_auditor')), (4, ref('group_kms_lms_manager'))]"/>
+            <field name="perm_read" eval="True"/>
+            <field name="perm_write" eval="False"/>
+            <field name="perm_create" eval="False"/>
+            <field name="perm_unlink" eval="False"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+    </data>
+</odoo>

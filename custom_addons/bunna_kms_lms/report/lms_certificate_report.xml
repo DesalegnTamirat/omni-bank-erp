@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_lms_certificate" model="ir.actions.report">
+        <field name="name">Training Completion Certificate</field>
+        <field name="model">lms.certificate.record</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">bunna_kms_lms.report_lms_certificate_document</field>
+        <field name="report_file">bunna_kms_lms.report_lms_certificate_document</field>
+        <field name="print_report_name">'Certificate_' + (object.certificate_number or 'LMS')</field>
+        <field name="binding_model_id" ref="model_lms_certificate_record"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <template id="report_lms_certificate_document">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="cert">
+                <t t-call="web.basic_layout">
+                    <t t-set="tpl" t-value="cert.template_id"/>
+                    <t t-set="p_color" t-value="(tpl and tpl.primary_color) or '#1A365D'"/>
+                    <t t-set="s_color" t-value="(tpl and tpl.secondary_color) or '#C59B27'"/>
+                    <t t-set="border_css" t-value="'6px double ' + s_color if (tpl and tpl.border_style == 'gold_corporate') else ('4px solid ' + p_color)"/>
+                    <div class="page" t-attf-style="padding: 40px; border: {{border_css}}; margin: 16px; text-align: center; font-family: Georgia, serif;">
+                        <div style="margin-bottom: 18px;">
+                            <img t-if="tpl and tpl.header_logo" t-att-src="image_data_uri(tpl.header_logo)" style="max-height: 75px;"/>
+                            <img t-elif="cert.company_id.logo" t-att-src="image_data_uri(cert.company_id.logo)" style="max-height: 75px;"/>
+                            <h3 t-attf-style="color: {{p_color}}; margin-top: 10px; letter-spacing: 2px;">
+                                <t t-esc="cert.company_id.name"/>
+                            </h3>
+                        </div>
+
+                        <h1 t-attf-style="color: {{p_color}}; font-size: 30px; margin-bottom: 10px; text-transform: uppercase;">
+                            <t t-esc="(tpl and tpl.certificate_title) or 'CERTIFICATE OF ACHIEVEMENT'"/>
+                        </h1>
+                        <div t-attf-style="width: 140px; height: 3px; background: {{s_color}}; margin: 0 auto 24px auto;"/>
+
+                        <p style="font-size: 16px; color: #444;">
+                            <t t-esc="(tpl and tpl.subtitle) or 'This is proudly presented to'"/>
+                        </p>
+
+                        <h2 t-attf-style="color: {{p_color}}; font-size: 28px; margin: 14px 0;">
+                            <t t-esc="cert.employee_id.name"/>
+                        </h2>
+
+                        <p style="font-size: 15px; color: #444; max-width: 650px; margin: 0 auto 14px auto;">
+                            <t t-esc="(tpl and tpl.body_text) or 'For successfully completing the required curriculum and assessment.'"/>
+                        </p>
+
+                        <h3 t-attf-style="color: {{s_color}}; font-size: 22px; margin: 16px 0;">
+                            <t t-esc="cert.course_id.name"/>
+                        </h3>
+
+                        <p style="font-size: 13px; color: #555; margin-top: 12px;">
+                            Issued On: <strong><t t-esc="cert.issue_date"/></strong>
+                            <t t-if="cert.expiry_date">
+                                &#160;|&#160; Valid Until: <strong><t t-esc="cert.expiry_date"/></strong>
+                            </t>
+                            <t t-else="">
+                                &#160;|&#160; Validity: <strong>Lifetime</strong>
+                            </t>
+                        </p>
+
+                        <table style="width: 100%; margin-top: 48px; border-collapse: collapse;">
+                            <tr>
+                                <td style="width: 50%; text-align: center; padding: 12px;">
+                                    <div style="border-top: 1px solid #333; width: 70%; margin: 0 auto 6px auto;"/>
+                                    <strong><t t-esc="(tpl and tpl.signatory_1_name) or 'Head of Learning &amp; Development'"/></strong><br/>
+                                    <small style="color: #666;"><t t-esc="(tpl and tpl.signatory_1_title) or 'Director, Learning &amp; Development'"/></small>
+                                </td>
+                                <td style="width: 50%; text-align: center; padding: 12px;">
+                                    <div style="border-top: 1px solid #333; width: 70%; margin: 0 auto 6px auto;"/>
+                                    <strong><t t-esc="(tpl and tpl.signatory_2_name) or 'Chief Human Resources Officer'"/></strong><br/>
+                                    <small style="color: #666;"><t t-esc="(tpl and tpl.signatory_2_title) or 'Chief People &amp; Culture Officer'"/></small>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <div style="margin-top: 32px; font-size: 11px; color: #777; border-top: 1px solid #ddd; padding-top: 10px;">
+                            Certificate Serial: <strong><t t-esc="cert.certificate_number"/></strong>
+                            &#160;|&#160; Verification Hash: <strong><t t-esc="cert.verification_hash"/></strong>
+                        </div>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

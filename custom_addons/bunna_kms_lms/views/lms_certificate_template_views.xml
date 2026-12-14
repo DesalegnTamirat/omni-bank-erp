@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Certificate Template List View -->
+    <record id="view_lms_certificate_template_list" model="ir.ui.view">
+        <field name="name">lms.certificate.template.list</field>
+        <field name="model">lms.certificate.template</field>
+        <field name="arch" type="xml">
+            <list string="Certificate Templates">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="certificate_title"/>
+                <field name="signatory_1_name"/>
+                <field name="signatory_2_name"/>
+                <field name="validity_months"/>
+                <field name="border_style"/>
+                <field name="course_count"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Certificate Template Form View -->
+    <record id="view_lms_certificate_template_form" model="ir.ui.view">
+        <field name="name">lms.certificate.template.form</field>
+        <field name="model">lms.certificate.template</field>
+        <field name="arch" type="xml">
+            <form string="Certificate Template">
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button class="oe_stat_button" icon="fa-graduation-cap" type="action" name="%(bunna_kms_lms.action_lms_course_library)d">
+                            <field name="course_count" widget="statinfo" string="Courses"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="name" string="Template Name"/>
+                        <h1><field name="name" placeholder="e.g. Standard Mandatory Compliance Certificate"/></h1>
+                    </div>
+                    <group>
+                        <group string="Certificate Header &amp; Branding">
+                            <field name="certificate_title" placeholder="e.g. CERTIFICATE OF ACHIEVEMENT"/>
+                            <field name="subtitle" placeholder="e.g. This is proudly presented to"/>
+                            <field name="border_style"/>
+                            <field name="validity_months"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Official Institutional Insignia">
+                            <field name="header_logo" widget="image" class="oe_avatar" options="{'size': [128, 128]}"/>
+                        </group>
+                    </group>
+                    <group string="Award Statement / Body Statement">
+                        <field name="body_text" placeholder="Statement text appearing beneath the recipient's name..."/>
+                    </group>
+                    <group string="Authorized Signatures &amp; Approvers (FR-LMS-016)">
+                        <group string="First Official Signatory (PPDD)">
+                            <field name="signatory_1_name"/>
+                            <field name="signatory_1_title"/>
+                            <field name="signatory_1_signature" widget="image" options="{'size': [160, 60]}"/>
+                        </group>
+                        <group string="Second Official Signatory (Executive / CPCO)">
+                            <field name="signatory_2_name"/>
+                            <field name="signatory_2_title"/>
+                            <field name="signatory_2_signature" widget="image" options="{'size': [160, 60]}"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Action -->
+    <record id="action_lms_certificate_template" model="ir.actions.act_window">
+        <field name="name">Certificate Templates</field>
+        <field name="res_model">lms.certificate.template</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Design standardized certificate layouts, seals, and executive signatories for course completion awards.
+            </p>
+        </field>
+    </record>
+</odoo>

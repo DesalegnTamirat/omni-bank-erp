@@ -1,0 +1,450 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_kms_cop_tree" model="ir.ui.view">
+        <field name="name">kms.cop.tree</field>
+        <field name="model">kms.cop</field>
+        <field name="arch" type="xml">
+            <list string="Communities of Practice" decoration-success="state == 'open'" decoration-muted="state == 'closed'">
+                <field name="code"/>
+                <field name="name"/>
+                <field name="category_id"/>
+                <field name="facilitator_id"/>
+                <field name="department_id"/>
+                <field name="member_count"/>
+                <field name="idea_count"/>
+                <field name="thread_count"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_cop_form" model="ir.ui.view">
+        <field name="name">kms.cop.form</field>
+        <field name="model">kms.cop</field>
+        <field name="arch" type="xml">
+            <form string="Community of Practice">
+                <header>
+                    <button name="action_join_cop" string="Join This Community" type="object" class="oe_highlight" invisible="state != 'open'"/>
+                    <button name="action_close_cop" string="Close &amp; Summarize Findings" type="object" class="btn-success" invisible="state != 'open' or not user_can_manage"/>
+                    <button name="action_reopen_cop" string="Reopen Community" type="object" class="btn-secondary" invisible="state != 'closed' or not user_can_manage"/>
+                    <field name="state" widget="statusbar" statusbar_visible="open,closed"/>
+                </header>
+                <sheet>
+                    <field name="user_can_contribute" invisible="1"/>
+                    <field name="user_can_manage" invisible="1"/>
+                    <field name="contrib_domain_ou_ids" invisible="1"/>
+                    <field name="contrib_domain_job_ids" invisible="1"/>
+                    <field name="contrib_domain_emp_ids" invisible="1"/>
+                    <field name="viewer_domain_ou_ids" invisible="1"/>
+                    <field name="viewer_domain_job_ids" invisible="1"/>
+                    <field name="viewer_domain_emp_ids" invisible="1"/>
+                    <div class="alert alert-warning mb-2" role="alert" invisible="user_can_contribute or state != 'open'">
+                        <strong>View-Only Access:</strong> Only members in the Contributor Target Group can submit ideas or discussion replies.
+                    </div>
+                    <div class="oe_title">
+                        <span class="o_form_label">Community Charter</span>
+                        <h1><field name="name" readonly="not user_can_manage" placeholder="e.g. Credit Risk &amp; Appraisal Practitioners CoP"/></h1>
+                    </div>
+                    <group>
+                        <group string="Leadership &amp; Domain">
+                            <field name="code" readonly="1"/>
+                            <field name="category_id" readonly="not user_can_manage"/>
+                            <field name="skill_ids" widget="many2many_tags" readonly="not user_can_manage"/>
+                            <field name="expert_ids" widget="many2many_tags" readonly="not user_can_manage"/>
+                            <field name="facilitator_id" readonly="not user_can_manage" context="{'kms_employee_select': True}"/>
+                            <field name="co_facilitator_id" readonly="not user_can_manage" context="{'kms_employee_select': True}"/>
+                            <field name="department_id" readonly="not user_can_manage"/>
+                        </group>
+                        <group string="Participation Statistics">
+                            <field name="member_count"/>
+                            <field name="idea_count"/>
+                            <field name="thread_count"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Charter, Objectives &amp; Question" name="objectives">
+                            <group>
+                                <field name="question_prompt" readonly="not user_can_manage" placeholder="Key problem statement or guiding question for CoP practitioners..."/>
+                                <field name="objective" readonly="not user_can_manage" placeholder="Define the scope, problem areas, and practical operational know-how this community focuses on..."/>
+                            </group>
+                        </page>
+                        <page string="Ideas &amp; Practitioner Contributions" name="ideas">
+                            <field name="idea_ids" readonly="not user_can_contribute">
+                                <list string="CoP Ideas" editable="bottom">
+                                    <field name="contributor_id" readonly="1"/>
+                                    <field name="idea_title"/>
+                                    <field name="idea_body"/>
+                                    <field name="attachment_file" filename="attachment_filename"/>
+                                    <field name="attachment_filename" column_invisible="1"/>
+                                    <field name="create_date" readonly="1"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Target Groups (Contributors &amp; Viewers)" name="target_groups">
+                            <group>
+                                <group string="Contributor Target Group (Notified &amp; Allowed to Post Ideas)">
+                                    <field name="contrib_department_ids" widget="many2many_tags" readonly="not user_can_manage"/>
+                                    <field name="contrib_branch_ids" widget="many2many_tags" readonly="not user_can_manage"
+                                           domain="[('id', 'in', contrib_domain_ou_ids)] if contrib_department_ids else []"/>
+                                    <field name="contrib_job_ids" widget="many2many_tags" readonly="not user_can_manage"
+                                           domain="[('id', 'in', contrib_domain_job_ids)] if (contrib_branch_ids or contrib_department_ids) else []"/>
+                                    <field name="contrib_employee_ids" widget="many2many_tags" readonly="not user_can_manage"
+                                           domain="[('id', 'in', contrib_domain_emp_ids)]" context="{'kms_employee_select': True}"/>
+                                </group>
+                                <group string="Viewer Target Group (Read-Only Access; Empty = All Staff)">
+                                    <field name="viewer_department_ids" widget="many2many_tags" readonly="not user_can_manage"/>
+                                    <field name="viewer_branch_ids" widget="many2many_tags" readonly="not user_can_manage"
+                                           domain="[('id', 'in', viewer_domain_ou_ids)] if viewer_department_ids else []"/>
+                                    <field name="viewer_job_ids" widget="many2many_tags" readonly="not user_can_manage"
+                                           domain="[('id', 'in', viewer_domain_job_ids)] if (viewer_branch_ids or viewer_department_ids) else []"/>
+                                    <field name="viewer_employee_ids" widget="many2many_tags" readonly="not user_can_manage"
+                                           domain="[('id', 'in', viewer_domain_emp_ids)]" context="{'kms_employee_select': True}"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Practitioner Members" name="members">
+                            <group invisible="not user_can_manage">
+                                <field name="member_ids" widget="many2many_tags" options="{'no_create': True}" string="Manage Members" context="{'kms_employee_select': True}"/>
+                            </group>
+                            <field name="public_member_ids" readonly="1">
+                                <list string="Members">
+                                    <field name="name"/>
+                                    <field name="job_id"/>
+                                    <field name="department_id"/>
+                                    <field name="work_email"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Summary &amp; Closing Findings" name="closing_findings">
+                            <group>
+                                <field name="closing_attachment_file" filename="closing_attachment_filename" readonly="not user_can_manage"/>
+                                <field name="closing_attachment_filename" invisible="1"/>
+                                <field name="closed_by" invisible="not closed_by"/>
+                                <field name="closed_date" invisible="not closed_date"/>
+                            </group>
+                            <field name="closing_summary" readonly="not user_can_manage" placeholder="Creator summary and synthesized findings before closing this Community of Practice..."/>
+                        </page>
+                        <page string="Discussions &amp; Q&amp;A Threads" name="threads">
+                            <field name="thread_ids" context="{'default_cop_id': id}" readonly="not user_can_contribute">
+                                <list string="Discussions" decoration-success="state == 'answered'" decoration-info="state == 'open'" decoration-muted="state == 'formalized'">
+                                    <field name="title"/>
+                                    <field name="category_id"/>
+                                    <field name="author_id"/>
+                                    <field name="response_count" string="Replies"/>
+                                    <field name="state" widget="badge"/>
+                                    <field name="create_date"/>
+                                </list>
+                                <form string="Discussion Thread / Question">
+                                    <header>
+                                        <button name="action_formalize_to_knowledge_asset" string="Formalize into Knowledge Asset" type="object" class="btn-success" invisible="state != 'answered'"/>
+                                        <button name="action_mark_open" string="Re-open Discussion" type="object" class="btn-secondary" invisible="state == 'open'"/>
+                                        <field name="state" widget="statusbar" statusbar_visible="open,answered,formalized"/>
+                                    </header>
+                                    <sheet>
+                                        <div class="oe_title">
+                                            <label for="title" string="Topic / Question Statement"/>
+                                            <h1><field name="title" placeholder="e.g. How to handle dual-authorization exceptions in T24 Core Banking?"/></h1>
+                                        </div>
+                                        <group>
+                                            <group string="Classification &amp; Metadata">
+                                                <field name="cop_id" readonly="1" force_save="1"/>
+                                                <field name="category_id" options="{'no_create_edit': False}"/>
+                                                <field name="tag_ids" widget="many2many_tags" options="{'color_field': 'color'}"/>
+                                            </group>
+                                            <group string="Author &amp; Context">
+                                                <field name="author_id"/>
+                                                <field name="department_id" readonly="1"/>
+                                                <field name="create_date" readonly="1"/>
+                                                <field name="knowledge_capture_id" invisible="not knowledge_capture_id"/>
+                                            </group>
+                                        </group>
+                                        <group string="Attachment &amp; Evidence (Base64 Database Storage)">
+                                            <field name="attachment_file" filename="attachment_filename"/>
+                                            <field name="attachment_filename" invisible="1"/>
+                                        </group>
+                                        <notebook>
+                                            <page string="Question Details &amp; Operational Context" name="details">
+                                                <field name="body" placeholder="Describe the operational challenge, background context, or question in detail..."/>
+                                            </page>
+                                            <page string="Contributions &amp; Answers" name="responses">
+                                                <field name="response_ids">
+                                                    <list string="Contributions" editable="bottom" decoration-success="is_solution">
+                                                        <field name="author_id"/>
+                                                        <field name="body"/>
+                                                        <field name="attachment_file" filename="attachment_filename"/>
+                                                        <field name="attachment_filename" column_invisible="1"/>
+                                                        <field name="upvotes"/>
+                                                        <field name="is_solution" widget="boolean_toggle"/>
+                                                        <button name="action_mark_as_solution" string="Mark as Accepted Solution" type="object" icon="fa-check-circle" class="btn-link text-success" invisible="is_solution"/>
+                                                        <button name="action_upvote" string="Helpful" type="object" icon="fa-thumbs-up" class="btn-link"/>
+                                                    </list>
+                                                    <form string="Contribution / Answer">
+                                                        <sheet>
+                                                            <group>
+                                                                <group>
+                                                                    <field name="author_id"/>
+                                                                    <field name="upvotes" readonly="1"/>
+                                                                </group>
+                                                                <group>
+                                                                    <field name="is_solution"/>
+                                                                </group>
+                                                            </group>
+                                                            <group string="Attachment &amp; Evidence (Base64 Database Storage)">
+                                                                <field name="attachment_file" filename="attachment_filename"/>
+                                                                <field name="attachment_filename" invisible="1"/>
+                                                            </group>
+                                                            <group string="Response / Practical Know-How">
+                                                                <field name="body" placeholder="Share your experience, workaround, or solution..."/>
+                                                            </group>
+                                                        </sheet>
+                                                    </form>
+                                                </field>
+                                            </page>
+                                        </notebook>
+                                    </sheet>
+                                </form>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- Standalone Thread List View -->
+    <record id="view_kms_cop_thread_tree" model="ir.ui.view">
+        <field name="name">kms.cop.thread.tree</field>
+        <field name="model">kms.cop.thread</field>
+        <field name="arch" type="xml">
+            <list string="Discussion Threads &amp; Q&amp;A" decoration-success="state == 'answered'" decoration-info="state == 'open'" decoration-muted="state == 'formalized'">
+                <field name="title"/>
+                <field name="cop_id"/>
+                <field name="category_id"/>
+                <field name="author_id"/>
+                <field name="department_id"/>
+                <field name="response_count" string="Replies"/>
+                <field name="state" widget="badge"/>
+                <field name="create_date"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Standalone Thread Form View -->
+    <record id="view_kms_cop_thread_form" model="ir.ui.view">
+        <field name="name">kms.cop.thread.form</field>
+        <field name="model">kms.cop.thread</field>
+        <field name="arch" type="xml">
+            <form string="Discussion Thread / Question">
+                <header>
+                    <button name="action_formalize_to_knowledge_asset" string="Formalize into Knowledge Asset" type="object" class="btn-success" invisible="state != 'answered'"/>
+                    <button name="action_mark_open" string="Re-open Discussion" type="object" class="btn-secondary" invisible="state == 'open'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="open,answered,formalized"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="title" string="Topic / Question Statement"/>
+                        <h1><field name="title" placeholder="e.g. How to handle dual-authorization exceptions in T24 Core Banking?"/></h1>
+                    </div>
+                    <group>
+                        <group string="Community &amp; Classification">
+                            <field name="cop_id"/>
+                            <field name="category_id"/>
+                            <field name="tag_ids" widget="many2many_tags" options="{'color_field': 'color'}"/>
+                        </group>
+                        <group string="Author &amp; Context">
+                            <field name="author_id"/>
+                            <field name="department_id" readonly="1"/>
+                            <field name="create_date" readonly="1"/>
+                            <field name="knowledge_capture_id" invisible="not knowledge_capture_id"/>
+                        </group>
+                    </group>
+                    <group string="Attachment &amp; Evidence (Base64 Database Storage)">
+                        <field name="attachment_file" filename="attachment_filename"/>
+                        <field name="attachment_filename" invisible="1"/>
+                    </group>
+                    <notebook>
+                        <page string="Question Details &amp; Operational Context" name="details">
+                            <field name="body" placeholder="Describe the operational challenge, background context, or question in detail..."/>
+                        </page>
+                        <page string="Contributions &amp; Answers" name="responses">
+                            <field name="response_ids">
+                                <list string="Contributions" editable="bottom" decoration-success="is_solution">
+                                    <field name="author_id"/>
+                                    <field name="body"/>
+                                    <field name="attachment_file" filename="attachment_filename"/>
+                                    <field name="attachment_filename" column_invisible="1"/>
+                                    <field name="upvotes"/>
+                                    <field name="is_solution" widget="boolean_toggle"/>
+                                    <button name="action_mark_as_solution" string="Mark as Accepted Solution" type="object" icon="fa-check-circle" class="btn-link text-success" invisible="is_solution"/>
+                                    <button name="action_upvote" string="Helpful" type="object" icon="fa-thumbs-up" class="btn-link"/>
+                                </list>
+                                <form string="Contribution / Answer">
+                                    <sheet>
+                                        <group>
+                                            <group>
+                                                <field name="author_id"/>
+                                                <field name="upvotes" readonly="1"/>
+                                            </group>
+                                            <group>
+                                                <field name="is_solution"/>
+                                            </group>
+                                        </group>
+                                        <group string="Attachment &amp; Evidence (Base64 Database Storage)">
+                                            <field name="attachment_file" filename="attachment_filename"/>
+                                            <field name="attachment_filename" invisible="1"/>
+                                        </group>
+                                        <group string="Response / Practical Know-How">
+                                            <field name="body" placeholder="Share your experience, workaround, or solution..."/>
+                                        </group>
+                                    </sheet>
+                                </form>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- Thread Search View -->
+    <record id="view_kms_cop_thread_search" model="ir.ui.view">
+        <field name="name">kms.cop.thread.search</field>
+        <field name="model">kms.cop.thread</field>
+        <field name="arch" type="xml">
+            <search string="Search Discussion Threads &amp; Q&amp;A">
+                <field name="title" string="Topic / Question" filter_domain="['|', ('title', 'ilike', self), ('body', 'ilike', self)]"/>
+                <field name="cop_id"/>
+                <field name="category_id"/>
+                <field name="author_id"/>
+                <separator/>
+                <filter string="Open Discussions" name="open" domain="[('state', '=', 'open')]"/>
+                <filter string="Answered / Solved" name="answered" domain="[('state', '=', 'answered')]"/>
+                <filter string="Formalized Assets" name="formalized" domain="[('state', '=', 'formalized')]"/>
+                <separator/>
+                <group>
+                    <filter string="Community of Practice" name="group_cop" domain="[]" context="{'group_by': 'cop_id'}"/>
+                    <filter string="Discussion Category" name="group_category" domain="[]" context="{'group_by': 'category_id'}"/>
+                    <filter string="Status" name="group_status" domain="[]" context="{'group_by': 'state'}"/>
+                    <filter string="Author" name="group_author" domain="[]" context="{'group_by': 'author_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Action for CoPs -->
+    <record id="action_kms_cop" model="ir.actions.act_window">
+        <field name="name">Communities of Practice (CoPs)</field>
+        <field name="res_model">kms.cop</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Create and lead Communities of Practice (CoP) to foster practitioner collaboration, problem solving, and tacit knowledge exchange.
+            </p>
+        </field>
+    </record>
+
+    <!-- Action for Discussion Threads / Q&A -->
+    <record id="action_kms_cop_thread" model="ir.actions.act_window">
+        <field name="name">Discussion Threads &amp; Q&amp;A</field>
+        <field name="res_model">kms.cop.thread</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_kms_cop_thread_search"/>
+        <field name="context">{'search_default_open': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Ask questions, initiate banking practice discussions, and share know-how across Communities of Practice.
+            </p>
+        </field>
+    </record>
+
+    <!-- KMS #6: Discussion Forum Views -->
+    <record id="view_kms_discussion_forum_list" model="ir.ui.view">
+        <field name="name">kms.discussion.forum.list</field>
+        <field name="model">kms.discussion.forum</field>
+        <field name="arch" type="xml">
+            <list string="Discussion Forums" decoration-success="state == 'open'" decoration-muted="state == 'closed'">
+                <field name="code"/>
+                <field name="name"/>
+                <field name="creator_id"/>
+                <field name="max_ideas_per_employee"/>
+                <field name="idea_count"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_discussion_forum_form" model="ir.ui.view">
+        <field name="name">kms.discussion.forum.form</field>
+        <field name="model">kms.discussion.forum</field>
+        <field name="arch" type="xml">
+            <form string="Discussion Forum">
+                <header>
+                    <button name="action_close_forum" string="Close Forum" type="object" class="btn-secondary" invisible="state != 'open'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_reopen_forum" string="Reopen Forum" type="object" class="btn-primary" invisible="state != 'closed'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="open,closed"/>
+                </header>
+                <sheet>
+                    <field name="id" invisible="1"/>
+                    <field name="target_domain_ou_ids" invisible="1"/>
+                    <field name="target_domain_job_ids" invisible="1"/>
+                    <field name="target_domain_emp_ids" invisible="1"/>
+                    <field name="user_can_add_idea" invisible="1"/>
+                    <field name="user_can_manage" invisible="1"/>
+                    <div class="oe_title">
+                        <span class="o_form_label">Discussion Forum</span>
+                        <h1><field name="name" readonly="id" placeholder="e.g. Digital Customer Onboarding Improvement Ideas"/></h1>
+                    </div>
+                    <group>
+                        <group string="Forum Configuration">
+                            <field name="code" readonly="1"/>
+                            <field name="creator_id" readonly="1"/>
+                            <field name="max_ideas_per_employee" readonly="id"/>
+                        </group>
+                        <group string="Participation Quota">
+                            <field name="my_idea_count" readonly="1"/>
+                            <field name="idea_count" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Forum Objectives &amp; Guiding Question">
+                        <field name="objective" readonly="id"/>
+                        <field name="question" readonly="id"/>
+                    </group>
+                    <div class="alert alert-info mb-2" role="alert" invisible="user_can_add_idea or state != 'open'">
+                        You have reached the maximum allowed ideas (<field name="max_ideas_per_employee" readonly="1" nolabel="1"/>) or are outside this forum's target scope.
+                    </div>
+                    <notebook>
+                        <page string="Employee Ideas" name="ideas">
+                            <field name="idea_ids" readonly="not user_can_add_idea">
+                                <list string="Ideas" editable="bottom">
+                                    <field name="employee_id" readonly="1"/>
+                                    <field name="idea_title"/>
+                                    <field name="idea_details"/>
+                                    <field name="attachment_file" filename="attachment_filename"/>
+                                    <field name="attachment_filename" column_invisible="1"/>
+                                    <field name="create_date" readonly="1"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Target Audience (Optional)" name="target">
+                            <group>
+                                <field name="target_department_ids" widget="many2many_tags" readonly="not user_can_manage"/>
+                                <field name="target_branch_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', target_domain_ou_ids)] if target_department_ids else []"/>
+                                <field name="target_job_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', target_domain_job_ids)] if (target_branch_ids or target_department_ids) else []"/>
+                                <field name="target_employee_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', target_domain_emp_ids)]" context="{'kms_employee_select': True}"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_kms_discussion_forum" model="ir.actions.act_window">
+        <field name="name">Discussion Forums</field>
+        <field name="res_model">kms.discussion.forum</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

@@ -104,23 +104,22 @@ class EdsLmsRouting(models.Model):
             try:
                 with self.env.cr.savepoint():
                     self.env.cr.execute('SELECT id FROM eds_lms_routing WHERE id = %s FOR UPDATE', (rec.id,))
-                    category = self.env['lms.category'].sudo().search([('code', '=', 'EDS_IMPORT')], limit=1)
+                    cat_model = 'lms.course.category' if 'lms.course.category' in self.env else 'lms.category'
+                    category = self.env[cat_model].sudo().search([('name', '=', 'EDS Routed Courses')], limit=1)
                     if not category:
-                        category = self.env['lms.category'].sudo().create({
-                            'name': _('EDS Routed Courses'), 'code': 'EDS_IMPORT',
-                        })
-                    instructor = rec.course_id.create_uid.employee_id or self.env.user.employee_id
-                    if not instructor:
-                        raise UserError(_('Assign an employee account to the course owner before LMS sync.'))
+                        cat_vals = {'name': _('EDS Routed Courses')}
+                        if 'code' in self.env[cat_model]._fields:
+                            cat_vals['code'] = 'EDS_IMPORT'
+                        category = self.env[cat_model].sudo().create(cat_vals)
                     values = {
                         'name': rec.course_id.name,
                         'category_id': category.id,
                         'description': rec.course_id.description or rec.course_id.name,
-                        'instructor_id': instructor.id,
-                        'estimated_duration_hours': (rec.course_id.duration_days or 1) * 8,
                         'target_department_ids': [(6, 0, rec.course_id.department_ids.ids)],
                         'target_job_ids': [(6, 0, rec.course_id.target_audience_ids.ids)],
                     }
+                    if 'reviewer_id' in self.env['lms.course']._fields:
+                        values['reviewer_id'] = self.env.user.id
                     lms_course = rec._resolve_lms_course()
                     if lms_course:
                         if lms_course.state == 'draft':
@@ -139,7 +138,7 @@ class EdsLmsRouting(models.Model):
                     self.env['eds.integration.log'].sudo().create({
                         'name': f'LMS-SYNC-{rec.course_id.code}',
                         'system': 'lms', 'direction': 'outbound', 'status': 'success',
-                        'details': _('EDS course %s synced to LMS course %s.') % (rec.course_id.name, lms_course.code),
+                        'details': _('EDS course %s synced to LMS course %s.') % (rec.course_id.name, getattr(lms_course, 'course_code', False) or getattr(lms_course, 'code', lms_course.id)),
                     })
             except Exception as exc:
                 _logger.exception('EDS to LMS synchronization failed for routing %s', rec.id)

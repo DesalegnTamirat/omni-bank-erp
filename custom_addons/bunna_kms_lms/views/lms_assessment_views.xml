@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Question Pool Tree & Form -->
+    <record id="view_lms_question_pool_tree" model="ir.ui.view">
+        <field name="name">lms.question.pool.tree</field>
+        <field name="model">lms.question.pool</field>
+        <field name="arch" type="xml">
+            <list string="Assessment Question Pools">
+                <field name="category_id"/>
+                <field name="question_text"/>
+                <field name="question_type"/>
+                <field name="points"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_lms_question_pool_form" model="ir.ui.view">
+        <field name="name">lms.question.pool.form</field>
+        <field name="model">lms.question.pool</field>
+        <field name="arch" type="xml">
+            <form string="Question Pool Item">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="category_id"/>
+                            <field name="question_type"/>
+                            <field name="learning_objective" placeholder="e.g. AML Risk Scoring"/>
+                            <field name="points"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Question Text" name="qtext">
+                            <field name="question_text" placeholder="Enter question statement..."/>
+                        </page>
+                        <page string="Answer Options &amp; Scoring" name="options">
+                            <field name="option_ids">
+                                <list string="Choices" editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="option_text"/>
+                                    <field name="is_correct" groups="bunna_kms_lms.group_kms_lms_content_owner"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Answer Explanation" name="explanation">
+                            <field name="answer_explanation" placeholder="Optional: Explain why the right answer is correct (shown to learners after completing the quiz)..."/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_lms_question_pool" model="ir.actions.act_window">
+        <field name="name">Question Pools</field>
+        <field name="res_model">lms.question.pool</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- Assessment Form & Tree -->
+    <record id="view_lms_assessment_tree" model="ir.ui.view">
+        <field name="name">lms.assessment.tree</field>
+        <field name="model">lms.assessment</field>
+        <field name="arch" type="xml">
+            <list string="Course Assessments">
+                <field name="name"/>
+                <field name="course_id"/>
+                <field name="assessment_role"/>
+                <field name="prerequisite_lesson_id"/>
+                <field name="time_limit_minutes"/>
+                <field name="passing_score_percentage"/>
+                <field name="max_attempts"/>
+                <field name="sample_size"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_lms_assessment_form" model="ir.ui.view">
+        <field name="name">lms.assessment.form</field>
+        <field name="model">lms.assessment</field>
+        <field name="arch" type="xml">
+            <form string="Course Assessment">
+                <header>
+                    <button name="action_start_exam" string="Start Assessment (Gate Check)" type="object" class="oe_highlight"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Assessment Title"/>
+                        <h1><field name="name" placeholder="e.g. AML/CFT Knowledge &amp; Regulatory Final Exam"/></h1>
+                        <label for="course_id" string="Associated Course"/>
+                        <h2><field name="course_id"/></h2>
+                    </div>
+                    <group>
+                        <group string="Exam Rules &amp; Integrity Controls">
+                            <field name="assessment_role"/>
+                            <field name="prerequisite_lesson_id" domain="[('course_id', '=', course_id)]"/>
+                            <field name="time_limit_minutes"/>
+                            <field name="passing_score_percentage" invisible="assessment_role == 'pre'"/>
+                            <field name="max_attempts" invisible="assessment_role == 'pre'"/>
+                            <field name="show_pre_score" invisible="assessment_role != 'pre'"/>
+                            <field name="enforce_integrity_controls"/>
+                            <field name="require_fullscreen" invisible="not enforce_integrity_controls"/>
+                        </group>
+                        <group string="Randomization Configuration">
+                            <field name="randomize_questions"/>
+                            <field name="sample_size"/>
+                            <field name="question_pool_ids" widget="many2many_tags"/>
+                        </group>
+                    </group>
+                    <group string="Instructions &amp; Disclaimer">
+                        <field name="disclaimer_text" invisible="assessment_role != 'pre'"/>
+                        <field name="instructions_html"/>
+                    </group>
+                    <notebook>
+                        <page string="Candidate Attempts History" name="attempts">
+                            <field name="attempt_ids" readonly="1">
+                                <list string="Attempts" decoration-success="is_passed == True" decoration-danger="state == 'disqualified' or (is_passed == False and state != 'in_progress')">
+                                    <field name="employee_id"/>
+                                    <field name="attempt_number"/>
+                                    <field name="start_time"/>
+                                    <field name="submit_time"/>
+                                    <field name="score_percentage"/>
+                                    <field name="is_passed"/>
+                                    <field name="violation_type"/>
+                                    <field name="reinstated"/>
+                                    <field name="state" widget="badge"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_lms_assessment" model="ir.actions.act_window">
+        <field name="name">Course Assessments</field>
+        <field name="res_model">lms.assessment</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- Attempt Form -->
+    <record id="view_lms_assessment_attempt_form" model="ir.ui.view">
+        <field name="name">lms.assessment.attempt.form</field>
+        <field name="model">lms.assessment.attempt</field>
+        <field name="arch" type="xml">
+            <form string="Assessment Exam Attempt">
+                <header>
+                    <button name="action_acknowledge_integrity" string="Acknowledge Rules &amp; Begin Assessment" type="object" class="oe_highlight" invisible="state != 'in_progress' or integrity_acknowledged or not enforce_integrity_controls"/>
+                    <button name="action_submit_answers" string="Submit Exam &amp; Auto-Grade" type="object" class="btn-primary" invisible="state != 'in_progress' or (enforce_integrity_controls and not integrity_acknowledged)"/>
+                    <button name="action_back_to_course" string="Return to Course" type="object" class="btn-secondary" invisible="state == 'in_progress'"/>
+                    <button name="action_submit_appeal" string="Submit Disqualification Explanation" type="object" class="btn-info" invisible="state != 'disqualified' or hr_decision != 'pending'"/>
+                    <button name="action_reinstate_attempt" string="Reinstate Attempt (Unseen Questions)" type="object" class="btn-warning" invisible="state != 'disqualified' or hr_decision != 'pending'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_confirm_disqualification" string="Confirm Disqualification (Reset Course)" type="object" class="btn-danger" invisible="state != 'disqualified' or hr_decision != 'pending'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="in_progress,graded,timed_out,disqualified"/>
+                </header>
+                <sheet>
+                    <field name="enforce_integrity_controls" invisible="1"/>
+                    <field name="assessment_role" invisible="1"/>
+                    <field name="show_pre_score" invisible="1"/>
+                    <field name="integrity_acknowledged" widget="lms_exam_guard"/>
+                    <div class="alert alert-info mb-2" role="alert" invisible="assessment_role != 'pre'">
+                        <strong>Pre-Assessment Notice:</strong> <field name="disclaimer_text" readonly="1" nolabel="1"/>
+                    </div>
+                    <div class="alert alert-warning mb-2" role="alert" invisible="state != 'in_progress' or integrity_acknowledged or not enforce_integrity_controls">
+                        <strong>Integrity Rules:</strong> <field name="instructions_html" readonly="1" nolabel="1"/>
+                        <div>Click <b>Acknowledge Rules &amp; Begin Assessment</b> above to unlock questions. Switching tabs, minimizing, or copying will immediately disqualify your attempt.</div>
+                    </div>
+                    <div class="alert alert-danger mb-2" role="alert" invisible="state != 'disqualified'">
+                        <strong>DISQUALIFIED:</strong> Violation (<field name="violation_type" readonly="1" nolabel="1"/>) recorded at <field name="violation_timestamp" readonly="1" nolabel="1"/>.
+                    </div>
+                    <div class="oe_title">
+                        <h2><field name="assessment_id" readonly="1"/></h2>
+                        <h4>Candidate: <field name="employee_id" readonly="1"/> (Attempt #<field name="attempt_number" readonly="1"/>)</h4>
+                        <div invisible="not prerequisite_lesson_id">
+                            <strong>Chapter Scope:</strong> <field name="prerequisite_lesson_id" readonly="1"/>
+                        </div>
+                    </div>
+                    <group>
+                        <group string="Timing">
+                            <field name="start_time" readonly="1"/>
+                            <field name="deadline_time" readonly="1"/>
+                            <field name="submit_time" readonly="1"/>
+                        </group>
+                        <group string="Results &amp; Learning Objectives">
+                            <field name="score_percentage" readonly="1" invisible="assessment_role == 'pre' and not show_pre_score"/>
+                            <field name="is_passed" readonly="1" invisible="assessment_role == 'pre'"/>
+                            <field name="objective_breakdown" readonly="1" invisible="assessment_role == 'pre' and not show_pre_score"/>
+                        </group>
+                    </group>
+                    <group string="Integrity Violation, Learner Appeal &amp; HR Decision" invisible="state != 'disqualified' and not reinstated and not reset_archived">
+                        <group>
+                            <field name="violation_type" readonly="1"/>
+                            <field name="violation_timestamp" readonly="1"/>
+                            <field name="violation_question_id" readonly="1"/>
+                            <field name="violation_device" readonly="1"/>
+                            <field name="appeal_comment" readonly="state != 'disqualified' or hr_decision != 'pending'" placeholder="Explain why the tab switch/focus loss happened so HR can review..."/>
+                        </group>
+                        <group>
+                            <field name="hr_decision" readonly="1" widget="badge"/>
+                            <field name="reinstated" readonly="1"/>
+                            <field name="reset_archived" readonly="1" invisible="not reset_archived"/>
+                            <field name="reinstated_by" readonly="1"/>
+                            <field name="reinstated_at" readonly="1"/>
+                            <field name="reinstate_justification" readonly="hr_decision != 'pending'" placeholder="HR decision notes / justification..."/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Exam Questions &amp; Answers" name="questions" invisible="state == 'in_progress' and enforce_integrity_controls and not integrity_acknowledged">
+                            <field name="answer_ids" readonly="state != 'in_progress'">
+                                <list string="Questions" editable="bottom">
+                                    <field name="question_id" readonly="1"/>
+                                    <field name="question_type" readonly="1"/>
+                                    <field name="selected_option_id" domain="[('question_id', '=', question_id)]" invisible="question_type == 'multi'" column_invisible="parent.state != 'in_progress'"/>
+                                    <field name="selected_option_ids" widget="many2many_tags" domain="[('question_id', '=', question_id)]" invisible="question_type != 'multi'" column_invisible="parent.state != 'in_progress'"/>
+                                    <field name="candidate_answer_summary" readonly="1" column_invisible="parent.state == 'in_progress'"/>
+                                    <field name="answer_status" readonly="1" widget="badge" decoration-success="answer_status == 'correct'" decoration-danger="answer_status == 'wrong'" decoration-warning="answer_status == 'unanswered'" column_invisible="parent.state == 'in_progress'"/>
+                                    <field name="correct_answer_summary" readonly="1" column_invisible="parent.state == 'in_progress'"/>
+                                    <field name="answer_explanation" readonly="1" column_invisible="parent.state == 'in_progress'"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- HR Queue of Disqualified Assessment Attempts -->
+    <record id="view_lms_assessment_attempt_disq_list" model="ir.ui.view">
+        <field name="name">lms.assessment.attempt.disqualified.list</field>
+        <field name="model">lms.assessment.attempt</field>
+        <field name="arch" type="xml">
+            <list string="Disqualified Exam Attempts (HR Review)" decoration-danger="hr_decision == 'confirmed_disqualified'" decoration-warning="hr_decision == 'pending'" decoration-success="hr_decision == 'reinstated'">
+                <field name="employee_id"/>
+                <field name="assessment_id"/>
+                <field name="attempt_number"/>
+                <field name="violation_type"/>
+                <field name="violation_timestamp"/>
+                <field name="appeal_comment"/>
+                <field name="hr_decision" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_lms_disqualified_attempts" model="ir.actions.act_window">
+        <field name="name">Disqualified Attempts (HR Review)</field>
+        <field name="res_model">lms.assessment.attempt</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('state', '=', 'disqualified')]</field>
+    </record>
+</odoo>

@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Expert Directory View -->
+    <record id="view_kms_expert_directory_tree" model="ir.ui.view">
+        <field name="name">kms.expert.directory.tree</field>
+        <field name="model">kms.expert.directory</field>
+        <field name="arch" type="xml">
+            <list string="Subject Matter Experts">
+                <field name="name"/>
+                <field name="expertise_domain_id"/>
+                <field name="job_id"/>
+                <field name="department_id"/>
+                <field name="years_in_banking"/>
+                <field name="willing_to_mentor"/>
+                <field name="endorsements_count"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_expert_directory_form" model="ir.ui.view">
+        <field name="name">kms.expert.directory.form</field>
+        <field name="model">kms.expert.directory</field>
+        <field name="arch" type="xml">
+            <form string="Subject Matter Expert Profile">
+                <header>
+                    <button name="action_endorse_expert" string="Endorse Expert" type="object" class="btn-primary"/>
+                </header>
+                <sheet>
+                    <field name="user_can_manage" invisible="1"/>
+                    <div class="oe_title">
+                        <label for="employee_id" string="Staff Member"/>
+                        <h1><field name="employee_id" readonly="not user_can_manage"/></h1>
+                    </div>
+                    <group>
+                        <group string="Core Expertise">
+                            <field name="expertise_domain_id" readonly="not user_can_manage"/>
+                            <field name="skill_ids" widget="many2many_tags" readonly="not user_can_manage"/>
+                            <field name="years_in_banking" readonly="not user_can_manage"/>
+                            <field name="willing_to_mentor" readonly="not user_can_manage"/>
+                            <field name="endorsements_count" readonly="1"/>
+                        </group>
+                        <group string="Departmental Placement">
+                            <field name="job_id"/>
+                            <field name="department_id"/>
+                            <field name="work_email"/>
+                            <field name="mobile_phone"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Competency &amp; Experience Highlights" name="skills">
+                            <field name="skills_summary" readonly="not user_can_manage" placeholder="Summary of specialized know-how, system competencies, certifications, and banking experience..."/>
+                        </page>
+                        <page string="Knowledge Contributions &amp; Debriefs" name="contributions">
+                            <field name="knowledge_capture_ids" readonly="1">
+                                <list string="Captured Sessions">
+                                    <field name="capture_code"/>
+                                    <field name="name"/>
+                                    <field name="capture_type_id"/>
+                                    <field name="capture_date"/>
+                                    <field name="state" widget="badge"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_kms_expert_directory" model="ir.actions.act_window">
+        <field name="name">Expert &amp; Skill Directory</field>
+        <field name="res_model">kms.expert.directory</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- Knowledge Capture Views -->
+    <record id="view_kms_knowledge_capture_tree" model="ir.ui.view">
+        <field name="name">kms.knowledge.capture.tree</field>
+        <field name="model">kms.knowledge.capture</field>
+        <field name="arch" type="xml">
+            <list string="Knowledge Capture &amp; Sharing">
+                <field name="capture_code"/>
+                <field name="name"/>
+                <field name="capture_type_id"/>
+                <field name="contributor_ids" widget="many2many_tags"/>
+                <field name="department_id"/>
+                <field name="capture_date"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_knowledge_capture_form" model="ir.ui.view">
+        <field name="name">kms.knowledge.capture.form</field>
+        <field name="model">kms.knowledge.capture</field>
+        <field name="arch" type="xml">
+            <form string="Knowledge Capture &amp; Lessons Learned">
+                <header>
+                    <button name="action_validate" string="Validate Knowledge Asset" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_publish" string="Publish to Knowledge Base" type="object" class="btn-success" invisible="state != 'reviewed'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_promote_to_governed_doc" string="Promote to Governed SOP" type="object" class="btn-primary" invisible="state != 'published'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,reviewed,published,converted"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <span class="o_form_label">Knowledge Capture Code</span>
+                        <h1><field name="capture_code" readonly="1"/></h1>
+                        <label for="name" string="Session / Case Study Title"/>
+                        <h2><field name="name" placeholder="e.g. Mitigating Letter of Credit Discrepancies in Trade Services"/></h2>
+                    </div>
+                    <group>
+                        <group string="Contributors &amp; Methodology">
+                            <field name="capture_type_id"/>
+                            <field name="contributor_ids" widget="many2many_tags" context="{'kms_employee_select': True}"/>
+                            <field name="expert_id" context="{'kms_employee_select': True}"/>
+                            <field name="facilitator_id" context="{'kms_employee_select': True}"/>
+                        </group>
+                        <group string="Scope">
+                            <field name="department_id"/>
+                            <field name="capture_date"/>
+                            <field name="attachment_file" filename="attachment_filename"/>
+                            <field name="attachment_filename" invisible="1"/>
+                            <field name="promoted_document_id" invisible="not promoted_document_id"/>
+                        </group>
+                    </group>
+                    <field name="target_domain_ou_ids" invisible="1"/>
+                    <field name="target_domain_job_ids" invisible="1"/>
+                    <field name="target_domain_emp_ids" invisible="1"/>
+                    <notebook>
+                        <page string="Background &amp; Context" name="context">
+                            <field name="context_background" placeholder="Describe the operational challenge, incident, or topic context..."/>
+                        </page>
+                        <page string="Q&amp;A &amp; Idea Contributions" name="qa_lines">
+                            <field name="qa_line_ids">
+                                <list string="Q&amp;A Lines" editable="bottom">
+                                    <field name="contributor_id" context="{'kms_employee_select': True}"/>
+                                    <field name="question"/>
+                                    <field name="answer"/>
+                                    <field name="attachment_file" filename="attachment_filename"/>
+                                    <field name="attachment_filename" column_invisible="1"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Synthesized Explicit Knowledge" name="insights">
+                            <field name="key_findings" placeholder="Summarize tacit insights and convert Q&amp;A into clear knowledge..."/>
+                            <separator string="Organized Explicit Knowledge &amp; Takeaways"/>
+                            <field name="lessons_learned" placeholder="Organized explicit knowledge visible to the Target Group..."/>
+                        </page>
+                        <page string="Visibility Target Group (Empty = All Employees)" name="target_group" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor">
+                            <group>
+                                <field name="target_department_ids" widget="many2many_tags"/>
+                                <field name="target_branch_ids" widget="many2many_tags"
+                                       domain="[('id', 'in', target_domain_ou_ids)] if target_department_ids else []"/>
+                                <field name="target_job_ids" widget="many2many_tags"
+                                       domain="[('id', 'in', target_domain_job_ids)] if (target_branch_ids or target_department_ids) else []"/>
+                                <field name="target_employee_ids" widget="many2many_tags"
+                                       domain="[('id', 'in', target_domain_emp_ids)]" context="{'kms_employee_select': True}"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_kms_knowledge_capture" model="ir.actions.act_window">
+        <field name="name">Knowledge Capture &amp; Sharing</field>
+        <field name="res_model">kms.knowledge.capture</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- KMS #5: Dedicated Project Lessons Learned Views -->
+    <record id="view_kms_lesson_learned_list" model="ir.ui.view">
+        <field name="name">kms.lesson.learned.list</field>
+        <field name="model">kms.lesson.learned</field>
+        <field name="arch" type="xml">
+            <list string="Project Lessons Learned" decoration-success="state == 'open'" decoration-muted="state == 'closed'">
+                <field name="code"/>
+                <field name="name"/>
+                <field name="department_id"/>
+                <field name="creator_id"/>
+                <field name="entry_count"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_lesson_learned_form" model="ir.ui.view">
+        <field name="name">kms.lesson.learned.form</field>
+        <field name="model">kms.lesson.learned</field>
+        <field name="arch" type="xml">
+            <form string="Project Lessons Learned">
+                <header>
+                    <button name="action_close_lessons" string="Close Project" type="object" class="btn-secondary" invisible="state != 'open'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_reopen_lessons" string="Reopen Project" type="object" class="btn-primary" invisible="state != 'closed'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="open,closed"/>
+                </header>
+                <sheet>
+                    <field name="contrib_domain_ou_ids" invisible="1"/>
+                    <field name="contrib_domain_job_ids" invisible="1"/>
+                    <field name="contrib_domain_emp_ids" invisible="1"/>
+                    <field name="viewer_domain_ou_ids" invisible="1"/>
+                    <field name="viewer_domain_job_ids" invisible="1"/>
+                    <field name="viewer_domain_emp_ids" invisible="1"/>
+                    <field name="user_can_contribute" invisible="1"/>
+                    <field name="user_can_manage" invisible="1"/>
+                    <div class="oe_title">
+                        <span class="o_form_label">Project Title</span>
+                        <h1><field name="name" readonly="not user_can_manage" placeholder="e.g. Core Banking T24 Migration Phase II"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="code" readonly="1"/>
+                            <field name="department_id" readonly="not user_can_manage"/>
+                            <field name="creator_id" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="entry_count" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Project Overview">
+                        <field name="project_overview" nolabel="1" readonly="not user_can_manage" placeholder="Brief context of the project and what areas teams should document lessons for..."/>
+                    </group>
+                    <div class="alert alert-warning mb-2" role="alert" invisible="user_can_contribute or state != 'open'">
+                        <strong>View-Only Access:</strong> Only employees in the Contributor Target Group can add new lessons learned.
+                    </div>
+                    <notebook>
+                        <page string="Submitted Lessons Learned" name="entries">
+                            <field name="entry_ids" readonly="not user_can_contribute">
+                                <list string="Lessons" editable="bottom">
+                                    <field name="employee_id" readonly="1"/>
+                                    <field name="lesson_text"/>
+                                    <field name="attachment_file" filename="attachment_filename"/>
+                                    <field name="attachment_filename" column_invisible="1"/>
+                                    <field name="create_date" readonly="1"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Target Groups (Contributors &amp; Viewers)" name="targets" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor">
+                            <group>
+                                <group string="Contributor Target Group (Allowed to Add Lessons)">
+                                    <field name="contrib_department_ids" widget="many2many_tags" readonly="not user_can_manage"/>
+                                    <field name="contrib_branch_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', contrib_domain_ou_ids)] if contrib_department_ids else []"/>
+                                    <field name="contrib_job_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', contrib_domain_job_ids)] if (contrib_branch_ids or contrib_department_ids) else []"/>
+                                    <field name="contrib_employee_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', contrib_domain_emp_ids)]" context="{'kms_employee_select': True}"/>
+                                </group>
+                                <group string="Viewer Target Group (Empty = Everyone Can See)">
+                                    <field name="viewer_department_ids" widget="many2many_tags" readonly="not user_can_manage"/>
+                                    <field name="viewer_branch_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', viewer_domain_ou_ids)] if viewer_department_ids else []"/>
+                                    <field name="viewer_job_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', viewer_domain_job_ids)] if (viewer_branch_ids or viewer_department_ids) else []"/>
+                                    <field name="viewer_employee_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', viewer_domain_emp_ids)]" context="{'kms_employee_select': True}"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_kms_lesson_learned" model="ir.actions.act_window">
+        <field name="name">Lessons Learned</field>
+        <field name="res_model">kms.lesson.learned</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

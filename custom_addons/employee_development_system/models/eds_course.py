@@ -176,18 +176,21 @@ class EdsCourse(models.Model):
                 LmsCourse = self.env['lms.course'].sudo()
                 existing = LmsCourse.search([('name', '=', rec.name)], limit=1)
                 if not existing:
-                    category = self.env['lms.category'].sudo().search([('code', '=', 'EDS_IMPORT')], limit=1)
+                    cat_model = 'lms.course.category' if 'lms.course.category' in self.env else 'lms.category'
+                    category = self.env[cat_model].sudo().search([('name', '=', 'EDS Routed Courses')], limit=1)
                     if not category:
-                        category = self.env['lms.category'].sudo().create({
-                            'name': _('EDS Routed Courses'), 'code': 'EDS_IMPORT',
-                        })
-                    instructor = rec.create_uid.employee_id or self.env.user.employee_id
-                    LmsCourse.create({
+                        cat_vals = {'name': _('EDS Routed Courses')}
+                        if 'code' in self.env[cat_model]._fields:
+                            cat_vals['code'] = 'EDS_IMPORT'
+                        category = self.env[cat_model].sudo().create(cat_vals)
+                    vals = {
                         'name': rec.name,
                         'category_id': category.id,
                         'description': rec.description or rec.name,
-                        'instructor_id': instructor.id if instructor else False,
-                    })
+                    }
+                    if 'reviewer_id' in LmsCourse._fields:
+                        vals['reviewer_id'] = self.env.user.id
+                    LmsCourse.create(vals)
                     rec.message_post(body=_("LMS Course linked/created successfully."))
             else:
                 rec.message_post(body=_("E-Learning reference noted. System running in standalone mode (LMS decoupled)."))

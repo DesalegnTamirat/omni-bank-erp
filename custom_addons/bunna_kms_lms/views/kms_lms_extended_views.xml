@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- 1. Internal Video Asset & Adaptive Bitrate Renditions (FR-LMS-004, FR-LMS-005) -->
+    <record id="view_lms_video_asset_list" model="ir.ui.view">
+        <field name="name">lms.video.asset.list</field>
+        <field name="model">lms.video.asset</field>
+        <field name="arch" type="xml">
+            <list string="Internal Secure Video Assets">
+                <field name="asset_code"/>
+                <field name="name"/>
+                <field name="usage_scope"/>
+                <field name="resolution"/>
+                <field name="duration_display"/>
+                <field name="file_size_mb"/>
+                <field name="watermark_required"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_lms_video_asset_form" model="ir.ui.view">
+        <field name="name">lms.video.asset.form</field>
+        <field name="model">lms.video.asset</field>
+        <field name="arch" type="xml">
+            <form string="Internal Video Asset">
+                <sheet>
+                    <div class="oe_title">
+                        <span class="o_form_label">Asset Code</span>
+                        <h1><field name="asset_code" readonly="1"/></h1>
+                        <label for="name" string="Video Title"/>
+                        <h2><field name="name"/></h2>
+                    </div>
+                    <group>
+                        <group string="Source &amp; Encoding">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="video_file" filename="video_filename"/>
+                            <field name="video_filename" invisible="1"/>
+                            <field name="usage_scope"/>
+                            <field name="kms_viewer_link" widget="url" readonly="1"/>
+                            <field name="resolution"/>
+                            <field name="duration_seconds"/>
+                            <field name="duration_display" readonly="1"/>
+                            <field name="file_size_mb" readonly="1"/>
+                            <field name="watermark_required"/>
+                            <field name="stream_endpoint" readonly="1"/>
+                        </group>
+                        <group string="Preview Player">
+                            <field name="id" widget="lms_video_player" nolabel="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Adaptive Bitrate Renditions" name="renditions">
+                            <field name="rendition_ids">
+                                <list editable="bottom">
+                                    <field name="resolution"/>
+                                    <field name="bitrate_kbps"/>
+                                    <field name="video_file" filename="video_filename"/>
+                                    <field name="video_filename" invisible="1"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_lms_video_asset" model="ir.actions.act_window">
+        <field name="name">Internal Video Assets</field>
+        <field name="res_model">lms.video.asset</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- 2. LMS Compliance & Multi-Dimensional Learning Curve Analytics (Pivot & Graph) -->
+    <record id="view_lms_enrollment_pivot" model="ir.ui.view">
+        <field name="name">lms.enrollment.pivot</field>
+        <field name="model">lms.enrollment</field>
+        <field name="arch" type="xml">
+            <pivot string="Training Compliance &amp; Learning Curve Analytics">
+                <field name="department_id" type="row"/>
+                <field name="operating_unit_id" type="row"/>
+                <field name="gender" type="col"/>
+                <field name="state" type="col"/>
+                <field name="progress_percentage" type="measure"/>
+                <field name="pre_assessment_score" type="measure"/>
+                <field name="post_assessment_score" type="measure"/>
+                <field name="learning_gain" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_lms_enrollment_graph" model="ir.ui.view">
+        <field name="name">lms.enrollment.graph</field>
+        <field name="model">lms.enrollment</field>
+        <field name="arch" type="xml">
+            <graph string="Learning Curve &amp; Pre/Post Score Analysis" type="bar">
+                <field name="course_id"/>
+                <field name="pre_assessment_score" type="measure"/>
+                <field name="post_assessment_score" type="measure"/>
+                <field name="learning_gain" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="action_lms_compliance_analytics" model="ir.actions.act_window">
+        <field name="name">Training Reporting &amp; Learning Curve Analytics</field>
+        <field name="res_model">lms.enrollment</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="search_view_id" ref="view_lms_enrollment_search"/>
+    </record>
+
+    <!-- 3. Configurable Notification Rules (FR-LMS-028) -->
+    <record id="view_kms_lms_notification_rule_list" model="ir.ui.view">
+        <field name="name">kms.lms.notification.rule.list</field>
+        <field name="model">kms.lms.notification.rule</field>
+        <field name="arch" type="xml">
+            <list string="Automated Notification &amp; Escalation Rules">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="event_type"/>
+                <field name="lead_days"/>
+                <field name="notify_employee"/>
+                <field name="notify_supervisor"/>
+                <field name="notify_admin"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_lms_notification_rule_form" model="ir.ui.view">
+        <field name="name">kms.lms.notification.rule.form</field>
+        <field name="model">kms.lms.notification.rule</field>
+        <field name="arch" type="xml">
+            <form string="Notification Rule">
+                <sheet>
+                    <group>
+                        <group string="Rule Trigger">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="name"/>
+                            <field name="event_type"/>
+                            <field name="lead_days"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Recipients">
+                            <field name="notify_employee"/>
+                            <field name="notify_supervisor"/>
+                            <field name="notify_admin"/>
+                        </group>
+                    </group>
+                    <group string="Message Templates">
+                        <field name="message_subject"/>
+                        <field name="message_body"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_kms_lms_notification_rule" model="ir.actions.act_window">
+        <field name="name">Notification &amp; Escalation Rules</field>
+        <field name="res_model">kms.lms.notification.rule</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- 4. Mobile Device Sessions & Remote Revocation (FR-MOB-009) -->
+    <record id="view_kms_lms_mobile_device_list" model="ir.ui.view">
+        <field name="name">kms.lms.mobile.device.list</field>
+        <field name="model">kms.lms.mobile.device</field>
+        <field name="arch" type="xml">
+            <list string="Authorized Mobile Devices" decoration-danger="state == 'revoked'" decoration-success="state == 'active'">
+                <field name="user_id"/>
+                <field name="employee_id"/>
+                <field name="device_name"/>
+                <field name="platform"/>
+                <field name="biometric_enabled"/>
+                <field name="last_active_at"/>
+                <field name="last_offline_sync_at"/>
+                <field name="state" widget="badge"/>
+                <button name="action_revoke_device" string="Revoke" type="object" icon="fa-ban" invisible="state != 'active'" groups="bunna_kms_lms.group_kms_lms_manager"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_lms_mobile_device_form" model="ir.ui.view">
+        <field name="name">kms.lms.mobile.device.form</field>
+        <field name="model">kms.lms.mobile.device</field>
+        <field name="arch" type="xml">
+            <form string="Mobile Device Session">
+                <header>
+                    <button name="action_revoke_device" string="Revoke Mobile Session" type="object" class="btn-danger" invisible="state != 'active'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="active,revoked"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Device Identity">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="user_id"/>
+                            <field name="employee_id"/>
+                            <field name="device_name"/>
+                            <field name="device_uuid"/>
+                            <field name="platform"/>
+                        </group>
+                        <group string="Activity &amp; Security">
+                            <field name="biometric_enabled"/>
+                            <field name="last_active_at"/>
+                            <field name="last_offline_sync_at"/>
+                        </group>
+                    </group>
+                    <group string="Offline Cached Courses">
+                        <field name="offline_course_ids" widget="many2many_tags"/>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_kms_lms_mobile_device" model="ir.actions.act_window">
+        <field name="name">Mobile &amp; Offline Sessions</field>
+        <field name="res_model">kms.lms.mobile.device</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- 5. KMS & LMS Storage Utilization Monitor -->
+    <record id="view_kms_storage_monitor_form" model="ir.ui.view">
+        <field name="name">kms.storage.monitor.form</field>
+        <field name="model">kms.storage.monitor</field>
+        <field name="arch" type="xml">
+            <form string="KMS &amp; LMS Storage Utilization Monitor">
+                <header>
+                    <button name="action_refresh_and_check_alerts" string="Refresh Metrics &amp; Check Thresholds" type="object" class="oe_highlight"/>
+                    <field name="health_status" widget="statusbar" statusbar_visible="healthy,warning,critical"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Storage Breakdown (MB)">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="doc_storage_mb"/>
+                            <field name="library_storage_mb"/>
+                            <field name="video_storage_mb"/>
+                            <field name="attachment_storage_mb"/>
+                            <field name="total_storage_gb"/>
+                        </group>
+                        <group string="Capacity Thresholds &amp; Counts">
+                            <field name="warning_threshold_gb"/>
+                            <field name="critical_threshold_gb"/>
+                            <field name="utilization_percent" widget="progressbar"/>
+                            <field name="document_count"/>
+                            <field name="version_count"/>
+                            <field name="video_count"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_kms_storage_monitor" model="ir.actions.act_window">
+        <field name="name">Storage Utilization Monitor</field>
+        <field name="res_model">kms.storage.monitor</field>
+        <field name="view_mode">form</field>
+        <field name="target">current</field>
+    </record>
+
+    <!-- 6. HR Employee Profile Integration: Certifications & Badges (FR-LMS-021, FR-REC-004) -->
+    <record id="view_hr_employee_form_kms_lms" model="ir.ui.view">
+        <field name="name">hr.employee.form.kms.lms</field>
+        <field name="model">hr.employee</field>
+        <field name="inherit_id" ref="hr.view_employee_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button class="oe_stat_button" type="object" name="action_view_lms_certificates" icon="fa-certificate" groups="bunna_kms_lms.group_kms_lms_employee">
+                    <field name="lms_certificate_count" widget="statinfo" string="Certificates"/>
+                </button>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="Certifications &amp; Badges" name="kms_lms_credentials" groups="bunna_kms_lms.group_kms_lms_employee">
+                    <group>
+                        <field name="kms_lms_points_total" readonly="1"/>
+                    </group>
+                    <group string="Earned LMS Certifications">
+                        <field name="lms_certificate_ids" nolabel="1" readonly="1">
+                            <list string="Certificates">
+                                <field name="certificate_number"/>
+                                <field name="course_id"/>
+                                <field name="issue_date"/>
+                                <field name="expiry_date"/>
+                                <field name="status" widget="badge"/>
+                            </list>
+                        </field>
+                    </group>
+                    <group string="Recognition Badges">
+                        <field name="kms_lms_badge_ids" nolabel="1" readonly="1">
+                            <list string="Badges">
+                                <field name="badge_id"/>
+                                <field name="award_date"/>
+                                <field name="reason"/>
+                                <field name="state" widget="badge"/>
+                            </list>
+                        </field>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

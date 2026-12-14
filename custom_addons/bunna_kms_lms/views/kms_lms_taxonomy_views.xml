@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ===================================================================== -->
+    <!-- 1. Security Classification                                            -->
+    <!-- ===================================================================== -->
+    <record id="view_kms_document_security_level_tree" model="ir.ui.view">
+        <field name="name">kms.document.security.level.tree</field>
+        <field name="model">kms.document.security.level</field>
+        <field name="arch" type="xml">
+            <list string="Document Security Classifications" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="default_view_only"/>
+                <field name="allow_download"/>
+                <field name="restrict_by_department"/>
+                <field name="restrict_by_branch"/>
+                <field name="description"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_kms_document_security_level" model="ir.actions.act_window">
+        <field name="name">Security Classifications</field>
+        <field name="res_model">kms.document.security.level</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Define and configure bank-wide document security classification levels (e.g. Public, Internal, Confidential, Restricted).
+            </p>
+        </field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 2. Document Types                                                     -->
+    <!-- ===================================================================== -->
+    <record id="view_kms_document_type_tree" model="ir.ui.view">
+        <field name="name">kms.document.type.tree</field>
+        <field name="model">kms.document.type</field>
+        <field name="arch" type="xml">
+            <list string="Document Types" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="description"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_kms_document_type" model="ir.actions.act_window">
+        <field name="name">Document Types</field>
+        <field name="res_model">kms.document.type</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Configure document types such as Standard Operating Procedures (SOP), Policies, Manuals, Guidelines, and Regulatory content.
+            </p>
+        </field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 3. Digital Library Material Classifications                           -->
+    <!-- ===================================================================== -->
+    <record id="view_kms_library_material_type_tree" model="ir.ui.view">
+        <field name="name">kms.library.material.type.tree</field>
+        <field name="model">kms.library.material.type</field>
+        <field name="arch" type="xml">
+            <list string="Digital Library Material Classifications" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="description"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_kms_library_material_type" model="ir.actions.act_window">
+        <field name="name">Material Classifications</field>
+        <field name="res_model">kms.library.material.type</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Configure classifications for digital library items (e.g. E-Books, Whitepapers, Research Articles, Training Guides).
+            </p>
+        </field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 4. Course Categories                                                  -->
+    <!-- ===================================================================== -->
+    <record id="view_lms_course_category_tree" model="ir.ui.view">
+        <field name="name">lms.course.category.tree</field>
+        <field name="model">lms.course.category</field>
+        <field name="arch" type="xml">
+            <list string="Course Categories" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="description"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_lms_course_category" model="ir.actions.act_window">
+        <field name="name">Course Categories</field>
+        <field name="res_model">lms.course.category</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Configure course categories (e.g. Mandatory Compliance, Induction, Credit Operations, Core Banking).
+            </p>
+        </field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 5. Community of Practice Categories                                   -->
+    <!-- ===================================================================== -->
+    <record id="view_kms_cop_category_tree" model="ir.ui.view">
+        <field name="name">kms.cop.category.tree</field>
+        <field name="model">kms.cop.category</field>
+        <field name="arch" type="xml">
+            <list string="Community Categories" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="description"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_kms_cop_category" model="ir.actions.act_window">
+        <field name="name">Community Categories</field>
+        <field name="res_model">kms.cop.category</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Configure practice area domains for Communities of Practice (CoPs).
+            </p>
+        </field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 6. Tacit Knowledge Capture Types                                      -->
+    <!-- ===================================================================== -->
+    <record id="view_kms_knowledge_capture_type_tree" model="ir.ui.view">
+        <field name="name">kms.knowledge.capture.type.tree</field>
+        <field name="model">kms.knowledge.capture.type</field>
+        <field name="arch" type="xml">
+            <list string="Knowledge Capture Methodologies" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="description"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_kms_knowledge_capture_type" model="ir.actions.act_window">
+        <field name="name">Knowledge Capture Types</field>
+        <field name="res_model">kms.knowledge.capture.type</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Configure tacit knowledge capture methodologies (e.g. Debriefs, Post-Mortems, Incident Reviews).
+            </p>
+        </field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 7. Expert Knowledge Domains                                           -->
+    <!-- ===================================================================== -->
+    <record id="view_kms_expert_domain_tree" model="ir.ui.view">
+        <field name="name">kms.expert.domain.tree</field>
+        <field name="model">kms.expert.domain</field>
+        <field name="arch" type="xml">
+            <list string="Expert Knowledge Domains" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="description"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_kms_expert_domain" model="ir.actions.act_window">
+        <field name="name">Expert Knowledge Domains</field>
+        <field name="res_model">kms.expert.domain</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Configure primary banking expertise domains (e.g. Credit &amp; Risk, Trade Finance, Treasury, Digital Banking).
+            </p>
+        </field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 8. Discussion & Q&A Categories                                        -->
+    <!-- ===================================================================== -->
+    <record id="view_kms_cop_thread_category_tree" model="ir.ui.view">
+        <field name="name">kms.cop.thread.category.tree</field>
+        <field name="model">kms.cop.thread.category</field>
+        <field name="arch" type="xml">
+            <list string="Discussion &amp; Q&amp;A Categories" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="description"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_kms_cop_thread_category" model="ir.actions.act_window">
+        <field name="name">Discussion &amp; Q&amp;A Categories</field>
+        <field name="res_model">kms.cop.thread.category</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Configure discussion categories for Communities of Practice (e.g. Operational Inquiry, Best Practice Sharing, Policy Interpretation, System Workarounds).
+            </p>
+        </field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 9. Discussion Tags                                                    -->
+    <!-- ===================================================================== -->
+    <record id="view_kms_cop_thread_tag_tree" model="ir.ui.view">
+        <field name="name">kms.cop.thread.tag.tree</field>
+        <field name="model">kms.cop.thread.tag</field>
+        <field name="arch" type="xml">
+            <list string="Discussion Tags" editable="bottom">
+                <field name="name"/>
+                <field name="color" widget="color_picker"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_kms_cop_thread_tag" model="ir.actions.act_window">
+        <field name="name">Discussion Tags</field>
+        <field name="res_model">kms.cop.thread.tag</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Manage tags and keywords for indexing and filtering discussion threads.
+            </p>
+        </field>
+    </record>
+</odoo>

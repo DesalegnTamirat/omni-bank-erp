@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!-- Monthly Recognition Calculation Cron -->
+        <record id="ir_cron_kms_lms_recognition" model="ir.cron">
+            <field name="name">KMS &amp; LMS: Monthly Best Scorer &amp; Best Contributor Recognition</field>
+            <field name="model_id" ref="model_kms_lms_monthly_recognition"/>
+            <field name="state">code</field>
+            <field name="code">model.cron_calculate_monthly_recognition()</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">1</field>
+            <field name="interval_type">months</field>
+            <field name="active" eval="True"/>
+        </record>
+
+        <!-- Hourly / Daily Notification, SLA Escalation, Cert Expiry & Storage Monitor Cron -->
+        <record id="ir_cron_kms_lms_automation" model="ir.cron">
+            <field name="name">KMS &amp; LMS: Reminders, Overdue Escalations, Review &amp; Expiry Alerts</field>
+            <field name="model_id" ref="model_kms_lms_automation_runner"/>
+            <field name="state">code</field>
+            <field name="code">model.cron_process_all_automations()</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="active" eval="True"/>
+        </record>
+
+        <!-- Minute-level Timed Exam Expiry Auto-Submit Cron -->
+        <record id="ir_cron_lms_exam_timeout" model="ir.cron">
+            <field name="name">LMS: Auto-Submit Expired Timed Assessments</field>
+            <field name="model_id" ref="model_lms_assessment_attempt"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_auto_submit_expired_attempts()</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">5</field>
+            <field name="interval_type">minutes</field>
+            <field name="active" eval="True"/>
+        </record>
+    </data>
+</odoo>

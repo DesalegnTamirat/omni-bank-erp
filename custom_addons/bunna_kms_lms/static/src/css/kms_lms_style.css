@@ -1,0 +1,100 @@
+/* Bunna Bank KMS & LMS Styling */
+.o_kms_watermark_canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 10;
+    opacity: 0.18;
+}
+
+.o_lms_video_container {
+    position: relative;
+    background-color: #000;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.o_lms_progress_bar_custom {
+    height: 18px;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.o_lms_exam_no_select, .o_lms_exam_no_select * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+}
+
+.o_lms_hero_card {
+    background: linear-gradient(135deg, #1b2845 0%, #3b1c26 100%);
+    border-radius: 12px;
+}
+
+.o_lms_avatar_lg {
+    width: 72px;
+    height: 72px;
+    object-fit: cover;
+}
+
+.o_lms_course_card {
+    border-radius: 10px;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.o_lms_course_card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08) !important;
+}
+
+.o_lms_player_root {
+    min-height: calc(100vh - 50px);
+    background: #f8fafc;
+}
+
+.o_lms_sidebar {
+    min-height: calc(100vh - 108px);
+}
+
+/* Executive KMS Dashboard */
+.o_kms_dashboard_root {
+    min-height: calc(100vh - 50px);
+    background: #f8fafc;
+}
+
+.o_kms_hero_card {
+    background: #541718 !important;
+    background-color: #541718 !important;
+    border-radius: 12px;
+}
+
+.o_kms_kpi_card {
+    border-radius: 10px;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.o_kms_kpi_card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08) !important;
+}
+
+.o_kms_kpi_icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    flex-shrink: 0;
+}
+
+/* Prevent notebook tab labels from shrinking and overlapping on LMS Course forms */
+.o_form_view .o_notebook.o_kms_lms_notebook .o_notebook_headers .nav-item:not(.dropdown):not(.o_notebook_more):not(.o_nav_entry_dropdown),
+.o_form_view .o_notebook.o_kms_lms_notebook .nav-tabs .nav-item:not(.dropdown):not(.o_notebook_more):not(.o_nav_entry_dropdown) {
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    min-width: max-content !important;
+}

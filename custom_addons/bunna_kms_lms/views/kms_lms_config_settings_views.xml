@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Standalone KMS & LMS Configuration Views (Normal Model, NOT res.config.settings) -->
+    <record id="view_kms_lms_config_list" model="ir.ui.view">
+        <field name="name">kms.lms.config.list</field>
+        <field name="model">kms.lms.config</field>
+        <field name="arch" type="xml">
+            <list string="KMS &amp; LMS Organization Configurations">
+                <field name="name"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="kms_org_short_code"/>
+                <field name="kms_enable_download_watermark"/>
+                <field name="kms_enable_download_encryption"/>
+                <field name="lms_enforce_anti_skip"/>
+                <field name="lms_default_pass_score"/>
+                <field name="gamification_auto_publish"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_lms_config_form" model="ir.ui.view">
+        <field name="name">kms.lms.config.form</field>
+        <field name="model">kms.lms.config</field>
+        <field name="arch" type="xml">
+            <form string="KMS &amp; LMS Configuration">
+                <sheet>
+                    <div class="oe_title">
+                        <span class="o_form_label">Standalone Organization Policy Profile</span>
+                        <h1><field name="name" readonly="1"/></h1>
+                    </div>
+                    <group>
+                        <group string="Organization Identity">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="kms_org_short_code"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Storage &amp; Upload Limits">
+                            <field name="kms_max_upload_size_mb"/>
+                            <field name="kms_storage_warning_gb"/>
+                            <field name="kms_storage_critical_gb"/>
+                        </group>
+                    </group>
+
+                    <notebook>
+                        <page string="KMS Document Governance" name="kms_governance">
+                            <group>
+                                <group string="Review &amp; Confidentiality Policies">
+                                    <field name="kms_default_review_frequency_months"/>
+                                    <field name="kms_doc_review_alert_days"/>
+                                    <field name="kms_view_only_confidential"/>
+                                </group>
+                                <group string="Download Watermarking &amp; Encryption">
+                                    <field name="kms_enable_download_watermark"/>
+                                    <field name="kms_watermark_pattern" invisible="not kms_enable_download_watermark"
+                                           placeholder="{user} ({identification_id}) | {operating_unit} | {department} | {company} | {classification} | {timestamp}"/>
+                                    <div class="text-muted small" colspan="2">
+                                        <b>Per-Document Password Encryption:</b> Enable the <b>Encrypted</b> checkbox directly on any document in the Document Repository to require downloaders to set an open password before downloading (AES-256 PDF password lock).
+                                    </div>
+                                    <div class="text-muted small" colspan="2" invisible="not kms_enable_download_watermark">
+                                        Every downloaded page starts with the Bunna Bank logo followed by these tokens in your configured order:
+                                        <code>{user}</code>, <code>{identification_id}</code>, <code>{operating_unit}</code>, <code>{department}</code>, <code>{company}</code>, <code>{classification}</code>, <code>{timestamp}</code>, <code>{document}</code>, <code>{login}</code>.
+                                    </div>
+                                </group>
+                            </group>
+                        </page>
+
+                        <page string="LMS Learning &amp; Certifications" name="lms_policies">
+                            <group>
+                                <group string="Progression &amp; Assessment Defaults">
+                                    <field name="lms_enforce_anti_skip"/>
+                                    <field name="lms_default_pass_score"/>
+                                    <field name="lms_default_max_attempts"/>
+                                    <field name="lms_default_exam_duration"/>
+                                </group>
+                                <group string="Certification Defaults">
+                                    <field name="lms_auto_generate_certificates"/>
+                                    <field name="lms_certificate_validity_months"/>
+                                    <field name="lms_cert_expiry_alert_days"/>
+                                    <field name="lms_auto_recertify_on_expiry"/>
+                                </group>
+                            </group>
+                        </page>
+
+                        <page string="Recognition &amp; Gamification Weights" name="gamification">
+                            <group>
+                                <group string="KMS Contribution Points">
+                                    <field name="kms_points_approved_doc"/>
+                                    <field name="kms_points_library_upload"/>
+                                    <field name="kms_points_knowledge_capture"/>
+                                    <field name="kms_points_cop_discussion"/>
+                                    <field name="kms_points_mentoring_session"/>
+                                </group>
+                                <group string="Monthly Best Scorer Rules">
+                                    <field name="lms_weight_assessment_score"/>
+                                    <field name="lms_weight_completion_speed"/>
+                                    <field name="gamification_min_qualify_score"/>
+                                    <field name="gamification_tie_breaker"/>
+                                    <field name="gamification_auto_publish"/>
+                                </group>
+                            </group>
+                        </page>
+
+                        <page string="Notifications &amp; Mobile Security" name="notifications_mobile">
+                            <group>
+                                <group string="Training Reminders &amp; Escalation">
+                                    <field name="lms_assignment_notify_email"/>
+                                    <field name="lms_reminder_days_before_due"/>
+                                    <field name="lms_overdue_escalate_days"/>
+                                </group>
+                                <group string="Mobile &amp; Offline Policies">
+                                    <field name="mobile_session_timeout_minutes"/>
+                                    <field name="mobile_max_offline_days"/>
+                                    <field name="mobile_allow_biometric"/>
+                                    <field name="mobile_enable_push"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- List Window Action for Multi-Company Administration (keeps act_window XML ID cleanly) -->
+    <record id="action_kms_lms_config_settings" model="ir.actions.act_window">
+        <field name="name">All Organization Policies</field>
+        <field name="res_model">kms.lms.config</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{}</field>
+    </record>
+
+    <!-- Default Configuration Menu Action (Opens Current Organization's Standalone Config Form) -->
+    <record id="action_open_kms_lms_config" model="ir.actions.server">
+        <field name="name">System Policy Settings</field>
+        <field name="model_id" ref="model_kms_lms_config"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open_configuration()</field>
+    </record>
+</odoo>

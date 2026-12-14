@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_kms_digital_library_tree" model="ir.ui.view">
+        <field name="name">kms.digital.library.tree</field>
+        <field name="model">kms.digital.library</field>
+        <field name="arch" type="xml">
+            <list string="Digital Library &amp; Reference Catalog">
+                <field name="title"/>
+                <field name="author"/>
+                <field name="material_type_id"/>
+                <field name="publisher"/>
+                <field name="topic_ids" widget="many2many_tags"/>
+                <field name="related_course_ids" widget="many2many_tags"/>
+                <field name="access_count"/>
+                <field name="view_only"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_kms_digital_library_form" model="ir.ui.view">
+        <field name="name">kms.digital.library.form</field>
+        <field name="model">kms.digital.library</field>
+        <field name="arch" type="xml">
+            <form string="Digital Library Reference Material">
+                <header>
+                    <button name="action_read_material" string="Read in In-App Reader / Open Link" type="object" class="btn-primary"/>
+                    <button name="action_download_material" string="Download Reference (Protected PDF)" type="object" class="btn-secondary" invisible="view_only"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="title" string="Material Title"/>
+                        <h1><field name="title" placeholder="e.g. Credit Risk Analysis: Modern Banking Perspectives"/></h1>
+                    </div>
+                    <group>
+                        <group string="Catalog Details">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="uploader_id"/>
+                            <field name="author"/>
+                            <field name="publisher"/>
+                            <field name="publication_year"/>
+                            <field name="isbn_issn"/>
+                            <field name="material_type_id"/>
+                            <field name="view_only"/>
+                        </group>
+                        <group string="Taxonomy &amp; Integration">
+                            <field name="topic_ids" widget="many2many_tags"/>
+                            <field name="target_department_ids" widget="many2many_tags"/>
+                            <field name="target_job_ids" widget="many2many_tags"/>
+                            <field name="related_course_ids" widget="many2many_tags"/>
+                            <field name="access_count"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Abstract &amp; Content File" name="content">
+                            <group>
+                                <field name="abstract" placeholder="Abstract, executive summary, or chapter guide..."/>
+                            </group>
+                            <group string="Digital Content Source" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager">
+                                <field name="file_binary" filename="file_name" invisible="view_only and id"/>
+                                <field name="file_name" invisible="1"/>
+                                <field name="video_asset_id"/>
+                                <field name="external_url" placeholder="https://..."/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_kms_digital_library_search" model="ir.ui.view">
+        <field name="name">kms.digital.library.search</field>
+        <field name="model">kms.digital.library</field>
+        <field name="arch" type="xml">
+            <search string="Search Digital Library">
+                <field name="title" string="Title, Author, Abstract &amp; Full-Text"
+                       filter_domain="['|', '|', '|', ('title', 'ilike', self), ('author', 'ilike', self), ('abstract', 'ilike', self), ('extracted_text', 'ilike', self)]"/>
+                <field name="extracted_text" string="Full-Text Content"/>
+                <field name="material_type_id"/>
+                <field name="topic_ids"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_kms_digital_library" model="ir.actions.act_window">
+        <field name="name">Digital Library (E-Books &amp; Research)</field>
+        <field name="res_model">kms.digital.library</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Browse and consult curated E-Books, Whitepapers, and Training Reference Materials.
+            </p>
+        </field>
+    </record>
+
+    <!-- Library Topic Views -->
+    <record id="view_kms_library_topic_tree" model="ir.ui.view">
+        <field name="name">kms.library.topic.tree</field>
+        <field name="model">kms.library.topic</field>
+        <field name="arch" type="xml">
+            <list string="Digital Library Topics" editable="bottom">
+                <field name="name"/>
+                <field name="description"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_kms_library_topic" model="ir.actions.act_window">
+        <field name="name">Digital Library Topics</field>
+        <field name="res_model">kms.library.topic</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

@@ -1,0 +1,392 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Top-Level Root Application Menu -->
+    <menuitem id="menu_kms_lms_root"
+              name="Knowledge &amp; Learning (KMS / LMS)"
+              web_icon="bunna_kms_lms,static/description/icon.png"
+              sequence="15"/>
+
+    <!-- ===================================================================== -->
+    <!-- KMS (Knowledge Management System) Submenus                             -->
+    <!-- ===================================================================== -->
+    <record id="action_kms_dashboard_client" model="ir.actions.client">
+        <field name="name">KMS Executive Dashboard</field>
+        <field name="tag">bunna_kms_dashboard</field>
+    </record>
+
+    <menuitem id="menu_kms_root"
+              name="Knowledge Management (KMS)"
+              parent="menu_kms_lms_root"
+              sequence="10"/>
+
+    <menuitem id="menu_kms_dashboard"
+              name="KMS Dashboard"
+              parent="menu_kms_root"
+              action="action_kms_dashboard_client"
+              sequence="5"/>
+
+    <menuitem id="menu_kms_document_repo"
+              name="Document Repository (SOPs &amp; Policies)"
+              parent="menu_kms_root"
+              action="action_kms_document"
+              sequence="10"/>
+
+    <menuitem id="menu_kms_digital_library"
+              name="Digital Library (E-Books &amp; Research)"
+              parent="menu_kms_root"
+              action="action_kms_digital_library"
+              sequence="20"/>
+
+    <menuitem id="menu_kms_cop"
+              name="Communities of Practice (CoPs)"
+              parent="menu_kms_root"
+              action="action_kms_cop"
+              sequence="30"/>
+
+    <menuitem id="menu_kms_cop_thread"
+              name="Discussion Threads &amp; Q&amp;A"
+              parent="menu_kms_root"
+              action="action_kms_cop_thread"
+              sequence="35"/>
+
+    <menuitem id="menu_kms_discussion_forum"
+              name="Discussion Forums"
+              parent="menu_kms_root"
+              action="action_kms_discussion_forum"
+              sequence="38"/>
+
+    <menuitem id="menu_kms_expert_directory"
+              name="Expert &amp; Skill Directory"
+              parent="menu_kms_root"
+              action="action_kms_expert_directory"
+              sequence="40"/>
+
+    <menuitem id="menu_kms_knowledge_capture"
+              name="Knowledge Capture &amp; Sharing"
+              parent="menu_kms_root"
+              action="action_kms_knowledge_capture"
+              sequence="50"/>
+
+    <menuitem id="menu_kms_lesson_learned"
+              name="Lessons Learned"
+              parent="menu_kms_root"
+              action="action_kms_lesson_learned"
+              sequence="55"/>
+
+    <menuitem id="menu_kms_mentoring"
+              name="Mentoring &amp; Knowledge Transfer"
+              parent="menu_kms_root"
+              action="action_kms_mentoring"
+              sequence="60"/>
+
+    <menuitem id="menu_kms_mentor_finder"
+              name="Find a Mentor"
+              parent="menu_kms_root"
+              action="action_kms_mentor_finder"
+              sequence="62"/>
+
+    <menuitem id="menu_kms_mentor_profile"
+              name="Mentor Profiles"
+              parent="menu_kms_root"
+              action="action_kms_mentor_profile"
+              sequence="64"/>
+
+    <menuitem id="menu_kms_mentor_pending"
+              name="Pending Mentor Approvals"
+              parent="menu_kms_root"
+              action="action_kms_mentor_pending"
+              sequence="66"
+              groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+
+    <menuitem id="menu_kms_protected_opener"
+              name="Open Protected File"
+              parent="menu_kms_root"
+              action="action_kms_protected_opener_url"
+              sequence="70"/>
+
+    <!-- ===================================================================== -->
+    <!-- LMS (Learning Management System) Submenus                             -->
+    <!-- ===================================================================== -->
+    <menuitem id="menu_lms_root"
+              name="Learning Management (LMS)"
+              parent="menu_kms_lms_root"
+              sequence="20"/>
+
+    <menuitem id="menu_lms_hub_dashboard"
+              name="Learning Hub &amp; Leaderboard"
+              parent="menu_lms_root"
+              action="action_lms_hub_client"
+              sequence="5"/>
+
+    <menuitem id="menu_lms_course_dashboard"
+              name="My Enrollments (List)"
+              parent="menu_lms_root"
+              action="action_lms_course_dashboard"
+              sequence="10"/>
+
+    <menuitem id="menu_lms_course_library"
+              name="Course Library &amp; Course Setup"
+              parent="menu_lms_root"
+              action="action_lms_course_library"
+              sequence="20"/>
+
+    <menuitem id="menu_lms_learning_path"
+              name="Structured Learning Paths"
+              parent="menu_lms_root"
+              action="action_lms_learning_path"
+              sequence="30"/>
+
+    <menuitem id="menu_lms_assessments"
+              name="Assessments &amp; Exams"
+              parent="menu_lms_root"
+              action="action_lms_assessment"
+              sequence="40"/>
+
+    <menuitem id="menu_lms_disqualified_attempts"
+              name="Disqualified Attempts (HR Review)"
+              parent="menu_lms_root"
+              action="action_lms_disqualified_attempts"
+              sequence="46"
+              groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+
+    <menuitem id="menu_lms_certificates"
+              name="Certificates &amp; Credentials"
+              parent="menu_lms_root"
+              action="action_lms_certificate"
+              sequence="50"/>
+
+    <menuitem id="menu_lms_course_feedback"
+              name="Course Feedback &amp; Reactions"
+              parent="menu_lms_root"
+              action="action_lms_course_feedback"
+              sequence="55"/>
+
+    <menuitem id="menu_kms_lms_recommendations"
+              name="IDP &amp; Competency Recommendations"
+              parent="menu_lms_root"
+              action="action_kms_lms_recommendation"
+              sequence="58"/>
+
+    <menuitem id="menu_lms_video_assets"
+              name="Internal Video Library"
+              parent="menu_lms_root"
+              action="action_lms_video_asset"
+              sequence="60"
+              groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+
+    <!-- ===================================================================== -->
+    <!-- Recognition, Analytics & Governance Submenus                          -->
+    <!-- ===================================================================== -->
+    <menuitem id="menu_kms_lms_governance_root"
+              name="Recognition, Analytics &amp; Audit"
+              parent="menu_kms_lms_root"
+              sequence="30"/>
+
+    <menuitem id="menu_kms_lms_monthly_recognition"
+              name="Monthly Best Scorer &amp; Contributor"
+              parent="menu_kms_lms_governance_root"
+              action="action_kms_lms_recognition"
+              sequence="10"/>
+
+    <menuitem id="menu_kms_lms_points_leaderboard"
+              name="Points Leaderboard &amp; Analytics"
+              parent="menu_kms_lms_governance_root"
+              action="action_kms_lms_gamification_point"
+              sequence="15"/>
+
+    <menuitem id="menu_lms_compliance_analytics"
+              name="Training Compliance Analytics"
+              parent="menu_kms_lms_governance_root"
+              action="action_lms_compliance_analytics"
+              sequence="18"
+              groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
+
+    <menuitem id="menu_kms_lms_audit_trail"
+              name="Compliance Audit Trail &amp; Logs"
+              parent="menu_kms_lms_governance_root"
+              action="action_kms_lms_audit_log"
+              sequence="20"
+              groups="bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
+
+    <menuitem id="menu_kms_storage_monitor"
+              name="Storage Utilization Monitor"
+              parent="menu_kms_lms_governance_root"
+              action="action_kms_storage_monitor"
+              sequence="30"
+              groups="bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor"/>
+
+    <menuitem id="menu_kms_lms_mobile_devices"
+              name="Mobile &amp; Offline Devices"
+              parent="menu_kms_lms_governance_root"
+              action="action_kms_lms_mobile_device"
+              sequence="40"/>
+
+    <menuitem id="menu_kms_lms_integration_queue"
+              name="Integration Sync &amp; Exception Queue"
+              parent="menu_kms_lms_governance_root"
+              action="action_kms_lms_integration_queue"
+              sequence="45"
+              groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor"/>
+
+    <menuitem id="menu_kms_protected_package"
+              name="Protected Download Vault"
+              parent="menu_kms_lms_governance_root"
+              action="action_kms_protected_package"
+              sequence="50"
+              groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor"/>
+
+    <!-- ===================================================================== -->
+    <!-- Configuration Submenus (KMLID & PPDD Management)                      -->
+    <!-- ===================================================================== -->
+    <menuitem id="menu_kms_lms_config_root"
+              name="Configuration"
+              parent="menu_kms_lms_root"
+              sequence="100"
+              groups="bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_kmlid"/>
+
+    <menuitem id="menu_kms_lms_settings"
+              name="System Policy Settings"
+              parent="menu_kms_lms_config_root"
+              action="action_open_kms_lms_config"
+              sequence="10"
+              groups="bunna_kms_lms.group_kms_lms_manager"/>
+
+    <menuitem id="menu_kms_lms_config_all"
+              name="All Organization Policies"
+              parent="menu_kms_lms_config_root"
+              action="action_kms_lms_config_settings"
+              sequence="12"
+              groups="base.group_multi_company"/>
+
+    <!-- Document Setup -->
+    <menuitem id="menu_kms_lms_config_doc_root"
+              name="Document Taxonomy"
+              parent="menu_kms_lms_config_root"
+              sequence="20"/>
+
+    <menuitem id="menu_kms_document_security_level"
+              name="Security Classifications"
+              parent="menu_kms_lms_config_doc_root"
+              action="action_kms_document_security_level"
+              sequence="5"/>
+
+    <menuitem id="menu_kms_document_type"
+              name="Document Types"
+              parent="menu_kms_lms_config_doc_root"
+              action="action_kms_document_type"
+              sequence="8"/>
+
+    <menuitem id="menu_kms_document_category"
+              name="Classification Categories"
+              parent="menu_kms_lms_config_doc_root"
+              action="action_kms_document_category"
+              sequence="10"/>
+
+    <menuitem id="menu_kms_document_tag"
+              name="Document Tags"
+              parent="menu_kms_lms_config_doc_root"
+              action="action_kms_document_tag"
+              sequence="20"/>
+
+    <menuitem id="menu_kms_library_material_type"
+              name="Digital Library Classifications"
+              parent="menu_kms_lms_config_doc_root"
+              action="action_kms_library_material_type"
+              sequence="25"/>
+
+    <menuitem id="menu_kms_library_topic"
+              name="Digital Library Topics"
+              parent="menu_kms_lms_config_doc_root"
+              action="action_kms_library_topic"
+              sequence="30"/>
+
+    <!-- Learning & Certification Setup -->
+    <menuitem id="menu_kms_lms_config_learning_root"
+              name="Learning &amp; Certifications"
+              parent="menu_kms_lms_config_root"
+              sequence="30"/>
+
+    <menuitem id="menu_lms_course_category"
+              name="Course Categories"
+              parent="menu_kms_lms_config_learning_root"
+              action="action_lms_course_category"
+              sequence="5"/>
+
+    <menuitem id="menu_lms_certificate_template"
+              name="Certificate Templates"
+              parent="menu_kms_lms_config_learning_root"
+              action="action_lms_certificate_template"
+              sequence="10"/>
+
+    <menuitem id="menu_lms_config_learning_path"
+              name="Structured Learning Paths"
+              parent="menu_kms_lms_config_learning_root"
+              action="action_lms_learning_path"
+              sequence="20"/>
+
+    <menuitem id="menu_kms_lms_config_badges"
+              name="XP Badge Levels"
+              parent="menu_kms_lms_config_learning_root"
+              action="action_kms_lms_badge"
+              sequence="25"/>
+
+    <!-- Expertise & Communities Setup -->
+    <menuitem id="menu_kms_lms_config_expert_root"
+              name="Expertise &amp; Communities"
+              parent="menu_kms_lms_config_root"
+              sequence="40"/>
+
+    <menuitem id="menu_kms_expert_domain"
+              name="Expert Knowledge Domains"
+              parent="menu_kms_lms_config_expert_root"
+              action="action_kms_expert_domain"
+              sequence="5"/>
+
+    <menuitem id="menu_kms_expert_skill"
+              name="Competency Skills &amp; Domains"
+              parent="menu_kms_lms_config_expert_root"
+              action="action_kms_expert_skill"
+              sequence="10"/>
+
+    <menuitem id="menu_kms_cop_category"
+              name="Community Categories"
+              parent="menu_kms_lms_config_expert_root"
+              action="action_kms_cop_category"
+              sequence="20"/>
+
+    <menuitem id="menu_kms_cop_thread_category"
+              name="Discussion &amp; Q&amp;A Categories"
+              parent="menu_kms_lms_config_expert_root"
+              action="action_kms_cop_thread_category"
+              sequence="22"/>
+
+    <menuitem id="menu_kms_cop_thread_tag"
+              name="Discussion Tags"
+              parent="menu_kms_lms_config_expert_root"
+              action="action_kms_cop_thread_tag"
+              sequence="25"/>
+
+    <menuitem id="menu_kms_knowledge_capture_type"
+              name="Knowledge Capture Methodologies"
+              parent="menu_kms_lms_config_expert_root"
+              action="action_kms_knowledge_capture_type"
+              sequence="30"/>
+
+    <menuitem id="menu_kms_mentoring_program"
+              name="Mentoring Program Structures"
+              parent="menu_kms_lms_config_expert_root"
+              action="action_kms_mentoring_program"
+              sequence="40"/>
+
+    <menuitem id="menu_kms_lms_badges"
+              name="Recognition Badges"
+              parent="menu_kms_lms_config_root"
+              action="action_kms_lms_badge"
+              sequence="50"/>
+
+    <menuitem id="menu_kms_lms_notification_rules"
+              name="Notification &amp; Escalation Rules"
+              parent="menu_kms_lms_config_root"
+              action="action_kms_lms_notification_rule"
+              sequence="60"/>
+</odoo>

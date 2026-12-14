@@ -1,0 +1,559 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- ===================================================================== -->
+    <!-- 1. Configurable Security Classifications                              -->
+    <!-- ===================================================================== -->
+    <record id="sec_level_public" model="kms.document.security.level">
+        <field name="name">Public</field>
+        <field name="code">PUBLIC</field>
+        <field name="sequence">10</field>
+        <field name="description">Unrestricted access. Information intended for public dissemination and customer awareness.</field>
+    </record>
+
+    <record id="sec_level_internal" model="kms.document.security.level">
+        <field name="name">Internal - Organization Wide</field>
+        <field name="code">INTERNAL</field>
+        <field name="sequence">20</field>
+        <field name="allow_download" eval="True"/>
+        <field name="description">Standard internal access for all verified organization employees and staff.</field>
+    </record>
+
+    <record id="sec_level_confidential" model="kms.document.security.level">
+        <field name="name">Confidential - Departmental</field>
+        <field name="code">CONFIDENTIAL</field>
+        <field name="sequence">30</field>
+        <field name="restrict_by_department" eval="True"/>
+        <field name="description">Access restricted to originating department personnel, designated approvers, and management.</field>
+    </record>
+
+    <record id="sec_level_restricted" model="kms.document.security.level">
+        <field name="name">Strictly Confidential - Restricted</field>
+        <field name="code">RESTRICTED</field>
+        <field name="sequence">40</field>
+        <field name="default_view_only" eval="True"/>
+        <field name="allow_download" eval="False"/>
+        <field name="description">Highly sensitive proprietary, strategic, or regulatory content restricted to authorized executives (View-Only enforced).</field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 2. Configurable Document Types                                        -->
+    <!-- ===================================================================== -->
+    <record id="doc_type_sop" model="kms.document.type">
+        <field name="name">Standard Operating Procedure (SOP)</field>
+        <field name="code">SOP</field>
+        <field name="sequence">10</field>
+        <field name="description">Step-by-step instructions for executing specific banking processes and daily tasks.</field>
+    </record>
+
+    <record id="doc_type_policy" model="kms.document.type">
+        <field name="name">Bank Policy</field>
+        <field name="code">POL</field>
+        <field name="sequence">20</field>
+        <field name="description">High-level institutional governing principles approved by executive management or Board of Directors.</field>
+    </record>
+
+    <record id="doc_type_manual" model="kms.document.type">
+        <field name="name">Operational Manual</field>
+        <field name="code">MAN</field>
+        <field name="sequence">30</field>
+        <field name="description">Comprehensive operational documentation, technical guides, and core banking manuals.</field>
+    </record>
+
+    <record id="doc_type_guideline" model="kms.document.type">
+        <field name="name">Guideline &amp; Directive</field>
+        <field name="code">DIR</field>
+        <field name="sequence">40</field>
+        <field name="description">Regulatory directives from NBE, executive circulars, and departmental guidelines.</field>
+    </record>
+
+    <record id="doc_type_form" model="kms.document.type">
+        <field name="name">Form &amp; Template</field>
+        <field name="code">FRM</field>
+        <field name="sequence">50</field>
+        <field name="description">Standardized operational forms, checklists, vouchers, and evaluation templates.</field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 3. Configurable Digital Library Material Classifications              -->
+    <!-- ===================================================================== -->
+    <record id="mat_type_ebook" model="kms.library.material.type">
+        <field name="name">E-Book / Text Book</field>
+        <field name="code">EBOOK</field>
+        <field name="sequence">10</field>
+        <field name="description">Comprehensive textbooks, reference books, and banking literature.</field>
+    </record>
+
+    <record id="mat_type_whitepaper" model="kms.library.material.type">
+        <field name="name">Whitepaper / Industry Report</field>
+        <field name="code">WHITEPAPER</field>
+        <field name="sequence">20</field>
+        <field name="description">Financial industry benchmarks, market analyses, and macroeconomic research reports.</field>
+    </record>
+
+    <record id="mat_type_research" model="kms.library.material.type">
+        <field name="name">Research Article / Journal</field>
+        <field name="code">JOURNAL</field>
+        <field name="sequence">30</field>
+        <field name="description">Academic journals and peer-reviewed banking and financial technology studies.</field>
+    </record>
+
+    <record id="mat_type_training" model="kms.library.material.type">
+        <field name="name">Training Reference Guide</field>
+        <field name="code">GUIDE</field>
+        <field name="sequence">40</field>
+        <field name="description">Supplementary course reading, job aids, and practical workbooks.</field>
+    </record>
+
+    <record id="mat_type_regulatory" model="kms.library.material.type">
+        <field name="name">External Regulatory Publication</field>
+        <field name="code">REGULATORY</field>
+        <field name="sequence">50</field>
+        <field name="description">Official publications from National Bank of Ethiopia, FATF, and Basel Committee.</field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 4. Configurable LMS Course Categories                                 -->
+    <!-- ===================================================================== -->
+    <record id="course_cat_compliance" model="lms.course.category">
+        <field name="name">Mandatory Regulatory Compliance (NBE/AML/CFT)</field>
+        <field name="code">COMPLIANCE</field>
+        <field name="sequence">10</field>
+        <field name="description">Mandatory regulatory curriculum required for all banking employees per NBE directives.</field>
+    </record>
+
+    <record id="course_cat_onboarding" model="lms.course.category">
+        <field name="name">New Staff Onboarding &amp; Induction</field>
+        <field name="code">INDUCTION</field>
+        <field name="sequence">20</field>
+        <field name="description">Orientation curriculum for newly hired branch and head-office staff.</field>
+    </record>
+
+    <record id="course_cat_credit" model="lms.course.category">
+        <field name="name">Credit &amp; Risk Operations</field>
+        <field name="code">CREDIT</field>
+        <field name="sequence">30</field>
+        <field name="description">Credit analysis, risk underwriting, loan portfolio management, and recovery.</field>
+    </record>
+
+    <record id="course_cat_branch" model="lms.course.category">
+        <field name="name">Core Banking &amp; Branch Services</field>
+        <field name="code">BRANCH</field>
+        <field name="sequence">40</field>
+        <field name="description">Teller operations, vault balancing, customer accounts, and front-line service excellence.</field>
+    </record>
+
+    <record id="course_cat_security" model="lms.course.category">
+        <field name="name">Information Security &amp; Data Protection</field>
+        <field name="code">CYBER</field>
+        <field name="sequence">50</field>
+        <field name="description">Cybersecurity hygiene, phishing defense, customer data confidentiality, and clean desk rules.</field>
+    </record>
+
+    <record id="course_cat_leadership" model="lms.course.category">
+        <field name="name">Supervisory &amp; Management Development</field>
+        <field name="code">LEADERSHIP</field>
+        <field name="sequence">60</field>
+        <field name="description">Team coaching, supervisory skills, performance management, and conflict resolution.</field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 5. Configurable Community of Practice (CoP) Categories                -->
+    <!-- ===================================================================== -->
+    <record id="cop_cat_ops" model="kms.cop.category">
+        <field name="name">Branch Operations &amp; Cash Services</field>
+        <field name="code">OPS</field>
+        <field name="sequence">10</field>
+        <field name="description">Community of branch managers, cashiers, customer service officers, and accountants.</field>
+    </record>
+
+    <record id="cop_cat_credit" model="kms.cop.category">
+        <field name="name">Credit Risk &amp; Appraisal Practitioners</field>
+        <field name="code">CREDIT</field>
+        <field name="sequence">20</field>
+        <field name="description">Practitioner community sharing appraisal case studies, loan structuring, and collateral insights.</field>
+    </record>
+
+    <record id="cop_cat_digital" model="kms.cop.category">
+        <field name="name">Digital Banking &amp; Systems Innovation</field>
+        <field name="code">DIGITAL</field>
+        <field name="sequence">30</field>
+        <field name="description">Community exploring mobile money, card banking, ATM network, and fintech integrations.</field>
+    </record>
+
+    <record id="cop_cat_compliance" model="kms.cop.category">
+        <field name="name">Compliance, AML/CFT &amp; Audit</field>
+        <field name="code">COMPLIANCE</field>
+        <field name="sequence">40</field>
+        <field name="description">Compliance officers and internal auditors discussing emerging regulatory directives and audit findings.</field>
+    </record>
+
+    <record id="cop_cat_cx" model="kms.cop.category">
+        <field name="name">Customer Experience &amp; Service Quality</field>
+        <field name="code">CX</field>
+        <field name="sequence">50</field>
+        <field name="description">Branch and contact center practitioners focused on Bunna customer satisfaction and relationship banking.</field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 6. Configurable Tacit Knowledge Capture Types                         -->
+    <!-- ===================================================================== -->
+    <record id="tacit_type_interview" model="kms.knowledge.capture.type">
+        <field name="name">Subject Matter Expert Structured Interview</field>
+        <field name="code">EXPERT_INTERVIEW</field>
+        <field name="sequence">10</field>
+        <field name="description">Formal debrief protocol capturing critical know-how and heuristics from senior specialists.</field>
+    </record>
+
+    <record id="tacit_type_project" model="kms.knowledge.capture.type">
+        <field name="name">Project Post-Mortem &amp; Implementation Debrief</field>
+        <field name="code">POST_MORTEM</field>
+        <field name="sequence">20</field>
+        <field name="description">Retrospective review following significant IT rollouts, branch openings, or operational projects.</field>
+    </record>
+
+    <record id="tacit_type_incident" model="kms.knowledge.capture.type">
+        <field name="name">Branch Operations Incident Review</field>
+        <field name="code">INCIDENT_REVIEW</field>
+        <field name="sequence">30</field>
+        <field name="description">Root-cause investigation and operational resolution of unexpected branch or transactional incidents.</field>
+    </record>
+
+    <record id="tacit_type_lessons" model="kms.knowledge.capture.type">
+        <field name="name">Lessons Learned Retrospective</field>
+        <field name="code">LESSONS_LEARNED</field>
+        <field name="sequence">40</field>
+        <field name="description">Actionable insights documented to avoid repeating pitfalls across branch network.</field>
+    </record>
+
+    <record id="tacit_type_exit" model="kms.knowledge.capture.type">
+        <field name="name">Employee Exit Knowledge Transfer</field>
+        <field name="code">EXIT_TRANSFER</field>
+        <field name="sequence">50</field>
+        <field name="description">Knowledge preservation debrief conducted during clearance of key personnel and department heads.</field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 7. Document Classification Categories & Tags (Taxonomies)             -->
+    <!-- ===================================================================== -->
+    <record id="cat_doc_operational_policy" model="kms.document.category">
+        <field name="name">Bank Operational Policies</field>
+        <field name="code">POL-OPS</field>
+        <field name="sequence">10</field>
+        <field name="description">Overarching governance policies approved by the Board of Directors and Executive Management.</field>
+    </record>
+
+    <record id="cat_doc_credit_risk" model="kms.document.category">
+        <field name="name">Credit &amp; Risk Management Policies</field>
+        <field name="code">POL-CRED</field>
+        <field name="sequence">20</field>
+        <field name="description">Credit appraisal, collateral valuation, loan provisioning, and enterprise risk management policies.</field>
+    </record>
+
+    <record id="cat_doc_sop" model="kms.document.category">
+        <field name="name">Standard Operating Procedures (SOPs)</field>
+        <field name="code">SOP-BRANCH</field>
+        <field name="sequence">30</field>
+        <field name="description">Step-by-step procedural guidelines for branch operations, tellers, customer service, and cash management.</field>
+    </record>
+
+    <record id="cat_doc_manual" model="kms.document.category">
+        <field name="name">Operational &amp; User Manuals</field>
+        <field name="code">MAN-TECH</field>
+        <field name="sequence">40</field>
+        <field name="description">Technical guidelines, Core Banking (T24) manuals, and system workflows.</field>
+    </record>
+
+    <record id="cat_doc_regulatory" model="kms.document.category">
+        <field name="name">National Bank of Ethiopia (NBE) &amp; Regulatory Directives</field>
+        <field name="code">DIR-NBE</field>
+        <field name="sequence">50</field>
+        <field name="description">Mandatory regulatory directives, circulars, AML/CFT compliance mandates, and foreign exchange directives.</field>
+    </record>
+
+    <!-- Document Tags -->
+    <record id="tag_doc_aml" model="kms.document.tag">
+        <field name="name">AML / CFT</field>
+        <field name="color">1</field>
+    </record>
+    <record id="tag_doc_nbe" model="kms.document.tag">
+        <field name="name">NBE Directive</field>
+        <field name="color">2</field>
+    </record>
+    <record id="tag_doc_cash" model="kms.document.tag">
+        <field name="name">Vault &amp; Cash Operations</field>
+        <field name="color">3</field>
+    </record>
+    <record id="tag_doc_kyc" model="kms.document.tag">
+        <field name="name">Customer Due Diligence (KYC)</field>
+        <field name="color">4</field>
+    </record>
+    <record id="tag_doc_cyber" model="kms.document.tag">
+        <field name="name">Information Security</field>
+        <field name="color">5</field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 8. Certificate Templates (FR-LMS-016)                                 -->
+    <!-- ===================================================================== -->
+    <record id="template_cert_compliance" model="lms.certificate.template">
+        <field name="name">Mandatory Compliance &amp; Ethics Certificate</field>
+        <field name="certificate_title">CERTIFICATE OF COMPLIANCE &amp; PROFICIENCY</field>
+        <field name="subtitle">This is officially presented to</field>
+        <field name="body_text">For successful completion of the mandatory curriculum, adherence to organizational ethical standards, and passing the compliance evaluation.</field>
+        <field name="signatory_1_name">Director, Learning &amp; Development</field>
+        <field name="signatory_1_title">Learning &amp; Organizational Development</field>
+        <field name="signatory_2_name">Chief Human Resources Officer</field>
+        <field name="signatory_2_title">People &amp; Culture</field>
+        <field name="validity_months">12</field>
+        <field name="border_style">gold_corporate</field>
+    </record>
+
+    <record id="template_cert_operations" model="lms.certificate.template">
+        <field name="name">Operations &amp; Professional Excellence</field>
+        <field name="certificate_title">CERTIFICATE OF PROFESSIONAL EXCELLENCE</field>
+        <field name="subtitle">Awarded with distinction to</field>
+        <field name="body_text">In recognition of demonstrated proficiency and mastery in Operational Standards and Service Excellence.</field>
+        <field name="signatory_1_name">Director, Learning &amp; Development</field>
+        <field name="signatory_1_title">Learning &amp; Organizational Development</field>
+        <field name="signatory_2_name">Chief Human Resources Officer</field>
+        <field name="signatory_2_title">People &amp; Culture</field>
+        <field name="validity_months">24</field>
+        <field name="border_style">classic_formal</field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 7. Configurable Expert Knowledge Domains                              -->
+    <!-- ===================================================================== -->
+    <record id="exp_domain_credit" model="kms.expert.domain">
+        <field name="name">Credit &amp; Risk Management</field>
+        <field name="code">CREDIT</field>
+        <field name="sequence">10</field>
+        <field name="description">Commercial lending risk analysis, financial appraisal, and collateral evaluation.</field>
+    </record>
+
+    <record id="exp_domain_trade" model="kms.expert.domain">
+        <field name="name">Trade Services &amp; International Banking</field>
+        <field name="code">TRADE</field>
+        <field name="sequence">20</field>
+        <field name="description">Letters of credit, foreign remittances, shipping guarantees, and documentary collections.</field>
+    </record>
+
+    <record id="exp_domain_treasury" model="kms.expert.domain">
+        <field name="name">Treasury &amp; Asset Liability Management</field>
+        <field name="code">TREASURY</field>
+        <field name="sequence">30</field>
+        <field name="description">Liquidity management, foreign exchange dealing, and interest rate risk.</field>
+    </record>
+
+    <record id="exp_domain_digital" model="kms.expert.domain">
+        <field name="name">Digital Banking, IT &amp; Core Banking (T24)</field>
+        <field name="code">DIGITAL</field>
+        <field name="sequence">40</field>
+        <field name="description">Core banking configuration, digital channels (mobile/internet), and cybersecurity.</field>
+    </record>
+
+    <record id="exp_domain_audit" model="kms.expert.domain">
+        <field name="name">Internal Audit, Fraud &amp; AML/CFT Compliance</field>
+        <field name="code">AUDIT</field>
+        <field name="sequence">50</field>
+        <field name="description">Regulatory examination, AML/CFT sanctions screening, and internal control assurance.</field>
+    </record>
+
+    <record id="exp_domain_operations" model="kms.expert.domain">
+        <field name="name">Branch Operations &amp; Service Quality</field>
+        <field name="code">OPERATIONS</field>
+        <field name="sequence">60</field>
+        <field name="description">Branch front/back office operations, cash vault handling, and customer experience.</field>
+    </record>
+
+    <record id="exp_domain_ifb" model="kms.expert.domain">
+        <field name="name">Interest-Free Banking (IFB)</field>
+        <field name="code">IFB</field>
+        <field name="sequence">70</field>
+        <field name="description">Sharia-compliant banking products, Murabaha, Mudaraba, and Ijara operations.</field>
+    </record>
+
+    <record id="exp_domain_legal" model="kms.expert.domain">
+        <field name="name">Banking Legal Affairs &amp; Contracts</field>
+        <field name="code">LEGAL</field>
+        <field name="sequence">80</field>
+        <field name="description">Contract drafting, litigation, regulatory dispute defense, and collateral foreclosure.</field>
+    </record>
+
+    <record id="exp_domain_leadership" model="kms.expert.domain">
+        <field name="name">Leadership, Strategy &amp; Transformation</field>
+        <field name="code">LEADERSHIP</field>
+        <field name="sequence">90</field>
+        <field name="description">Institutional strategic planning, performance enhancement, and change leadership.</field>
+    </record>
+
+    <!-- Initial Skills linked to Expert Domains -->
+    <record id="skill_aml" model="kms.expert.skill">
+        <field name="name">AML/CFT &amp; Sanctions Screening Compliance</field>
+        <field name="code">SKILL-AML</field>
+        <field name="domain_id" ref="exp_domain_audit"/>
+        <field name="description">Transaction monitoring, Politically Exposed Persons (PEP) review, and regulatory reporting to FIC.</field>
+    </record>
+
+    <record id="skill_trade" model="kms.expert.skill">
+        <field name="name">Trade Finance, Letters of Credit &amp; Guarantees</field>
+        <field name="code">SKILL-TRADE</field>
+        <field name="domain_id" ref="exp_domain_trade"/>
+        <field name="description">Incoterms, UCP 600, import/export letter of credit issuance, documentary collection, and shipping guarantees.</field>
+    </record>
+
+    <record id="skill_credit" model="kms.expert.skill">
+        <field name="name">Credit Appraisal, Financial Analysis &amp; IFRS 9</field>
+        <field name="code">SKILL-CREDIT</field>
+        <field name="domain_id" ref="exp_domain_credit"/>
+        <field name="description">Commercial lending risk analysis, cash flow projection, collateral haircut evaluation, and expected credit loss modeling.</field>
+    </record>
+
+    <record id="skill_cyber" model="kms.expert.skill">
+        <field name="name">Information Security &amp; Cyber Threat Incident Handling</field>
+        <field name="code">SKILL-CYBER</field>
+        <field name="domain_id" ref="exp_domain_digital"/>
+        <field name="description">SOC incident response, phishing defense, data loss prevention (DLP), and system vulnerability mitigation.</field>
+    </record>
+
+    <record id="skill_t24" model="kms.expert.skill">
+        <field name="name">Core Systems &amp; Enterprise Operations</field>
+        <field name="code">SKILL-CORE</field>
+        <field name="domain_id" ref="exp_domain_digital"/>
+        <field name="description">Expertise in enterprise system parameterization, transaction processing, end-of-day execution, and troubleshooting.</field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 9. Default Configurable Badges & Notification Rules                   -->
+    <!-- ===================================================================== -->
+    <record id="badge_lms_scholar" model="kms.lms.badge">
+        <field name="name">Top Learner of the Month</field>
+        <field name="code">BADGE-LMS-TOP</field>
+        <field name="category">lms</field>
+        <field name="min_points">50</field>
+        <field name="icon_class">fa-graduation-cap</field>
+        <field name="description">Awarded to top-scoring and punctual LMS learners.</field>
+    </record>
+
+    <record id="badge_kms_champion" model="kms.lms.badge">
+        <field name="name">Knowledge Champion</field>
+        <field name="code">BADGE-KMS-CHAMP</field>
+        <field name="category">kms</field>
+        <field name="min_points">25</field>
+        <field name="icon_class">fa-lightbulb-o</field>
+        <field name="description">Awarded to leading contributors of SOPs, library references, tacit captures, CoP answers, and mentoring.</field>
+    </record>
+
+    <record id="notif_rule_deadline_default" model="kms.lms.notification.rule">
+        <field name="name">Training Deadline Reminder (7 Days Prior)</field>
+        <field name="event_type">deadline_reminder</field>
+        <field name="lead_days">7</field>
+        <field name="notify_employee" eval="True"/>
+        <field name="notify_supervisor" eval="False"/>
+        <field name="message_subject">Reminder: Upcoming Training Deadline - {record}</field>
+        <field name="message_body">Dear {employee}, please complete your assigned training '{record}' before {due_date}.</field>
+    </record>
+
+    <record id="notif_rule_overdue_default" model="kms.lms.notification.rule">
+        <field name="name">Overdue Mandatory Training Supervisor Escalation</field>
+        <field name="event_type">overdue_escalation</field>
+        <field name="lead_days">3</field>
+        <field name="notify_employee" eval="True"/>
+        <field name="notify_supervisor" eval="True"/>
+        <field name="message_subject">Escalation: Overdue Mandatory Course - {record}</field>
+        <field name="message_body">Notice: {employee} has not yet completed '{record}' (due {due_date}).</field>
+    </record>
+
+    <record id="mentoring_prog_onboarding" model="kms.mentoring.program">
+        <field name="name">New Joiner Induction Mentoring</field>
+        <field name="code">MENT-ONBOARD</field>
+        <field name="mentoring_type">new_joiner</field>
+        <field name="delivery_format">hybrid</field>
+        <field name="duration_months">3</field>
+        <field name="meeting_frequency">biweekly</field>
+        <field name="mentor_capacity">3</field>
+        <field name="eligibility_criteria">Assigned mentor with 3+ years of domain experience and verified SME profile.</field>
+        <field name="review_checkpoints">30-Day Orientation Review, 60-Day Practical Check, 90-Day Final Sign-off</field>
+    </record>
+
+    <record id="mentoring_prog_technical" model="kms.mentoring.program">
+        <field name="name">Technical Competency &amp; Role Readiness</field>
+        <field name="code">MENT-TECH</field>
+        <field name="mentoring_type">technical</field>
+        <field name="delivery_format">hybrid</field>
+        <field name="duration_months">6</field>
+        <field name="meeting_frequency">biweekly</field>
+        <field name="mentor_capacity">2</field>
+        <field name="eligibility_criteria">Verified subject matter expert paired with role-transitioning or upskilling staff.</field>
+        <field name="review_checkpoints">Mid-point practical milestone verification and Final Competency Sign-off</field>
+    </record>
+
+    <!-- ===================================================================== -->
+    <!-- 8. Configurable Discussion & Q&A Categories                           -->
+    <!-- ===================================================================== -->
+    <record id="cop_thread_cat_ops" model="kms.cop.thread.category">
+        <field name="name">Operational Inquiries &amp; Workarounds</field>
+        <field name="code">OPS_INQUIRY</field>
+        <field name="sequence">10</field>
+        <field name="description">Daily branch and operational transaction questions, exception handling, and temporary workarounds.</field>
+    </record>
+
+    <record id="cop_thread_cat_best_practice" model="kms.cop.thread.category">
+        <field name="name">Best Practice &amp; Know-How Sharing</field>
+        <field name="code">BEST_PRACTICE</field>
+        <field name="sequence">20</field>
+        <field name="description">Practical insights, proven efficiency techniques, and expert experience sharing.</field>
+    </record>
+
+    <record id="cop_thread_cat_policy_clarif" model="kms.cop.thread.category">
+        <field name="name">Policy &amp; SOP Interpretation</field>
+        <field name="code">POLICY_CLARIF</field>
+        <field name="sequence">30</field>
+        <field name="description">Clarifications regarding Bank directives, SOP steps, circulars, and regulatory mandates.</field>
+    </record>
+
+    <record id="cop_thread_cat_system_tech" model="kms.cop.thread.category">
+        <field name="name">System &amp; Technical Clarifications</field>
+        <field name="code">SYSTEM_TECH</field>
+        <field name="sequence">40</field>
+        <field name="description">Core Banking (T24), payment switches, digital channels, and network operational inquiries.</field>
+    </record>
+
+    <record id="cop_thread_cat_general" model="kms.cop.thread.category">
+        <field name="name">General Banking Discussion</field>
+        <field name="code">GENERAL</field>
+        <field name="sequence">50</field>
+        <field name="description">Open practitioner dialogue, idea exchange, and continuous improvement suggestions.</field>
+    </record>
+
+    <!-- Discussion Tags -->
+    <record id="cop_tag_t24" model="kms.cop.thread.tag">
+        <field name="name">T24 Core Banking</field>
+        <field name="color">1</field>
+    </record>
+
+    <record id="cop_tag_branch_ops" model="kms.cop.thread.tag">
+        <field name="name">Branch Operations</field>
+        <field name="color">2</field>
+    </record>
+
+    <record id="cop_tag_credit" model="kms.cop.thread.tag">
+        <field name="name">Credit &amp; Collateral</field>
+        <field name="color">3</field>
+    </record>
+
+    <record id="cop_tag_trade" model="kms.cop.thread.tag">
+        <field name="name">Trade Finance &amp; L/C</field>
+        <field name="color">4</field>
+    </record>
+
+    <record id="cop_tag_aml" model="kms.cop.thread.tag">
+        <field name="name">AML &amp; Compliance</field>
+        <field name="color">5</field>
+    </record>
+
+    <record id="cop_tag_cash" model="kms.cop.thread.tag">
+        <field name="name">Cash &amp; Vault</field>
+        <field name="color">6</field>
+    </record>
+</odoo>

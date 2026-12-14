@@ -1,0 +1,923 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="bunna_kms_lms.KmsDashboard">
+        <div class="o_kms_dashboard_root p-3 p-md-4">
+            <t t-if="state.loading">
+                <div class="text-center py-5 text-muted">
+                    <i class="fa fa-spinner fa-spin fa-2x mb-2"/>
+                    <div>Loading Knowledge Management Dashboard...</div>
+                </div>
+            </t>
+            <t t-else="">
+                <!-- Hero Executive KMS Banner -->
+                <div class="o_kms_hero_card card border-0 shadow-sm mb-3">
+                    <div class="card-body p-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+                        <div class="d-flex align-items-center gap-3">
+                            <img t-if="state.userInfo.avatar_url" t-att-src="state.userInfo.avatar_url"
+                                 alt="User Photo" class="o_lms_avatar_lg rounded-circle border border-3 border-white shadow-sm"/>
+                            <div>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                    <h2 class="mb-0 fw-bold text-white" t-esc="state.userInfo.name || 'Knowledge User'"/>
+                                    <span class="badge bg-warning text-dark rounded-pill px-3" t-esc="state.userInfo.role_label"/>
+                                </div>
+                                <div class="text-white-50 small mb-2">
+                                    <i class="fa fa-building-o me-1"/>
+                                    <t t-esc="state.userInfo.department || 'Enterprise Knowledge Portal'"/>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <span class="badge bg-light text-dark px-3 py-1 rounded-pill">
+                                        <i class="fa fa-star text-warning me-1"/>
+                                        My KMS Points: <strong t-esc="state.userInfo.my_kms_points || 0"/>
+                                    </span>
+                                    <span class="badge bg-light text-dark px-3 py-1 rounded-pill">
+                                        <i class="fa fa-file-text-o text-primary me-1"/>
+                                        Approved SOPs: <strong t-esc="state.kpis.docs_approved || 0"/>
+                                    </span>
+                                    <span class="badge bg-light text-dark px-3 py-1 rounded-pill">
+                                        <i class="fa fa-users text-success me-1"/>
+                                        Open CoPs: <strong t-esc="state.kpis.cops_open || 0"/>
+                                    </span>
+                                    <span class="badge bg-light text-dark px-3 py-1 rounded-pill">
+                                        <i class="fa fa-handshake-o text-danger me-1"/>
+                                        Active Mentoring: <strong t-esc="state.kpis.mentoring_active || 0"/>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Filter & Refresh Controls -->
+                        <div class="d-flex flex-column align-items-md-end gap-2">
+                            <div class="btn-group btn-group-sm" role="group">
+                                <t t-foreach="periodOptions" t-as="p" t-key="p.value">
+                                    <button type="button"
+                                            t-attf-class="btn #{state.period === p.value ? 'btn-warning text-dark fw-semibold' : 'btn-outline-light'}"
+                                            t-on-click="() => this.onPeriodChange(p.value)"
+                                            t-esc="p.label"/>
+                                </t>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                <select class="form-select form-select-sm" style="min-width: 190px;"
+                                        t-att-value="state.departmentId" t-on-change="onDepartmentChange">
+                                    <option value="">All Departments</option>
+                                    <t t-foreach="state.departments" t-as="dept" t-key="dept.id">
+                                        <option t-att-value="dept.id" t-esc="dept.name"/>
+                                    </t>
+                                </select>
+                                <button type="button" class="btn btn-sm btn-outline-light" t-on-click="loadDashboard" title="Refresh">
+                                    <i class="fa fa-refresh"/>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Launch & Unified Search Bar -->
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div class="d-flex flex-wrap gap-2">
+                            <button t-if="state.userInfo.is_owner" type="button" class="btn btn-sm btn-primary"
+                                    t-on-click="openNewDocument">
+                                <i class="fa fa-plus me-1"/> New SOP / Policy
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                    t-on-click="() => this.openAction('bunna_kms_lms.action_kms_mentor_finder')">
+                                <i class="fa fa-search me-1"/> Find a Mentor
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-success"
+                                    t-on-click="includeMyselfAsMentor">
+                                <i class="fa fa-user-plus me-1"/>
+                                <t t-if="state.userInfo.my_mentor_profile_state === 'approved'">My Mentor Profile (Approved)</t>
+                                <t t-elif="state.userInfo.my_mentor_profile_state === 'pending'">My Mentor Profile (Pending)</t>
+                                <t t-else="">Become a Mentor</t>
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                    t-on-click="openProtectedFileOpener">
+                                <i class="fa fa-lock me-1"/> Open Protected File
+                            </button>
+                            <button t-if="state.userInfo.is_reviewer and state.kpis.pending_mentor_approvals"
+                                    type="button" class="btn btn-sm btn-warning text-dark fw-semibold"
+                                    t-on-click="() => this.openAction('bunna_kms_lms.action_kms_mentor_pending')">
+                                <i class="fa fa-check-circle me-1"/>
+                                Pending Mentor Approvals (<t t-esc="state.kpis.pending_mentor_approvals"/>)
+                            </button>
+                        </div>
+                        <div style="min-width: 260px; flex-grow: 1; max-width: 380px;">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-white"><i class="fa fa-search text-muted"/></span>
+                                <input type="text" class="form-control border-start-0"
+                                       placeholder="Filter SOPs, library, CoPs, forums, experts, mentoring..."
+                                       t-model="state.searchText"/>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 8 Interactive KPI Cards Covering the Full KMS Ecosystem -->
+                <div class="row g-3 mb-4">
+                    <div class="col-6 col-md-4 col-xl-3">
+                        <div class="card border-0 shadow-sm h-100 o_kms_kpi_card" role="button"
+                             t-on-click="() => this.openAction('bunna_kms_lms.action_kms_document')">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="text-muted small fw-semibold text-uppercase">Governed SOPs &amp; Policies</div>
+                                        <div class="fs-2 fw-bold text-primary" t-esc="state.kpis.docs_approved || 0"/>
+                                    </div>
+                                    <span class="o_kms_kpi_icon bg-primary-subtle text-primary"><i class="fa fa-file-text-o"/></span>
+                                </div>
+                                <div class="small text-muted mt-2">
+                                    <span>In Review: <strong t-esc="state.kpis.docs_review || 0"/></span> •
+                                    <span t-attf-class="#{(state.kpis.docs_due_soon || 0) ? 'text-danger fw-semibold' : ''}">
+                                        Due Review: <strong t-esc="state.kpis.docs_due_soon || 0"/>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-md-4 col-xl-3">
+                        <div class="card border-0 shadow-sm h-100 o_kms_kpi_card" role="button"
+                             t-on-click="() => this.openAction('bunna_kms_lms.action_kms_digital_library')">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="text-muted small fw-semibold text-uppercase">Digital Library</div>
+                                        <div class="fs-2 fw-bold text-info" t-esc="state.kpis.lib_total || 0"/>
+                                    </div>
+                                    <span class="o_kms_kpi_icon bg-info-subtle text-info"><i class="fa fa-book"/></span>
+                                </div>
+                                <div class="small text-muted mt-2">
+                                    View-Only: <strong t-esc="state.kpis.lib_view_only || 0"/> •
+                                    Total Reads: <strong t-esc="state.kpis.lib_reads || 0"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-md-4 col-xl-3">
+                        <div class="card border-0 shadow-sm h-100 o_kms_kpi_card" role="button"
+                             t-on-click="() => this.openAction('bunna_kms_lms.action_kms_cop')">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="text-muted small fw-semibold text-uppercase">Communities of Practice</div>
+                                        <div class="fs-2 fw-bold text-success" t-esc="state.kpis.cops_open || 0"/>
+                                    </div>
+                                    <span class="o_kms_kpi_icon bg-success-subtle text-success"><i class="fa fa-users"/></span>
+                                </div>
+                                <div class="small text-muted mt-2">
+                                    Ideas: <strong t-esc="state.kpis.cop_ideas || 0"/> •
+                                    Threads: <strong t-esc="state.kpis.cop_threads || 0"/> •
+                                    Closed: <strong t-esc="state.kpis.cops_closed || 0"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-md-4 col-xl-3">
+                        <div class="card border-0 shadow-sm h-100 o_kms_kpi_card" role="button"
+                             t-on-click="() => this.openAction('bunna_kms_lms.action_kms_discussion_forum')">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="text-muted small fw-semibold text-uppercase">Discussion Forums</div>
+                                        <div class="fs-2 fw-bold text-warning" t-esc="state.kpis.forums_open || 0"/>
+                                    </div>
+                                    <span class="o_kms_kpi_icon bg-warning-subtle text-warning"><i class="fa fa-comments-o"/></span>
+                                </div>
+                                <div class="small text-muted mt-2">
+                                    Total Forums: <strong t-esc="state.kpis.forums_total || 0"/> •
+                                    Ideas Shared: <strong t-esc="state.kpis.forum_ideas || 0"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-md-4 col-xl-3">
+                        <div class="card border-0 shadow-sm h-100 o_kms_kpi_card" role="button"
+                             t-on-click="() => this.openAction('bunna_kms_lms.action_kms_knowledge_capture')">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="text-muted small fw-semibold text-uppercase">Capture &amp; Lessons Learned</div>
+                                        <div class="fs-2 fw-bold text-dark">
+                                            <t t-esc="state.kpis.captures_published || 0"/> / <t t-esc="state.kpis.lessons_total || 0"/>
+                                        </div>
+                                    </div>
+                                    <span class="o_kms_kpi_icon bg-secondary-subtle text-dark"><i class="fa fa-lightbulb-o"/></span>
+                                </div>
+                                <div class="small text-muted mt-2">
+                                    Captures Pending: <strong t-esc="state.kpis.captures_pending || 0"/> •
+                                    Lessons Entries: <strong t-esc="state.kpis.lesson_entries || 0"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-md-4 col-xl-3">
+                        <div class="card border-0 shadow-sm h-100 o_kms_kpi_card" role="button"
+                             t-on-click="() => this.openAction('bunna_kms_lms.action_kms_expert_directory')">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="text-muted small fw-semibold text-uppercase">Expert &amp; Skill Directory</div>
+                                        <div class="fs-2 fw-bold text-danger" t-esc="state.kpis.experts_total || 0"/>
+                                    </div>
+                                    <span class="o_kms_kpi_icon bg-danger-subtle text-danger"><i class="fa fa-address-book-o"/></span>
+                                </div>
+                                <div class="small text-muted mt-2">
+                                    Skills Catalog: <strong t-esc="state.kpis.skills_total || 0"/> •
+                                    Endorsements: <strong t-esc="state.kpis.endorsements_total || 0"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-md-4 col-xl-3">
+                        <div class="card border-0 shadow-sm h-100 o_kms_kpi_card" role="button"
+                             t-on-click="() => this.openAction('bunna_kms_lms.action_kms_mentoring')">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="text-muted small fw-semibold text-uppercase">Mentoring &amp; Transfer</div>
+                                        <div class="fs-2 fw-bold text-primary" t-esc="state.kpis.mentoring_active || 0"/>
+                                    </div>
+                                    <span class="o_kms_kpi_icon bg-primary-subtle text-primary"><i class="fa fa-handshake-o"/></span>
+                                </div>
+                                <div class="small text-muted mt-2">
+                                    Avg Progress: <strong><t t-esc="state.kpis.mentoring_avg_progress || 0"/>%</strong> •
+                                    Completed: <strong t-esc="state.kpis.mentoring_completed || 0"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-md-4 col-xl-3">
+                        <div class="card border-0 shadow-sm h-100 o_kms_kpi_card" role="button"
+                             t-on-click="() => this.setTab('recognition')">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="text-muted small fw-semibold text-uppercase">Security &amp; Traceability</div>
+                                        <div class="fs-2 fw-bold text-success" t-esc="state.kpis.docs_downloads || 0"/>
+                                    </div>
+                                    <span class="o_kms_kpi_icon bg-success-subtle text-success"><i class="fa fa-shield"/></span>
+                                </div>
+                                <div class="small text-muted mt-2">
+                                    Encrypted Docs: <strong t-esc="state.kpis.docs_encrypted || 0"/> •
+                                    Total Views: <strong t-esc="state.kpis.docs_views || 0"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Navigation Tabs -->
+                <ul class="nav nav-pills mb-4 gap-2">
+                    <li class="nav-item">
+                        <button type="button"
+                                t-attf-class="nav-link #{state.activeTab === 'overview' ? 'active' : 'bg-white border'}"
+                                t-on-click="() => this.setTab('overview')">
+                            <i class="fa fa-th-large me-1"/> Overview &amp; Analytics
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button"
+                                t-attf-class="nav-link #{state.activeTab === 'repository' ? 'active' : 'bg-white border'}"
+                                t-on-click="() => this.setTab('repository')">
+                            <i class="fa fa-folder-open-o me-1"/> SOPs &amp; Digital Library (<t t-esc="filteredDocs.length + filteredLibrary.length"/>)
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button"
+                                t-attf-class="nav-link #{state.activeTab === 'tacit' ? 'active' : 'bg-white border'}"
+                                t-on-click="() => this.setTab('tacit')">
+                            <i class="fa fa-users me-1"/> CoPs, Forums, Tacit &amp; Experts
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button"
+                                t-attf-class="nav-link #{state.activeTab === 'mentoring' ? 'active' : 'bg-white border'}"
+                                t-on-click="() => this.setTab('mentoring')">
+                            <i class="fa fa-handshake-o me-1"/> Mentoring &amp; Transfer (<t t-esc="filteredMentoring.length"/>)
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button"
+                                t-attf-class="nav-link #{state.activeTab === 'recognition' ? 'active' : 'bg-white border'}"
+                                t-on-click="() => this.setTab('recognition')">
+                            <i class="fa fa-trophy me-1"/> Contributors &amp; Recognition
+                        </button>
+                    </li>
+                </ul>
+
+                <!-- TAB 1: Overview & Analytics -->
+                <t t-if="state.activeTab === 'overview'">
+                    <div class="row g-3">
+                        <!-- Action Center -->
+                        <div class="col-lg-6">
+                            <div class="card border-0 shadow-sm h-100">
+                                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                                    <span><i class="fa fa-bell-o text-warning me-2"/> Action Center &amp; Pending Items</span>
+                                    <span class="badge bg-secondary rounded-pill" t-esc="state.actionCenter.length"/>
+                                </div>
+                                <div class="card-body">
+                                    <div t-if="!state.actionCenter.length" class="text-muted small py-3 text-center">
+                                        You have no pending KMS reviews, mentoring requests, or overdue tasks right now.
+                                    </div>
+                                    <div class="list-group list-group-flush">
+                                        <t t-foreach="state.actionCenter" t-as="item" t-key="item_index">
+                                            <div class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
+                                                <div class="d-flex align-items-start gap-2">
+                                                    <span t-attf-class="badge bg-#{item.type}-subtle text-#{item.type} p-2">
+                                                        <i t-attf-class="fa #{item.icon}"/>
+                                                    </span>
+                                                    <div>
+                                                        <div class="fw-semibold small" t-esc="item.title"/>
+                                                        <div class="text-muted" style="font-size: 12px;" t-esc="item.subtitle"/>
+                                                    </div>
+                                                </div>
+                                                <button type="button" class="btn btn-sm btn-outline-primary text-nowrap"
+                                                        t-on-click="() => this.openActionCenterItem(item)"
+                                                        t-esc="item.btn_label"/>
+                                            </div>
+                                        </t>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Document Lifecycle & Department Breakdown -->
+                        <div class="col-lg-6">
+                            <div class="card border-0 shadow-sm mb-3">
+                                <div class="card-header bg-white fw-bold">
+                                    <i class="fa fa-pie-chart text-primary me-2"/> Document Lifecycle &amp; Protection Coverage
+                                </div>
+                                <div class="card-body">
+                                    <div class="progress mb-3" style="height: 20px; border-radius: 8px;">
+                                        <div class="progress-bar bg-success" t-attf-style="width: #{docLifecycleSummary.approvedPct}%"
+                                             title="Approved">
+                                            <t t-if="docLifecycleSummary.approvedPct >= 10"><t t-esc="docLifecycleSummary.approvedPct"/>%</t>
+                                        </div>
+                                        <div class="progress-bar bg-warning text-dark" t-attf-style="width: #{docLifecycleSummary.reviewPct}%"
+                                             title="Under Review">
+                                            <t t-if="docLifecycleSummary.reviewPct >= 10"><t t-esc="docLifecycleSummary.reviewPct"/>%</t>
+                                        </div>
+                                        <div class="progress-bar bg-info text-dark" t-attf-style="width: #{docLifecycleSummary.draftPct}%"
+                                             title="Draft">
+                                            <t t-if="docLifecycleSummary.draftPct >= 10"><t t-esc="docLifecycleSummary.draftPct"/>%</t>
+                                        </div>
+                                        <div class="progress-bar bg-secondary" t-attf-style="width: #{docLifecycleSummary.archivedPct}%"
+                                             title="Archived">
+                                            <t t-if="docLifecycleSummary.archivedPct >= 10"><t t-esc="docLifecycleSummary.archivedPct"/>%</t>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-2 small">
+                                        <span class="badge bg-success-subtle text-success border">Approved: <t t-esc="state.kpis.docs_approved || 0"/></span>
+                                        <span class="badge bg-warning-subtle text-dark border">Under Review: <t t-esc="state.kpis.docs_review || 0"/></span>
+                                        <span class="badge bg-info-subtle text-dark border">Draft: <t t-esc="state.kpis.docs_draft || 0"/></span>
+                                        <span class="badge bg-secondary-subtle text-dark border">Archived: <t t-esc="state.kpis.docs_archived || 0"/></span>
+                                        <span class="badge bg-danger-subtle text-danger border"><i class="fa fa-lock me-1"/>Encrypted: <t t-esc="state.kpis.docs_encrypted || 0"/></span>
+                                        <span class="badge bg-light text-dark border"><i class="fa fa-eye-slash me-1"/>View-Only: <t t-esc="state.kpis.docs_view_only || 0"/></span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="card border-0 shadow-sm">
+                                <div class="card-header bg-white fw-bold">
+                                    <i class="fa fa-bar-chart text-success me-2"/> Knowledge Assets by Department
+                                </div>
+                                <div class="card-body">
+                                    <div t-if="!state.deptBreakdown.length" class="text-muted small text-center py-2">
+                                        No department-tagged KMS assets yet.
+                                    </div>
+                                    <t t-foreach="state.deptBreakdown" t-as="d" t-key="d.name">
+                                        <div class="mb-2">
+                                            <div class="d-flex justify-content-between small mb-1">
+                                                <span class="fw-semibold" t-esc="d.name"/>
+                                                <span class="text-muted">
+                                                    <strong t-esc="d.total"/> assets
+                                                    (<t t-esc="d.docs"/> SOP, <t t-esc="d.cops"/> CoP, <t t-esc="d.captures"/> Cap, <t t-esc="d.mentoring"/> Ment)
+                                                </span>
+                                            </div>
+                                            <div class="progress" style="height: 8px;">
+                                                <div class="progress-bar bg-primary" t-attf-style="width: #{d.pct}%"/>
+                                            </div>
+                                        </div>
+                                    </t>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Recent KMS Activity & Audit Feed -->
+                        <div class="col-12">
+                            <div class="card border-0 shadow-sm">
+                                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                                    <span><i class="fa fa-history text-secondary me-2"/> Recent KMS Activity &amp; Audit Trail</span>
+                                    <button t-if="state.userInfo.is_auditor or state.userInfo.is_admin" type="button"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            t-on-click="() => this.openAction('bunna_kms_lms.action_kms_lms_audit_log')">
+                                        Open Full Audit Log
+                                    </button>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>Timestamp</th>
+                                                <th>User</th>
+                                                <th>Subsystem</th>
+                                                <th>Action</th>
+                                                <th>Resource</th>
+                                                <th>Details</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.activityFeed.length">
+                                                <td colspan="6" class="text-center text-muted py-3">No recent KMS activity recorded in this period.</td>
+                                            </tr>
+                                            <t t-foreach="state.activityFeed" t-as="log" t-key="log.id">
+                                                <tr class="small">
+                                                    <td class="text-muted text-nowrap" t-esc="log.timestamp"/>
+                                                    <td class="fw-semibold" t-esc="log.user"/>
+                                                    <td><span class="badge bg-light text-dark border" t-esc="log.subsystem"/></td>
+                                                    <td>
+                                                        <span t-attf-class="badge #{log.action === 'denied' ? 'bg-danger' : log.action === 'approve' ? 'bg-success' : log.action === 'download' ? 'bg-warning text-dark' : 'bg-info text-dark'}"
+                                                              t-esc="log.action_label"/>
+                                                    </td>
+                                                    <td t-esc="log.document_name"/>
+                                                    <td class="text-muted" t-esc="log.details"/>
+                                                </tr>
+                                            </t>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- TAB 2: SOPs & Digital Library -->
+                <t t-if="state.activeTab === 'repository'">
+                    <div class="d-flex flex-wrap gap-2 mb-3 align-items-center justify-content-between">
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" t-attf-class="btn #{state.docStateFilter === '' ? 'btn-primary' : 'btn-outline-secondary'}"
+                                    t-on-click="() => this.setDocStateFilter('')">All SOPs</button>
+                            <button type="button" t-attf-class="btn #{state.docStateFilter === 'approved' ? 'btn-success' : 'btn-outline-secondary'}"
+                                    t-on-click="() => this.setDocStateFilter('approved')">Approved</button>
+                            <button type="button" t-attf-class="btn #{state.docStateFilter === 'review' ? 'btn-warning' : 'btn-outline-secondary'}"
+                                    t-on-click="() => this.setDocStateFilter('review')">Under Review</button>
+                            <button type="button" t-attf-class="btn #{state.docStateFilter === 'draft' ? 'btn-info' : 'btn-outline-secondary'}"
+                                    t-on-click="() => this.setDocStateFilter('draft')">Draft</button>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-primary"
+                                t-on-click="() => this.openAction('bunna_kms_lms.action_kms_document')">
+                            Open Full Document Repository
+                        </button>
+                    </div>
+
+                    <div class="card border-0 shadow-sm mb-4">
+                        <div class="card-header bg-white fw-bold">Governed Policies, SOPs &amp; Manuals</div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Ref Code</th>
+                                        <th>Title</th>
+                                        <th>Department</th>
+                                        <th>Version</th>
+                                        <th>Protection</th>
+                                        <th>Views / DL</th>
+                                        <th>Status</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-if="!filteredDocs.length">
+                                        <td colspan="8" class="text-center text-muted py-3">No documents match your filter.</td>
+                                    </tr>
+                                    <t t-foreach="filteredDocs" t-as="doc" t-key="doc.id">
+                                        <tr>
+                                            <td class="small text-muted fw-semibold" t-esc="doc.code"/>
+                                            <td>
+                                                <a href="#" class="fw-semibold text-decoration-none"
+                                                   t-on-click.prevent="() => this.openRecord('kms.document', doc.id)"
+                                                   t-esc="doc.name"/>
+                                                <div class="small text-muted" t-esc="doc.category"/>
+                                            </td>
+                                            <td class="small" t-esc="doc.department"/>
+                                            <td><span class="badge bg-light text-dark border" t-esc="doc.version"/></td>
+                                            <td class="small">
+                                                <span t-if="doc.is_encrypted" class="badge bg-danger-subtle text-danger border me-1">
+                                                    <i class="fa fa-lock me-1"/>Encrypted
+                                                </span>
+                                                <span t-if="doc.view_only" class="badge bg-secondary-subtle text-dark border">
+                                                    <i class="fa fa-eye me-1"/>View-Only
+                                                </span>
+                                                <span t-if="!doc.is_encrypted and !doc.view_only" class="text-muted">Watermarked PDF</span>
+                                            </td>
+                                            <td class="small text-muted">
+                                                <t t-esc="doc.view_count"/> / <t t-esc="doc.download_count"/>
+                                            </td>
+                                            <td>
+                                                <span t-attf-class="badge #{doc.state === 'approved' ? 'bg-success' : doc.state === 'review' ? 'bg-warning text-dark' : doc.state === 'draft' ? 'bg-info text-dark' : 'bg-secondary'}"
+                                                      t-esc="doc.state_label"/>
+                                            </td>
+                                            <td class="text-end text-nowrap">
+                                                <button type="button" class="btn btn-sm btn-outline-primary me-1"
+                                                        t-on-click="() => this.openSecureDocViewer(doc.id)" title="View Securely">
+                                                    <i class="fa fa-eye"/>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                        t-on-click="() => this.openRecord('kms.document', doc.id)" title="Open Record">
+                                                    <i class="fa fa-external-link"/>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    </t>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h5 class="fw-bold mb-0">Digital Library Highlights</h5>
+                        <button type="button" class="btn btn-sm btn-outline-info"
+                                t-on-click="() => this.openAction('bunna_kms_lms.action_kms_digital_library')">
+                            Browse Full Digital Library
+                        </button>
+                    </div>
+                    <div class="row g-3">
+                        <div t-if="!filteredLibrary.length" class="col-12">
+                            <div class="alert alert-light border">No Digital Library materials match your filter.</div>
+                        </div>
+                        <t t-foreach="filteredLibrary" t-as="lib" t-key="lib.id">
+                            <div class="col-md-6 col-xl-4">
+                                <div class="card h-100 border-0 shadow-sm o_lms_course_card" role="button"
+                                     t-on-click="() => this.openRecord('kms.digital.library', lib.id)">
+                                    <div class="card-body">
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                            <span class="badge bg-info-subtle text-dark border" t-esc="lib.material_type || 'Reference'"/>
+                                            <span t-if="lib.view_only" class="badge bg-secondary">View-Only</span>
+                                            <span t-else="" class="badge bg-success-subtle text-success border">Downloadable</span>
+                                        </div>
+                                        <h6 class="fw-bold mb-1" t-esc="lib.title"/>
+                                        <div class="small text-muted mb-2">
+                                            By <t t-esc="lib.author"/>
+                                            <t t-if="lib.year"> (<t t-esc="lib.year"/>)</t>
+                                        </div>
+                                        <div class="small text-muted">
+                                            <i class="fa fa-eye me-1"/>Reads: <strong t-esc="lib.access_count"/>
+                                            <span t-if="lib.has_video" class="ms-2 badge bg-primary-subtle text-primary">
+                                                <i class="fa fa-play-circle me-1"/>Video
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </t>
+                    </div>
+                </t>
+
+                <!-- TAB 3: Tacit Knowledge, CoPs, Forums & Experts -->
+                <t t-if="state.activeTab === 'tacit'">
+                    <div class="row g-4">
+                        <!-- Communities of Practice -->
+                        <div class="col-lg-6">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h5 class="fw-bold mb-0"><i class="fa fa-users text-success me-1"/> Communities of Practice</h5>
+                                <button type="button" class="btn btn-sm btn-outline-success"
+                                        t-on-click="() => this.openAction('bunna_kms_lms.action_kms_cop')">View All</button>
+                            </div>
+                            <div class="card border-0 shadow-sm">
+                                <div class="list-group list-group-flush">
+                                    <div t-if="!filteredCops.length" class="p-3 text-muted small">No Communities of Practice found.</div>
+                                    <t t-foreach="filteredCops" t-as="cop" t-key="cop.id">
+                                        <a href="#" class="list-group-item list-group-item-action"
+                                           t-on-click.prevent="() => this.openRecord('kms.cop', cop.id)">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <strong t-esc="cop.name"/>
+                                                <span t-attf-class="badge #{cop.state === 'open' ? 'bg-success' : 'bg-secondary'}"
+                                                      t-esc="cop.state === 'open' ? 'Open' : 'Closed'"/>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <t t-esc="cop.category"/> •
+                                                <strong t-esc="cop.member_count"/> Members •
+                                                <strong t-esc="cop.idea_count"/> Ideas •
+                                                <strong t-esc="cop.thread_count"/> Threads
+                                                <span t-if="cop.can_contribute and cop.state === 'open'" class="ms-2 badge bg-warning text-dark">Can Contribute</span>
+                                            </div>
+                                        </a>
+                                    </t>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Discussion Forums -->
+                        <div class="col-lg-6">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h5 class="fw-bold mb-0"><i class="fa fa-comments-o text-warning me-1"/> Discussion Forums</h5>
+                                <button type="button" class="btn btn-sm btn-outline-warning text-dark"
+                                        t-on-click="() => this.openAction('bunna_kms_lms.action_kms_discussion_forum')">View All</button>
+                            </div>
+                            <div class="card border-0 shadow-sm">
+                                <div class="list-group list-group-flush">
+                                    <div t-if="!filteredForums.length" class="p-3 text-muted small">No Discussion Forums found.</div>
+                                    <t t-foreach="filteredForums" t-as="frm" t-key="frm.id">
+                                        <a href="#" class="list-group-item list-group-item-action"
+                                           t-on-click.prevent="() => this.openRecord('kms.discussion.forum', frm.id)">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <strong t-esc="frm.name"/>
+                                                <span t-attf-class="badge #{frm.state === 'open' ? 'bg-primary' : 'bg-secondary'}"
+                                                      t-esc="frm.state === 'open' ? 'Open' : 'Closed'"/>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                Total Ideas: <strong t-esc="frm.idea_count"/> •
+                                                My Quota: <strong t-esc="frm.my_idea_count"/> / <t t-esc="frm.max_ideas"/>
+                                                <span t-if="frm.can_add" class="ms-2 badge bg-success-subtle text-success border">Can Add Idea</span>
+                                            </div>
+                                        </a>
+                                    </t>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Knowledge Captures -->
+                        <div class="col-lg-6">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h5 class="fw-bold mb-0"><i class="fa fa-microphone text-primary me-1"/> Knowledge Capture &amp; Sharing</h5>
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                        t-on-click="() => this.openAction('bunna_kms_lms.action_kms_knowledge_capture')">View All</button>
+                            </div>
+                            <div class="card border-0 shadow-sm">
+                                <div class="list-group list-group-flush">
+                                    <div t-if="!filteredCaptures.length" class="p-3 text-muted small">No Knowledge Captures found.</div>
+                                    <t t-foreach="filteredCaptures" t-as="cap" t-key="cap.id">
+                                        <a href="#" class="list-group-item list-group-item-action"
+                                           t-on-click.prevent="() => this.openRecord('kms.knowledge.capture', cap.id)">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <strong t-esc="cap.name"/>
+                                                <span class="badge bg-light text-dark border" t-esc="cap.state_label"/>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <t t-esc="cap.method"/> • Expert: <t t-esc="cap.expert || 'N/A'"/> •
+                                                Q&amp;A Lines: <strong t-esc="cap.qa_count"/>
+                                            </div>
+                                        </a>
+                                    </t>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Lessons Learned -->
+                        <div class="col-lg-6">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h5 class="fw-bold mb-0"><i class="fa fa-lightbulb-o text-info me-1"/> Project Lessons Learned</h5>
+                                <button type="button" class="btn btn-sm btn-outline-info"
+                                        t-on-click="() => this.openAction('bunna_kms_lms.action_kms_lesson_learned')">View All</button>
+                            </div>
+                            <div class="card border-0 shadow-sm">
+                                <div class="list-group list-group-flush">
+                                    <div t-if="!filteredLessons.length" class="p-3 text-muted small">No Lessons Learned projects found.</div>
+                                    <t t-foreach="filteredLessons" t-as="ll" t-key="ll.id">
+                                        <a href="#" class="list-group-item list-group-item-action"
+                                           t-on-click.prevent="() => this.openRecord('kms.lesson.learned', ll.id)">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <strong t-esc="ll.name"/>
+                                                <span t-attf-class="badge #{ll.state === 'open' ? 'bg-success' : 'bg-secondary'}"
+                                                      t-esc="ll.state === 'open' ? 'Open' : 'Closed'"/>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <t t-esc="ll.department || 'Organization-Wide'"/> •
+                                                Submitted Lessons: <strong t-esc="ll.entry_count"/>
+                                            </div>
+                                        </a>
+                                    </t>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Expert & Skill Directory -->
+                        <div class="col-12">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h5 class="fw-bold mb-0"><i class="fa fa-address-book-o text-danger me-1"/> Expert &amp; Skill Directory</h5>
+                                <button type="button" class="btn btn-sm btn-outline-danger"
+                                        t-on-click="() => this.openAction('bunna_kms_lms.action_kms_expert_directory')">Open Directory</button>
+                            </div>
+                            <div class="row g-3">
+                                <div t-if="!filteredExperts.length" class="col-12">
+                                    <div class="alert alert-light border">No SME profiles match your search.</div>
+                                </div>
+                                <t t-foreach="filteredExperts" t-as="ex" t-key="ex.id">
+                                    <div class="col-md-6 col-xl-4">
+                                        <div class="card h-100 border-0 shadow-sm o_lms_course_card" role="button"
+                                             t-on-click="() => this.openRecord('kms.expert.directory', ex.id)">
+                                            <div class="card-body d-flex gap-3 align-items-start">
+                                                <img t-if="ex.avatar_url" t-att-src="ex.avatar_url"
+                                                     alt="Expert" class="rounded-circle border" style="width:48px;height:48px;object-fit:cover;"/>
+                                                <div class="flex-grow-1">
+                                                    <div class="d-flex justify-content-between align-items-start">
+                                                        <strong t-esc="ex.name"/>
+                                                        <span class="badge bg-warning-subtle text-dark border">
+                                                            <i class="fa fa-thumbs-up me-1"/><t t-esc="ex.endorsements"/>
+                                                        </span>
+                                                    </div>
+                                                    <div class="small text-muted" t-esc="ex.job"/>
+                                                    <div class="small text-primary fw-semibold mt-1" t-esc="ex.domain"/>
+                                                    <div class="d-flex flex-wrap gap-1 mt-2">
+                                                        <t t-foreach="ex.skills" t-as="sk" t-key="sk_index">
+                                                            <span class="badge bg-light text-dark border" t-esc="sk"/>
+                                                        </t>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </t>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- TAB 4: Mentoring & Knowledge Transfer -->
+                <t t-if="state.activeTab === 'mentoring'">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <div class="card border-0 shadow-sm h-100">
+                                <div class="card-body d-flex justify-content-between align-items-center gap-3">
+                                    <div>
+                                        <div class="text-muted small text-uppercase fw-semibold">My Mentor Profile Status</div>
+                                        <div class="fs-5 fw-bold mt-1">
+                                            <t t-if="state.userInfo.my_mentor_profile_state === 'approved'">Approved &amp; Active Mentor</t>
+                                            <t t-elif="state.userInfo.my_mentor_profile_state === 'pending'">Pending HR Acceptance</t>
+                                            <t t-elif="state.userInfo.my_mentor_profile_state === 'rejected'">Rejected / Inactive</t>
+                                            <t t-else="">Not Yet Registered as Mentor</t>
+                                        </div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-primary" t-on-click="includeMyselfAsMentor">
+                                        <t t-if="state.userInfo.my_mentor_profile_id">Open My Profile</t>
+                                        <t t-else="">Include Myself as Mentor</t>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card border-0 shadow-sm h-100">
+                                <div class="card-body d-flex justify-content-between align-items-center gap-3">
+                                    <div>
+                                        <div class="text-muted small text-uppercase fw-semibold">Competency-Matched Mentor Finder</div>
+                                        <div class="small text-muted mt-1">Discover approved mentors with higher proficiency on your assigned competencies.</div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-success"
+                                            t-on-click="() => this.openAction('bunna_kms_lms.action_kms_mentor_finder')">
+                                        <i class="fa fa-search me-1"/> Find a Mentor
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>Mentoring &amp; Knowledge Transfer Assignments</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                    t-on-click="() => this.openAction('bunna_kms_lms.action_kms_mentoring')">
+                                Open Mentoring Workspace
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Code</th>
+                                        <th>Mentor</th>
+                                        <th>Mentee</th>
+                                        <th>Competency</th>
+                                        <th>Target Date</th>
+                                        <th>Progress</th>
+                                        <th>Stage</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-if="!filteredMentoring.length">
+                                        <td colspan="7" class="text-center text-muted py-3">No mentoring assignments visible to your role.</td>
+                                    </tr>
+                                    <t t-foreach="filteredMentoring" t-as="m" t-key="m.id">
+                                        <tr role="button" t-on-click="() => this.openRecord('kms.mentoring.assignment', m.id)">
+                                            <td class="fw-semibold text-primary" t-esc="m.name"/>
+                                            <td t-esc="m.mentor"/>
+                                            <td t-esc="m.mentee"/>
+                                            <td class="small" t-esc="m.competency"/>
+                                            <td class="small text-muted" t-esc="m.target_end_date"/>
+                                            <td style="min-width: 140px;">
+                                                <div class="progress" style="height: 14px;">
+                                                    <div class="progress-bar bg-success" t-attf-style="width: #{m.progress}%">
+                                                        <t t-esc="m.progress"/>%
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <span t-attf-class="badge #{m.state === 'completed' ? 'bg-success' : m.state === 'terminated' ? 'bg-danger' : m.state === 'draft' ? 'bg-warning text-dark' : 'bg-primary'}"
+                                                      t-esc="m.state_label"/>
+                                            </td>
+                                        </tr>
+                                    </t>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- TAB 5: Contributors & Recognition -->
+                <t t-if="state.activeTab === 'recognition'">
+                    <div class="row g-3">
+                        <div class="col-lg-4">
+                            <div class="card border-0 shadow-sm mb-3">
+                                <div class="card-header bg-white fw-bold">
+                                    <i class="fa fa-pie-chart text-primary me-2"/> My KMS Contribution Channels
+                                </div>
+                                <div class="card-body">
+                                    <t t-foreach="state.kmsChannels" t-as="ch" t-key="ch.code">
+                                        <div class="d-flex justify-content-between align-items-center py-2 border-bottom small">
+                                            <span t-esc="ch.label"/>
+                                            <span class="badge bg-primary rounded-pill"><t t-esc="ch.points"/> pts</span>
+                                        </div>
+                                    </t>
+                                </div>
+                            </div>
+
+                            <div class="card border-0 shadow-sm">
+                                <div class="card-header bg-white fw-bold">
+                                    <i class="fa fa-trophy text-warning me-2"/> Best Contributor of the Month
+                                </div>
+                                <div class="card-body">
+                                    <div t-if="!state.monthlyWinners.length" class="text-muted small">
+                                        No published monthly KMS recognition awards yet.
+                                    </div>
+                                    <t t-foreach="state.monthlyWinners" t-as="w" t-key="w.id">
+                                        <div class="d-flex align-items-center gap-2 py-2 border-bottom">
+                                            <img t-if="w.avatar_url" t-att-src="w.avatar_url"
+                                                 alt="Winner" class="rounded-circle" style="width:40px;height:40px;object-fit:cover;"/>
+                                            <div class="flex-grow-1">
+                                                <div class="fw-bold small" t-esc="w.employee"/>
+                                                <div class="text-muted" style="font-size: 11px;">
+                                                    <t t-esc="w.department"/> • <t t-esc="w.month"/>/<t t-esc="w.year"/>
+                                                </div>
+                                            </div>
+                                            <span class="badge bg-warning text-dark"><t t-esc="w.score"/> pts</span>
+                                        </div>
+                                    </t>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-lg-8">
+                            <div class="card border-0 shadow-sm">
+                                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                                    <span><i class="fa fa-trophy text-warning me-2"/> Top KMS Contributors Leaderboard</span>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                                            t-on-click="() => this.openAction('bunna_kms_lms.action_kms_lms_recognition')">
+                                        View Recognition Awards
+                                    </button>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th style="width: 60px;">Rank</th>
+                                                <th>Contributor</th>
+                                                <th>Department</th>
+                                                <th class="text-end">KMS Points</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-if="!state.kmsLeaderboard.length">
+                                                <td colspan="4" class="text-center text-muted py-3">No KMS contribution points recorded in this period yet.</td>
+                                            </tr>
+                                            <t t-foreach="state.kmsLeaderboard" t-as="row" t-key="row.employee_id">
+                                                <tr t-attf-class="#{row.is_me ? 'table-warning' : ''}">
+                                                    <td class="fw-bold">#<t t-esc="row.rank"/></td>
+                                                    <td>
+                                                        <div class="d-flex align-items-center gap-2">
+                                                            <img t-if="row.avatar_url" t-att-src="row.avatar_url"
+                                                                 alt="Photo" class="rounded-circle" style="width:32px;height:32px;object-fit:cover;"/>
+                                                            <span class="fw-semibold" t-esc="row.name"/>
+                                                        </div>
+                                                    </td>
+                                                    <td class="small text-muted" t-esc="row.department"/>
+                                                    <td class="text-end fw-bold text-primary"><t t-esc="row.points"/> pts</td>
+                                                </tr>
+                                            </t>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+            </t>
+        </div>
+    </t>
+
+</templates>

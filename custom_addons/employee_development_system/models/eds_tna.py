@@ -2886,6 +2886,7 @@ class EdsTnaCycleCourseLine(models.Model):
         ('internal', 'Internal'),
         ('local_external', 'Local External Provider'),
         ('international', 'International Provider'),
+        ('elearning', 'E-Learning'),
     ], string='Delivery Method', default='internal')
     target_quarter = fields.Selection([
         ('q1', 'Q1 Jul-Sep'),

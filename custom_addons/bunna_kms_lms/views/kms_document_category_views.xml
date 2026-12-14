@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Document Category List View -->
+    <record id="view_kms_document_category_list" model="ir.ui.view">
+        <field name="name">kms.document.category.list</field>
+        <field name="model">kms.document.category</field>
+        <field name="arch" type="xml">
+            <list string="Document Categories &amp; Taxonomies" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="description"/>
+                <field name="document_count"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Document Category Form View -->
+    <record id="view_kms_document_category_form" model="ir.ui.view">
+        <field name="name">kms.document.category.form</field>
+        <field name="model">kms.document.category</field>
+        <field name="arch" type="xml">
+            <form string="Document Category">
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Category Name"/>
+                        <h1><field name="name" placeholder="e.g. Credit &amp; Risk Policies"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="code" placeholder="e.g. POL-CRED"/>
+                            <field name="sequence"/>
+                        </group>
+                        <group>
+                            <field name="document_count"/>
+                        </group>
+                    </group>
+                    <group string="Description &amp; Applicability">
+                        <field name="description" placeholder="Guidelines on what document assets belong to this category..."/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Document Category Action -->
+    <record id="action_kms_document_category" model="ir.actions.act_window">
+        <field name="name">Document Classification Categories</field>
+        <field name="res_model">kms.document.category</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Define document categorization taxonomies for Policies, SOPs, Manuals, and Directives.
+            </p>
+        </field>
+    </record>
+
+    <!-- Document Tag List View -->
+    <record id="view_kms_document_tag_list" model="ir.ui.view">
+        <field name="name">kms.document.tag.list</field>
+        <field name="model">kms.document.tag</field>
+        <field name="arch" type="xml">
+            <list string="Document Tags &amp; Keywords" editable="bottom">
+                <field name="name"/>
+                <field name="color" widget="color_picker"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Document Tag Action -->
+    <record id="action_kms_document_tag" model="ir.actions.act_window">
+        <field name="name">Document Search Tags</field>
+        <field name="res_model">kms.document.tag</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Create metadata search tags to empower full-text discovery of bank knowledge.
+            </p>
+        </field>
+    </record>
+</odoo>

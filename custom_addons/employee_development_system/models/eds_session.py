@@ -500,6 +500,12 @@ class EdsSession(models.Model):
         help='Explain the commitment and what an employee should do if they cannot fulfill it.')
     training_commitment_ids = fields.One2many(
         'training.commitment', 'eds_session_id', string='Employee Commitments', readonly=True)
+    lms_course_line_ids = fields.One2many(
+        'eds.session.lms.course', 'session_id', string='Assigned LMS Courses')
+    lms_status_ids = fields.One2many(
+        'eds.session.lms.status', 'session_id', string='LMS Progress Status', readonly=True)
+    competency_target_ids = fields.One2many(
+        'eds.session.competency.target', 'session_id', string='Competency Updates')
     awarded_venue_id = fields.Many2one(
         'eds.venue', string='Awarded Hotel / Venue', tracking=True,
         help='Hotel or venue selected / awarded for hosting this session.')
@@ -653,7 +659,8 @@ class EdsSession(models.Model):
 
     def _sync_sourcing_from_plan_line(self):
         for session in self.filtered(lambda rec: (rec.plan_line_id or rec.unscheduled_request_id)
-                                     and rec.status == 'draft'):
+                                     and rec.status == 'draft'
+                                     and rec.delivery_method != 'elearning'):
             values = session._sourcing_values_for_plan_line(
                 session.plan_line_id, session.unscheduled_request_id,
                 session.awarded_bid_id, session.awarded_provider_id)
@@ -840,6 +847,14 @@ class EdsSession(models.Model):
 
     def _onchange_sourcing_from_plan_line(self):
         if not self.plan_line_id and not self.unscheduled_request_id:
+            return
+        if self.delivery_method == 'elearning':
+            self.sourcing_id = False
+            self.awarded_bid_id = False
+            self.awarded_provider_id = False
+            self.awarded_venue_id = False
+            self.venue_id = False
+            self.trainer_ids = [(5, 0, 0)]
             return
         sourcing, _hotel = self._sourcing_for_plan_line(
             self.plan_line_id, self.unscheduled_request_id)
@@ -1570,10 +1585,14 @@ class EdsSession(models.Model):
                 vals['unscheduled_request_id'] = request.id or False
                 vals['course_id'] = plan_line.course_id.id or False
                 vals['program_name'] = plan_line.course_id.name or False
+                explicit_elearning = vals.get('delivery_method') == 'elearning'
                 vals.update(self._sourcing_values_for_plan_line(
                     plan_line, preferred_bid=requested_bid,
                     preferred_provider=requested_provider))
+                if explicit_elearning:
+                    vals['delivery_method'] = 'elearning'
             elif vals.get('unscheduled_request_id'):
+                explicit_elearning = vals.get('delivery_method') == 'elearning'
                 request = self.env['eds.unscheduled.request'].browse(
                     vals['unscheduled_request_id'])
                 vals['source_type'] = 'unscheduled'
@@ -1590,6 +1609,8 @@ class EdsSession(models.Model):
                     vals.update(self._sourcing_values_for_plan_line(
                         plan_line, request, preferred_bid=requested_bid,
                         preferred_provider=requested_provider))
+                if explicit_elearning:
+                    vals['delivery_method'] = 'elearning'
             elif vals.get('course_id'):
                 vals['program_name'] = self.env['eds.course'].browse(vals['course_id']).name
             if venue_explicit or vals.get('is_virtual'):
@@ -2185,30 +2206,31 @@ class EdsSession(models.Model):
             }
         return True
 
-    def action_load_all_employees(self):
-        """Add all remaining active company employees as suggested (unselected) so L&D can filter by job position/unit."""
+    def action_load_cycle_employees(self):
+        """Load only employees from the TNA cycle / unscheduled request linked to this session's course."""
         self.ensure_one()
         if not self.env.user.has_group('employee_development_system.group_eds_officer'):
-            raise UserError(_('Only L&D Officers can load all bank employees into a session.'))
+            raise UserError(_('Only L&D Officers can load cycle employees into a session.'))
         if self.status not in ('draft', 'scheduled', 'rescheduled'):
-            raise UserError(_('Employees can only be loaded while the session is Draft, Scheduled, or Rescheduled.'))
-        existing_emp_ids = set(self.enrollment_ids.mapped('employee_id').ids)
-        domain = [('active', '=', True)]
-        if self.company_id:
-            domain.append(('company_id', '=', self.company_id.id))
-        if existing_emp_ids:
-            domain.append(('id', 'not in', list(existing_emp_ids)))
-        employees = self.env['hr.employee'].sudo().search(domain, order='name asc')
-        if employees:
-            vals_list = [{
-                'session_id': self.id,
-                'employee_id': emp.id,
-                'state': 'suggested',
-                'selected': False,
-                'source_summary': _('All Bank Employees'),
-                'source_count': 0,
-            } for emp in employees]
-            self.env['eds.enrollment'].sudo().with_context(eds_manual_roster=True).create(vals_list)
+            raise UserError(_('Cycle employees can only be loaded while the session is Draft, Scheduled, or Rescheduled.'))
+        if self.omitted_suggestion_employee_ids:
+            self.omitted_suggestion_employee_ids = [(5, 0, 0)]
+        self.with_context(eds_manual_roster=True)._populate_suggested_enrollments()
+        return {
+            'type': 'ir.actions.client', 'tag': 'bunna_refresh_form',
+            'params': {'res_model': self._name, 'res_id': self.id},
+        }
+
+    def action_clear_suggested_employees(self):
+        """Remove all suggested (uninvited) rows while keeping invited, enrolled, expired, and other participants."""
+        self.ensure_one()
+        if not self.env.user.has_group('employee_development_system.group_eds_officer'):
+            raise UserError(_('Only L&D Officers can clear suggested participants from a session.'))
+        if self.status not in ('draft', 'scheduled', 'rescheduled'):
+            raise UserError(_('Suggested participants can only be cleared while the session is Draft, Scheduled, or Rescheduled.'))
+        suggested = self.enrollment_ids.filtered(lambda row: row.state == 'suggested')
+        if suggested:
+            suggested.with_context(eds_replacing_source=True).unlink()
         return {
             'type': 'ir.actions.client', 'tag': 'bunna_refresh_form',
             'params': {'res_model': self._name, 'res_id': self.id},
@@ -2381,6 +2403,8 @@ class EdsSession(models.Model):
     def _validate_venue_choice(self):
         """Keep the optional virtual venue and physical award rules in one place."""
         for rec in self:
+            if rec.delivery_method == 'elearning':
+                continue
             if rec.venue_id:
                 rec._check_selected_venue_award()
             elif not rec.is_virtual:
@@ -2450,7 +2474,12 @@ class EdsSession(models.Model):
             rec._sync_sourcing_from_plan_line()
             rec.enrollment_ids._check_unique_sourcing_enrollment()
             sourcing, hotel = rec._sourcing_for_plan_line(rec.plan_line_id, rec.unscheduled_request_id)
-            if rec.delivery_method != 'internal':
+            if rec.delivery_method == 'elearning':
+                if not rec.lms_course_line_ids:
+                    raise UserError(_('Add at least one LMS course before confirming an E-Learning session.'))
+                if not rec.date_start or not rec.date_end:
+                    raise UserError(_('Set both Start Date and End Date before confirming an E-Learning session.'))
+            elif rec.delivery_method != 'internal':
                 winner = rec.awarded_bid_id
                 if not sourcing or sourcing.state != 'awarded' or not sourcing.line_ids.filtered(
                         lambda line: line.status == 'awarded'):
@@ -2458,25 +2487,26 @@ class EdsSession(models.Model):
                 if (not winner or winner.selection_id != sourcing or winner.status != 'awarded'
                         or winner.vendor_id != rec.awarded_provider_id):
                     raise UserError(_('Select an awarded bid from this provider sourcing before scheduling.'))
-            if hotel:
+            if hotel and rec.delivery_method != 'elearning':
                 expected_scope = ('international' if hotel.delivery_method == 'international'
                                   else 'local')
                 if hotel.awarded_venue_id.location_scope != expected_scope:
                     raise UserError(_('The awarded venue location does not match its hotel sourcing arrangement.'))
             rec._validate_venue_choice()
-            if not rec.trainer_ids:
-                raise UserError(_('Assign the internal ToT trainer or external organization trainer before confirming the schedule.'))
-            if rec.delivery_method == 'internal':
-                if rec.trainer_ids.filtered(lambda trainer: trainer.trainer_type != 'internal' or not trainer.tot_certified or trainer.state != 'active'):
-                    raise UserError(_('Internal delivery requires certified internal ToT trainers.'))
-            elif not rec.awarded_provider_id:
-                raise UserError(_('Complete training provider sourcing before scheduling external delivery.'))
-            elif rec.trainer_ids.filtered(lambda trainer: trainer.state != 'active' or trainer.trainer_type != 'external' or
-                                          trainer.external_provider_id != rec.awarded_provider_id):
-                raise UserError(_('External trainers must belong to the selected training organization.'))
+            if rec.delivery_method != 'elearning':
+                if not rec.trainer_ids:
+                    raise UserError(_('Assign the internal ToT trainer or external organization trainer before confirming the schedule.'))
+                if rec.delivery_method == 'internal':
+                    if rec.trainer_ids.filtered(lambda trainer: trainer.trainer_type != 'internal' or not trainer.tot_certified or trainer.state != 'active'):
+                        raise UserError(_('Internal delivery requires certified internal ToT trainers.'))
+                elif not rec.awarded_provider_id:
+                    raise UserError(_('Complete training provider sourcing before scheduling external delivery.'))
+                elif rec.trainer_ids.filtered(lambda trainer: trainer.state != 'active' or trainer.trainer_type != 'external' or
+                                              trainer.external_provider_id != rec.awarded_provider_id):
+                    raise UserError(_('External trainers must belong to the selected training organization.'))
             rec._check_session_conflicts()
             rec._write_workflow_status('scheduled')
-            if rec.venue_id and not rec.booking_id:
+            if rec.venue_id and not rec.booking_id and rec.delivery_method != 'elearning':
                 self.env['eds.venue.booking'].create({
                     'venue_id': rec.venue_id.id,
                     'hall_id': rec.hall_id.id if rec.hall_id else False,
@@ -2486,10 +2516,24 @@ class EdsSession(models.Model):
                     'state': 'confirmed',
                 })
             rec.message_post(body=_('Session %s confirmed and scheduled.') % rec.name)
-            rec._notify_assigned_trainers()
-            rec._notify_assessment_coordinators(_(
-                'Enter each participant\'s pre-training total score in the '
-                'Pre/Post Learning Scores table on this session.'))
+            if rec.delivery_method == 'elearning':
+                selected_enrollments = rec.enrollment_ids.filtered(
+                    lambda row: row.selected and row.state == 'suggested'
+                )
+                if selected_enrollments:
+                    selected_enrollments.sudo().with_context(eds_elearning_auto_enroll=True).write({
+                        'state': 'enrolled',
+                        'enrolled_date': fields.Date.context_today(rec),
+                    })
+                rec._sync_elearning_enrollments_and_notify()
+                rec._refresh_lms_status_lines()
+            else:
+                rec._notify_assigned_trainers()
+                rec._notify_assessment_coordinators(_(
+                    'Enter each participant\'s pre-training total score in the '
+                    'Pre/Post Learning Scores table on this session.'))
+        if all(rec.delivery_method == 'elearning' for rec in self):
+            return True
         return self.action_invite_selected()
 
     def action_start(self):
@@ -2506,7 +2550,7 @@ class EdsSession(models.Model):
                 raise UserError(_(
                     'Cannot start session %s: No participants accepted their invitations. Invite and confirm participants before starting.'
                 ) % rec.name)
-            if not rec.trainer_ids:
+            if rec.delivery_method != 'elearning' and not rec.trainer_ids:
                 raise UserError(_(
                     'Cannot start session %s: At least one trainer must be assigned.'
                 ) % rec.name)
@@ -2534,6 +2578,32 @@ class EdsSession(models.Model):
                 raise UserError(_(
                     'Cannot complete session %s before its scheduled end date (%s). The training is still in progress.'
                 ) % (rec.name, fields.Date.to_date(rec.date_end)))
+            if rec.delivery_method == 'elearning':
+                rec._refresh_lms_status_lines()
+                accepted = rec.enrollment_ids.filtered(lambda row: row.state in ('enrolled', 'completed'))
+                if not accepted:
+                    raise UserError(_('Cannot complete session %s without enrolled participants.') % rec.name)
+                completing = accepted
+                if rec.lms_course_line_ids and 'lms.enrollment' in self.env:
+                    done_emp_ids = set()
+                    for emp in accepted.mapped('employee_id'):
+                        emp_lines = rec.lms_status_ids.filtered(lambda l: l.employee_id == emp)
+                        if emp_lines and all(l.status == 'completed' for l in emp_lines):
+                            done_emp_ids.add(emp.id)
+                    if done_emp_ids:
+                        completing = accepted.filtered(lambda r: r.employee_id.id in done_emp_ids)
+                incomplete = accepted - completing
+                rec._write_workflow_status('completed')
+                completing.write({'state': 'completed'})
+                if incomplete:
+                    incomplete.write({'state': 'incomplete'})
+                rec._create_completed_training_commitments(completing)
+                rec._apply_competency_updates(completing.mapped('employee_id'))
+                rec.message_post(body=_('E-Learning session %s completed.') % rec.name)
+                rec._sync_plan_line_status()
+                rec._distribute_completion_evaluations()
+                self.env['eds.certificate']._sync_session_candidates(rec)
+                continue
             if not rec.attendance_ids:
                 raise UserError(_(
                     'Cannot complete session %s: No attendance records found. Record participant attendance first.'
@@ -2589,6 +2659,7 @@ class EdsSession(models.Model):
             incomplete.write({'state': 'incomplete'})
             absent.write({'state': 'absent'})
             rec._create_completed_training_commitments(enrolled)
+            rec._apply_competency_updates(enrolled.mapped('employee_id'))
 
             rec.message_post(
                 body=_('Session %s completed. L&D has recorded participant attendance.') % rec.name
@@ -3407,3 +3478,348 @@ class EdsSession(models.Model):
             'domain': [('session_id', '=', self.id)],
             'context': {'default_session_id': self.id},
         }
+
+    def _sync_elearning_enrollments_and_notify(self, target_enrollments=None):
+        """Enroll participants in selected LMS courses and notify them with start/end dates."""
+        for rec in self:
+            if rec.delivery_method != 'elearning' or not rec.lms_course_line_ids:
+                continue
+            participants = target_enrollments if target_enrollments is not None else rec.enrollment_ids.filtered(
+                lambda row: row.state in ('enrolled', 'invited', 'completed')
+            )
+            if not participants:
+                continue
+            has_lms = 'lms.course' in self.env and 'lms.enrollment' in self.env
+            LmsEnrollment = self.env['lms.enrollment'].sudo() if has_lms else None
+            LmsCourse = self.env['lms.course'].sudo() if has_lms else None
+            deadline = fields.Date.to_date(rec.date_end) if rec.date_end else fields.Date.context_today(rec)
+            course_names = []
+            for idx, cline in enumerate(rec.lms_course_line_ids, 1):
+                course_names.append(f"{idx}. {cline.course_name or cline.lms_course_id}")
+                if not has_lms or not cline.lms_course_id:
+                    continue
+                lms_course = LmsCourse.browse(cline.lms_course_id).exists()
+                if not lms_course:
+                    continue
+                for part in participants:
+                    existing = LmsEnrollment.search([
+                        ('course_id', '=', lms_course.id),
+                        ('employee_id', '=', part.employee_id.id),
+                    ], order='id desc', limit=1)
+                    if not existing:
+                        LmsEnrollment.create({
+                            'course_id': lms_course.id,
+                            'employee_id': part.employee_id.id,
+                            'enroll_source': 'eds',
+                            'is_mandatory_assignment': True,
+                            'deadline_date': deadline,
+                        })
+                    elif existing.deadline_date != deadline and existing.state != 'completed':
+                        existing.write({'deadline_date': deadline})
+
+            start_str = fields.Datetime.to_string(rec.date_start) if rec.date_start else _('N/A')
+            end_str = fields.Datetime.to_string(rec.date_end) if rec.date_end else _('N/A')
+            courses_text = '\n'.join(course_names)
+            for part in participants:
+                user = part.employee_id.sudo().user_id
+                if user and user.active and not user.share:
+                    msg = _(
+                        'You have been assigned the following E-Learning course(s) for session "%s":\n%s\n'
+                        'Start Date: %s\nEnd Date (Deadline): %s\n'
+                        'Please complete all assigned courses before the deadline.'
+                    ) % (rec.name, courses_text, start_str, end_str)
+                    notify_action(
+                        part.sudo(), user,
+                        _('E-Learning Assignment: %s') % (rec.course_id.name or rec.name),
+                        msg, action_required=True,
+                    )
+
+    def action_refresh_lms_status(self):
+        self._refresh_lms_status_lines()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'bunna_refresh_form',
+            'params': {'res_model': self._name, 'res_id': self[0].id},
+        } if len(self) == 1 else True
+
+    def _refresh_lms_status_lines(self):
+        """Recompute equal-weight section progress and current module for each employee x LMS course."""
+        Status = self.env['eds.session.lms.status'].sudo()
+        has_lms = 'lms.course' in self.env and 'lms.enrollment' in self.env
+        LmsCourse = self.env['lms.course'].sudo() if has_lms else None
+        LmsEnrollment = self.env['lms.enrollment'].sudo() if has_lms else None
+        state_map = {
+            'enrolled': 'not_started',
+            'in_progress': 'in_progress',
+            'pending_feedback': 'pending_feedback',
+            'completed': 'completed',
+            'overdue': 'overdue',
+        }
+        for rec in self:
+            if rec.delivery_method != 'elearning':
+                continue
+            participants = rec.enrollment_ids.filtered(
+                lambda row: row.state in ('enrolled', 'invited', 'completed')
+            )
+            Status.search([('session_id', '=', rec.id)]).unlink()
+            vals_list = []
+            completed_employees = self.env['hr.employee']
+            for part in participants:
+                emp = part.employee_id
+                all_done_for_emp = bool(rec.lms_course_line_ids)
+                for cline in rec.lms_course_line_ids:
+                    status_val = 'not_started'
+                    current_mod = _('Not Started')
+                    done_sections = 0
+                    total_sections = 0
+                    pct = 0.0
+                    lms_enr_id = 0
+                    comp_date = False
+                    if has_lms and cline.lms_course_id:
+                        lms_course = LmsCourse.browse(cline.lms_course_id).exists()
+                        sections = lms_course.module_ids.sorted(lambda m: (m.sequence, m.id)) if lms_course else []
+                        total_sections = len(sections)
+                        lms_enr = LmsEnrollment.search([
+                            ('course_id', '=', cline.lms_course_id),
+                            ('employee_id', '=', emp.id),
+                        ], order='id desc', limit=1)
+                        if lms_enr:
+                            lms_enr_id = lms_enr.id
+                            status_val = state_map.get(lms_enr.state, 'not_started')
+                            comp_date = lms_enr.completion_date
+                            if total_sections > 0:
+                                completed_lessons = lms_enr.completed_lesson_ids
+                                section_fracs = []
+                                first_incomplete_mod = False
+                                for sec in sections:
+                                    lessons = sec.lesson_ids
+                                    if lessons:
+                                        done_cnt = len(lessons & completed_lessons)
+                                        frac = done_cnt / float(len(lessons))
+                                    else:
+                                        frac = 1.0 if lms_enr.state == 'completed' else 0.0
+                                    if frac >= 1.0:
+                                        done_sections += 1
+                                    elif not first_incomplete_mod:
+                                        first_incomplete_mod = sec.name
+                                    section_fracs.append(frac)
+                                pct = round((sum(section_fracs) / float(total_sections)) * 100.0, 2)
+                                if lms_enr.current_lesson_id and lms_enr.current_lesson_id.module_id:
+                                    current_mod = lms_enr.current_lesson_id.module_id.name
+                                elif lms_enr.state == 'completed':
+                                    current_mod = _('Completed')
+                                elif first_incomplete_mod:
+                                    current_mod = first_incomplete_mod
+                            else:
+                                pct = round(lms_enr.progress_percentage or (100.0 if lms_enr.state == 'completed' else 0.0), 2)
+                                current_mod = _('Completed') if lms_enr.state == 'completed' else _('In Progress')
+                    if status_val != 'completed':
+                        all_done_for_emp = False
+                    vals_list.append({
+                        'session_id': rec.id,
+                        'employee_id': emp.id,
+                        'lms_course_id': cline.lms_course_id,
+                        'lms_course_name': cline.course_name or str(cline.lms_course_id),
+                        'lms_enrollment_id': lms_enr_id,
+                        'status': status_val,
+                        'current_module': current_mod,
+                        'completed_sections': done_sections,
+                        'total_sections': total_sections,
+                        'progress_pct': pct,
+                        'completion_date': comp_date,
+                    })
+                if all_done_for_emp:
+                    completed_employees |= emp
+            if vals_list:
+                Status.create(vals_list)
+            if completed_employees:
+                rec._apply_competency_updates(completed_employees)
+
+    def _apply_competency_updates(self, employees):
+        """Update latest competency assessment levels for employees who completed the session/courses."""
+        if not employees or 'competency.assessment.line' not in self.env:
+            return
+        Assessment = self.env['competency.assessment'].sudo()
+        AssessmentLine = self.env['competency.assessment.line'].sudo()
+        RoleMapping = self.env['competency.role.mapping'].sudo()
+        for rec in self:
+            if not rec.competency_target_ids:
+                continue
+            for emp in employees:
+                latest_assess = Assessment.search([
+                    ('employee_id', '=', emp.id),
+                    ('active', '=', True),
+                ], order='id desc', limit=1)
+                job = getattr(emp, 'job_position', False) or emp.job_id
+                role_comp_ids = set()
+                if job:
+                    mappings = RoleMapping.search([
+                        ('job_position_id', '=', job.id),
+                    ])
+                    role_comp_ids = set(mappings.mapped('line_ids.competency_id').ids)
+                for target in rec.competency_target_ids:
+                    comp = target.competency_id
+                    if not comp:
+                        continue
+                    target_lvl_int = int(target.target_level)
+                    latest_line = AssessmentLine.search([
+                        ('employee_id', '=', emp.id),
+                        ('competency_id', '=', comp.id),
+                        ('is_primary_reporting_line', '=', True),
+                        ('active', '=', True),
+                    ], order='id desc', limit=1)
+                    in_role_mapping = comp.id in role_comp_ids
+                    if not latest_line and not in_role_mapping:
+                        continue
+                    if latest_line:
+                        cur_int = int(latest_line.current_level) if (latest_line.current_level and str(latest_line.current_level).isdigit()) else 0
+                        if cur_int < target_lvl_int:
+                            latest_line.sudo().with_context(force_write=True).write({
+                                'current_level': target.target_level,
+                                'weighted_current_level': float(target_lvl_int),
+                            })
+                            if latest_line.assessment_id:
+                                latest_line.assessment_id.message_post(body=_(
+                                    'Competency "%s" updated to Level %s upon completion of EDS session "%s".'
+                                ) % (comp.name, target.target_level, rec.name))
+                    elif latest_assess and in_role_mapping:
+                        AssessmentLine.sudo().with_context(force_write=True).create({
+                            'assessment_id': latest_assess.id,
+                            'competency_id': comp.id,
+                            'required_level': target.target_level,
+                            'current_level': target.target_level,
+                            'weighted_current_level': float(target_lvl_int),
+                            'is_primary_reporting_line': True,
+                        })
+                        latest_assess.message_post(body=_(
+                            'Competency "%s" recorded at Level %s upon completion of EDS session "%s".'
+                        ) % (comp.name, target.target_level, rec.name))
+
+
+class EdsSessionLmsCourse(models.Model):
+    """LMS courses assigned to an EDS E-Learning session."""
+    _name = 'eds.session.lms.course'
+    _description = 'Session Assigned LMS Course'
+    _order = 'sequence, id'
+
+    session_id = fields.Many2one('eds.session', string='Session', required=True, ondelete='cascade', index=True)
+    sequence = fields.Integer(default=10)
+    lms_course_selection = fields.Selection(
+        selection='_get_lms_course_selection', string='Select LMS Course')
+    lms_course_id = fields.Integer(
+        string='LMS Course ID', compute='_compute_lms_course_meta', store=True, readonly=False)
+    course_name = fields.Char(
+        string='Course Title', compute='_compute_lms_course_meta', store=True, readonly=False)
+    course_code = fields.Char(
+        string='Course Code', compute='_compute_lms_course_meta', store=True, readonly=False)
+
+    @api.model
+    def _get_lms_course_selection(self):
+        if 'lms.course' not in self.env:
+            return []
+        courses = self.env['lms.course'].sudo().search([
+            ('state', '=', 'published'),
+        ], order='name asc')
+        return [(str(c.id), f"[{c.course_code or c.id}] {c.name}") for c in courses]
+
+    @api.depends('lms_course_selection')
+    def _compute_lms_course_meta(self):
+        has_lms = 'lms.course' in self.env
+        LmsCourse = self.env['lms.course'].sudo() if has_lms else None
+        for rec in self:
+            if rec.lms_course_selection and rec.lms_course_selection.isdigit():
+                cid = int(rec.lms_course_selection)
+                rec.lms_course_id = cid
+                if has_lms:
+                    c = LmsCourse.browse(cid).exists()
+                    if c:
+                        rec.course_name = c.name
+                        rec.course_code = c.course_code or ''
+            else:
+                rec.lms_course_id = 0
+                rec.course_name = False
+                rec.course_code = False
+
+    @api.onchange('lms_course_selection')
+    def _onchange_lms_course_selection_unique(self):
+        if not self.lms_course_selection or not self.session_id:
+            return
+        dup = self.session_id.lms_course_line_ids.filtered(
+            lambda line: line != self
+            and (not self._origin or line._origin != self._origin)
+            and line.lms_course_selection == self.lms_course_selection
+        )
+        if dup:
+            title = self.course_name or dict(self._fields['lms_course_selection']._description_selection(self.env)).get(self.lms_course_selection, self.lms_course_selection)
+            self.lms_course_selection = False
+            self.lms_course_id = 0
+            self.course_name = False
+            self.course_code = False
+            return {
+                'warning': {
+                    'title': _('Duplicate LMS Course'),
+                    'message': _('"%s" is already selected in this session. Please choose a different LMS course.') % title,
+                }
+            }
+
+    @api.constrains('lms_course_selection', 'lms_course_id', 'session_id')
+    def _check_unique_lms_course_per_session(self):
+        for rec in self:
+            if not rec.session_id:
+                continue
+            seen = set()
+            for line in rec.session_id.lms_course_line_ids:
+                cid = line.lms_course_id or (
+                    int(line.lms_course_selection)
+                    if line.lms_course_selection and line.lms_course_selection.isdigit()
+                    else 0
+                )
+                if not cid:
+                    continue
+                if cid in seen:
+                    raise ValidationError(_(
+                        'The same LMS course ("%s") cannot be added more than once in the same session.'
+                    ) % (line.course_name or line.lms_course_selection))
+                seen.add(cid)
+
+
+class EdsSessionLmsStatus(models.Model):
+    """Equal-weight section progress snapshot per employee and LMS course on an E-Learning session."""
+    _name = 'eds.session.lms.status'
+    _description = 'Session LMS Progress Status'
+    _order = 'employee_id, lms_course_name, id'
+
+    session_id = fields.Many2one('eds.session', string='Session', required=True, ondelete='cascade', index=True)
+    employee_id = fields.Many2one('hr.employee', string='Employee', required=True, ondelete='cascade')
+    lms_course_id = fields.Integer(string='LMS Course ID')
+    lms_course_name = fields.Char(string='LMS Course', readonly=True)
+    lms_enrollment_id = fields.Integer(string='LMS Enrollment ID')
+    status = fields.Selection([
+        ('not_started', 'Not Started'),
+        ('in_progress', 'In Progress'),
+        ('pending_feedback', 'Pending Feedback'),
+        ('completed', 'Completed'),
+        ('overdue', 'Overdue'),
+    ], string='Status', default='not_started', readonly=True)
+    current_module = fields.Char(string='Current Module / Section', readonly=True)
+    completed_sections = fields.Integer(string='Sections Done', readonly=True)
+    total_sections = fields.Integer(string='Total Sections', readonly=True)
+    progress_pct = fields.Float(string='Completion (%)', readonly=True)
+    completion_date = fields.Date(string='Completed On', readonly=True)
+
+
+class EdsSessionCompetencyTarget(models.Model):
+    """Target competency levels achieved by employees upon completing a training session."""
+    _name = 'eds.session.competency.target'
+    _description = 'Session Competency Update Target'
+    _order = 'id'
+
+    session_id = fields.Many2one('eds.session', string='Session', required=True, ondelete='cascade', index=True)
+    competency_id = fields.Many2one('competency.competency', string='Competency', required=True, ondelete='cascade')
+    target_level = fields.Selection([
+        ('1', '1 - Basic / Awareness'),
+        ('2', '2 - Intermediate / Developing'),
+        ('3', '3 - Advanced / Proficient'),
+        ('4', '4 - Expert / Mastery'),
+    ], string='Target Level After Completion', required=True, default='3')
+    notes = fields.Char(string='Notes')
