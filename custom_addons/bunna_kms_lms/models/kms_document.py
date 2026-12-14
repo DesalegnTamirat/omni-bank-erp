@@ -200,15 +200,14 @@ class KmsDocument(models.Model):
             _logger.debug("Full-text backfill skipped: %s", e)
         # Fix any approved documents whose current_version_id remained marked 'draft'
         try:
-            with self.env.cr.savepoint():
-                self.env.cr.execute("""
-                    UPDATE kms_document_version v
-                       SET state = 'approved'
-                      FROM kms_document d
-                     WHERE d.current_version_id = v.id
-                       AND d.state = 'approved'
-                       AND v.state = 'draft'
-                """)
+            self.env.cr.execute("""
+                UPDATE kms_document_version v
+                   SET state = 'approved'
+                  FROM kms_document d
+                 WHERE d.current_version_id = v.id
+                   AND d.state = 'approved'
+                   AND v.state = 'draft'
+            """)
         except Exception:
             pass
 
@@ -786,7 +785,6 @@ class KmsDocument(models.Model):
                 'name': _('Set Password for Encrypted Download'),
                 'res_model': 'kms.document.download.wizard',
                 'res_id': wiz.id,
-                'views': [[False, 'form']],
                 'view_mode': 'form',
                 'target': 'new',
             }
@@ -839,9 +837,9 @@ class KmsDocumentDownloadWizard(models.TransientModel):
             else f'/kms/document/download/{self.document_id.id}?dl_token={token_str}'
         )
         return {
-            'type': 'ir.actions.client',
-            'tag': 'kms_download_and_close',
-            'params': {'url': target_url},
+            'type': 'ir.actions.act_url',
+            'url': target_url,
+            'target': 'self',
         }
 
 

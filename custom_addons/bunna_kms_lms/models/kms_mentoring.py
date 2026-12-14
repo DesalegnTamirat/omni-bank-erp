@@ -1307,7 +1307,7 @@ class KmsMentorProfile(models.Model):
         assessed_any = {}
         if 'competency.assessment.line' in self.env:
             lines = self.env['competency.assessment.line'].sudo().search([
-                ('employee_id', '=', emp_s.id),
+                ('assessment_id.employee_id', '=', emp_s.id),
                 ('current_level', '!=', False),
             ], order='id desc')
             for line in lines:
@@ -1450,7 +1450,8 @@ class KmsMentorCompetencyLine(models.Model):
 class KmsMentorFinder(models.TransientModel):
     """
     KMS #7: Find a Mentor workflow.
-    - Mentee can ONLY select a competency assigned to them from Competency Management.
+    - Mentee can ONLY select a competency where they have an evaluated development gap
+      (Current Level < Required Level in Competency Management).
     - Fetches ONLY approved Mentor Profiles whose proficiency on that competency
       is strictly higher than the mentee's current level AND not the mentee's
       immediate director (parent_id chain or department_id.manager_id).
@@ -1465,45 +1466,74 @@ class KmsMentorFinder(models.TransientModel):
     )
     competency_key = fields.Selection(
         selection='_get_assigned_competency_selection',
-        string='Assigned Competency',
+        string='Competency with Gap',
         required=True,
-        help='Lists only competencies assigned to you from Competency Management along with your current assessed level.',
+        help='Lists only competencies from Competency Management where your evaluated level is below the required proficiency.',
     )
     suggestion_ids = fields.One2many('kms.mentor.suggestion', 'finder_id', string='Suggested Approved Mentors')
 
     @api.model
     def _resolve_employee_assigned_competencies(self, emp):
-        """Return dict keyed by string key -> {'name': str, 'ext_id': int, 'level': int} for assigned competencies."""
+        """
+        Return dict keyed by string key -> {'name', 'ext_id', 'level', 'required_level', 'gap'}
+        sourced directly from Competency Management (`My Competency Evaluation Results`:
+        `competency.assessment.line` primary consolidated lines), keeping ONLY negative gaps (`gap < 0`).
+        """
         result = {}
-        if not emp:
+        if not emp or 'competency.assessment.line' not in self.env:
             return result
-        if 'competency.assessment.line' in self.env:
-            lines = self.env['competency.assessment.line'].sudo().search([
-                ('employee_id', '=', emp.id),
-            ], order='id desc')
-            for line in lines:
-                if not line.competency_id:
-                    continue
-                key = f"comp_{line.competency_id.id}"
-                try:
-                    lvl = int(line.current_level) if line.current_level else 0
-                except Exception:
-                    lvl = 0
-                if key not in result:
-                    result[key] = {'name': line.competency_id.name, 'ext_id': line.competency_id.id, 'level': lvl}
+
         emp_s = emp.sudo()
-        emp_job = getattr(emp_s, 'job_position', False) or emp_s.job_id
-        if 'competency.role.mapping' in self.env and emp_job:
-            mappings = self.env['competency.role.mapping'].sudo().search([
-                ('job_position_id', '=', emp_job.id),
-                ('state', 'in', ('approved', 'draft')),
-            ], order='id desc', limit=1)
-            for m in mappings:
-                for mline in m.line_ids:
-                    if hasattr(mline, 'competency_id') and mline.competency_id:
-                        key = f"comp_{mline.competency_id.id}"
-                        if key not in result:
-                            result[key] = {'name': mline.competency_id.name, 'ext_id': mline.competency_id.id, 'level': 0}
+        Line = self.env['competency.assessment.line'].sudo()
+
+        # Match `competency_management` My Competency Evaluation Results domain, anchored on assessment_id.employee_id
+        base_domain = [
+            ('assessment_id.employee_id', '=', emp_s.id),
+            ('competency_id', '!=', False),
+            ('is_primary_reporting_line', '=', True),
+        ]
+        lines = Line.search(
+            base_domain + ['|', ('assessment_id.is_fully_assessed_notified', '=', True), ('cycle_id.state', '=', 'closed')],
+            order='cycle_id desc, id desc',
+        )
+        if not lines:
+            lines = Line.search(
+                base_domain + [('assessment_id.state', 'in', ('approved', 'locked'))],
+                order='cycle_id desc, id desc',
+            )
+        if not lines:
+            return result
+
+        # Take the latest consolidated evaluation per competency; skip unrated lines
+        latest_by_comp = {}
+        for line in lines:
+            comp = line.competency_id
+            if comp.id in latest_by_comp:
+                continue
+            cur_lvl = (
+                line.current_level_num
+                or (int(line.current_level) if (line.current_level and str(line.current_level).isdigit()) else 0)
+                or (int(round(line.weighted_current_level)) if getattr(line, 'weighted_current_level', 0.0) else 0)
+            )
+            req_lvl = line.required_level_num or (int(line.required_level) if (line.required_level and str(line.required_level).isdigit()) else 0)
+            if cur_lvl <= 0 or req_lvl <= 0:
+                continue
+            gap_val = line.gap
+            if gap_val is False or gap_val is None:
+                continue
+            latest_by_comp[comp.id] = {
+                'name': comp.name,
+                'ext_id': comp.id,
+                'level': cur_lvl,
+                'required_level': req_lvl,
+                'gap': int(gap_val),
+            }
+
+        # Keep ONLY negative gap numbers (gap < 0 means below required proficiency in Competency Management)
+        gap_items = [info for info in latest_by_comp.values() if info['gap'] < 0]
+        gap_items.sort(key=lambda item: (item['gap'], (item['name'] or '').lower()))
+        for info in gap_items:
+            result[f"comp_{info['ext_id']}"] = info
         return result
 
     @api.model
@@ -1511,7 +1541,7 @@ class KmsMentorFinder(models.TransientModel):
         emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
         assigned = self._resolve_employee_assigned_competencies(emp)
         return [
-            (k, f"{v['name']} (Your Current Level: {v['level']})")
+            (k, f"{v['name']} (Current: {v['level']}, Required: {v['required_level']}, Gap: {v['gap']})")
             for k, v in assigned.items()
         ]
 
@@ -1541,7 +1571,7 @@ class KmsMentorFinder(models.TransientModel):
                 best_lvl = max(best_lvl, cline.proficiency_level or 0)
         if best_lvl == 0 and 'competency.assessment.line' in self.env and profile.employee_id:
             lines = self.env['competency.assessment.line'].sudo().search([
-                ('employee_id', '=', profile.employee_id.id),
+                ('assessment_id.employee_id', '=', profile.employee_id.id),
                 ('competency_id', '=', comp_ext_id),
                 ('current_level', '!=', False),
             ], order='id desc', limit=1)
@@ -1556,7 +1586,7 @@ class KmsMentorFinder(models.TransientModel):
         self.ensure_one()
         assigned = self._resolve_employee_assigned_competencies(self.mentee_id)
         if self.competency_key not in assigned:
-            raise ValidationError(_("Validation Error: You can only search for mentors using competencies assigned to your profile."))
+            raise ValidationError(_("Validation Error: You can only search for mentors using competencies where you have a development gap."))
         comp_info = assigned[self.competency_key]
         mentee_lvl = comp_info['level']
         comp_ext_id = comp_info['ext_id']
