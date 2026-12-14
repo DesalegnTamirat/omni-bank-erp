@@ -786,6 +786,7 @@ class KmsDocument(models.Model):
                 'name': _('Set Password for Encrypted Download'),
                 'res_model': 'kms.document.download.wizard',
                 'res_id': wiz.id,
+                'views': [[False, 'form']],
                 'view_mode': 'form',
                 'target': 'new',
             }

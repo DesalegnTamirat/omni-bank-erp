@@ -743,21 +743,24 @@ document.addEventListener('keydown', e => {{
             res_id=doc.id, document_name=doc.name, version_label=doc.current_version_number or 'Draft',
             company_id=company.id, details="Opened standard secure viewer.")
 
+        embed = str(kwargs.get('embed', '0')) == '1'
         safe_title = html.escape(doc.name or '')
         safe_wm = html.escape(wm_text)
         download_btn = f'<a href="/kms/document/download/{doc.id}" style="color:#fff;background:#0d6efd;padding:6px 12px;border-radius:4px;text-decoration:none;font-size:13px;">Download Protected PDF</a>'
         viewer_src = f"/kms/document/view/{doc.id}?raw_inline=1#toolbar=0&navpanes=0"
+        topbar_html = '' if embed else f'<div class="topbar"><strong>{safe_title}</strong><div>{download_btn}</div></div>'
+        iframe_h = 'calc(100vh - 30px)' if embed else 'calc(100vh - 82px)'
         page_html = f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"/><title>{safe_title} - Secure Viewer</title>
 <style>
 body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1f242d; color:#fff; user-select:none; }}
 .topbar {{ display:flex; align-items:center; justify-content:space-between; padding:10px 18px; background:#151921; border-bottom:1px solid #303846; }}
 .wm-banner {{ background:#262d38; color:#f0b429; padding:5px 18px; font-size:12px; text-align:center; border-bottom:1px solid #303846; }}
-iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }}
+iframe {{ width:100%; height:{iframe_h}; border:none; background:#fff; }}
 @media print {{ body {{ display:none !important; }} }}
 </style></head>
 <body oncontextmenu="return false;">
-<div class="topbar"><strong>{safe_title}</strong><div>{download_btn}</div></div>
+{topbar_html}
 <div class="wm-banner">{safe_wm}</div>
 <iframe src="{viewer_src}"></iframe>
 </body></html>"""

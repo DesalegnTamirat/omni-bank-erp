@@ -1391,7 +1391,7 @@ class LmsEnrollment(models.Model):
             'feedback_required': course.feedback_required,
             'ready_for_feedback': bool(all_post_passed and all_lessons_done and not self.feedback_submitted),
             'certificate_id': cert.id if cert else False,
-            'certificate_serial': cert.certificate_serial if cert else '',
+            'certificate_serial': cert.certificate_number if cert else '',
             'course': {
                 'id': course.id,
                 'name': course.name,

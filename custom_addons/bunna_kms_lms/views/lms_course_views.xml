@@ -357,9 +357,6 @@
                         </group>
                     </group>
                     <notebook class="o_kms_lms_notebook">
-                        <page string="Protected Lesson Player" name="player">
-                            <field name="current_video_asset_id" widget="lms_video_player" readonly="1"/>
-                        </page>
                         <page string="Completed Lessons" name="completed_lessons">
                             <field name="completed_lesson_ids" readonly="1"/>
                         </page>
