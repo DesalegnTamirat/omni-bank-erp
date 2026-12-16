@@ -77,8 +77,11 @@ class KmsDocumentCategory(models.Model):
     document_count = fields.Integer(string='Document Count', compute='_compute_document_count')
 
     def _compute_document_count(self):
+        counts = dict(self.env['kms.document']._read_group(
+            [('category_id', 'in', self.ids)], ['category_id'], ['__count']
+        ))
         for rec in self:
-            rec.document_count = self.env['kms.document'].search_count([('category_id', '=', rec.id)])
+            rec.document_count = counts.get(rec, 0)
 
 
 class KmsDocumentTag(models.Model):
@@ -163,6 +166,21 @@ class KmsDocument(models.Model):
     tag_ids = fields.Many2many('kms.document.tag', string='Tags / Search Keywords')
     author_id = fields.Many2one('res.users', string='Content Owner / SME', default=lambda self: self.env.user, required=True, tracking=True)
     reviewer_id = fields.Many2one('res.users', string='Designated Reviewer / KM Approver', tracking=True)
+    is_creator = fields.Boolean(compute='_compute_is_creator')
+
+    @api.depends('author_id')
+    @api.depends_context('uid')
+    def _compute_is_creator(self):
+        for rec in self:
+            rec.is_creator = (self.env.user == (rec.author_id or self.env.user))
+
+    @api.constrains('author_id', 'reviewer_id')
+    def _check_reviewer_not_creator(self):
+        for rec in self:
+            if rec.author_id and rec.reviewer_id and rec.author_id == rec.reviewer_id:
+                raise ValidationError(_(
+                    "Segregation of Duties: The Content Owner / Creator (%s) cannot be assigned as the Reviewer."
+                ) % rec.author_id.name)
     
     # Dates and Compliance
     effective_date = fields.Date(string='Effective Date', default=fields.Date.context_today, tracking=True)
@@ -573,6 +591,8 @@ class KmsDocument(models.Model):
     def action_approve_and_publish(self):
         """Reviewer approves document: Status becomes Approved and published for role-based retrieval."""
         for rec in self:
+            if self.env.user == rec.author_id and not self.env.is_superuser():
+                raise UserError(_("Segregation of Duties: You cannot approve a document you created."))
             if rec.reviewer_id and self.env.user != rec.reviewer_id and not self.env.is_admin():
                 raise UserError(_("Access Denied: Only the designated reviewer (%s) or a System Administrator can approve this document.") % rec.reviewer_id.name)
             

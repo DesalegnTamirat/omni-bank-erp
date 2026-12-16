@@ -1020,7 +1020,7 @@ class KmsMentorProfile(models.Model):
     company_id = fields.Many2one('res.company', string='Organization / Company', default=lambda self: self.env.company, required=True, index=True)
     employee_id = fields.Many2one(
         'hr.employee', string='Employee', required=True, tracking=True,
-        default=lambda self: False if self._is_mentor_admin() else self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
+        default=lambda self: False if self._is_mentor_admin() else self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
     )
     user_can_pick_employee = fields.Boolean(compute='_compute_user_can_pick_employee')
     name = fields.Char(related='employee_id.name', string='Mentor Name', store=True)
@@ -1076,7 +1076,7 @@ class KmsMentorProfile(models.Model):
         is_hr = self._is_hr_or_admin()
         for vals in vals_list:
             if not is_admin:
-                emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+                emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
                 if emp:
                     vals['employee_id'] = emp.id
             if not is_hr:
@@ -1108,7 +1108,7 @@ class KmsMentorProfile(models.Model):
             if not self._is_hr_or_admin():
                 if any(k in vals for k in ('state', 'approved_by', 'approval_date')):
                     raise ValidationError(_("Only HR / Admin / KMLID can approve or change mentor approval status."))
-                emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+                emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
                 for rec in self:
                     if not emp or rec.employee_id != emp:
                         raise ValidationError(_("You can only edit your own Mentor Profile."))
@@ -1117,7 +1117,7 @@ class KmsMentorProfile(models.Model):
     @api.model
     def action_include_myself_as_mentor(self):
         """One-click self-application button/action for any employee to join the Mentor Profile approval queue."""
-        emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+        emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
         if not emp:
             raise UserError(_("No active employee profile linked to your account."))
         existing = self.sudo().search([
@@ -1464,7 +1464,7 @@ class KmsMentorFinder(models.TransientModel):
 
     mentee_id = fields.Many2one(
         'hr.employee', string='Mentee (You)', required=True,
-        default=lambda self: self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
+        default=lambda self: self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
     )
     competency_key = fields.Selection(
         selection='_get_assigned_competency_selection',
@@ -1540,7 +1540,7 @@ class KmsMentorFinder(models.TransientModel):
 
     @api.model
     def _get_assigned_competency_selection(self):
-        emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+        emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
         assigned = self._resolve_employee_assigned_competencies(emp)
         return [
             (k, f"{v['name']} (Current: {v['level']}, Required: {v['required_level']}, Gap: {v['gap']})")

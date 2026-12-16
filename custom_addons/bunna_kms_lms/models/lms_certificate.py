@@ -23,7 +23,7 @@ class LmsCertificateRecord(models.Model):
     certificate_number = fields.Char(string='Certificate Serial #', copy=False, readonly=True, index=True, default=lambda self: _('New'))
     employee_id = fields.Many2one('hr.employee', string='Certified Employee', required=True, index=True)
     department_id = fields.Many2one('hr.department', string='Department / Unit', related='employee_id.department_id', store=True)
-    course_id = fields.Many2one('lms.course', string='Course Completed', required=True)
+    course_id = fields.Many2one('lms.course', string='Course Completed', required=True, index=True)
     enrollment_id = fields.Many2one('lms.enrollment', string='Source Enrollment', ondelete='set null')
     template_id = fields.Many2one('lms.certificate.template', string='Certificate Template', related='course_id.certificate_template_id', store=True)
 

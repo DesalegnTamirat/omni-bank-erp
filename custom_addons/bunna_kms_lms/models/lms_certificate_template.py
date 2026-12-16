@@ -228,5 +228,8 @@ class LmsCertificateTemplate(models.Model):
     course_count = fields.Integer(string='Associated Courses', compute='_compute_course_count')
 
     def _compute_course_count(self):
+        counts = dict(self.env['lms.course']._read_group(
+            [('certificate_template_id', 'in', self.ids)], ['certificate_template_id'], ['__count']
+        ))
         for rec in self:
-            rec.course_count = self.env['lms.course'].search_count([('certificate_template_id', '=', rec.id)])
+            rec.course_count = counts.get(rec, 0)

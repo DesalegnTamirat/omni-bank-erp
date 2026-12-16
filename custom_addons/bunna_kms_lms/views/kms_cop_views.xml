@@ -444,7 +444,7 @@
                                 <field name="target_department_ids" widget="many2many_tags" readonly="not user_can_manage"/>
                                 <field name="target_branch_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', target_domain_ou_ids)] if target_department_ids else []"/>
                                 <field name="target_job_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', target_domain_job_ids)] if (target_branch_ids or target_department_ids) else []"/>
-                                <field name="target_employee_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', target_domain_emp_ids)]" context="{'kms_employee_select': True}"/>
+                                <field name="target_employee_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', target_domain_emp_ids)] if (target_department_ids or target_branch_ids or target_job_ids) else []" context="{'kms_employee_select': True}"/>
                             </group>
                         </page>
                     </notebook>

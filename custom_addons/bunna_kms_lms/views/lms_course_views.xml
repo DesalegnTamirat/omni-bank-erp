@@ -70,9 +70,9 @@
             <form string="Training Course">
                 <header>
                     <button name="action_submit_for_review" string="Submit for Review" type="object" class="btn-secondary" invisible="state != 'draft'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_approve_course" string="Approve Course" type="object" class="btn-info" invisible="state != 'review'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_return_to_draft" string="Return to Draft" type="object" class="btn-danger" invisible="state != 'review'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_publish_course" string="Publish &amp; Enroll Target Staff" type="object" class="oe_highlight" invisible="state not in ('draft', 'approved')" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_approve_course" string="Approve Course" type="object" class="btn-info" invisible="state != 'review' or is_creator" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_return_to_draft" string="Return to Draft" type="object" class="btn-danger" invisible="state != 'review' or is_creator" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_publish_course" string="Publish &amp; Enroll Target Staff" type="object" class="oe_highlight" invisible="state != 'approved' and not (state == 'draft' and not reviewer_id)" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_self_enroll" string="Enroll / Start Course" type="object" class="btn-primary" invisible="state != 'published' or is_superseded"/>
                     <button name="action_open_course_player_ui" string="Open Course Player UI" type="object" class="btn-success" invisible="state != 'published' or is_superseded"/>
                     <button name="action_minor_correction_mode" string="Minor Correction (Preserve Progress)" type="object" class="btn-secondary" invisible="state != 'published' or minor_correction_active" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_manager"/>
@@ -82,6 +82,8 @@
                 </header>
                 <sheet>
                     <field name="minor_correction_active" invisible="1"/>
+                    <field name="is_creator" invisible="1"/>
+                    <field name="is_reviewer" invisible="1"/>
                     <div class="oe_title">
                         <span class="o_form_label">Course Code</span>
                         <h1><field name="course_code" readonly="1"/></h1>
@@ -113,7 +115,7 @@
                             <field name="target_job_ids" widget="many2many_tags" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"
                                    domain="[('id', 'in', target_domain_job_ids)] if (target_operating_unit_ids or target_department_ids) else []"/>
                             <field name="target_employee_ids" widget="many2many_tags" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"
-                                   domain="[('id', 'in', target_domain_emp_ids)]"/>
+                                   domain="[('id', 'in', target_domain_emp_ids)] if (target_department_ids or target_operating_unit_ids or target_job_ids) else []"/>
                             <field name="deadline_days" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="total_duration_hours" widget="float_time" readonly="1"/>
                         </group>

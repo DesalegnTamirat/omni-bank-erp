@@ -89,7 +89,7 @@ class KmsKnowledgeCapture(models.Model):
 
     expert_id = fields.Many2one('hr.employee', string='Primary Knowledge Source / Expert', tracking=True)
     contributor_ids = fields.Many2many('hr.employee', 'kms_capture_contrib_rel', 'capture_id', 'employee_id', string='Mentioned Employees / Contributors')
-    facilitator_id = fields.Many2one('hr.employee', string='Created By (HR / KM Facilitator)', default=lambda self: self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1), required=True)
+    facilitator_id = fields.Many2one('hr.employee', string='Created By (HR / KM Facilitator)', default=lambda self: self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1), required=True)
     capture_date = fields.Date(string='Capture Date', default=fields.Date.context_today)
 
     department_id = fields.Many2one('hr.department', string='Originating Department / Directorate')
@@ -347,7 +347,7 @@ class KmsKnowledgeCaptureQa(models.Model):
     capture_id = fields.Many2one('kms.knowledge.capture', string='Knowledge Capture', required=True, ondelete='cascade')
     contributor_id = fields.Many2one(
         'hr.employee', string='Employee / Contributor',
-        default=lambda self: self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
+        default=lambda self: self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
         required=True,
     )
     question = fields.Text(string='Question / Prompt', required=True)
@@ -621,7 +621,7 @@ class KmsLessonLearnedEntry(models.Model):
     company_id = fields.Many2one('res.company', related='lesson_learned_id.company_id', store=True, index=True)
     employee_id = fields.Many2one(
         'hr.employee', string='Contributor',
-        default=lambda self: self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
+        default=lambda self: self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
         required=True, readonly=True,
     )
     lesson_text = fields.Text(string='Lesson Learned', required=True)

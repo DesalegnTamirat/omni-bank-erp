@@ -25,7 +25,7 @@ class KmsCommunityOfPractice(models.Model):
     expert_ids = fields.Many2many('kms.expert.directory', 'kms_cop_expert_rel', 'cop_id', 'expert_id', string='Directory Experts')
 
     facilitator_id = fields.Many2one('hr.employee', string='Creator / Facilitator / Lead Expert', required=True, tracking=True,
-                                     default=lambda self: self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1))
+                                     default=lambda self: self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1))
     co_facilitator_id = fields.Many2one('hr.employee', string='Co-Facilitator')
     department_id = fields.Many2one('hr.department', string='Sponsoring Directorate')
 
@@ -171,7 +171,7 @@ class KmsCommunityOfPractice(models.Model):
         for rec in self:
             rec_s = rec.sudo()
             is_mgr = rec._is_user_privileged_mgr() or self.env.user == rec_s.create_uid
-            emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+            emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
             if emp and (emp == rec_s.facilitator_id or emp == rec_s.co_facilitator_id):
                 is_mgr = True
             rec.user_can_manage = is_mgr
@@ -298,7 +298,7 @@ class KmsCommunityOfPractice(models.Model):
         self.ensure_one()
         if self.state != 'open':
             raise UserError(_("This Community of Practice is closed."))
-        emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+        emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
         if not emp:
             raise ValidationError(_("Your user account is not linked to an active Employee profile."))
         rec_s = self.sudo()
@@ -362,7 +362,7 @@ class KmsCopIdea(models.Model):
     company_id = fields.Many2one('res.company', related='cop_id.company_id', store=True, index=True)
     contributor_id = fields.Many2one(
         'hr.employee', string='Contributor',
-        default=lambda self: self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
+        default=lambda self: self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
         required=True, readonly=True,
     )
     idea_title = fields.Char(string='Idea Title / Key Point', required=True)
@@ -404,7 +404,7 @@ class KmsCopThread(models.Model):
     title = fields.Char(string='Topic / Question', required=True, tracking=True)
     category_id = fields.Many2one('kms.cop.thread.category', string='Discussion Category', required=True, tracking=True)
     tag_ids = fields.Many2many('kms.cop.thread.tag', string='Tags / Search Keywords')
-    author_id = fields.Many2one('hr.employee', string='Author', default=lambda self: self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1), required=True, tracking=True)
+    author_id = fields.Many2one('hr.employee', string='Author', default=lambda self: self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1), required=True, tracking=True)
     department_id = fields.Many2one('hr.department', string='Department / Branch', related='author_id.department_id', store=True)
     body = fields.Html(string='Discussion Context / Problem Statement', required=True)
     attachment_file = fields.Binary(string='Attachment / Evidence (base64)', attachment=False)
@@ -463,7 +463,7 @@ class KmsCopThread(models.Model):
         self.ensure_one()
         rec_s = self.sudo()
         expert = rec_s.best_response_id.author_id or rec_s.author_id
-        facilitator = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1) or rec_s.cop_id.facilitator_id or expert
+        facilitator = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1) or rec_s.cop_id.facilitator_id or expert
         dept = rec_s.department_id or rec_s.cop_id.department_id or expert.department_id
         capture_type = self.env['kms.knowledge.capture.type'].search([], limit=1)
 
@@ -586,7 +586,7 @@ class KmsCopResponse(models.Model):
     _order = 'is_solution desc, upvotes desc, create_date asc'
 
     thread_id = fields.Many2one('kms.cop.thread', string='Thread', required=True, ondelete='cascade')
-    author_id = fields.Many2one('hr.employee', string='Contributor', default=lambda self: self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1), required=True)
+    author_id = fields.Many2one('hr.employee', string='Contributor', default=lambda self: self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1), required=True)
     body = fields.Html(string='Response / Know-How Shared', required=True)
     attachment_file = fields.Binary(string='Supporting Attachment / Screenshot (base64)', attachment=False)
     attachment_filename = fields.Char(string='Attachment Filename')
@@ -625,7 +625,7 @@ class KmsCopResponse(models.Model):
 
     def action_upvote(self):
         self.ensure_one()
-        emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+        emp = self.env.user.employee_id or self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
         if emp:
             if emp == self.author_id:
                 raise UserError(_("You cannot upvote your own contribution."))
@@ -704,7 +704,7 @@ class KmsDiscussionForum(models.Model):
     )
     @api.depends_context('uid')
     def _compute_idea_stats(self):
-        emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+        emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
         is_priv = (
             self.env.su
             or self.env.user._is_superuser()
@@ -748,7 +748,7 @@ class KmsDiscussionForum(models.Model):
             if content_keys & locked_fields:
                 raise UserError(_("Forum Title, Max Ideas Allowed, Objectives, and Discussion Question are locked once the forum is created and saved."))
             if content_keys:
-                emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
+                emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
                 is_priv = (
                     self.env.user._is_superuser()
                     or self.env.user.has_group('base.group_system')
@@ -838,7 +838,7 @@ class KmsDiscussionIdea(models.Model):
     company_id = fields.Many2one('res.company', related='forum_id.company_id', store=True, index=True)
     employee_id = fields.Many2one(
         'hr.employee', string='Employee',
-        default=lambda self: self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
+        default=lambda self: self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1),
         required=True, readonly=True,
     )
     idea_title = fields.Char(string='Idea Summary', required=True)

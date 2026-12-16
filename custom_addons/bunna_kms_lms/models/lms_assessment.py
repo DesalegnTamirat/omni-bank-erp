@@ -254,7 +254,7 @@ class LmsAssessment(models.Model):
 
     company_id = fields.Many2one('res.company', related='course_id.company_id', store=True, index=True)
     name = fields.Char(string='Assessment Title', required=True)
-    course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade')
+    course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade', index=True)
     course_state = fields.Selection(related='course_id.state', string='Course Status', readonly=True)
     course_minor_correction = fields.Boolean(related='course_id.minor_correction_active', readonly=True)
     assessment_role = fields.Selection([
@@ -551,11 +551,11 @@ class LmsAssessmentAttempt(models.Model):
     _order = 'start_time desc'
 
     company_id = fields.Many2one('res.company', related='assessment_id.company_id', store=True, index=True)
-    assessment_id = fields.Many2one('lms.assessment', string='Assessment', required=True, ondelete='cascade')
+    assessment_id = fields.Many2one('lms.assessment', string='Assessment', required=True, ondelete='cascade', index=True)
     assessment_role = fields.Selection(related='assessment_id.assessment_role', store=True)
     prerequisite_lesson_id = fields.Many2one(related='assessment_id.prerequisite_lesson_id', readonly=True)
-    enrollment_id = fields.Many2one('lms.enrollment', string='Enrollment Record', required=True, ondelete='cascade')
-    employee_id = fields.Many2one('hr.employee', string='Candidate', required=True)
+    enrollment_id = fields.Many2one('lms.enrollment', string='Enrollment Record', required=True, ondelete='cascade', index=True)
+    employee_id = fields.Many2one('hr.employee', string='Candidate', required=True, index=True)
     attempt_number = fields.Integer(string='Attempt #', default=1)
 
     start_time = fields.Datetime(string='Start Timestamp', default=fields.Datetime.now, required=True)
@@ -573,7 +573,7 @@ class LmsAssessmentAttempt(models.Model):
         ('graded', 'Graded & Submitted'),
         ('timed_out', 'Auto-Submitted (Time Expired)'),
         ('disqualified', 'Disqualified (Integrity Violation)'),
-    ], string='Status', default='in_progress', readonly=True)
+    ], string='Status', default='in_progress', readonly=True, index=True)
 
     # FR-LMS-016..018 & FR-LMS-024..026 Fields
     integrity_acknowledged = fields.Boolean(string='Integrity Rules Acknowledged', default=False)

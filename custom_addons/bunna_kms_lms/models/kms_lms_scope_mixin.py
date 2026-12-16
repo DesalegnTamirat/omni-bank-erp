@@ -26,6 +26,11 @@ class KmsLmsScopeMixin(models.AbstractModel):
         ou_list = ou_ids.ids if ou_ids else []
         job_list = job_ids.ids if job_ids else []
 
+        # Fast path: when no upper scope filters are selected (e.g. on "New" click),
+        # avoid scanning all active OUs, Jobs, and thousands of Employees.
+        if not dept_list and not ou_list and not job_list:
+            return [], [], []
+
         # 1. Operating Units filtered by Departments
         if dept_list:
             ou_set = set(OU.search([
@@ -103,7 +108,7 @@ class KmsLmsScopeMixin(models.AbstractModel):
                 emp_dom += ['|', ('job_id', 'in', job_list), ('job_position', 'in', job_list)]
             else:
                 emp_dom.append(('job_id', 'in', job_list))
-        avail_emp_ids = Emp.search(emp_dom).ids
+        avail_emp_ids = list(Emp._search(emp_dom))
 
         return avail_ou_ids, avail_job_ids, avail_emp_ids
 

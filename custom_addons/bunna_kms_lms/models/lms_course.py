@@ -86,6 +86,25 @@ class LmsCourse(models.Model):
         domain="[('employee_ids', '!=', False), ('employee_ids.active', '=', True), ('share', '=', False)]",
         tracking=True,
     )
+    is_creator = fields.Boolean(compute='_compute_role_flags')
+    is_reviewer = fields.Boolean(compute='_compute_role_flags')
+
+    @api.depends('create_uid', 'reviewer_id')
+    @api.depends_context('uid')
+    def _compute_role_flags(self):
+        for rec in self:
+            creator = rec.create_uid or self.env.user
+            rec.is_creator = (self.env.user == creator)
+            rec.is_reviewer = bool(rec.reviewer_id and self.env.user == rec.reviewer_id)
+
+    @api.constrains('reviewer_id')
+    def _check_reviewer_not_creator(self):
+        for rec in self:
+            creator = rec.create_uid or self.env.user
+            if rec.reviewer_id and creator and rec.reviewer_id == creator:
+                raise ValidationError(_(
+                    "Segregation of Duties: The course creator (%s) cannot be assigned as the reviewer."
+                ) % creator.name)
 
     certificate_template_id = fields.Many2one(
         'lms.certificate.template',
@@ -360,6 +379,8 @@ class LmsCourse(models.Model):
 
     def action_approve_course(self):
         for rec in self:
+            if rec.create_uid == self.env.user and not self.env.is_superuser():
+                raise UserError(_("Segregation of Duties: You cannot approve a course you created."))
             if rec.reviewer_id and self.env.user != rec.reviewer_id and not self.env.is_admin() and not self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager'):
                 raise UserError(_("Only the designated reviewer (%s) or LMS Administrator can approve this course.") % rec.reviewer_id.name)
             rec.with_context(lms_course_workflow=True).write({'state': 'approved'})
@@ -417,6 +438,15 @@ class LmsCourse(models.Model):
     def action_publish_course(self):
         """Publish course so target-group employees see it on their Dashboard (no forced notification; EDS sets mandatory+notification)."""
         for rec in self:
+            if rec.state == 'draft' and rec.reviewer_id:
+                raise UserError(_(
+                    "This course has an assigned reviewer (%s). Submit it for review and approval before publishing."
+                ) % rec.reviewer_id.name)
+            if not (self.env.su
+                    or self.env.user == rec.create_uid
+                    or self.env.user.has_group('bunna_kms_lms.group_kms_lms_kmlid')
+                    or self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager')):
+                raise UserError(_("Only the course creator or KMLID / LMS Manager can publish this course."))
             if not rec.lesson_ids:
                 raise ValidationError(_("Validation Error: Cannot publish a course without any lessons or chapters."))
             if any(not l.module_id for l in rec.lesson_ids):
@@ -847,7 +877,7 @@ class LmsCourseModule(models.Model):
     _description = 'LMS Course Module'
     _order = 'sequence, id'
 
-    course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade')
+    course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade', index=True)
     company_id = fields.Many2one('res.company', related='course_id.company_id', store=True, index=True)
     name = fields.Char(string='Module Title', required=True)
     sequence = fields.Integer(string='Sequence', default=10)
@@ -920,7 +950,7 @@ class LmsLesson(models.Model):
     _description = 'LMS Course Chapter / Lesson'
     _order = 'sequence, id'
 
-    course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade')
+    course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade', index=True)
     course_state = fields.Selection(related='course_id.state', string='Course Status', readonly=True)
     course_minor_correction = fields.Boolean(related='course_id.minor_correction_active', readonly=True)
     module_id = fields.Many2one('lms.course.module', string='Module', domain="[('course_id', '=', course_id)]", ondelete='set null')
@@ -1084,9 +1114,9 @@ class LmsEnrollment(models.Model):
     _order = 'enrollment_date desc'
 
     company_id = fields.Many2one('res.company', related='course_id.company_id', store=True, index=True)
-    course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade')
+    course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade', index=True)
     course_level = fields.Selection(related='course_id.course_level', string='Course Level', store=True, index=True)
-    employee_id = fields.Many2one('hr.employee', string='Employee', required=True, ondelete='cascade')
+    employee_id = fields.Many2one('hr.employee', string='Employee', required=True, ondelete='cascade', index=True)
     gender = fields.Selection(related='employee_id.gender', string='Gender', store=True, index=True)
     department_id = fields.Many2one('hr.department', string='Department', related='employee_id.department_id', store=True, index=True)
     operating_unit_id = fields.Many2one('operating.unit', string='Operating Unit / Branch', related='employee_id.default_operating_unit_id', store=True, index=True)
