@@ -91,14 +91,16 @@
     flex-shrink: 0;
 }
 
-/* Prevent notebook tab labels from shrinking/overlapping and wrap cleanly on smaller viewports */
+/* Keep horizontal notebook tabs on a single scrollable line without shrinking or overlapping */
 .o_form_view .o_notebook.horizontal .o_notebook_headers {
-    overflow-x: visible;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
 }
 
 .o_form_view .o_notebook.horizontal .o_notebook_headers .nav-tabs {
-    flex-wrap: wrap !important;
-    gap: 2px 4px;
+    flex-wrap: nowrap !important;
+    width: max-content;
+    min-width: 100%;
 }
 
 .o_form_view .o_notebook.horizontal .o_notebook_headers .nav-item {
