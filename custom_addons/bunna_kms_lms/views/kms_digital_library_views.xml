@@ -44,12 +44,12 @@
                             <field name="isbn_issn"/>
                             <field name="material_type_id"/>
                             <field name="current_version_number" readonly="1"/>
-                            <field name="view_only"/>
-                            <field name="is_encrypted"/>
                         </group>
                         <group string="Taxonomy &amp; Integration">
                             <field name="topic_ids" widget="many2many_tags"/>
                             <field name="related_course_ids" widget="many2many_tags"/>
+                            <field name="view_only"/>
+                            <field name="is_encrypted"/>
                             <field name="access_count"/>
                             <field name="download_count"/>
                         </group>
