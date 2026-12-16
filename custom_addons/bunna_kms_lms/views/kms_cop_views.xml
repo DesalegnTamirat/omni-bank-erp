@@ -92,7 +92,7 @@
                                     <field name="contrib_job_ids" widget="many2many_tags" readonly="not user_can_manage"
                                            domain="[('id', 'in', contrib_domain_job_ids)] if (contrib_branch_ids or contrib_department_ids) else []"/>
                                     <field name="contrib_employee_ids" widget="many2many_tags" readonly="not user_can_manage"
-                                           domain="[('id', 'in', contrib_domain_emp_ids)]" context="{'kms_employee_select': True}"/>
+                                           domain="[('id', 'in', contrib_domain_emp_ids)] if (contrib_department_ids or contrib_branch_ids or contrib_job_ids) else []" context="{'kms_employee_select': True}"/>
                                 </group>
                                 <group string="Viewer Target Group (Read-Only Access; Empty = All Staff)">
                                     <field name="viewer_department_ids" widget="many2many_tags" readonly="not user_can_manage"/>
@@ -101,7 +101,7 @@
                                     <field name="viewer_job_ids" widget="many2many_tags" readonly="not user_can_manage"
                                            domain="[('id', 'in', viewer_domain_job_ids)] if (viewer_branch_ids or viewer_department_ids) else []"/>
                                     <field name="viewer_employee_ids" widget="many2many_tags" readonly="not user_can_manage"
-                                           domain="[('id', 'in', viewer_domain_emp_ids)]" context="{'kms_employee_select': True}"/>
+                                           domain="[('id', 'in', viewer_domain_emp_ids)] if (viewer_department_ids or viewer_branch_ids or viewer_job_ids) else []" context="{'kms_employee_select': True}"/>
                                 </group>
                             </group>
                         </page>

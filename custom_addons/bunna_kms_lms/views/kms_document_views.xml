@@ -96,7 +96,7 @@
                                     <field name="allowed_job_ids" widget="many2many_tags"
                                            domain="[('id', 'in', allowed_domain_job_ids)] if (allowed_branch_ids or allowed_department_ids) else []"/>
                                     <field name="allowed_employee_ids" widget="many2many_tags"
-                                           domain="[('id', 'in', allowed_domain_emp_ids)]"/>
+                                           domain="[('id', 'in', allowed_domain_emp_ids)] if (allowed_department_ids or allowed_branch_ids or allowed_job_ids) else []"/>
                                 </group>
                                 <group string="Authorized Downloaders &amp; Usage Telemetry" invisible="not view_only">
                                     <field name="download_department_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"/>
@@ -105,7 +105,7 @@
                                     <field name="download_job_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"
                                            domain="[('id', 'in', download_domain_job_ids)] if (download_branch_ids or download_department_ids) else []"/>
                                     <field name="download_employee_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"
-                                           domain="[('id', 'in', download_domain_emp_ids)]"/>
+                                           domain="[('id', 'in', download_domain_emp_ids)] if (download_department_ids or download_branch_ids or download_job_ids) else []"/>
                                     <field name="view_count" readonly="1"/>
                                     <field name="download_count" readonly="1"/>
                                 </group>
