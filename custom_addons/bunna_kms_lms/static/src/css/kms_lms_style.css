@@ -28,8 +28,14 @@
     -webkit-user-select: none !important;
 }
 
+.o_lms_hub_root {
+    min-height: calc(100vh - 50px);
+    background: #f8fafc;
+}
+
 .o_lms_hero_card {
-    background: linear-gradient(135deg, #1b2845 0%, #3b1c26 100%);
+    background: #541718 !important;
+    background-color: #541718 !important;
     border-radius: 12px;
 }
 
