@@ -62,8 +62,8 @@
                             <field name="effective_date" readonly="state in ('approved', 'archived')"/>
                             <field name="review_frequency_months" readonly="state in ('approved', 'archived')"/>
                             <field name="next_review_date" readonly="1"/>
-                            <field name="view_only" readonly="state in ('approved', 'archived')"/>
-                            <field name="is_encrypted" readonly="state in ('approved', 'archived')"/>
+                            <field name="view_only"/>
+                            <field name="is_encrypted"/>
                             <field name="user_can_download" invisible="1"/>
                         </group>
                     </group>
@@ -90,21 +90,21 @@
                             <field name="user_can_edit_download_scope" invisible="1"/>
                             <group>
                                 <group string="Authorized Readers (Empty = All Employees / Policy Default)">
-                                    <field name="allowed_department_ids" widget="many2many_tags" readonly="state in ('approved', 'archived')"/>
-                                    <field name="allowed_branch_ids" widget="many2many_tags" readonly="state in ('approved', 'archived')"
+                                    <field name="allowed_department_ids" widget="many2many_tags"/>
+                                    <field name="allowed_branch_ids" widget="many2many_tags"
                                            domain="[('id', 'in', allowed_domain_ou_ids)] if allowed_department_ids else []"/>
-                                    <field name="allowed_job_ids" widget="many2many_tags" readonly="state in ('approved', 'archived')"
+                                    <field name="allowed_job_ids" widget="many2many_tags"
                                            domain="[('id', 'in', allowed_domain_job_ids)] if (allowed_branch_ids or allowed_department_ids) else []"/>
-                                    <field name="allowed_employee_ids" widget="many2many_tags" readonly="state in ('approved', 'archived')"
+                                    <field name="allowed_employee_ids" widget="many2many_tags"
                                            domain="[('id', 'in', allowed_domain_emp_ids)]"/>
                                 </group>
                                 <group string="Authorized Downloaders &amp; Usage Telemetry">
-                                    <field name="download_department_ids" widget="many2many_tags" readonly="state in ('approved', 'archived') or not user_can_edit_download_scope"/>
-                                    <field name="download_branch_ids" widget="many2many_tags" readonly="state in ('approved', 'archived') or not user_can_edit_download_scope"
+                                    <field name="download_department_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"/>
+                                    <field name="download_branch_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"
                                            domain="[('id', 'in', download_domain_ou_ids)] if download_department_ids else []"/>
-                                    <field name="download_job_ids" widget="many2many_tags" readonly="state in ('approved', 'archived') or not user_can_edit_download_scope"
+                                    <field name="download_job_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"
                                            domain="[('id', 'in', download_domain_job_ids)] if (download_branch_ids or download_department_ids) else []"/>
-                                    <field name="download_employee_ids" widget="many2many_tags" readonly="state in ('approved', 'archived') or not user_can_edit_download_scope"
+                                    <field name="download_employee_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"
                                            domain="[('id', 'in', download_domain_emp_ids)]"/>
                                     <field name="view_count" readonly="1"/>
                                     <field name="download_count" readonly="1"/>
@@ -112,7 +112,7 @@
                             </group>
                         </page>
                         <page string="Target Competencies" name="competencies">
-                            <field name="competency_line_ids" readonly="state in ('approved', 'archived')">
+                            <field name="competency_line_ids">
                                 <list string="Competencies to Improve" editable="bottom">
                                     <field name="competency_id" options="{'no_create': True}"/>
                                     <field name="target_level"/>

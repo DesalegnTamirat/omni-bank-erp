@@ -109,12 +109,12 @@
                             <field name="target_domain_ou_ids" invisible="1"/>
                             <field name="target_domain_job_ids" invisible="1"/>
                             <field name="target_domain_emp_ids" invisible="1"/>
-                            <field name="target_department_ids" widget="many2many_tags" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
-                            <field name="target_operating_unit_ids" widget="many2many_tags" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"
+                            <field name="target_department_ids" widget="many2many_tags"/>
+                            <field name="target_operating_unit_ids" widget="many2many_tags"
                                    domain="[('id', 'in', target_domain_ou_ids)] if target_department_ids else []"/>
-                            <field name="target_job_ids" widget="many2many_tags" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"
+                            <field name="target_job_ids" widget="many2many_tags"
                                    domain="[('id', 'in', target_domain_job_ids)] if (target_operating_unit_ids or target_department_ids) else []"/>
-                            <field name="target_employee_ids" widget="many2many_tags" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"
+                            <field name="target_employee_ids" widget="many2many_tags"
                                    domain="[('id', 'in', target_domain_emp_ids)] if (target_department_ids or target_operating_unit_ids or target_job_ids) else []"/>
                             <field name="deadline_days" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="total_duration_hours" widget="float_time" readonly="1"/>
@@ -185,7 +185,7 @@
                                     <field name="use_custom_gamification" invisible="1"/>
                                 </group>
                                 <group string="Competencies &amp; Target Levels">
-                                    <field name="competency_line_ids" widget="autosave_one2many" nolabel="1" colspan="2" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)">
+                                    <field name="competency_line_ids" widget="autosave_one2many" nolabel="1" colspan="2">
                                         <list string="Target Competencies" editable="bottom">
                                             <field name="competency_id" options="{'no_create': True}"/>
                                             <field name="target_level"/>

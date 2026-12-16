@@ -480,12 +480,17 @@ class KmsDocument(models.Model):
 
     def write(self, vals):
         if not self.env.su and not self.env.context.get('kms_doc_workflow'):
-            edited_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids'}
+            always_editable_scope = {
+                'allowed_department_ids', 'allowed_branch_ids', 'allowed_job_ids', 'allowed_employee_ids',
+                'download_department_ids', 'download_branch_ids', 'download_job_ids', 'download_employee_ids',
+                'competency_line_ids', 'view_only', 'is_encrypted',
+            }
+            edited_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids'} - always_editable_scope
             if edited_keys:
                 for rec in self:
                     if rec.state in ('approved', 'archived'):
                         raise ValidationError(_(
-                            "Locked Document: '%s' is %s and strictly read-only across all fields and tabs. "
+                            "Locked Document: '%s' is %s and strictly read-only across core document fields. "
                             "Use 'Revise / New Version' to start an editable Draft revision."
                         ) % (rec.name, dict(rec._fields['state'].selection).get(rec.state, rec.state)))
         dl_fields = {'download_department_ids', 'download_branch_ids', 'download_job_ids', 'download_employee_ids'}
@@ -526,19 +531,29 @@ class KmsDocument(models.Model):
         self.ensure_one()
         is_approved = approve or (self.state == 'approved')
         doc_sudo = self.sudo()
-        version = self.env['kms.document.version'].sudo().create({
-            'document_id': self.id,
-            'version_number': version_num,
+        vals = {
             'file_binary': doc_sudo.active_file,
             'file_name': self.active_file_name or f"{self.name}_{version_num}.pdf",
             'change_summary': summary,
             'state': 'approved' if is_approved else 'draft',
             'approved_by': self.env.user.id if is_approved else False,
             'approval_date': fields.Datetime.now() if is_approved else False,
-        })
+        }
+        existing_draft = self.version_ids.filtered(
+            lambda v: v.state == 'draft' and v.version_number == version_num
+        )[:1]
+        if existing_draft:
+            existing_draft.with_context(kms_doc_workflow=True).sudo().write(vals)
+            version = existing_draft
+        else:
+            vals.update({
+                'document_id': self.id,
+                'version_number': version_num,
+            })
+            version = self.env['kms.document.version'].sudo().create(vals)
         if is_approved:
             prior_versions = self.version_ids.filtered(lambda v: v.id != version.id and v.state == 'approved')
-            prior_versions.sudo().write({'state': 'superseded'})
+            prior_versions.with_context(kms_doc_workflow=True).sudo().write({'state': 'superseded'})
             self.sudo().current_version_id = version.id
         return version
 

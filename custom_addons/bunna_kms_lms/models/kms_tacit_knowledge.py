@@ -203,7 +203,11 @@ class KmsKnowledgeCapture(models.Model):
 
     def write(self, vals):
         if not self.env.su and not self.env.context.get('kms_tacit_workflow'):
-            edited = set(vals.keys()) - {'message_follower_ids', 'activity_ids', 'promoted_document_id'}
+            always_editable_scope = {
+                'target_department_ids', 'target_branch_ids', 'target_job_ids',
+                'target_employee_ids', 'competency_ids', 'competency_line_ids',
+            }
+            edited = set(vals.keys()) - {'message_follower_ids', 'activity_ids', 'promoted_document_id'} - always_editable_scope
             if edited:
                 for rec in self:
                     if rec.state in ('published', 'converted'):

@@ -325,7 +325,11 @@ class LmsCourse(models.Model):
 
     def write(self, vals):
         if not self.env.su and not self.env.context.get('lms_course_workflow'):
-            edited_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids'}
+            always_editable_scope = {
+                'target_audience', 'target_department_ids', 'target_operating_unit_ids',
+                'target_job_ids', 'target_employee_ids', 'competency_line_ids',
+            }
+            edited_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids'} - always_editable_scope
             if edited_keys:
                 for rec in self:
                     if rec.state == 'archived':
