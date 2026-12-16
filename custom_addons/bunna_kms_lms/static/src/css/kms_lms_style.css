@@ -91,10 +91,22 @@
     flex-shrink: 0;
 }
 
-/* Prevent notebook tab labels from shrinking and overlapping on LMS Course forms */
-.o_form_view .o_notebook.o_kms_lms_notebook .o_notebook_headers .nav-item:not(.dropdown):not(.o_notebook_more):not(.o_nav_entry_dropdown),
-.o_form_view .o_notebook.o_kms_lms_notebook .nav-tabs .nav-item:not(.dropdown):not(.o_notebook_more):not(.o_nav_entry_dropdown) {
+/* Prevent notebook tab labels from shrinking/overlapping and wrap cleanly on smaller viewports */
+.o_form_view .o_notebook.horizontal .o_notebook_headers {
+    overflow-x: visible;
+}
+
+.o_form_view .o_notebook.horizontal .o_notebook_headers .nav-tabs {
+    flex-wrap: wrap !important;
+    gap: 2px 4px;
+}
+
+.o_form_view .o_notebook.horizontal .o_notebook_headers .nav-item {
     flex: 0 0 auto !important;
     flex-shrink: 0 !important;
     min-width: max-content !important;
+}
+
+.o_form_view .o_notebook.horizontal .o_notebook_headers .nav-link {
+    white-space: nowrap !important;
 }
