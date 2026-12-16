@@ -43,12 +43,6 @@
               action="action_kms_cop"
               sequence="30"/>
 
-    <menuitem id="menu_kms_cop_thread"
-              name="Discussion Threads &amp; Q&amp;A"
-              parent="menu_kms_root"
-              action="action_kms_cop_thread"
-              sequence="35"/>
-
     <menuitem id="menu_kms_discussion_forum"
               name="Discussion Forums"
               parent="menu_kms_root"
