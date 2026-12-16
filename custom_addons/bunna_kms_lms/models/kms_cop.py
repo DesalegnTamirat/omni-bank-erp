@@ -66,9 +66,10 @@ class KmsCommunityOfPractice(models.Model):
     thread_count = fields.Integer(string='Discussions Count', compute='_compute_thread_count')
 
     state = fields.Selection([
-        ('open', 'Open & Active'),
+        ('draft', 'Draft'),
+        ('open', 'Started & Active'),
         ('closed', 'Closed & Summarized'),
-    ], string='Status', default='open', required=True, tracking=True)
+    ], string='Status', default='draft', required=True, tracking=True)
     closing_summary = fields.Html(string='Creator Summary & Final Insights')
     closing_attachment_file = fields.Binary(string='Attached Findings Report', attachment=False)
     closing_attachment_filename = fields.Char(string='Findings Filename')
@@ -151,6 +152,12 @@ class KmsCommunityOfPractice(models.Model):
     def _user_can_view_cop(self, user=None):
         self.ensure_one()
         user = user or self.env.user
+        rec_s = self.sudo()
+        if rec_s.state == 'draft':
+            if self._is_user_privileged_mgr(user) or user == rec_s.create_uid:
+                return True
+            emp = self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
+            return bool(emp and (emp == rec_s.facilitator_id or emp == rec_s.co_facilitator_id))
         if self._is_user_privileged_mgr(user) or user.has_group('bunna_kms_lms.group_kms_lms_auditor') or self._user_can_contribute_cop(user):
             return True
         has_view_scope = bool(
@@ -232,7 +239,6 @@ class KmsCommunityOfPractice(models.Model):
         for rec, emp_vals in zip(records, deferred_emp_vals):
             if emp_vals:
                 rec.with_context(cop_internal_write=True).sudo().write(emp_vals)
-        records._notify_targeted_contributors()
         return records
 
     def write(self, vals):
@@ -249,11 +255,23 @@ class KmsCommunityOfPractice(models.Model):
                     )
                     if content_keys <= {'idea_ids', 'thread_ids'}:
                         if rec.state != 'open':
-                            raise UserError(_("This Community of Practice is Closed. No further contributions can be added."))
+                            raise UserError(_("Contributions can only be added when the Community of Practice is Started & Active."))
                         if not rec._user_can_contribute_cop():
                             raise AccessError(_("Access Denied: Only authorized CoP Contributors can add ideas or discussions."))
                     elif not is_creator:
                         raise AccessError(_("Access Denied: Viewers and non-creators cannot modify this Community of Practice."))
+                    elif rec.state != 'draft':
+                        allowed_after_start = {
+                            'contrib_department_ids', 'contrib_branch_ids', 'contrib_job_ids', 'contrib_employee_ids',
+                            'viewer_department_ids', 'viewer_branch_ids', 'viewer_job_ids', 'viewer_employee_ids',
+                            'member_ids', 'closing_summary', 'closing_attachment_file', 'closing_attachment_filename',
+                            'idea_ids', 'thread_ids',
+                        }
+                        if not (content_keys <= allowed_after_start):
+                            raise UserError(_(
+                                "Once a Community of Practice is started, charter and leadership fields are locked. "
+                                "You can only update Contributor/Viewer target groups or closing findings."
+                            ))
         emp_rel_fields = (
             'member_ids', 'contrib_employee_ids', 'viewer_employee_ids',
             'facilitator_id', 'co_facilitator_id',
@@ -269,8 +287,25 @@ class KmsCommunityOfPractice(models.Model):
         if emp_vals:
             super(KmsCommunityOfPractice, self.sudo()).write(emp_vals)
         if any(k in vals for k in ('member_ids', 'expert_ids', 'contrib_department_ids', 'contrib_branch_ids', 'contrib_job_ids', 'contrib_employee_ids')):
-            self._notify_targeted_contributors()
+            self.filtered(lambda r: r.state == 'open')._notify_targeted_contributors()
         return res
+
+    def action_start_cop(self):
+        for rec in self:
+            rec_s = rec.sudo()
+            is_mgr = (
+                rec._is_user_privileged_mgr()
+                or self.env.user == rec_s.create_uid
+                or (rec_s.facilitator_id and rec_s.facilitator_id.user_id == self.env.user)
+                or (rec_s.co_facilitator_id and rec_s.co_facilitator_id.user_id == self.env.user)
+            )
+            if not is_mgr:
+                raise AccessError(_("Only the CoP Creator, Facilitator, or HR/KM Administrator can start this Community of Practice."))
+            if rec.state != 'draft':
+                raise UserError(_("This Community of Practice has already been started."))
+            rec.with_context(cop_internal_write=True).write({'state': 'open'})
+            rec._notify_targeted_contributors()
+            rec.message_post(body=_("Community of Practice started and contributors invited by %s.") % self.env.user.name)
 
     def action_close_cop(self):
         for rec in self:
