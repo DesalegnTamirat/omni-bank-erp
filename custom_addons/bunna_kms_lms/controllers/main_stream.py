@@ -616,6 +616,17 @@ class KmsLmsStreamController(http.Controller):
                     footer_img_reader = None
 
             reader = PyPDF2.PdfReader(io.BytesIO(pdf_bytes))
+            if reader.is_encrypted:
+                dec_ok = False
+                for candidate_pw in (['', encrypt] if isinstance(encrypt, str) and encrypt else ['']):
+                    try:
+                        if reader.decrypt(candidate_pw):
+                            dec_ok = True
+                            break
+                    except Exception:
+                        continue
+                if not dec_ok:
+                    raise ValueError("Source PDF is password-protected and could not be decrypted for re-watermarking.")
             writer = PyPDF2.PdfWriter()
             overlay_cache = {}
             single_line = ' '.join((watermark_text or '').split())
@@ -1048,7 +1059,6 @@ iframe {{ width:100%; height:{iframe_h}; border:none; background:#fff; }}
                 tok = request.env['kms.document.download.token'].sudo().search(tok_domain, limit=1)
                 if tok:
                     user_pw = tok.pdf_password
-                    tok.unlink()
             elif request.httprequest.method == 'POST':
                 pw1 = kwargs.get('pdf_password', '')
                 pw2 = kwargs.get('confirm_password', '')
@@ -1197,7 +1207,7 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
         return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8')])
 
     @http.route('/kms/library/download/<int:lib_id>', type='http', auth='user', methods=['GET', 'POST'])
-    def download_library_material(self, lib_id, **kwargs):
+    def download_library_material(self, lib_id, dl_token='', **kwargs):
         lib = request.env['kms.digital.library'].sudo().browse(lib_id)
         if not lib.exists() or not lib.file_binary:
             return request.not_found()
@@ -1213,7 +1223,15 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
         user_pw = ''
         if lib.is_encrypted:
             action_url = f'/kms/library/download/{lib.id}'
-            if request.httprequest.method == 'POST':
+            if dl_token:
+                tok = request.env['kms.document.download.token'].sudo().search([
+                    ('token', '=', dl_token),
+                    ('library_id', '=', lib.id),
+                    ('user_id', '=', request.env.user.id),
+                ], limit=1)
+                if tok:
+                    user_pw = tok.pdf_password
+            elif request.httprequest.method == 'POST':
                 pw1 = kwargs.get('pdf_password', '')
                 pw2 = kwargs.get('confirm_password', '')
                 err = ''

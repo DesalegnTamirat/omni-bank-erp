@@ -322,6 +322,20 @@ class KmsDigitalLibrary(models.Model):
             )
             raise UserError(_("Download Restricted: %s") % reason)
 
+        if self.is_encrypted:
+            wiz = self.env['kms.document.download.wizard'].create({
+                'library_id': self.id,
+            })
+            return {
+                'type': 'ir.actions.act_window',
+                'name': _('Set Password for Encrypted Download'),
+                'res_model': 'kms.document.download.wizard',
+                'res_id': wiz.id,
+                'view_mode': 'form',
+                'views': [[False, 'form']],
+                'target': 'new',
+            }
+
         return {
             'type': 'ir.actions.act_url',
             'url': f'/kms/library/download/{self.id}',

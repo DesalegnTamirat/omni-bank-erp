@@ -861,8 +861,9 @@ class KmsDocumentDownloadToken(models.TransientModel):
     _description = 'Ephemeral Encrypted Download Password Token'
 
     token = fields.Char(required=True, index=True)
-    document_id = fields.Many2one('kms.document', required=True, ondelete='cascade')
+    document_id = fields.Many2one('kms.document', ondelete='cascade')
     version_id = fields.Many2one('kms.document.version', ondelete='cascade')
+    library_id = fields.Many2one('kms.digital.library', ondelete='cascade')
     user_id = fields.Many2one('res.users', required=True, ondelete='cascade')
     pdf_password = fields.Char(required=True)
 
@@ -871,8 +872,9 @@ class KmsDocumentDownloadWizard(models.TransientModel):
     _name = 'kms.document.download.wizard'
     _description = 'Set PDF Open Password Before Download'
 
-    document_id = fields.Many2one('kms.document', string='Document', required=True, readonly=True)
+    document_id = fields.Many2one('kms.document', string='Document', readonly=True)
     version_id = fields.Many2one('kms.document.version', string='Version', readonly=True)
+    library_id = fields.Many2one('kms.digital.library', string='Digital Library Material', readonly=True)
     password = fields.Char(string='Set Open Password')
     confirm_password = fields.Char(string='Confirm Password')
 
@@ -886,20 +888,24 @@ class KmsDocumentDownloadWizard(models.TransientModel):
         token_str = secrets.token_urlsafe(32)
         self.env['kms.document.download.token'].sudo().create({
             'token': token_str,
-            'document_id': self.document_id.id,
+            'document_id': self.document_id.id if self.document_id else False,
             'version_id': self.version_id.id if self.version_id else False,
+            'library_id': self.library_id.id if self.library_id else False,
             'user_id': self.env.user.id,
             'pdf_password': self.password,
         })
-        target_url = (
-            f'/kms/document/version/download/{self.version_id.id}?dl_token={token_str}'
-            if self.version_id
-            else f'/kms/document/download/{self.document_id.id}?dl_token={token_str}'
-        )
+        if self.library_id:
+            target_url = f'/kms/library/download/{self.library_id.id}?dl_token={token_str}'
+        elif self.version_id:
+            target_url = f'/kms/document/version/download/{self.version_id.id}?dl_token={token_str}'
+        else:
+            target_url = f'/kms/document/download/{self.document_id.id}?dl_token={token_str}'
         return {
-            'type': 'ir.actions.act_url',
-            'url': target_url,
-            'target': 'self',
+            'type': 'ir.actions.client',
+            'tag': 'kms_download_and_close_wizard',
+            'params': {
+                'url': target_url,
+            },
         }
 
 

@@ -222,7 +222,8 @@
                     This document has <b>Encrypted Download</b> enabled. Enter a password below; every time anyone opens the downloaded PDF, this password will be required.
                 </div>
                 <group>
-                    <field name="document_id" readonly="1"/>
+                    <field name="document_id" readonly="1" invisible="not document_id"/>
+                    <field name="library_id" readonly="1" invisible="not library_id"/>
                     <field name="password" password="True" required="1" placeholder="Minimum 4 characters"/>
                     <field name="confirm_password" password="True" required="1" placeholder="Re-enter password"/>
                 </group>
