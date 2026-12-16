@@ -98,7 +98,7 @@
                                     <field name="allowed_employee_ids" widget="many2many_tags"
                                            domain="[('id', 'in', allowed_domain_emp_ids)]"/>
                                 </group>
-                                <group string="Authorized Downloaders &amp; Usage Telemetry">
+                                <group string="Authorized Downloaders &amp; Usage Telemetry" invisible="not view_only">
                                     <field name="download_department_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"/>
                                     <field name="download_branch_ids" widget="many2many_tags" readonly="not user_can_edit_download_scope"
                                            domain="[('id', 'in', download_domain_ou_ids)] if download_department_ids else []"/>

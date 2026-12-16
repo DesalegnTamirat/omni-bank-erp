@@ -419,25 +419,25 @@ class KmsDocument(models.Model):
                         return False, _("Access Denied: Security classification restricts access to the originating branch/unit.")
 
         if check_download:
-            has_dl_scope = bool(
-                self.download_department_ids or self.download_branch_ids
-                or self.download_job_ids or self.download_employee_ids
-            )
-            if has_dl_scope:
-                if is_admin:
-                    return True, ''
-                if emp is None:
-                    emp = self._get_user_employee(user)
-                if self._matches_org_scope(
-                    emp,
-                    self.download_department_ids,
-                    self.download_branch_ids,
-                    self.download_job_ids,
-                    self.download_employee_ids,
-                ):
-                    return True, ''
-                return False, _("Your department, operating unit, job position, or account is restricted to View-Only access for this document.")
             if self.view_only:
+                has_dl_scope = bool(
+                    self.download_department_ids or self.download_branch_ids
+                    or self.download_job_ids or self.download_employee_ids
+                )
+                if has_dl_scope:
+                    if is_admin:
+                        return True, ''
+                    if emp is None:
+                        emp = self._get_user_employee(user)
+                    if self._matches_org_scope(
+                        emp,
+                        self.download_department_ids,
+                        self.download_branch_ids,
+                        self.download_job_ids,
+                        self.download_employee_ids,
+                    ):
+                        return True, ''
+                    return False, _("Your department, operating unit, job position, or account is restricted to View-Only access for this document.")
                 return False, _("This document is designated 'View-Only'. Download is disabled per organization security policy.")
             if self.classification_id and not self.classification_id.allow_download:
                 return False, _("Security classification '%s' prohibits downloads.") % self.classification_id.name
@@ -500,12 +500,17 @@ class KmsDocument(models.Model):
                     raise AccessError(_("Access Denied: Only the Content Creator (%s) or Designated Reviewer (%s) can change Authorized Downloaders.") % (
                         rec.author_id.name, rec.reviewer_id.name or _('Unassigned')
                     ))
-        if any(k in vals for k in ('classification_id', 'company_id', 'view_only')):
+        if any(k in vals for k in ('classification_id', 'company_id')):
             for rec in self:
                 tmp_vals = dict(vals)
                 rec._apply_classification_enforcement(tmp_vals)
-                if tmp_vals.get('view_only') and not vals.get('view_only'):
+                if tmp_vals.get('view_only') and 'view_only' not in vals:
                     vals['view_only'] = True
+        if vals.get('view_only') is False:
+            vals.setdefault('download_department_ids', [(5, 0, 0)])
+            vals.setdefault('download_branch_ids', [(5, 0, 0)])
+            vals.setdefault('download_job_ids', [(5, 0, 0)])
+            vals.setdefault('download_employee_ids', [(5, 0, 0)])
         if vals.get('active_file'):
             vals['extracted_text'] = _extract_document_text(vals['active_file'])
         res = super().write(vals)
