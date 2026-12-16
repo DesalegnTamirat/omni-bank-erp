@@ -41,6 +41,7 @@ Key Capabilities:
         'mail',
         'hr',
         'hr_employee_custom',
+        'competency_management',
     ],
     'data': [
         'security/kms_lms_security.xml',
@@ -75,7 +76,10 @@ Key Capabilities:
             'bunna_kms_lms/static/src/js/lms_video_player.js',
             'bunna_kms_lms/static/src/xml/lms_exam_guard.xml',
             'bunna_kms_lms/static/src/js/lms_exam_guard.js',
+            'bunna_kms_lms/static/src/xml/lms_exam_runner.xml',
+            'bunna_kms_lms/static/src/js/lms_exam_runner.js',
             'bunna_kms_lms/static/src/js/lms_autosave_x2many.js',
+            'bunna_kms_lms/static/src/js/lms_question_options.js',
             'bunna_kms_lms/static/src/xml/lms_learning_hub.xml',
             'bunna_kms_lms/static/src/js/lms_learning_hub.js',
             'bunna_kms_lms/static/src/xml/kms_dashboard.xml',

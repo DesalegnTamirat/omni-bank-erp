@@ -1,0 +1,334 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+    <t t-name="bunna_kms_lms.LmsExamRunner">
+        <div class="o_lms_exam_runner h-100 overflow-auto bg-light">
+            <!-- Loading -->
+            <div t-if="state.loading" class="d-flex flex-column justify-content-center align-items-center py-5">
+                <i class="fa fa-spinner fa-spin fa-2x text-primary mb-2"/>
+                <span class="text-muted">Loading assessment...</span>
+            </div>
+
+            <t t-elif="state.data">
+                <div class="container-fluid py-3 px-4" style="max-width: 980px;">
+                    <!-- Top Header Bar -->
+                    <div class="card border-0 shadow-sm mb-3">
+                        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3 py-3 px-4">
+                            <div>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                    <span t-attf-class="badge #{state.data.assessment_role === 'pre' ? 'bg-info text-dark' : 'bg-primary'}">
+                                        <t t-esc="state.data.assessment_role === 'pre' ? 'Pre-Assessment (Baseline)' : 'Post-Assessment'"/>
+                                    </span>
+                                    <span class="badge bg-light text-dark border" t-esc="state.data.course_name"/>
+                                    <span t-if="state.data.prerequisite_lesson_name" class="badge bg-light text-secondary border" t-esc="state.data.prerequisite_lesson_name"/>
+                                </div>
+                                <h3 class="mb-0 fw-bold" t-esc="state.data.assessment_name"/>
+                                <div class="small text-muted mt-1">
+                                    Candidate: <strong t-esc="state.data.employee_name"/> • Attempt #<t t-esc="state.data.attempt_number"/>
+                                </div>
+                            </div>
+
+                            <div class="d-flex align-items-center gap-2">
+                                <!-- Live Countdown Timer -->
+                                <t t-if="state.data.state === 'in_progress' and state.data.time_limit_minutes > 0">
+                                    <div t-attf-class="px-3 py-2 rounded border fw-bold #{state.remainingSeconds &lt;= 60 ? 'bg-danger text-white border-danger' : 'bg-white text-dark'}">
+                                        <i class="fa fa-clock-o me-1"/>
+                                        <span t-esc="formattedRemainingTime"/>
+                                    </div>
+                                </t>
+                                <span t-elif="state.data.state === 'graded'" class="badge bg-success fs-6 px-3 py-2">Submitted &amp; Graded</span>
+                                <span t-elif="state.data.state === 'timed_out'" class="badge bg-warning text-dark fs-6 px-3 py-2">Time Expired</span>
+                                <span t-elif="state.data.state === 'disqualified'" class="badge bg-danger fs-6 px-3 py-2">Disqualified</span>
+
+                                <button type="button"
+                                        t-if="state.data.state !== 'in_progress' or (state.data.enforce_integrity_controls and !state.data.integrity_acknowledged)"
+                                        class="btn btn-outline-secondary"
+                                        t-on-click="() => this.backToCourse()">
+                                    <i class="fa fa-arrow-left me-1"/> Back to Course
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TOP RULE SECTION ("just on top the rule") -->
+                    <div t-if="state.data.state === 'in_progress'" class="card border-0 shadow-sm mb-3">
+                        <div class="card-header bg-white py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <span class="fw-bold text-primary">
+                                <i class="fa fa-shield me-1"/> Assessment Rules &amp; Guidelines
+                            </span>
+                            <div class="d-flex flex-wrap align-items-center gap-2 small">
+                                <span t-if="state.data.time_limit_minutes > 0" class="badge bg-light text-dark border">
+                                    Time Limit: <t t-esc="state.data.time_limit_minutes"/> min
+                                </span>
+                                <span t-if="state.data.assessment_role === 'post'" class="badge bg-light text-dark border">
+                                    Pass Mark: <t t-esc="state.data.passing_score_percentage"/>%
+                                </span>
+                                <span t-if="state.data.enforce_integrity_controls" class="badge bg-warning-subtle text-dark border border-warning">
+                                    Proctored Mode Active
+                                </span>
+                                <button type="button"
+                                        t-if="state.data.enforce_integrity_controls and state.data.require_fullscreen and !state.fullscreen"
+                                        class="btn btn-sm btn-outline-dark"
+                                        t-on-click="() => this.enterFullscreen()">
+                                    <i class="fa fa-expand me-1"/> Enter Fullscreen
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card-body py-3 px-4">
+                            <div t-if="state.data.disclaimer_text" class="alert alert-info py-2 px-3 mb-2 small">
+                                <strong t-if="state.data.assessment_role === 'pre'">Pre-Assessment Notice: </strong>
+                                <span t-esc="state.data.disclaimer_text"/>
+                            </div>
+                            <div t-if="state.data.instructions_html" class="small text-body mb-0" t-out="renderHtml(state.data.instructions_html)"/>
+                            <div t-elif="!state.data.disclaimer_text" class="small text-muted mb-0">
+                                Answer each question carefully and use <strong>Next</strong> to advance through all questions before submitting.
+                            </div>
+
+                            <!-- Gate Acknowledge Button when Integrity Controls Require It -->
+                            <div t-if="state.data.enforce_integrity_controls and !state.data.integrity_acknowledged"
+                                 class="mt-3 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <span class="text-danger small fw-semibold">
+                                    <i class="fa fa-exclamation-triangle me-1"/>
+                                    Click below to acknowledge the rules and unlock your questions. Switching tabs, focus loss, or copying will disqualify your attempt.
+                                </span>
+                                <button type="button"
+                                        class="btn btn-primary fw-semibold"
+                                        t-att-disabled="state.busy"
+                                        t-on-click="() => this.acknowledgeRules()">
+                                    <i class="fa fa-check-circle me-1"/> Acknowledge Rules &amp; Begin Assessment
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- QUESTIONS SECTION (STEP-BY-STEP WITH NEXT/PREVIOUS) -->
+                    <t t-if="state.data.state === 'in_progress' and (!state.data.enforce_integrity_controls or state.data.integrity_acknowledged)">
+                        <t t-if="currentQuestion">
+                            <div class="card border-0 shadow-sm mb-3">
+                                <!-- Progress & Stepper Pills -->
+                                <div class="card-header bg-white py-3 px-4">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                        <span class="fw-bold">
+                                            Question <t t-esc="state.currentIndex + 1"/> of <t t-esc="state.data.questions.length"/>
+                                        </span>
+                                        <span class="small text-muted">
+                                            <strong t-esc="answeredCount"/> / <t t-esc="state.data.questions.length"/> Answered
+                                            <span t-if="state.savingAnswer" class="ms-2 text-primary">
+                                                <i class="fa fa-spinner fa-spin"/> Saving...
+                                            </span>
+                                        </span>
+                                    </div>
+                                    <div class="progress mb-2" style="height: 6px;">
+                                        <div class="progress-bar bg-primary"
+                                             t-attf-style="width: #{Math.round(((state.currentIndex + 1) / (state.data.questions.length || 1)) * 100)}%"/>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-1 pt-1">
+                                        <t t-foreach="state.data.questions" t-as="qItem" t-key="qItem.answer_id">
+                                            <button type="button"
+                                                    t-attf-class="btn btn-sm #{qItem_index === state.currentIndex ? 'btn-primary' : (qItem.selected_option_ids.length ? 'btn-success' : 'btn-outline-secondary')}"
+                                                    style="min-width: 34px;"
+                                                    t-on-click="() => this.goToQuestion(qItem_index)"
+                                                    t-esc="qItem_index + 1"/>
+                                        </t>
+                                    </div>
+                                </div>
+
+                                <!-- Active Question Body -->
+                                <div class="card-body p-4">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                        <span class="badge bg-light text-secondary border">
+                                            <t t-if="currentQuestion.question_type === 'multi'">Multiple Choice — select all that apply</t>
+                                            <t t-elif="currentQuestion.question_type === 'boolean'">True / False — select one option</t>
+                                            <t t-else="">Single Choice — select one option</t>
+                                        </span>
+                                        <div class="d-flex gap-2">
+                                            <span t-if="currentQuestion.learning_objective" class="badge bg-info-subtle text-dark border" t-esc="currentQuestion.learning_objective"/>
+                                            <span class="badge bg-light text-dark border"><t t-esc="currentQuestion.points"/> pt</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="fs-5 fw-semibold mb-4 lh-base" t-out="renderHtml(currentQuestion.question_text)"/>
+
+                                    <!-- Clickable Answer Option Cards -->
+                                    <div class="d-grid gap-2">
+                                        <t t-foreach="currentQuestion.options" t-as="opt" t-key="opt.id">
+                                            <t t-set="isSelected" t-value="currentQuestion.selected_option_ids.includes(opt.id)"/>
+                                            <button type="button"
+                                                    t-attf-class="btn text-start p-3 border rounded d-flex align-items-center gap-3 #{isSelected ? 'btn-primary-subtle border-primary bg-primary-subtle text-dark fw-semibold' : 'btn-light bg-white'}"
+                                                    t-on-click="() => this.selectOption(currentQuestion, opt.id)">
+                                                <i t-if="currentQuestion.question_type === 'multi'"
+                                                   t-attf-class="fa fa-lg #{isSelected ? 'fa-check-square text-primary' : 'fa-square-o text-muted'}"/>
+                                                <i t-else=""
+                                                   t-attf-class="fa fa-lg #{isSelected ? 'fa-dot-circle-o text-primary' : 'fa-circle-o text-muted'}"/>
+                                                <span t-esc="opt.option_text"/>
+                                            </button>
+                                        </t>
+                                    </div>
+                                </div>
+
+                                <!-- Inline Unanswered Warning (avoids window.blur from native confirm) -->
+                                <div t-if="state.confirmSubmit" class="mx-4 mb-3 alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <span>
+                                        You still have <strong><t t-esc="state.data.questions.length - answeredCount"/></strong> unanswered question(s). Submit anyway?
+                                    </span>
+                                    <div class="d-flex gap-2">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" t-on-click="() => this.cancelSubmitConfirm()">Keep Reviewing</button>
+                                        <button type="button" class="btn btn-sm btn-danger" t-att-disabled="state.busy" t-on-click="() => this.submitAssessment(true)">Yes, Submit Now</button>
+                                    </div>
+                                </div>
+
+                                <!-- Navigation Footer: Previous / Next / Submit -->
+                                <div class="card-footer bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <button type="button"
+                                            class="btn btn-outline-secondary"
+                                            t-att-disabled="state.currentIndex === 0 or state.busy"
+                                            t-on-click="() => this.prevQuestion()">
+                                        <i class="fa fa-arrow-left me-1"/> Previous
+                                    </button>
+
+                                    <div class="d-flex gap-2">
+                                        <button type="button"
+                                                t-if="state.currentIndex &lt; state.data.questions.length - 1"
+                                                class="btn btn-primary px-4"
+                                                t-att-disabled="state.busy"
+                                                t-on-click="() => this.nextQuestion()">
+                                            Next <i class="fa fa-arrow-right ms-1"/>
+                                        </button>
+
+                                        <button type="button"
+                                                t-attf-class="btn #{state.currentIndex === state.data.questions.length - 1 ? 'btn-success px-4 fw-semibold' : 'btn-outline-success'}"
+                                                t-att-disabled="state.busy"
+                                                t-on-click="() => this.submitAssessment(false)">
+                                            <i class="fa fa-check-circle me-1"/> Submit Assessment
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </t>
+                        <div t-else="" class="alert alert-warning">
+                            No questions were loaded for this assessment. Please contact your LMS administrator.
+                        </div>
+                    </t>
+
+                    <!-- COMPLETED / GRADED / TIMED OUT SUMMARY & REVIEW -->
+                    <t t-if="state.data.state === 'graded' or state.data.state === 'timed_out'">
+                        <div class="card border-0 shadow-sm mb-3">
+                            <div class="card-body p-4">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+                                    <div>
+                                        <h4 class="fw-bold mb-1">
+                                            <t t-if="state.data.assessment_role === 'pre'">Pre-Assessment Completed</t>
+                                            <t t-elif="state.data.is_passed">Assessment Passed</t>
+                                            <t t-else="">Assessment Submitted</t>
+                                        </h4>
+                                        <div class="text-muted small">
+                                            <t t-if="state.data.state === 'timed_out'">Auto-submitted when the countdown timer expired.</t>
+                                            <t t-else="">Your answers have been recorded and graded.</t>
+                                        </div>
+                                    </div>
+                                    <div t-if="!state.data.hide_score" class="text-end">
+                                        <div class="display-6 fw-bold text-primary"><t t-esc="state.data.score_percentage"/>%</div>
+                                        <div t-if="state.data.assessment_role === 'post'" class="small">
+                                            Pass Mark: <strong t-esc="state.data.passing_score_percentage"/>%
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div t-if="state.data.objective_breakdown" class="bg-light rounded p-3 border mb-3">
+                                    <div class="small fw-bold text-uppercase text-muted mb-1">Score by Learning Objective</div>
+                                    <pre class="mb-0 small" style="white-space: pre-wrap; font-family: inherit;" t-esc="state.data.objective_breakdown"/>
+                                </div>
+
+                                <div t-if="state.data.post_fail_action === 'retake'" class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                    <span>
+                                        <strong>Attempt Not Passed:</strong> You scored <strong t-esc="state.data.score_percentage"/>% (Pass mark: <strong t-esc="state.data.passing_score_percentage"/>%).
+                                        You still have <strong t-esc="state.data.attempts_remaining"/> attempt(s) left — taking you to retake the assessment...
+                                    </span>
+                                    <button type="button" class="btn btn-sm btn-warning fw-semibold" t-att-disabled="state.busy" t-on-click="() => this.retakeAssessment()">
+                                        Retake Now
+                                    </button>
+                                </div>
+
+                                <div t-elif="state.data.post_fail_action === 'restart_course'" class="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                    <span>
+                                        <strong>All Attempts Used:</strong> You scored <strong t-esc="state.data.score_percentage"/>% (Pass mark: <strong t-esc="state.data.passing_score_percentage"/>%).
+                                        This course has been reset to <strong>Not Taken</strong> so you can restart fresh (your first Pre-Assessment result is preserved). Redirecting to Learning Hub...
+                                    </span>
+                                    <button type="button" class="btn btn-sm btn-danger fw-semibold" t-on-click="() => this.backToHub()">
+                                        Go to Learning Hub
+                                    </button>
+                                </div>
+
+                                <button type="button"
+                                        t-if="!state.data.post_fail_action"
+                                        class="btn btn-primary"
+                                        t-on-click="() => this.backToCourse()">
+                                    <i class="fa fa-arrow-left me-1"/> Return to Course
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Read-Only Question Review -->
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-header bg-white fw-bold py-2 px-4">Answer Review</div>
+                            <div class="list-group list-group-flush">
+                                <t t-foreach="state.data.questions" t-as="rq" t-key="rq.answer_id">
+                                    <div class="list-group-item p-3">
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                            <span class="fw-semibold">Q<t t-esc="rq.index"/>. <span t-out="renderHtml(rq.question_text)"/></span>
+                                            <span t-attf-class="badge #{rq.answer_status === 'correct' ? 'bg-success' : (rq.answer_status === 'wrong' ? 'bg-danger' : 'bg-warning text-dark')}">
+                                                <t t-esc="rq.answer_status === 'correct' ? 'Correct' : (rq.answer_status === 'wrong' ? 'Wrong' : 'Not Answered')"/>
+                                            </span>
+                                        </div>
+                                        <div class="small text-muted">
+                                            Your Answer: <strong class="text-dark" t-esc="rq.candidate_answer_summary"/>
+                                            <span t-if="rq.correct_answer_summary" class="ms-3">
+                                                Correct Answer: <strong class="text-success" t-esc="rq.correct_answer_summary"/>
+                                            </span>
+                                        </div>
+                                        <div t-if="rq.answer_explanation" class="small text-info mt-1">
+                                            <i class="fa fa-info-circle me-1"/> <t t-esc="rq.answer_explanation"/>
+                                        </div>
+                                    </div>
+                                </t>
+                            </div>
+                        </div>
+                    </t>
+
+                    <!-- DISQUALIFIED APPEAL VIEW -->
+                    <t t-if="state.data.state === 'disqualified'">
+                        <div class="card border-danger shadow-sm">
+                            <div class="card-body p-4">
+                                <div class="alert alert-danger">
+                                    <strong>Attempt Disqualified:</strong>
+                                    Integrity violation (<span t-esc="state.data.violation_type || 'Policy Breach'"/>) recorded at <span t-esc="state.data.violation_timestamp"/>.
+                                </div>
+                                <div t-if="state.data.appeal_submitted" class="alert alert-info mb-3">
+                                    <strong>Explanation Submitted:</strong> Your explanation has already been submitted and is awaiting HR review. Only one submission is permitted.
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold">Submit Explanation / Appeal to HR</label>
+                                    <textarea class="form-control" rows="3"
+                                              t-model="state.appealComment"
+                                              t-att-disabled="state.data.hr_decision !== 'pending' or state.data.appeal_submitted"
+                                              placeholder="Explain why tab switch or focus loss occurred so HR can review..."/>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button type="button"
+                                            t-if="state.data.hr_decision === 'pending' and !state.data.appeal_submitted"
+                                            class="btn btn-warning"
+                                            t-att-disabled="state.busy"
+                                            t-on-click="() => this.submitAppeal()">
+                                        Submit Explanation
+                                    </button>
+                                    <button type="button" class="btn btn-secondary" t-on-click="() => this.backToHub()">
+                                        Return to Learning Hub
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </t>
+                </div>
+            </t>
+        </div>
+    </t>
+</templates>

@@ -35,6 +35,14 @@ export class KmsDashboard extends Component {
             kmsLeaderboard: [],
             monthlyWinners: [],
             activityFeed: [],
+            collapsedSections: {
+                actionCenter: false,
+                docLifecycle: false,
+                deptBreakdown: false,
+                activityFeed: true,
+            },
+            activityGroupedBySubsystem: false,
+            activitySubsystemCollapsed: {},
         });
 
         this.periodOptions = [
@@ -95,6 +103,31 @@ export class KmsDashboard extends Component {
 
     setDocStateFilter(st) {
         this.state.docStateFilter = st;
+    }
+
+    toggleSection(sectionKey) {
+        this.state.collapsedSections[sectionKey] = !this.state.collapsedSections[sectionKey];
+    }
+
+    toggleActivityGrouping() {
+        this.state.activityGroupedBySubsystem = !this.state.activityGroupedBySubsystem;
+        if (this.state.collapsedSections.activityFeed) {
+            this.state.collapsedSections.activityFeed = false;
+        }
+    }
+
+    isActivityGroupCollapsed(subsystem) {
+        return Boolean(this.state.activitySubsystemCollapsed[subsystem]);
+    }
+
+    toggleActivityGroup(subsystem) {
+        this.state.activitySubsystemCollapsed[subsystem] = !this.isActivityGroupCollapsed(subsystem);
+    }
+
+    setAllActivityGroups(collapsed) {
+        for (const grp of this.groupedActivity) {
+            this.state.activitySubsystemCollapsed[grp.subsystem] = collapsed;
+        }
     }
 
     get _query() {
@@ -165,6 +198,26 @@ export class KmsDashboard extends Component {
         return this.state.mentoring.filter((m) =>
             `${m.name} ${m.mentor} ${m.mentee} ${m.department} ${m.competency}`.toLowerCase().includes(q)
         );
+    }
+
+    get filteredActivity() {
+        const q = this._query;
+        if (!q) return this.state.activityFeed;
+        return this.state.activityFeed.filter((log) =>
+            `${log.timestamp} ${log.user} ${log.subsystem} ${log.action_label} ${log.document_name} ${log.details}`.toLowerCase().includes(q)
+        );
+    }
+
+    get groupedActivity() {
+        const groups = {};
+        for (const log of this.filteredActivity) {
+            const key = log.subsystem || "Other";
+            if (!groups[key]) {
+                groups[key] = { subsystem: key, rows: [] };
+            }
+            groups[key].rows.push(log);
+        }
+        return Object.values(groups);
     }
 
     get docLifecycleSummary() {

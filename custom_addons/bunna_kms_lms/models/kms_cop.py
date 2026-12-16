@@ -14,7 +14,7 @@ class KmsCommunityOfPractice(models.Model):
     """
     _name = 'kms.cop'
     _description = 'Community of Practice (CoP)'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'kms.explicit.convertible.mixin']
     _order = 'name'
 
     company_id = fields.Many2one('res.company', string='Organization / Company', default=lambda self: self.env.company, required=True, index=True)
@@ -313,6 +313,45 @@ class KmsCommunityOfPractice(models.Model):
             self.with_context(cop_internal_write=True).sudo().write({'member_ids': [(4, emp.id)]})
             self.message_post(body=_("Employee %s has joined the Community of Practice.") % emp.name)
 
+    def _prepare_explicit_conversion_defaults(self):
+        self.ensure_one()
+        rec_s = self.sudo()
+        parts = []
+        closing_txt = self._clean_html_text(rec_s.closing_summary)
+        if closing_txt:
+            parts.append(closing_txt)
+        if rec_s.question_prompt:
+            parts.append(_("Guiding Question: %s") % rec_s.question_prompt)
+        if rec_s.objective:
+            parts.append(_("Charter & Objectives: %s") % rec_s.objective)
+        for idea in rec_s.idea_ids:
+            parts.append(f"- {idea.idea_title}: {idea.idea_body}")
+
+        att_file = rec_s.closing_attachment_file or False
+        att_name = rec_s.closing_attachment_filename or False
+        if not att_file:
+            with_att = rec_s.idea_ids.filtered(lambda i: i.attachment_file)[:1]
+            if with_att:
+                att_file = with_att.attachment_file
+                att_name = with_att.attachment_filename
+
+        return {
+            'document_title': f"{rec_s.name}",
+            'department_id': rec_s.department_id.id if rec_s.department_id else False,
+            'company_id': (rec_s.company_id or self.env.company).id,
+            'summary': "\n\n".join(parts).strip(),
+            'attachment_file': att_file,
+            'attachment_filename': att_name,
+            'source_reference': f"CoP ({rec_s.code}): {rec_s.name}",
+        }
+
+    def _finalize_explicit_conversion(self, doc):
+        self.ensure_one()
+        self.with_context(cop_internal_write=True).sudo().write({'promoted_document_id': doc.id})
+        self.message_post(
+            body=_("Community of Practice converted to Explicit Draft Document '%s'.") % doc.name
+        )
+
 
 class KmsCopIdea(models.Model):
     _name = 'kms.cop.idea'
@@ -357,7 +396,7 @@ class KmsCopThread(models.Model):
     """
     _name = 'kms.cop.thread'
     _description = 'CoP Discussion / Q&A Thread'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'kms.explicit.convertible.mixin']
     _order = 'create_date desc'
 
     cop_id = fields.Many2one('kms.cop', string='Community of Practice', required=True, ondelete='cascade', tracking=True)
@@ -461,6 +500,67 @@ class KmsCopThread(models.Model):
             'target': 'current',
         }
 
+    def _check_explicit_conversion_access(self):
+        self.ensure_one()
+        user = self.env.user
+        rec_s = self.sudo()
+        if (
+            self.env.su
+            or user._is_superuser()
+            or user.has_group('base.group_system')
+            or user.has_group('bunna_kms_lms.group_kms_lms_manager')
+            or user.has_group('bunna_kms_lms.group_kms_lms_kmlid')
+            or user.has_group('bunna_kms_lms.group_kms_lms_content_owner')
+            or user == rec_s.create_uid
+            or (rec_s.author_id and rec_s.author_id.user_id == user)
+            or (rec_s.cop_id and (rec_s.cop_id.user_can_manage or rec_s.cop_id._user_can_contribute_cop(user)))
+        ):
+            return True
+        raise AccessError(_("You do not have permission to convert this CoP discussion thread into an Explicit Draft Document."))
+
+    def _prepare_explicit_conversion_defaults(self):
+        self.ensure_one()
+        rec_s = self.sudo()
+        parts = []
+        best_txt = self._clean_html_text(rec_s.best_response_id.body) if rec_s.best_response_id else ''
+        if best_txt:
+            parts.append(_("Accepted Solution: %s") % best_txt)
+        body_txt = self._clean_html_text(rec_s.body)
+        if body_txt:
+            parts.append(_("Discussion Context: %s") % body_txt)
+        for resp in rec_s.response_ids:
+            if resp == rec_s.best_response_id:
+                continue
+            r_txt = self._clean_html_text(resp.body)
+            if r_txt:
+                author = resp.author_id.name if resp.author_id else _('Contributor')
+                parts.append(f"- {author}: {r_txt}")
+
+        att_file = False
+        att_name = False
+        if rec_s.best_response_id and rec_s.best_response_id.attachment_file:
+            att_file = rec_s.best_response_id.attachment_file
+            att_name = rec_s.best_response_id.attachment_filename
+        elif rec_s.attachment_file:
+            att_file = rec_s.attachment_file
+            att_name = rec_s.attachment_filename
+        else:
+            with_att = rec_s.response_ids.filtered(lambda r: r.attachment_file)[:1]
+            if with_att:
+                att_file = with_att.attachment_file
+                att_name = with_att.attachment_filename
+
+        dept = rec_s.department_id or (rec_s.cop_id.department_id if rec_s.cop_id else False)
+        return {
+            'document_title': rec_s.title,
+            'department_id': dept.id if dept else False,
+            'company_id': (rec_s.company_id or rec_s.cop_id.company_id or self.env.company).id,
+            'summary': "\n\n".join(parts).strip(),
+            'attachment_file': att_file,
+            'attachment_filename': att_name,
+            'source_reference': f"CoP Thread: {rec_s.title}",
+        }
+
 
 class KmsCopResponse(models.Model):
     _name = 'kms.cop.response'
@@ -528,7 +628,7 @@ class KmsDiscussionForum(models.Model):
     """
     _name = 'kms.discussion.forum'
     _description = 'KMS Discussion Forum'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'kms.explicit.convertible.mixin']
     _order = 'create_date desc, id desc'
 
     company_id = fields.Many2one('res.company', string='Organization / Company', default=lambda self: self.env.company, required=True, index=True)
@@ -667,6 +767,48 @@ class KmsDiscussionForum(models.Model):
     def action_reopen_forum(self):
         for rec in self:
             rec.with_context(forum_internal_write=True).write({'state': 'open'})
+
+    def _prepare_explicit_conversion_defaults(self):
+        self.ensure_one()
+        rec_s = self.sudo()
+        parts = []
+        if rec_s.objective:
+            parts.append(_("Forum Objectives: %s") % rec_s.objective)
+        q_txt = self._clean_html_text(rec_s.question)
+        if q_txt:
+            parts.append(_("Guiding Question: %s") % q_txt)
+        for idea in rec_s.idea_ids:
+            parts.append(f"- {idea.idea_title}: {idea.idea_details}")
+
+        att_file = False
+        att_name = False
+        with_att = rec_s.idea_ids.filtered(lambda i: i.attachment_file)[:1]
+        if with_att:
+            att_file = with_att.attachment_file
+            att_name = with_att.attachment_filename
+
+        creator_emp = self.env['hr.employee'].sudo().search([('user_id', '=', rec_s.creator_id.id)], limit=1) if rec_s.creator_id else False
+        dept_id = (
+            creator_emp.department_id.id
+            if creator_emp and creator_emp.department_id
+            else (rec_s.target_department_ids[:1].id if rec_s.target_department_ids else False)
+        )
+        return {
+            'document_title': rec_s.name,
+            'department_id': dept_id,
+            'company_id': (rec_s.company_id or self.env.company).id,
+            'summary': "\n\n".join(parts).strip(),
+            'attachment_file': att_file,
+            'attachment_filename': att_name,
+            'source_reference': f"Discussion Forum ({rec_s.code}): {rec_s.name}",
+        }
+
+    def _finalize_explicit_conversion(self, doc):
+        self.ensure_one()
+        self.with_context(forum_internal_write=True).sudo().write({'promoted_document_id': doc.id})
+        self.message_post(
+            body=_("Discussion Forum converted to Explicit Draft Document '%s'.") % doc.name
+        )
 
 
 class KmsDiscussionIdea(models.Model):

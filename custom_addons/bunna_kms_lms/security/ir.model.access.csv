@@ -372,3 +372,15 @@ access_kms_doc_dl_wiz_emp,kms.document.download.wizard.emp,model_kms_document_do
 access_kms_doc_dl_tok_emp,kms.document.download.token.emp,model_kms_document_download_token,group_kms_lms_employee,1,1,1,1
 access_lms_video_watch_progress_emp,lms.video.watch.progress.emp,model_lms_video_watch_progress,group_kms_lms_employee,1,1,1,0
 access_lms_video_watch_progress_mgr,lms.video.watch.progress.mgr,model_lms_video_watch_progress,group_kms_lms_manager,1,1,1,1
+access_lms_course_comp_line_emp,lms.course.competency.line.emp,model_lms_course_competency_line,group_kms_lms_employee,1,0,0,0
+access_lms_course_comp_line_sme,lms.course.competency.line.sme,model_lms_course_competency_line,group_kms_lms_content_owner,1,1,1,1
+access_lms_course_comp_line_kmlid,lms.course.competency.line.kmlid,model_lms_course_competency_line,group_kms_lms_kmlid,1,1,1,1
+access_lms_course_comp_line_mgr,lms.course.competency.line.mgr,model_lms_course_competency_line,group_kms_lms_manager,1,1,1,1
+access_lms_course_comp_line_auditor,lms.course.competency.line.auditor,model_lms_course_competency_line,group_kms_lms_auditor,1,0,0,0
+access_kms_lms_competency_read_emp,kms.lms.competency.competency.emp,competency_management.model_competency_competency,group_kms_lms_employee,1,0,0,0
+access_kms_doc_comp_line_emp,kms.document.competency.line.emp,model_kms_document_competency_line,group_kms_lms_employee,1,0,0,0
+access_kms_doc_comp_line_sme,kms.document.competency.line.sme,model_kms_document_competency_line,group_kms_lms_content_owner,1,1,1,1
+access_kms_doc_comp_line_kmlid,kms.document.competency.line.kmlid,model_kms_document_competency_line,group_kms_lms_kmlid,1,1,1,1
+access_kms_doc_comp_line_mgr,kms.document.competency.line.mgr,model_kms_document_competency_line,group_kms_lms_manager,1,1,1,1
+access_kms_doc_comp_line_auditor,kms.document.competency.line.auditor,model_kms_document_competency_line,group_kms_lms_auditor,1,0,0,0
+access_kms_convert_explicit_wiz_emp,kms.convert.explicit.wizard.emp,model_kms_convert_explicit_wizard,group_kms_lms_employee,1,1,1,1

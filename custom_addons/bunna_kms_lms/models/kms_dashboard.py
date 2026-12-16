@@ -362,22 +362,22 @@ class KmsDashboardDocument(models.Model):
         for d in docs:
             d_s = d.sudo()
             if d_s.department_id:
-                rec_d = dept_stats.setdefault(d_s.department_id.id, {'name': d_s.department_id.name, 'docs': 0, 'cops': 0, 'captures': 0, 'mentoring': 0})
+                rec_d = dept_stats.setdefault(d_s.department_id.id, {'id': d_s.department_id.id, 'name': d_s.department_id.name, 'docs': 0, 'cops': 0, 'captures': 0, 'mentoring': 0})
                 rec_d['docs'] += 1
         for c in cops:
             c_s = c.sudo()
             if c_s.department_id:
-                rec_d = dept_stats.setdefault(c_s.department_id.id, {'name': c_s.department_id.name, 'docs': 0, 'cops': 0, 'captures': 0, 'mentoring': 0})
+                rec_d = dept_stats.setdefault(c_s.department_id.id, {'id': c_s.department_id.id, 'name': c_s.department_id.name, 'docs': 0, 'cops': 0, 'captures': 0, 'mentoring': 0})
                 rec_d['cops'] += 1
         for cp in captures:
             cp_s = cp.sudo()
             if cp_s.department_id:
-                rec_d = dept_stats.setdefault(cp_s.department_id.id, {'name': cp_s.department_id.name, 'docs': 0, 'cops': 0, 'captures': 0, 'mentoring': 0})
+                rec_d = dept_stats.setdefault(cp_s.department_id.id, {'id': cp_s.department_id.id, 'name': cp_s.department_id.name, 'docs': 0, 'cops': 0, 'captures': 0, 'mentoring': 0})
                 rec_d['captures'] += 1
         for m in mentoring:
             m_s = m.sudo()
             if m_s.department_id:
-                rec_d = dept_stats.setdefault(m_s.department_id.id, {'name': m_s.department_id.name, 'docs': 0, 'cops': 0, 'captures': 0, 'mentoring': 0})
+                rec_d = dept_stats.setdefault(m_s.department_id.id, {'id': m_s.department_id.id, 'name': m_s.department_id.name, 'docs': 0, 'cops': 0, 'captures': 0, 'mentoring': 0})
                 rec_d['mentoring'] += 1
 
         dept_breakdown = []
@@ -465,7 +465,7 @@ class KmsDashboardDocument(models.Model):
             audit_domain.append(('user_id', '=', user.id))
         if dept_id:
             audit_domain.append(('department_id', '=', dept_id))
-        audit_logs = self.env['kms.lms.audit.log'].sudo().search(audit_domain, order='timestamp desc, id desc', limit=12)
+        audit_logs = self.env['kms.lms.audit.log'].sudo().search(audit_domain, order='timestamp desc, id desc', limit=50)
         action_sel = dict(self.env['kms.lms.audit.log']._fields['action'].selection)
         sub_sel = dict(self.env['kms.lms.audit.log']._fields['subsystem'].selection)
         activity_feed = [{

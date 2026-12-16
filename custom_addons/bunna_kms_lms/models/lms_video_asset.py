@@ -1,7 +1,29 @@
 # -*- coding: utf-8 -*-
 import base64
+import struct
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
+
+
+def _extract_mp4_duration_seconds(raw_bytes):
+    """Extract duration in whole seconds from an MP4 mvhd box without external dependencies."""
+    if not raw_bytes:
+        return 0
+    idx = raw_bytes.find(b'mvhd')
+    if idx == -1 or idx + 24 > len(raw_bytes):
+        return 0
+    pos = idx + 4
+    version = raw_bytes[pos]
+    try:
+        if version == 0 and pos + 20 <= len(raw_bytes):
+            timescale, duration = struct.unpack('>II', raw_bytes[pos + 12:pos + 20])
+            return max(1, int(round(duration / timescale))) if timescale else 0
+        if version == 1 and pos + 32 <= len(raw_bytes):
+            timescale, duration = struct.unpack('>IQ', raw_bytes[pos + 20:pos + 32])
+            return max(1, int(round(duration / timescale))) if timescale else 0
+    except Exception:
+        return 0
+    return 0
 
 
 class LmsVideoAsset(models.Model):
@@ -75,6 +97,20 @@ class LmsVideoAsset(models.Model):
             rec.stream_endpoint = f"/lms/video/stream/{rec.id}"
             rec.kms_viewer_link = f"/kms_lms/video/open/{rec.id}"
 
+    def _effective_duration_seconds(self):
+        """Return actual media duration in seconds, extracting & persisting MP4 metadata if still at default 300s."""
+        self.ensure_one()
+        dur = self.duration_seconds or 0
+        if (dur == 300 or dur <= 0) and self.video_file:
+            try:
+                parsed = _extract_mp4_duration_seconds(base64.b64decode(self.video_file))
+                if parsed > 0 and parsed != dur:
+                    self.sudo().write({'duration_seconds': parsed})
+                    return parsed
+            except Exception:
+                pass
+        return dur
+
     def get_stream_binary(self, quality=None):
         """Return matching adaptive-bitrate rendition binary or fallback to primary video_file."""
         self.ensure_one()
@@ -89,7 +125,26 @@ class LmsVideoAsset(models.Model):
         for vals in vals_list:
             if vals.get('asset_code', _('New')) == _('New'):
                 vals['asset_code'] = self.env['ir.sequence'].next_by_code('lms.video.sequence') or 'VID-001'
+            if vals.get('video_file') and vals.get('duration_seconds', 300) in (300, 0, False):
+                try:
+                    raw_b = vals['video_file'].encode() if isinstance(vals['video_file'], str) else vals['video_file']
+                    parsed = _extract_mp4_duration_seconds(base64.b64decode(raw_b))
+                    if parsed > 0:
+                        vals['duration_seconds'] = parsed
+                except Exception:
+                    pass
         return super().create(vals_list)
+
+    def write(self, vals):
+        if vals.get('video_file') and 'duration_seconds' not in vals:
+            try:
+                raw_b = vals['video_file'].encode() if isinstance(vals['video_file'], str) else vals['video_file']
+                parsed = _extract_mp4_duration_seconds(base64.b64decode(raw_b))
+                if parsed > 0:
+                    vals = dict(vals, duration_seconds=parsed)
+            except Exception:
+                pass
+        return super().write(vals)
 
 
 class LmsVideoRendition(models.Model):

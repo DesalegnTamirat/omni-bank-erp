@@ -19,6 +19,7 @@ POLICY_FIELD_NAMES = (
     'lms_auto_generate_certificates',
     'lms_certificate_validity_months',
     'lms_auto_recertify_on_expiry',
+    'lms_certificate_stamp',
     'kms_points_approved_doc',
     'kms_points_library_upload',
     'kms_points_knowledge_capture',
@@ -66,6 +67,7 @@ class ResCompanyKmsLmsPolicy(models.Model):
     lms_auto_generate_certificates = fields.Boolean(string='Automated Certificate Issuance on Pass', default=True)
     lms_certificate_validity_months = fields.Integer(string='Default Certificate Validity Period (Months)', default=24)
     lms_auto_recertify_on_expiry = fields.Boolean(string='Auto-Re-enroll on Certificate Expiry', default=True)
+    lms_certificate_stamp = fields.Binary(string='Official Certificate Stamp')
 
     kms_points_approved_doc = fields.Float(string='Points: Approved Document Upload', default=10.0)
     kms_points_library_upload = fields.Float(string='Points: Digital Library Contribution', default=4.0)
@@ -180,6 +182,10 @@ class KmsLmsConfig(models.Model):
         help='0 = Lifetime certificate (no expiry date).',
     )
     lms_auto_recertify_on_expiry = fields.Boolean(string='Auto-Re-enroll on Certificate Expiry', default=True)
+    lms_certificate_stamp = fields.Binary(
+        string='Official Certificate Stamp',
+        help='Central institutional stamp image automatically placed at the bottom-center of all generated LMS course certificates.',
+    )
 
     # 3. Gamification & Recognition Weights (FR-REC-006)
     kms_points_approved_doc = fields.Float(string='Points: Approved Document Upload', default=10.0)
@@ -292,7 +298,7 @@ class KmsLmsConfig(models.Model):
 
     def write(self, vals):
         res = super().write(vals)
-        if any(f in vals for f in POLICY_FIELD_NAMES) or 'company_id' in vals:
+        if not self.env.context.get('skip_company_sync') and (any(f in vals for f in POLICY_FIELD_NAMES) or 'company_id' in vals):
             self._sync_to_company()
         return res
 

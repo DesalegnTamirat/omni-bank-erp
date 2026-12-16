@@ -7,7 +7,7 @@ import json
 import logging
 import os
 
-from odoo import fields, http
+from odoo import fields, http, tools
 from odoo.http import request
 from odoo.addons.base.models.res_users import (
     API_KEY_SIZE,
@@ -315,6 +315,11 @@ class HelpdeskApiController(http.Controller):
             customer_status = "new"
 
         account_type = cust.get("account_type") or payload.get("account_type") or "Savings Account"
+        raw_cust_type = (cust.get("customer_type") or payload.get("customer_type") or "").strip().lower()
+        if raw_cust_type in ("internal", "staff", "employee", "internal_staff"):
+            customer_type = "internal"
+        else:
+            customer_type = "external"
 
         # Partner lookup / creation
         partner_id = cust.get("id") or payload.get("partner_id")
@@ -502,6 +507,7 @@ class HelpdeskApiController(http.Controller):
             "fayda_number": fayda_number or (partner.fayda_number if partner else False),
             "account_type": account_type,
             "customer_status": customer_status,
+            "customer_type": customer_type,
         }
 
         if category and category.exists():
@@ -537,13 +543,24 @@ class HelpdeskApiController(http.Controller):
             if tag_ids:
                 ticket_vals["tag_ids"] = [(6, 0, tag_ids)]
 
-        # Create ticket record
+        # Create ticket record (bypass UI Finacle search guard for REST API integrations)
         try:
-            ticket = request.env["helpdesk.ticket"].sudo().create(ticket_vals)
+            ticket = request.env["helpdesk.ticket"].sudo().with_context(bunna_skip_cbs_check=True).create(ticket_vals)
+            if hasattr(ticket, "_sync_customer_type_id"):
+                ticket._sync_customer_type_id()
             request.env.cr.commit()
         except Exception as e:
             _logger.exception("Failed to create helpdesk ticket via API: %s", str(e))
             return self._json_error(f"Failed to create ticket: {str(e)}", status=500)
+
+        # Auto-fetch CBS customer & account info when a phone number is sent without account/CIF
+        if phone and not account_number and not cif_number:
+            try:
+                ticket._lookup_and_apply_cbs(phone, "phone")
+                request.env.cr.commit()
+            except Exception as cbs_err:
+                _logger.warning("Auto CBS lookup failed for ticket %s (phone=%s): %s", ticket.id, phone, str(cbs_err))
+                request.env.cr.rollback()
 
         # Handle base64 attachments if provided
         attachments_input = payload.get("attachments") or []

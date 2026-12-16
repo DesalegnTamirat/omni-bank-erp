@@ -33,10 +33,10 @@
                             <field name="question_text" placeholder="Enter question statement..."/>
                         </page>
                         <page string="Answer Options &amp; Scoring" name="options">
-                            <field name="option_ids">
+                            <field name="option_ids" widget="lms_question_options">
                                 <list string="Choices" editable="bottom">
                                     <field name="sequence" widget="handle"/>
-                                    <field name="option_text"/>
+                                    <field name="option_text" readonly="parent.question_type == 'boolean'"/>
                                     <field name="is_correct" groups="bunna_kms_lms.group_kms_lms_content_owner"/>
                                 </list>
                             </field>
@@ -133,10 +133,102 @@
         </field>
     </record>
 
+    <record id="view_lms_assessment_readonly_tree" model="ir.ui.view">
+        <field name="name">lms.assessment.readonly.tree</field>
+        <field name="model">lms.assessment</field>
+        <field name="priority">50</field>
+        <field name="arch" type="xml">
+            <list string="Assessments &amp; Gates" create="0" edit="0" delete="0">
+                <field name="name"/>
+                <field name="course_id"/>
+                <field name="assessment_role"/>
+                <field name="prerequisite_lesson_id"/>
+                <field name="time_limit_minutes"/>
+                <field name="passing_score_percentage"/>
+                <field name="max_attempts"/>
+                <field name="sample_size"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_lms_assessment_readonly_form" model="ir.ui.view">
+        <field name="name">lms.assessment.readonly.form</field>
+        <field name="model">lms.assessment</field>
+        <field name="priority">50</field>
+        <field name="arch" type="xml">
+            <form string="Course Assessment &amp; Gate" create="0" edit="0" delete="0">
+                <header>
+                    <button name="action_start_exam" string="Start Assessment (Gate Check)" type="object" class="oe_highlight"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Assessment Title"/>
+                        <h1><field name="name" readonly="1"/></h1>
+                        <label for="course_id" string="Associated Course"/>
+                        <h2><field name="course_id" readonly="1"/></h2>
+                    </div>
+                    <group>
+                        <group string="Exam Rules &amp; Integrity Controls">
+                            <field name="assessment_role" readonly="1"/>
+                            <field name="prerequisite_lesson_id" readonly="1"/>
+                            <field name="time_limit_minutes" readonly="1"/>
+                            <field name="passing_score_percentage" readonly="1" invisible="assessment_role == 'pre'"/>
+                            <field name="max_attempts" readonly="1" invisible="assessment_role == 'pre'"/>
+                            <field name="show_pre_score" readonly="1" invisible="assessment_role != 'pre'"/>
+                            <field name="enforce_integrity_controls" readonly="1"/>
+                            <field name="require_fullscreen" readonly="1" invisible="not enforce_integrity_controls"/>
+                        </group>
+                        <group string="Randomization Configuration">
+                            <field name="randomize_questions" readonly="1"/>
+                            <field name="sample_size" readonly="1"/>
+                            <field name="question_pool_ids" widget="many2many_tags" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Instructions &amp; Disclaimer">
+                        <field name="disclaimer_text" readonly="1" invisible="assessment_role != 'pre'"/>
+                        <field name="instructions_html" readonly="1"/>
+                    </group>
+                    <notebook>
+                        <page string="Candidate Attempts History" name="attempts">
+                            <field name="attempt_ids" readonly="1">
+                                <list string="Attempts" decoration-success="is_passed == True" decoration-danger="state == 'disqualified' or (is_passed == False and state != 'in_progress')">
+                                    <field name="employee_id"/>
+                                    <field name="attempt_number"/>
+                                    <field name="start_time"/>
+                                    <field name="submit_time"/>
+                                    <field name="score_percentage"/>
+                                    <field name="is_passed"/>
+                                    <field name="violation_type"/>
+                                    <field name="reinstated"/>
+                                    <field name="state" widget="badge"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
     <record id="action_lms_assessment" model="ir.actions.act_window">
         <field name="name">Course Assessments</field>
         <field name="res_model">lms.assessment</field>
         <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="action_lms_assessment_view_list" model="ir.actions.act_window.view">
+        <field name="sequence" eval="1"/>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_lms_assessment_readonly_tree"/>
+        <field name="act_window_id" ref="action_lms_assessment"/>
+    </record>
+
+    <record id="action_lms_assessment_view_form" model="ir.actions.act_window.view">
+        <field name="sequence" eval="2"/>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="view_lms_assessment_readonly_form"/>
+        <field name="act_window_id" ref="action_lms_assessment"/>
     </record>
 
     <!-- Attempt Form -->
@@ -144,14 +236,14 @@
         <field name="name">lms.assessment.attempt.form</field>
         <field name="model">lms.assessment.attempt</field>
         <field name="arch" type="xml">
-            <form string="Assessment Exam Attempt">
+            <form string="Assessment Exam Attempt" create="0">
                 <header>
                     <button name="action_acknowledge_integrity" string="Acknowledge Rules &amp; Begin Assessment" type="object" class="oe_highlight" invisible="state != 'in_progress' or integrity_acknowledged or not enforce_integrity_controls"/>
                     <button name="action_submit_answers" string="Submit Exam &amp; Auto-Grade" type="object" class="btn-primary" invisible="state != 'in_progress' or (enforce_integrity_controls and not integrity_acknowledged)"/>
                     <button name="action_back_to_course" string="Return to Course" type="object" class="btn-secondary" invisible="state == 'in_progress'"/>
-                    <button name="action_submit_appeal" string="Submit Disqualification Explanation" type="object" class="btn-info" invisible="state != 'disqualified' or hr_decision != 'pending'"/>
+                    <button name="action_submit_appeal" string="Submit Disqualification Explanation" type="object" class="btn-info" invisible="state != 'disqualified' or hr_decision != 'pending' or appeal_submitted"/>
                     <button name="action_reinstate_attempt" string="Reinstate Attempt (Unseen Questions)" type="object" class="btn-warning" invisible="state != 'disqualified' or hr_decision != 'pending'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_confirm_disqualification" string="Confirm Disqualification (Reset Course)" type="object" class="btn-danger" invisible="state != 'disqualified' or hr_decision != 'pending'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_confirm_disqualification" string="Confirm Disqualification (Disqualified Course)" type="object" class="btn-danger" invisible="state != 'disqualified' or hr_decision != 'pending'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="in_progress,graded,timed_out,disqualified"/>
                 </header>
                 <sheet>
@@ -194,7 +286,8 @@
                             <field name="violation_timestamp" readonly="1"/>
                             <field name="violation_question_id" readonly="1"/>
                             <field name="violation_device" readonly="1"/>
-                            <field name="appeal_comment" readonly="state != 'disqualified' or hr_decision != 'pending'" placeholder="Explain why the tab switch/focus loss happened so HR can review..."/>
+                            <field name="appeal_submitted" invisible="1"/>
+                            <field name="appeal_comment" readonly="state != 'disqualified' or hr_decision != 'pending' or appeal_submitted" placeholder="Explain why the tab switch/focus loss happened so HR can review..."/>
                         </group>
                         <group>
                             <field name="hr_decision" readonly="1" widget="badge"/>
@@ -208,7 +301,7 @@
                     <notebook>
                         <page string="Exam Questions &amp; Answers" name="questions" invisible="state == 'in_progress' and enforce_integrity_controls and not integrity_acknowledged">
                             <field name="answer_ids" readonly="state != 'in_progress'">
-                                <list string="Questions" editable="bottom">
+                                <list string="Questions" create="0" delete="0" editable="bottom">
                                     <field name="question_id" readonly="1"/>
                                     <field name="question_type" readonly="1"/>
                                     <field name="selected_option_id" domain="[('question_id', '=', question_id)]" invisible="question_type == 'multi'" column_invisible="parent.state != 'in_progress'"/>

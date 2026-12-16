@@ -5,6 +5,17 @@ import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { rpc } from "@web/core/network/rpc";
 
+function normalizeWindowAction(act) {
+    if (act && act.type === "ir.actions.act_window" && !Array.isArray(act.views)) {
+        const modes = (act.view_mode || "form")
+            .split(",")
+            .map((m) => m.trim())
+            .filter(Boolean);
+        act.views = modes.length ? modes.map((m) => [false, m]) : [[false, "form"]];
+    }
+    return act;
+}
+
 export class LmsLearningHub extends Component {
     static template = "bunna_kms_lms.LmsLearningHub";
 
@@ -19,6 +30,7 @@ export class LmsLearningHub extends Component {
             levelFilter: "",
             lbPeriod: "month",
             courses: [],
+            learningPaths: [],
             myProfile: {},
             leaderboard: [],
             badgeLevels: [],
@@ -42,6 +54,7 @@ export class LmsLearningHub extends Component {
         try {
             const data = await this.orm.call("lms.course", "get_learner_dashboard_data", []);
             this.state.courses = data.courses || [];
+            this.state.learningPaths = data.learning_paths || [];
             this.state.myProfile = data.my_profile || {};
             this.state.leaderboard = data.leaderboard || [];
             this.state.badgeLevels = data.badge_levels || [];
@@ -82,7 +95,7 @@ export class LmsLearningHub extends Component {
     async openCoursePlayer(courseId) {
         const act = await this.orm.call("lms.course", "action_open_course_player_ui", [[courseId]]);
         if (act) {
-            await this.action.doAction(act);
+            await this.action.doAction(normalizeWindowAction(act));
         }
     }
 }
@@ -145,6 +158,15 @@ export class LmsCoursePlayer extends Component {
         try {
             this.state.data = await this.orm.call("lms.enrollment", "get_player_workspace_data", [[this.enrollmentId]]);
             this.state.maxWatched = this.state.data.max_watched_seconds || 0;
+            const les = this.state.data && this.state.data.current_lesson;
+            if (les && les.completed) {
+                this.state.vidMaxPct = 100;
+            } else if (les && les.video_duration > 0) {
+                this.state.vidMaxPct = Math.min(100, Math.round((this.state.maxWatched / les.video_duration) * 100));
+            } else {
+                this.state.vidMaxPct = 0;
+            }
+            this.state.vidCurPct = 0;
         } finally {
             this.state.loading = false;
         }
@@ -168,7 +190,7 @@ export class LmsCoursePlayer extends Component {
     async selectLesson(lessonId) {
         const res = await this.orm.call("lms.enrollment", "action_select_player_lesson", [[this.enrollmentId], lessonId]);
         if (res && res.type) {
-            await this.action.doAction(res);
+            await this.action.doAction(normalizeWindowAction(res));
             return;
         }
         this.state.showFeedback = false;
@@ -178,7 +200,7 @@ export class LmsCoursePlayer extends Component {
     async completeCurrentChapter() {
         const res = await this.orm.call("lms.enrollment", "action_complete_current_lesson", [[this.enrollmentId]]);
         if (res && res.type) {
-            await this.action.doAction(res);
+            await this.action.doAction(normalizeWindowAction(res));
             return;
         }
         this.notification.add("Chapter completed!", { type: "success" });
@@ -188,7 +210,7 @@ export class LmsCoursePlayer extends Component {
     async startAssessment(assessmentId) {
         const act = await this.orm.call("lms.assessment", "action_start_exam", [[assessmentId]]);
         if (act && act.type) {
-            await this.action.doAction(act);
+            await this.action.doAction(normalizeWindowAction(act));
         }
     }
 
@@ -321,6 +343,16 @@ export class LmsCoursePlayer extends Component {
         if (resumeAt > 0 && (!vid.duration || resumeAt < vid.duration - 1)) {
             vid.currentTime = resumeAt;
         }
+        const les = this.state.data.current_lesson;
+        if (les && Number.isFinite(vid.duration) && vid.duration >= 1 && (!les.video_duration || les.video_duration === 300)) {
+            rpc("/lms/lesson/progress", {
+                enrollment_id: this.enrollmentId,
+                lesson_id: les.id,
+                current_seconds: Math.floor(resumeAt),
+                video_duration: Math.round(vid.duration),
+                completed: false,
+            }).catch(() => {});
+        }
         this._refreshVideoUi();
     }
 
@@ -371,15 +403,35 @@ export class LmsCoursePlayer extends Component {
     }
 
     async onVideoEnded() {
+        const vid = this.videoRef.el;
         const les = this.state.data && this.state.data.current_lesson;
-        if (!les) return;
-        await rpc("/lms/lesson/progress", {
-            enrollment_id: this.enrollmentId,
-            lesson_id: les.id,
-            current_seconds: Math.floor(this.state.maxWatched),
-            completed: true,
-        });
-        await this.refreshPlayer();
+        if (!les || this._endingVideo) return;
+        this._endingVideo = true;
+        try {
+            const actualDur = (vid && Number.isFinite(vid.duration) && vid.duration > 0) ? vid.duration : 0;
+            this.state.maxWatched = Math.max(this.state.maxWatched || 0, actualDur);
+            this.state.vidCurPct = 100;
+            this.state.vidMaxPct = 100;
+            const res = await rpc("/lms/lesson/progress", {
+                enrollment_id: this.enrollmentId,
+                lesson_id: les.id,
+                current_seconds: Math.ceil(this.state.maxWatched),
+                video_duration: actualDur ? Math.round(actualDur) : 0,
+                completed: true,
+            });
+            if (res && !res.ok && res.error) {
+                this.notification.add(res.error, { type: "warning" });
+                return;
+            }
+            this.notification.add("Chapter completed!", { type: "success" });
+            if (res && res.next_action && res.next_action.type) {
+                await this.action.doAction(normalizeWindowAction(res.next_action));
+                return;
+            }
+            await this.refreshPlayer();
+        } finally {
+            this._endingVideo = false;
+        }
     }
 
     setFbAnswer(qId, val) {
@@ -402,11 +454,34 @@ export class LmsCoursePlayer extends Component {
         if (!docId) return;
         const act = await this.orm.call("kms.document", "action_download_watermarked_file", [[docId]]);
         if (act && act.type) {
-            await this.action.doAction(act);
+            await this.action.doAction(normalizeWindowAction(act));
         }
     }
 
     async submitPlayerFeedback() {
+        const data = this.state.data || {};
+        const questions = data.feedback_questions || [];
+        for (const q of questions) {
+            const val = this.state.fbAnswers[String(q.id)];
+            if (q.required && (val === undefined || val === null || String(val).trim() === "")) {
+                this.notification.add(`Please answer required feedback question: ${q.question}`, { type: "danger" });
+                return;
+            }
+            if (q.question_type === "choice" && val && q.choice_options && q.choice_options.length) {
+                if (!q.choice_options.includes(String(val).trim())) {
+                    this.notification.add(`Invalid choice selected for: ${q.question}`, { type: "danger" });
+                    return;
+                }
+            }
+        }
+        if (!this.state.fbStar || this.state.fbStar < 1 || this.state.fbStar > 5) {
+            this.notification.add("Please select an Overall Course Star Rating (1 to 5).", { type: "danger" });
+            return;
+        }
+        if (!this.state.fbComment || !this.state.fbComment.trim()) {
+            this.notification.add("Please write a brief Course Review Comment before submitting.", { type: "danger" });
+            return;
+        }
         await this.orm.call("lms.enrollment", "action_submit_player_feedback", [
             [this.enrollmentId],
             this.state.fbStar,

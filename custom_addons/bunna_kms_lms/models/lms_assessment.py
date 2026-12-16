@@ -3,6 +3,7 @@ import datetime
 import random
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError, UserError
+from odoo.tools import html2plaintext
 
 
 class LmsQuestionPool(models.Model):
@@ -34,13 +35,139 @@ class LmsQuestionPool(models.Model):
         help='Optional explanation shown to learners after the quiz is finished explaining why the correct answer is right.',
     )
 
-    @api.constrains('option_ids')
+    @api.depends('question_text', 'learning_objective')
+    def _compute_display_name(self):
+        for rec in self:
+            txt = (html2plaintext(rec.question_text or '') or '').strip().replace('\n', ' ')
+            if txt:
+                rec.display_name = txt[:110] + ('...' if len(txt) > 110 else '')
+            else:
+                rec.display_name = rec.learning_objective or f"Question #{rec.id}"
+
+    @api.onchange('question_type')
+    def _onchange_question_type_sync_options(self):
+        for rec in self:
+            if rec.question_type == 'boolean':
+                true_correct = any(
+                    o.is_correct and (o.option_text or '').strip().lower() == 'true'
+                    for o in rec.option_ids
+                )
+                false_correct = (not true_correct) and any(
+                    o.is_correct and (o.option_text or '').strip().lower() == 'false'
+                    for o in rec.option_ids
+                )
+                rec.option_ids = [
+                    (5, 0, 0),
+                    (0, 0, {'sequence': 10, 'option_text': 'True', 'is_correct': true_correct}),
+                    (0, 0, {'sequence': 20, 'option_text': 'False', 'is_correct': false_correct}),
+                ]
+            elif rec.question_type == 'single':
+                correct_seen = False
+                for opt in rec.option_ids:
+                    if opt.is_correct:
+                        if correct_seen:
+                            opt.is_correct = False
+                        else:
+                            correct_seen = True
+
+    @api.onchange('option_ids')
+    def _onchange_option_ids_single_answer(self):
+        for rec in self:
+            if rec.question_type in ('single', 'boolean'):
+                correct_opts = rec.option_ids.filtered(lambda o: o.is_correct)
+                if len(correct_opts) > 1:
+                    keep = correct_opts[:1]
+                    for extra in (correct_opts - keep):
+                        extra.is_correct = False
+                    return {
+                        'warning': {
+                            'title': _('Single Correct Answer Only'),
+                            'message': _(
+                                "Only one correct answer can be selected for Single Choice or True/False questions. "
+                                "Select 'Multiple Correct Answers (Checkbox)' if multiple options can be right."
+                            ),
+                        }
+                    }
+
+    def _sync_boolean_options(self):
+        Option = self.env['lms.question.option'].with_context(kms_sync_boolean_options=True).sudo()
+        for rec in self:
+            if rec.question_type != 'boolean':
+                continue
+            existing_true = any(
+                o.is_correct and (o.option_text or '').strip().lower() == 'true'
+                for o in rec.option_ids
+            )
+            existing_false = (not existing_true) and any(
+                o.is_correct and (o.option_text or '').strip().lower() == 'false'
+                for o in rec.option_ids
+            )
+            texts = [(o.option_text or '').strip() for o in rec.option_ids]
+            if len(rec.option_ids) == 2 and texts == ['True', 'False']:
+                continue
+            rec.option_ids.with_context(kms_sync_boolean_options=True).sudo().unlink()
+            Option.create([
+                {'question_id': rec.id, 'sequence': 10, 'option_text': 'True', 'is_correct': existing_true},
+                {'question_id': rec.id, 'sequence': 20, 'option_text': 'False', 'is_correct': existing_false},
+            ])
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('question_type') == 'boolean' and not vals.get('option_ids'):
+                vals['option_ids'] = [
+                    (0, 0, {'sequence': 10, 'option_text': 'True', 'is_correct': False}),
+                    (0, 0, {'sequence': 20, 'option_text': 'False', 'is_correct': False}),
+                ]
+        records = super().create(vals_list)
+        records.filtered(lambda r: r.question_type == 'boolean')._sync_boolean_options()
+        return records
+
+    def write(self, vals):
+        if vals.get('question_type') == 'boolean' and 'option_ids' not in vals:
+            for rec in self:
+                texts = [(o.option_text or '').strip().lower() for o in rec.option_ids]
+                if texts != ['true', 'false']:
+                    true_c = any(o.is_correct and (o.option_text or '').strip().lower() == 'true' for o in rec.option_ids)
+                    false_c = (not true_c) and any(o.is_correct and (o.option_text or '').strip().lower() == 'false' for o in rec.option_ids)
+                    vals_for_rec = dict(vals, option_ids=[
+                        (5, 0, 0),
+                        (0, 0, {'sequence': 10, 'option_text': 'True', 'is_correct': true_c}),
+                        (0, 0, {'sequence': 20, 'option_text': 'False', 'is_correct': false_c}),
+                    ])
+                    super(LmsQuestionPool, rec.with_context(kms_sync_boolean_options=True)).write(vals_for_rec)
+                else:
+                    super(LmsQuestionPool, rec).write(vals)
+            return True
+        res = super().write(vals)
+        if 'question_type' in vals:
+            self.filtered(lambda r: r.question_type == 'boolean')._sync_boolean_options()
+        return res
+
+    def unlink(self):
+        return super(LmsQuestionPool, self.with_context(kms_sync_boolean_options=True)).unlink()
+
+    @api.constrains('question_type', 'option_ids')
     def _check_options(self):
         for rec in self:
             if len(rec.option_ids) < 2:
                 raise ValidationError(_("Validation Error: Each question must have at least 2 answer choices."))
-            if not any(rec.option_ids.mapped('is_correct')):
+            texts = [(o.option_text or '').strip() for o in rec.option_ids]
+            if any(not t for t in texts):
+                raise ValidationError(_("Validation Error: Answer choice text cannot be empty."))
+            lowered = [t.lower() for t in texts]
+            if len(set(lowered)) != len(lowered):
+                raise ValidationError(_("Validation Error: Answer choices must be distinct (duplicate option text found)."))
+            correct_count = len(rec.option_ids.filtered(lambda o: o.is_correct))
+            if correct_count < 1:
                 raise ValidationError(_("Validation Error: Each question must have at least one marked correct answer."))
+            if rec.question_type == 'boolean':
+                if set(lowered) != {'true', 'false'} or len(rec.option_ids) != 2:
+                    raise ValidationError(_("Validation Error: True / False questions must only have 'True' and 'False' options."))
+                if correct_count != 1:
+                    raise ValidationError(_("Validation Error: True / False questions must have exactly ONE correct answer selected."))
+            elif rec.question_type == 'single' and correct_count != 1:
+                raise ValidationError(_("Validation Error: Single Choice questions can only have ONE correct answer selected."))
 
 
 class LmsQuestionOption(models.Model):
@@ -52,6 +179,44 @@ class LmsQuestionOption(models.Model):
     sequence = fields.Integer(string='Order', default=10)
     option_text = fields.Char(string='Choice Text', required=True)
     is_correct = fields.Boolean(string='Correct Choice', default=False, groups='bunna_kms_lms.group_kms_lms_content_owner')
+
+    @api.onchange('is_correct')
+    def _onchange_is_correct_single(self):
+        for rec in self:
+            if rec.is_correct and rec.question_id and rec.question_id.question_type in ('single', 'boolean'):
+                other_correct = rec.question_id.option_ids.filtered(lambda o: o != rec and o.is_correct)
+                if other_correct:
+                    rec.is_correct = False
+                    return {
+                        'warning': {
+                            'title': _('Single Correct Answer Only'),
+                            'message': _(
+                                "Only one correct answer can be selected for Single Choice or True/False questions."
+                            ),
+                        }
+                    }
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self.env.context.get('kms_sync_boolean_options'):
+            for vals in vals_list:
+                qid = vals.get('question_id')
+                if qid:
+                    q = self.env['lms.question.pool'].browse(qid)
+                    if q.exists() and q.question_type == 'boolean' and len(q.option_ids) >= 2:
+                        raise ValidationError(_("True / False questions automatically use 'True' and 'False' only and cannot accept new options."))
+        return super().create(vals_list)
+
+    def unlink(self):
+        if not self.env.context.get('kms_sync_boolean_options'):
+            for rec in self:
+                if rec.question_id and rec.question_id.exists() and rec.question_id.question_type == 'boolean':
+                    raise ValidationError(_("Cannot delete 'True' or 'False' options from a True / False question."))
+        return super().unlink()
+
+    @api.constrains('is_correct', 'option_text')
+    def _check_question_option_constraints(self):
+        self.mapped('question_id')._check_options()
 
 
 class LmsAssessment(models.Model):
@@ -195,6 +360,17 @@ class LmsAssessment(models.Model):
             and a.is_passed
         ))
 
+    def _attempt_form_action(self, attempt_id):
+        """Launch the candidate-focused OWL Exam Runner (keeping res_id for mobile API callers)."""
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'bunna_lms_exam_runner',
+            'name': self.name,
+            'res_id': attempt_id,
+            'context': {'default_attempt_id': attempt_id},
+            'params': {'attempt_id': attempt_id},
+        }
+
     def action_start_exam(self, employee_id=False):
         """
         Gate check:
@@ -211,6 +387,7 @@ class LmsAssessment(models.Model):
         if not enrollment:
             raise UserError(_("Access Gate Violation: You are not enrolled in the prerequisite course '%s'.") % self.course_id.name)
 
+        enrollment._check_disqualification_lock()
         enrollment._check_learning_path_prerequisite()
 
         # Resume or expire in-progress attempt
@@ -219,15 +396,17 @@ class LmsAssessment(models.Model):
         )[:1]
         if in_progress:
             if in_progress.deadline_time and fields.Datetime.now() > in_progress.deadline_time:
+                has_answers = any(
+                    ans.selected_option_id or ans.selected_option_ids
+                    for ans in in_progress.sudo().answer_ids
+                )
+                if in_progress.enforce_integrity_controls and not in_progress.integrity_acknowledged and not has_answers:
+                    in_progress.sudo().write({'start_time': fields.Datetime.now()})
+                    return self._attempt_form_action(in_progress.id)
                 in_progress.action_submit_answers(timed_out=True)
+                return self._attempt_form_action(in_progress.id)
             else:
-                return {
-                    'type': 'ir.actions.act_window',
-                    'res_model': 'lms.assessment.attempt',
-                    'res_id': in_progress.id,
-                    'view_mode': 'form',
-                    'target': 'current',
-                }
+                return self._attempt_form_action(in_progress.id)
 
         # Enforce gate prerequisites by quiz role & chapter scope
         if self.assessment_role == 'post':
@@ -264,10 +443,10 @@ class LmsAssessment(models.Model):
             and not a.reinstated
             and not a.reset_archived
         )
-        if any(prior_attempts.mapped('is_passed')):
-            raise UserError(_("You have already passed this assessment successfully."))
         if self.assessment_role == 'pre' and prior_attempts:
             raise UserError(_("Pre-Assessment Policy: Only a single baseline attempt is permitted."))
+        if any(prior_attempts.mapped('is_passed')):
+            raise UserError(_("You have already passed this assessment successfully."))
         if len(prior_attempts) >= effective_max:
             raise UserError(_("Assessment Locked: You have exhausted all %d allowed attempts on '%s'. Your profile has been flagged for PPDD/HR review.") % (effective_max, self.name))
 
@@ -318,13 +497,7 @@ class LmsAssessment(models.Model):
             details=f"Assessment ({self.assessment_role}) started by {emp.name} (Attempt #{attempt_num})."
         )
 
-        return {
-            'type': 'ir.actions.act_window',
-            'res_model': 'lms.assessment.attempt',
-            'res_id': new_attempt.id,
-            'view_mode': 'form',
-            'target': 'current',
-        }
+        return self._attempt_form_action(new_attempt.id)
 
 
 class LmsAssessmentAttempt(models.Model):
@@ -384,24 +557,36 @@ class LmsAssessmentAttempt(models.Model):
     reinstated_at = fields.Datetime(string='Decision Timestamp', readonly=True)
     reinstate_justification = fields.Text(string='HR Decision Notes / Justification')
     appeal_comment = fields.Text(string='Learner Explanation / Appeal Comment')
+    appeal_submitted = fields.Boolean(string='Appeal Already Submitted', default=False, readonly=True)
+    course_reset_triggered = fields.Boolean(string='Exhausted Attempts triggered Course Restart', default=False, readonly=True)
     hr_decision = fields.Selection([
         ('pending', 'Pending HR Review'),
         ('reinstated', 'Reinstated (Retake Untaken Questions)'),
-        ('confirmed_disqualified', 'Disqualification Confirmed (Course Reset)'),
+        ('confirmed_disqualified', 'Disqualification Confirmed (Disqualified Course)'),
     ], string='HR Disqualification Decision', default='pending', tracking=True)
     reset_archived = fields.Boolean(string='Superseded by Disqualification Reset', default=False)
 
     def action_acknowledge_integrity(self):
         for rec in self:
-            rec.sudo().write({'integrity_acknowledged': True})
+            vals = {'integrity_acknowledged': True}
+            if rec.state == 'in_progress' and not rec.integrity_acknowledged:
+                vals['start_time'] = fields.Datetime.now()
+            rec.sudo().write(vals)
 
     def action_submit_appeal(self):
-        """Allow disqualified learner to submit an explanation comment to HR / Reviewers."""
+        """Allow disqualified learner to submit a single explanation comment to HR / Reviewers."""
         for rec in self:
             if rec.state != 'disqualified':
                 raise UserError(_("Appeals can only be submitted on disqualified attempts."))
+            if rec.hr_decision != 'pending':
+                raise UserError(_("HR has already recorded a decision on this disqualified attempt."))
+            if rec.appeal_submitted:
+                raise UserError(_(
+                    "An explanation has already been submitted for this disqualified attempt. Only one submission is allowed while HR reviews your case."
+                ))
             if not rec.appeal_comment or not rec.appeal_comment.strip():
                 raise ValidationError(_("Please enter an explanation comment before submitting your appeal."))
+            rec.sudo().write({'appeal_submitted': True})
             hr_grp = self.env.ref('bunna_kms_lms.group_kms_lms_kmlid', raise_if_not_found=False)
             mgr_grp = self.env.ref('bunna_kms_lms.group_kms_lms_manager', raise_if_not_found=False)
             reviewers = (rec.assessment_id.course_id.reviewer_id | (hr_grp.user_ids if hr_grp else self.env['res.users']) | (mgr_grp.user_ids if mgr_grp else self.env['res.users']))
@@ -418,6 +603,11 @@ class LmsAssessmentAttempt(models.Model):
                 ),
                 toast_type='warning',
             )
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'bunna_lms_learning_dashboard',
+            'name': _('Learning Hub & Leaderboard'),
+        }
 
     def action_record_violation(self, violation_type='tab_switch', question_id=False, device_info=''):
         """FR-LMS-024..026: Immediately disqualify attempt on integrity breach, log evidence, notify PPDD, and count against limit."""
@@ -513,7 +703,7 @@ class LmsAssessmentAttempt(models.Model):
             )
 
     def action_confirm_disqualification(self):
-        """LMS #4: HR confirms cheating disqualification -> resets learner's entire course enrollment to Not Started."""
+        """LMS #4: HR confirms cheating disqualification -> locks course enrollment as Disqualified Course."""
         is_priv = (
             self.env.is_admin()
             or self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager')
@@ -533,7 +723,7 @@ class LmsAssessmentAttempt(models.Model):
             enr = rec.enrollment_id.sudo()
             enr.attempt_ids.sudo().write({'reset_archived': True})
             enr.write({
-                'state': 'enrolled',
+                'state': 'disqualified',
                 'progress_percentage': 0.0,
                 'current_lesson_id': False,
                 'completed_lesson_ids': [(5, 0, 0)],
@@ -548,18 +738,18 @@ class LmsAssessmentAttempt(models.Model):
                 'completion_date': False,
             })
             enr.message_post(body=_(
-                "DISQUALIFICATION CONFIRMED BY HR (%s): Course '%s' for %s has been reset to 'Not Started' due to confirmed integrity violation."
+                "DISQUALIFICATION CONFIRMED BY HR (%s): Course '%s' for %s has been marked as 'Disqualified Course' due to confirmed integrity violation."
             ) % (self.env.user.name, enr.course_id.name, rec.employee_id.name))
             self.env['kms.lms.audit.log'].notify_users(
                 enr, [rec.employee_id.user_id],
-                subject=_("Disqualification Confirmed — Course Reset: %s") % enr.course_id.name,
-                message_text=_("HR confirmed the integrity disqualification on '%s'. Your course status has been reset to Not Started and must be retaken from the beginning.") % enr.course_id.name,
+                subject=_("Disqualified Course: %s") % enr.course_id.name,
+                message_text=_("HR confirmed the integrity disqualification on '%s'. Your course status is now Disqualified Course.") % enr.course_id.name,
                 toast_type='danger',
             )
             self.env['kms.lms.audit.log'].log_event(
                 action='exam_violation', subsystem='lms_exam', res_model='lms.assessment.attempt',
                 res_id=rec.id, document_name=rec.assessment_id.name, company_id=rec.company_id.id,
-                details=f"Disqualification confirmed by {self.env.user.name}; enrollment #{enr.id} reset to Not Started.",
+                details=f"Disqualification confirmed by {self.env.user.name}; enrollment #{enr.id} marked as Disqualified Course.",
             )
 
     @api.depends('start_time', 'assessment_id.time_limit_minutes')
@@ -656,20 +846,59 @@ class LmsAssessmentAttempt(models.Model):
                     lambda a: a.employee_id.id == rec.employee_id.id and a.state in ('graded', 'timed_out', 'disqualified') and not a.reinstated and not a.reset_archived
                 )
                 if len(done_attempts) >= rec.assessment_id.max_attempts:
-                    enrollment.write({'attempt_exhausted': True})
+                    rec.sudo().write({'course_reset_triggered': True})
+                    # Archive non-pre attempts so pre-assessment stays completed with its first result
+                    enrollment.attempt_ids.filtered(lambda a: a.assessment_role != 'pre').sudo().write({'reset_archived': True})
+                    course_video_ids = enrollment.course_id.lesson_ids.mapped('video_asset_id').ids
+                    if course_video_ids and rec.employee_id.user_id:
+                        self.env['lms.video.watch.progress'].sudo().search([
+                            ('video_asset_id', 'in', course_video_ids),
+                            ('user_id', '=', rec.employee_id.user_id.id),
+                        ]).write({'last_seconds': 0.0, 'max_watched_seconds': 0.0})
+                    enrollment.write({
+                        'state': 'enrolled',
+                        'progress_percentage': 0.0,
+                        'current_lesson_id': False,
+                        'completed_lesson_ids': [(5, 0, 0)],
+                        'last_video_seconds': 0,
+                        'max_watched_seconds': 0,
+                        'total_watch_seconds': 0,
+                        'post_assessment_passed': False,
+                        'post_assessment_score': 0.0,
+                        'attempt_exhausted': False,
+                        'completion_date': False,
+                    })
                     enrollment.message_post(body=_(
-                        "ATTEMPT LIMIT EXHAUSTED: Employee %s has failed all %d attempts on '%s' (Latest Score: %.2f%%). Flagged for HR/Governance review."
-                    ) % (rec.employee_id.name, rec.assessment_id.max_attempts, rec.assessment_id.name, pct))
+                        "ATTEMPTS EXHAUSTED — COURSE RESET TO NOT TAKEN: %s failed all %d attempts on '%s' (Latest Score: %.2f%%). "
+                        "Course reset to 'Not Started' for a fresh restart while preserving the first Pre-Assessment result (%.1f%%)."
+                    ) % (
+                        rec.employee_id.name,
+                        rec.assessment_id.max_attempts,
+                        rec.assessment_id.name,
+                        pct,
+                        enrollment.pre_assessment_score or 0.0,
+                    ))
+                    self.env['kms.lms.audit.log'].notify_users(
+                        enrollment, [rec.employee_id.user_id],
+                        subject=_("Course Restart Required: %s") % enrollment.course_id.name,
+                        message_text=_(
+                            "All %d attempts on '%s' were used without reaching the passing mark (%.1f%%). "
+                            "Your course '%s' has been reset to Not Taken so you can restart fresh (your original Pre-Assessment result is preserved)."
+                        ) % (rec.assessment_id.max_attempts, rec.assessment_id.name, rec.assessment_id.passing_score_percentage, enrollment.course_id.name),
+                        toast_type='warning',
+                    )
                     reviewer = rec.assessment_id.course_id.reviewer_id
                     if reviewer:
                         enrollment.activity_schedule(
                             'mail.mail_activity_data_todo',
-                            summary=_('Exam Attempts Exhausted: %s') % rec.employee_id.name,
-                            note=_("Employee %s exhausted %d attempts on '%s'.") % (
+                            summary=_('Exam Attempts Exhausted (Course Reset): %s') % rec.employee_id.name,
+                            note=_("Employee %s exhausted %d attempts on '%s'; course reset to Not Started (pre-assessment preserved).") % (
                                 rec.employee_id.name, rec.assessment_id.max_attempts, rec.assessment_id.name
                             ),
                             user_id=reviewer.id,
                         )
+                else:
+                    enrollment.write({'post_assessment_score': pct})
 
     @api.model
     def _cron_auto_submit_expired_attempts(self):
@@ -680,24 +909,190 @@ class LmsAssessmentAttempt(models.Model):
             ('deadline_time', '<', now),
         ])
         for attempt in expired:
+            has_answers = any(
+                ans.selected_option_id or ans.selected_option_ids
+                for ans in attempt.sudo().answer_ids
+            )
+            if (
+                attempt.assessment_role == 'pre'
+                and attempt.enforce_integrity_controls
+                and not attempt.integrity_acknowledged
+                and not has_answers
+            ):
+                attempt.sudo().write({'state': 'timed_out', 'reset_archived': True, 'submit_time': now})
+                continue
             attempt.action_submit_answers(timed_out=True)
 
+    def _check_attempt_access(self, write_required=False):
+        """Ensure only the candidate (or privileged LMS staff for read) can access/update this attempt."""
+        self.ensure_one()
+        is_priv = (
+            self.env.is_admin()
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager')
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_kmlid')
+            or (not write_required and self.env.user.has_group('bunna_kms_lms.group_kms_lms_auditor'))
+        )
+        is_owner = bool(self.employee_id.user_id and self.employee_id.user_id.id == self.env.user.id)
+        if not (is_owner or is_priv):
+            raise UserError(_("Access Denied: You do not have permission to access this assessment attempt."))
+
+    def get_exam_workspace_data(self):
+        """Return rules, countdown timer, and ordered questions/options for the OWL Exam Runner."""
+        self._check_attempt_access(write_required=False)
+        rec = self.sudo()
+        now = fields.Datetime.now()
+
+        if rec.state == 'in_progress' and rec.deadline_time and now > rec.deadline_time:
+            has_answers = any(ans.selected_option_id or ans.selected_option_ids for ans in rec.answer_ids)
+            if rec.enforce_integrity_controls and not rec.integrity_acknowledged and not has_answers:
+                rec.write({'start_time': now})
+            else:
+                rec.action_submit_answers(timed_out=True)
+
+        remaining_seconds = 0
+        if rec.state == 'in_progress' and rec.deadline_time:
+            remaining_seconds = max(0, int((rec.deadline_time - fields.Datetime.now()).total_seconds()))
+
+        show_results = rec.state != 'in_progress'
+        hide_pre_score = rec.assessment_role == 'pre' and not rec.show_pre_score
+
+        questions = []
+        for idx, ans in enumerate(rec.answer_ids.sorted(lambda a: a.id), start=1):
+            q = ans.question_id
+            opts = [{
+                'id': opt.id,
+                'option_text': opt.option_text or '',
+            } for opt in q.option_ids.sorted(lambda o: (o.sequence, o.id))]
+
+            if q.question_type == 'multi':
+                selected_ids = ans.selected_option_ids.ids
+            elif ans.selected_option_id:
+                selected_ids = [ans.selected_option_id.id]
+            else:
+                selected_ids = []
+
+            q_payload = {
+                'index': idx,
+                'answer_id': ans.id,
+                'question_id': q.id,
+                'question_text': q.question_text or '',
+                'question_type': q.question_type,
+                'learning_objective': q.learning_objective or '',
+                'points': q.points or 1.0,
+                'options': opts,
+                'selected_option_ids': selected_ids,
+                'answered': bool(selected_ids),
+            }
+            if show_results:
+                q_payload.update({
+                    'candidate_answer_summary': ans.candidate_answer_summary or _('Not Answered'),
+                    'correct_answer_summary': ans.correct_answer_summary or '',
+                    'answer_status': ans.answer_status or 'unanswered',
+                    'answer_explanation': ans.answer_explanation or '',
+                })
+            questions.append(q_payload)
+
+        effective_max = 1 if rec.assessment_role == 'pre' else (rec.assessment_id.max_attempts or 1)
+        if rec.course_reset_triggered:
+            attempts_used = effective_max
+            attempts_remaining = 0
+        else:
+            done_attempts = rec.assessment_id.attempt_ids.filtered(
+                lambda a: a.employee_id.id == rec.employee_id.id
+                and a.state in ('graded', 'timed_out', 'disqualified')
+                and not a.reinstated
+                and not a.reset_archived
+            )
+            attempts_used = len(done_attempts)
+            attempts_remaining = max(0, effective_max - attempts_used)
+
+        post_fail_action = False
+        if rec.assessment_role == 'post' and rec.state in ('graded', 'timed_out') and not rec.is_passed:
+            post_fail_action = 'restart_course' if (rec.course_reset_triggered or attempts_remaining == 0) else 'retake'
+
+        return {
+            'id': rec.id,
+            'assessment_id': rec.assessment_id.id,
+            'assessment_name': rec.assessment_id.name,
+            'assessment_role': rec.assessment_role,
+            'prerequisite_lesson_name': rec.prerequisite_lesson_id.name if rec.prerequisite_lesson_id else '',
+            'course_id': rec.assessment_id.course_id.id,
+            'course_name': rec.assessment_id.course_id.name,
+            'enrollment_id': rec.enrollment_id.id,
+            'employee_name': rec.employee_id.name,
+            'attempt_number': rec.attempt_number,
+            'max_attempts': effective_max,
+            'attempts_used': attempts_used,
+            'attempts_remaining': attempts_remaining,
+            'post_fail_action': post_fail_action,
+            'course_reset_triggered': bool(rec.course_reset_triggered),
+            'state': rec.state,
+            'enforce_integrity_controls': bool(rec.enforce_integrity_controls),
+            'require_fullscreen': bool(rec.assessment_id.require_fullscreen),
+            'integrity_acknowledged': bool(rec.integrity_acknowledged),
+            'disclaimer_text': rec.disclaimer_text or '',
+            'instructions_html': rec.instructions_html or '',
+            'time_limit_minutes': rec.assessment_id.time_limit_minutes or 0,
+            'remaining_seconds': remaining_seconds,
+            'passing_score_percentage': rec.assessment_id.passing_score_percentage or 0.0,
+            'show_pre_score': bool(rec.show_pre_score),
+            'hide_score': hide_pre_score,
+            'score_percentage': 0.0 if hide_pre_score else round(rec.score_percentage or 0.0, 2),
+            'is_passed': bool(rec.is_passed),
+            'objective_breakdown': '' if hide_pre_score else (rec.objective_breakdown or ''),
+            'violation_type': dict(rec._fields['violation_type'].selection).get(rec.violation_type, '') if rec.violation_type else '',
+            'violation_timestamp': fields.Datetime.to_string(rec.violation_timestamp) if rec.violation_timestamp else '',
+            'appeal_comment': rec.appeal_comment or '',
+            'appeal_submitted': bool(rec.appeal_submitted or (rec.appeal_comment or '').strip()),
+            'hr_decision': rec.hr_decision or 'pending',
+            'questions': questions,
+        }
+
+    def action_save_player_answer(self, answer_id, option_ids):
+        """Persist a single/boolean/multi answer selection immediately from the OWL Exam Runner."""
+        self._check_attempt_access(write_required=True)
+        rec = self.sudo()
+        if rec.state != 'in_progress':
+            raise UserError(_("This assessment attempt has already been submitted or closed."))
+        if rec.enforce_integrity_controls and not rec.integrity_acknowledged:
+            raise UserError(_("Please acknowledge the assessment rules first."))
+
+        ans = rec.answer_ids.filtered(lambda a: a.id == int(answer_id))[:1]
+        if not ans:
+            raise UserError(_("Question line does not belong to this assessment attempt."))
+
+        valid_opt_ids = set(ans.question_id.option_ids.ids)
+        clean_ids = [int(oid) for oid in (option_ids or []) if int(oid) in valid_opt_ids]
+
+        if ans.question_type == 'multi':
+            ans.write({'selected_option_ids': [(6, 0, clean_ids)], 'selected_option_id': False})
+        else:
+            ans.write({'selected_option_id': clean_ids[0] if clean_ids else False, 'selected_option_ids': [(5, 0, 0)]})
+        return {'ok': True, 'selected_option_ids': clean_ids}
+
+    def action_submit_player_appeal(self, comment):
+        """Save disqualification appeal explanation once, notify reviewers, and return Learning Dashboard action."""
+        self._check_attempt_access(write_required=True)
+        rec = self.sudo()
+        if rec.state != 'disqualified':
+            raise UserError(_("Appeals can only be submitted on disqualified attempts."))
+        if rec.hr_decision != 'pending':
+            raise UserError(_("HR has already recorded a decision on this disqualified attempt."))
+        if rec.appeal_submitted or (rec.appeal_comment or '').strip():
+            raise UserError(_(
+                "An explanation has already been submitted for this disqualified attempt. Only one submission is allowed while HR reviews your case."
+            ))
+        clean = (comment or '').strip()
+        if not clean:
+            raise ValidationError(_("Please enter an explanation comment before submitting your appeal."))
+        rec.write({'appeal_comment': clean})
+        return self.action_submit_appeal()
+
     def action_back_to_course(self):
-        """Return learner from completed quiz review directly to Feedback (if passed & pending) or Enrollment."""
+        """Return learner from completed quiz review directly to the Course Player (and inline feedback if pending)."""
         self.ensure_one()
         enr = self.enrollment_id
-        if enr.state == 'pending_feedback' or (
-            enr.post_assessment_passed and not enr.feedback_submitted and len(enr.completed_lesson_ids) >= len(enr.course_id.lesson_ids)
-        ):
-            return enr.action_open_feedback_form()
-        return {
-            'type': 'ir.actions.act_window',
-            'name': _('Course Player & Progress'),
-            'res_model': 'lms.enrollment',
-            'res_id': enr.id,
-            'view_mode': 'form',
-            'target': 'current',
-        }
+        return enr.action_open_player_ui()
 
 
 class LmsAttemptAnswer(models.Model):

@@ -21,7 +21,7 @@
 
     <menuitem id="menu_kms_dashboard"
               name="KMS Dashboard"
-              parent="menu_kms_root"
+              parent="menu_kms_lms_root"
               action="action_kms_dashboard_client"
               sequence="5"/>
 
@@ -91,13 +91,6 @@
               action="action_kms_mentor_profile"
               sequence="64"/>
 
-    <menuitem id="menu_kms_mentor_pending"
-              name="Pending Mentor Approvals"
-              parent="menu_kms_root"
-              action="action_kms_mentor_pending"
-              sequence="66"
-              groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-
     <menuitem id="menu_kms_protected_opener"
               name="Open Protected File"
               parent="menu_kms_root"
@@ -110,37 +103,27 @@
     <menuitem id="menu_lms_root"
               name="Learning Management (LMS)"
               parent="menu_kms_lms_root"
-              sequence="20"/>
+              sequence="21"/>
 
     <menuitem id="menu_lms_hub_dashboard"
               name="Learning Hub &amp; Leaderboard"
-              parent="menu_lms_root"
+              parent="menu_kms_lms_root"
               action="action_lms_hub_client"
-              sequence="5"/>
-
-    <menuitem id="menu_lms_course_dashboard"
-              name="My Enrollments (List)"
-              parent="menu_lms_root"
-              action="action_lms_course_dashboard"
-              sequence="10"/>
+              sequence="20"/>
 
     <menuitem id="menu_lms_course_library"
               name="Course Library &amp; Course Setup"
               parent="menu_lms_root"
               action="action_lms_course_library"
-              sequence="20"/>
-
-    <menuitem id="menu_lms_learning_path"
-              name="Structured Learning Paths"
-              parent="menu_lms_root"
-              action="action_lms_learning_path"
-              sequence="30"/>
+              sequence="20"
+              groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
 
     <menuitem id="menu_lms_assessments"
               name="Assessments &amp; Exams"
               parent="menu_lms_root"
               action="action_lms_assessment"
-              sequence="40"/>
+              sequence="40"
+              groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
 
     <menuitem id="menu_lms_disqualified_attempts"
               name="Disqualified Attempts (HR Review)"
@@ -159,13 +142,15 @@
               name="Course Feedback &amp; Reactions"
               parent="menu_lms_root"
               action="action_lms_course_feedback"
-              sequence="55"/>
+              sequence="55"
+              groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
 
     <menuitem id="menu_kms_lms_recommendations"
               name="IDP &amp; Competency Recommendations"
               parent="menu_lms_root"
               action="action_kms_lms_recommendation"
-              sequence="58"/>
+              sequence="58"
+              groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
 
     <menuitem id="menu_lms_video_assets"
               name="Internal Video Library"
@@ -200,6 +185,13 @@
               action="action_lms_compliance_analytics"
               sequence="18"
               groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
+
+    <menuitem id="menu_lms_assessment_outcome_report"
+              name="Pre vs Post Assessment Outcome Report"
+              parent="menu_kms_lms_governance_root"
+              action="action_lms_assessment_outcome_report"
+              sequence="19"
+              groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
 
     <menuitem id="menu_kms_lms_audit_trail"
               name="Compliance Audit Trail &amp; Logs"
@@ -250,13 +242,6 @@
               action="action_open_kms_lms_config"
               sequence="10"
               groups="bunna_kms_lms.group_kms_lms_manager"/>
-
-    <menuitem id="menu_kms_lms_config_all"
-              name="All Organization Policies"
-              parent="menu_kms_lms_config_root"
-              action="action_kms_lms_config_settings"
-              sequence="12"
-              groups="base.group_multi_company"/>
 
     <!-- Document Setup -->
     <menuitem id="menu_kms_lms_config_doc_root"
@@ -377,12 +362,6 @@
               parent="menu_kms_lms_config_expert_root"
               action="action_kms_mentoring_program"
               sequence="40"/>
-
-    <menuitem id="menu_kms_lms_badges"
-              name="Recognition Badges"
-              parent="menu_kms_lms_config_root"
-              action="action_kms_lms_badge"
-              sequence="50"/>
 
     <menuitem id="menu_kms_lms_notification_rules"
               name="Notification &amp; Escalation Rules"

@@ -1,11 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <record id="paperformat_lms_certificate_landscape" model="report.paperformat">
+        <field name="name">LMS Certificate A4 Landscape</field>
+        <field name="default" eval="False"/>
+        <field name="format">A4</field>
+        <field name="page_height">0</field>
+        <field name="page_width">0</field>
+        <field name="orientation">Landscape</field>
+        <field name="margin_top">0</field>
+        <field name="margin_bottom">0</field>
+        <field name="margin_left">0</field>
+        <field name="margin_right">0</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+    </record>
+
     <record id="action_report_lms_certificate" model="ir.actions.report">
         <field name="name">Training Completion Certificate</field>
         <field name="model">lms.certificate.record</field>
         <field name="report_type">qweb-pdf</field>
         <field name="report_name">bunna_kms_lms.report_lms_certificate_document</field>
         <field name="report_file">bunna_kms_lms.report_lms_certificate_document</field>
+        <field name="paperformat_id" ref="bunna_kms_lms.paperformat_lms_certificate_landscape"/>
         <field name="print_report_name">'Certificate_' + (object.certificate_number or 'LMS')</field>
         <field name="binding_model_id" ref="model_lms_certificate_record"/>
         <field name="binding_type">report</field>
@@ -15,68 +32,137 @@
         <t t-call="web.html_container">
             <t t-foreach="docs" t-as="cert">
                 <t t-call="web.basic_layout">
-                    <t t-set="tpl" t-value="cert.template_id"/>
-                    <t t-set="p_color" t-value="(tpl and tpl.primary_color) or '#1A365D'"/>
-                    <t t-set="s_color" t-value="(tpl and tpl.secondary_color) or '#C59B27'"/>
-                    <t t-set="border_css" t-value="'6px double ' + s_color if (tpl and tpl.border_style == 'gold_corporate') else ('4px solid ' + p_color)"/>
-                    <div class="page" t-attf-style="padding: 40px; border: {{border_css}}; margin: 16px; text-align: center; font-family: Georgia, serif;">
-                        <div style="margin-bottom: 18px;">
-                            <img t-if="tpl and tpl.header_logo" t-att-src="image_data_uri(tpl.header_logo)" style="max-height: 75px;"/>
-                            <img t-elif="cert.company_id.logo" t-att-src="image_data_uri(cert.company_id.logo)" style="max-height: 75px;"/>
-                            <h3 t-attf-style="color: {{p_color}}; margin-top: 10px; letter-spacing: 2px;">
-                                <t t-esc="cert.company_id.name"/>
-                            </h3>
+                    <t t-set="d" t-value="cert._get_certificate_render_data()"/>
+                    <t t-set="p_color" t-value="d['primary_color']"/>
+                    <t t-set="s_color" t-value="d['secondary_color']"/>
+                    <div class="page" style="position: relative; width: 100%; height: 260mm; overflow: hidden; margin: 0; padding: 0; background-color: #FFFFFF; font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; color: #1A1A1A; box-sizing: border-box;">
+                        <style>
+                            @page {
+                                size: A4 landscape;
+                                margin: 0mm;
+                            }
+                            html, body {
+                                margin: 0 !important;
+                                padding: 0 !important;
+                                width: 100% !important;
+                                background: #FFFFFF;
+                            }
+                        </style>
+
+                        <!-- Top-Left Geometric Coffee/Maroon Diagonal Ribbons -->
+                        <svg viewBox="0 0 380 210" width="440" height="245" style="position: absolute; top: 0; left: 0; z-index: 1;">
+                            <polygon points="0,0 245,0 0,130" t-att-fill="p_color"/>
+                            <polygon points="82,86 305,0 326,22 92,135" fill="#7D5A5B" fill-opacity="0.72"/>
+                            <polygon points="150,0 325,0 132,102 104,78" fill="#8C6D6E" fill-opacity="0.38"/>
+                            <polygon points="0,124 85,78 96,95 0,144" fill="#CFC4C4"/>
+                            <line x1="0" y1="176" x2="62" y2="144" stroke="#7D5A5B" stroke-width="1.6"/>
+                            <line x1="278" y1="54" x2="368" y2="8" stroke="#7D5A5B" stroke-width="1.4"/>
+                            <line x1="305" y1="58" x2="376" y2="22" stroke="#7D5A5B" stroke-width="1.4"/>
+                        </svg>
+
+                        <!-- Bottom-Right Geometric Coffee/Maroon Diagonal Ribbons -->
+                        <svg viewBox="0 0 380 210" width="440" height="245" style="position: absolute; bottom: 0; right: 0; z-index: 1;">
+                            <polygon points="380,210 135,210 380,80" t-att-fill="p_color"/>
+                            <polygon points="298,124 75,210 54,188 288,75" fill="#7D5A5B" fill-opacity="0.72"/>
+                            <polygon points="230,210 55,210 248,108 276,132" fill="#8C6D6E" fill-opacity="0.38"/>
+                            <polygon points="380,86 295,132 284,115 380,66" fill="#CFC4C4"/>
+                            <line x1="380" y1="34" x2="318" y2="66" stroke="#7D5A5B" stroke-width="1.6"/>
+                            <line x1="102" y1="156" x2="12" y2="202" stroke="#7D5A5B" stroke-width="1.4"/>
+                            <line x1="75" y1="152" x2="4" y2="188" stroke="#7D5A5B" stroke-width="1.4"/>
+                        </svg>
+
+                        <!-- Top-Right Official Institution Logo -->
+                        <div style="position: absolute; top: 20mm; right: 24mm; z-index: 5; text-align: center;">
+                            <img t-if="d['header_logo']" t-att-src="image_data_uri(d['header_logo'])" style="max-height: 145px; max-width: 180px; object-fit: contain;"/>
                         </div>
 
-                        <h1 t-attf-style="color: {{p_color}}; font-size: 30px; margin-bottom: 10px; text-transform: uppercase;">
-                            <t t-esc="(tpl and tpl.certificate_title) or 'CERTIFICATE OF ACHIEVEMENT'"/>
-                        </h1>
-                        <div t-attf-style="width: 140px; height: 3px; background: {{s_color}}; margin: 0 auto 24px auto;"/>
+                        <!-- Main Certificate Content -->
+                        <div style="position: relative; z-index: 4; padding: 30mm 32mm 16mm 32mm; text-align: center;">
+                            <!-- Title -->
+                            <div style="font-size: 64px; font-weight: 900; letter-spacing: 3px; line-height: 1.02; color: #000000; text-transform: uppercase;">
+                                <t t-esc="d['heading_line_1']"/>
+                            </div>
+                            <div t-if="d['heading_line_2']" style="font-size: 27px; font-weight: 800; letter-spacing: 3px; line-height: 1.25; margin-top: 4px; color: #000000; text-transform: uppercase;">
+                                <t t-esc="d['heading_line_2']"/>
+                            </div>
 
-                        <p style="font-size: 16px; color: #444;">
-                            <t t-esc="(tpl and tpl.subtitle) or 'This is proudly presented to'"/>
-                        </p>
+                            <!-- Presentation Subtitle -->
+                            <div style="font-size: 21px; color: #2B2B2B; margin-top: 16px; font-weight: 400;">
+                                <t t-esc="d['subtitle']"/>
+                            </div>
 
-                        <h2 t-attf-style="color: {{p_color}}; font-size: 28px; margin: 14px 0;">
-                            <t t-esc="cert.employee_id.name"/>
-                        </h2>
+                            <!-- Recipient Cursive Name & Gold Underline -->
+                            <div style="margin: 26px auto 0 auto; width: 68%;">
+                                <div style="font-family: 'Lucida Calligraphy', 'Monotype Corsiva', 'Segoe Script', 'Georgia', cursive; font-style: italic; font-size: 46px; line-height: 1.18; color: #161616; padding-bottom: 8px;">
+                                    <t t-esc="cert.sudo().employee_id.name"/>
+                                </div>
+                                <div t-attf-style="height: 2px; background-color: {{s_color}}; width: 100%; margin: 0 auto;"/>
+                            </div>
 
-                        <p style="font-size: 15px; color: #444; max-width: 650px; margin: 0 auto 14px auto;">
-                            <t t-esc="(tpl and tpl.body_text) or 'For successfully completing the required curriculum and assessment.'"/>
-                        </p>
+                            <!-- Completion Phrase -->
+                            <div style="font-size: 20px; color: #2B2B2B; margin-top: 22px; font-weight: 400;">
+                                <t t-esc="d['completion_phrase']"/>
+                            </div>
 
-                        <h3 t-attf-style="color: {{s_color}}; font-size: 22px; margin: 16px 0;">
-                            <t t-esc="cert.course_id.name"/>
-                        </h3>
+                            <!-- Course Title -->
+                            <div style="font-size: 26px; font-weight: 800; color: #000000; text-transform: uppercase; letter-spacing: 0.8px; margin-top: 10px;">
+                                <t t-esc="cert.sudo().course_id.name"/>
+                            </div>
 
-                        <p style="font-size: 13px; color: #555; margin-top: 12px;">
-                            Issued On: <strong><t t-esc="cert.issue_date"/></strong>
+                            <!-- Offer & Date Line + Body Statement -->
+                            <div t-if="d['offer_line']" style="font-size: 18px; color: #2B2B2B; margin-top: 12px; line-height: 1.48;">
+                                <t t-esc="d['offer_line']"/>
+                            </div>
+                            <div t-if="d['body_text']" style="font-size: 18px; color: #2B2B2B; max-width: 76%; margin: 6px auto 0 auto; line-height: 1.52;">
+                                <t t-esc="d['body_text']"/>
+                            </div>
+
+                            <!-- Signatories (Employee Master) & Central Stamp -->
+                            <table style="width: 76%; margin: 24px auto 0 auto; border-collapse: collapse; table-layout: fixed;">
+                                <tr>
+                                    <!-- Signatory 1 (Left) -->
+                                    <td style="width: 37%; vertical-align: bottom; text-align: center; padding: 0 8px;">
+                                        <div style="height: 68px; line-height: 68px; text-align: center; margin-bottom: 4px;">
+                                            <img t-if="d['sig1']['signature']" t-att-src="image_data_uri(d['sig1']['signature'])" style="max-height: 64px; max-width: 210px; vertical-align: bottom; object-fit: contain;"/>
+                                        </div>
+                                        <div t-attf-style="border-top: 1.5px solid {{s_color}}; width: 90%; margin: 0 auto 7px auto;"/>
+                                        <div style="font-size: 18px; font-weight: 800; color: #000000; line-height: 1.22;">
+                                            <t t-esc="d['sig1']['name']"/>
+                                        </div>
+                                        <div style="font-size: 15px; color: #222222; line-height: 1.32; margin-top: 3px;">
+                                            <t t-esc="d['sig1']['title']"/>
+                                        </div>
+                                    </td>
+
+                                    <!-- Central Official Stamp -->
+                                    <td style="width: 26%; vertical-align: middle; text-align: center; padding: 0 4px;">
+                                        <img t-if="d['stamp']" t-att-src="image_data_uri(d['stamp'])" style="max-height: 155px; max-width: 165px; object-fit: contain;"/>
+                                    </td>
+
+                                    <!-- Signatory 2 (Right) -->
+                                    <td style="width: 37%; vertical-align: bottom; text-align: center; padding: 0 8px;">
+                                        <div style="height: 68px; line-height: 68px; text-align: center; margin-bottom: 4px;">
+                                            <img t-if="d['sig2']['signature']" t-att-src="image_data_uri(d['sig2']['signature'])" style="max-height: 64px; max-width: 210px; vertical-align: bottom; object-fit: contain;"/>
+                                        </div>
+                                        <div t-attf-style="border-top: 1.5px solid {{s_color}}; width: 90%; margin: 0 auto 7px auto;"/>
+                                        <div style="font-size: 18px; font-weight: 800; color: #000000; line-height: 1.22;">
+                                            <t t-esc="d['sig2']['name']"/>
+                                        </div>
+                                        <div style="font-size: 15px; color: #222222; line-height: 1.32; margin-top: 3px;">
+                                            <t t-esc="d['sig2']['title']"/>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        <!-- Discreet Bottom-Left Serial & Verification Footer -->
+                        <div style="position: absolute; bottom: 8mm; left: 12mm; z-index: 5; font-size: 11px; color: #666666;">
+                            Serial: <strong><t t-esc="cert.certificate_number"/></strong>
+                            &#160;|&#160; Verification: <strong><t t-esc="cert.verification_hash"/></strong>
                             <t t-if="cert.expiry_date">
                                 &#160;|&#160; Valid Until: <strong><t t-esc="cert.expiry_date"/></strong>
                             </t>
-                            <t t-else="">
-                                &#160;|&#160; Validity: <strong>Lifetime</strong>
-                            </t>
-                        </p>
-
-                        <table style="width: 100%; margin-top: 48px; border-collapse: collapse;">
-                            <tr>
-                                <td style="width: 50%; text-align: center; padding: 12px;">
-                                    <div style="border-top: 1px solid #333; width: 70%; margin: 0 auto 6px auto;"/>
-                                    <strong><t t-esc="(tpl and tpl.signatory_1_name) or 'Head of Learning &amp; Development'"/></strong><br/>
-                                    <small style="color: #666;"><t t-esc="(tpl and tpl.signatory_1_title) or 'Director, Learning &amp; Development'"/></small>
-                                </td>
-                                <td style="width: 50%; text-align: center; padding: 12px;">
-                                    <div style="border-top: 1px solid #333; width: 70%; margin: 0 auto 6px auto;"/>
-                                    <strong><t t-esc="(tpl and tpl.signatory_2_name) or 'Chief Human Resources Officer'"/></strong><br/>
-                                    <small style="color: #666;"><t t-esc="(tpl and tpl.signatory_2_title) or 'Chief People &amp; Culture Officer'"/></small>
-                                </td>
-                            </tr>
-                        </table>
-
-                        <div style="margin-top: 32px; font-size: 11px; color: #777; border-top: 1px solid #ddd; padding-top: 10px;">
-                            Certificate Serial: <strong><t t-esc="cert.certificate_number"/></strong>
-                            &#160;|&#160; Verification Hash: <strong><t t-esc="cert.verification_hash"/></strong>
                         </div>
                     </div>
                 </t>

@@ -1161,6 +1161,13 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
         if not request.env.user.has_group('bunna_kms_lms.group_kms_lms_manager') and (not emp or enrollment.employee_id != emp):
             return {'ok': False, 'error': 'Access denied.'}
 
+        expected_duration = lesson.video_asset_id._effective_duration_seconds() if lesson.video_asset_id else (lesson.duration_minutes * 60)
+        client_dur = float(kwargs.get('video_duration') or 0)
+        if lesson.video_asset_id and lesson.video_asset_id.duration_seconds == 300 and client_dur >= 1:
+            rounded_dur = max(1, int(round(client_dur)))
+            lesson.video_asset_id.sudo().write({'duration_seconds': rounded_dur})
+            expected_duration = rounded_dur
+
         sec = max(0, int(current_seconds or 0))
         company = enrollment.company_id or request.env.company
         anti_skip = bool(company.lms_enforce_anti_skip and not lesson.can_skip)
@@ -1189,16 +1196,22 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
                 lesson.video_asset_id.id, request.env.user.id, sec, anti_skip=anti_skip,
             )
 
+        next_action = False
         if completed:
-            if anti_skip and lesson.lesson_type == 'video':
-                expected_duration = lesson.video_asset_id.duration_seconds if lesson.video_asset_id else (lesson.duration_minutes * 60)
+            already_completed = lesson in enrollment.completed_lesson_ids
+            if anti_skip and lesson.lesson_type == 'video' and not already_completed:
                 if expected_duration > 0 and new_max < int(expected_duration * 0.90):
                     return {
                         'ok': False,
-                        'error': 'Please watch at least 90% of the video before completing this lesson.',
+                        'error': (
+                            f"Please watch at least 90% of the video before completing this lesson "
+                            f"({new_max} / {expected_duration} sec recorded)."
+                        ),
                         'max_watched_seconds': new_max,
                     }
-            enrollment.record_lesson_completion(lesson.id)
+            if not already_completed:
+                enrollment.record_lesson_completion(lesson.id)
+            next_action = enrollment._post_completion_next_action(lesson)
 
         return {
             'ok': True,
@@ -1207,6 +1220,8 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
             'last_video_seconds': enrollment.last_video_seconds,
             'state': enrollment.state,
             'current_lesson_id': enrollment.current_lesson_id.id if enrollment.current_lesson_id else False,
+            'video_duration': expected_duration,
+            'next_action': next_action,
         }
 
     @http.route('/lms/assessment/violation', type='jsonrpc', auth='user')

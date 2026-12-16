@@ -112,7 +112,7 @@ class KmsMentoringAssignment(models.Model):
     """
     _name = 'kms.mentoring.assignment'
     _description = 'Staff Mentoring & Knowledge Transfer Assignment'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'kms.explicit.convertible.mixin']
     _order = 'start_date desc'
 
     company_id = fields.Many2one('res.company', string='Organization / Company', default=lambda self: self.env.company, required=True, index=True)
@@ -186,7 +186,6 @@ class KmsMentoringAssignment(models.Model):
     related_library_ids = fields.Many2many('kms.digital.library', 'kms_mentor_lib_rel', 'assign_id', 'lib_id', string='Linked Digital Library Materials')
     related_cop_ids = fields.Many2many('kms.cop', 'kms_mentor_cop_rel', 'assign_id', 'cop_id', string='Linked Communities of Practice')
     related_course_ids = fields.Many2many('lms.course', 'kms_mentor_course_rel', 'assign_id', 'course_id', string='Linked LMS Courses')
-    promoted_document_id = fields.Many2one('kms.document', string='Documented Knowledge Asset', readonly=True)
 
     attachment_file = fields.Binary(string='Mentoring Plan / Evaluation Document (base64)', attachment=False)
     attachment_filename = fields.Char(string='Document Filename')
@@ -608,46 +607,49 @@ class KmsMentoringAssignment(models.Model):
                 toast_type='info',
             )
 
-    def action_promote_to_knowledge_doc(self):
-        """FR-KMS-042: Submit documented mentoring takeaways through the Document Repository approval workflow."""
+    def _check_explicit_conversion_access(self):
         self.ensure_one()
         if self.state not in ('active', 'under_review', 'completed'):
             raise ValidationError(_("Outputs can only be converted to an SOP/Document during or after Stage 3 (Meet & Practice)."))
         if not self._is_participant_or_hr():
             raise AccessError(_("Only the Mentor, Mentee, or HR/KM Managers can convert mentoring outputs to a Knowledge Document."))
-        if self.promoted_document_id:
-            return {
-                'type': 'ir.actions.act_window',
-                'res_model': 'kms.document',
-                'res_id': self.promoted_document_id.id,
-                'view_mode': 'form',
-                'target': 'current',
-            }
-        company = self.company_id or self.env.company
-        default_cat = self.env['kms.document.category'].search([], limit=1)
-        doc_type = self.env['kms.document.type'].search([], limit=1)
-        internal_cls = self.env['kms.document.security.level'].search([('code', 'ilike', 'INTERNAL')], limit=1) or self.env['kms.document.security.level'].search([], limit=1)
-        if not (default_cat and doc_type and internal_cls):
-            raise ValidationError(_("Configure Document Type, Category, and Security Classification first."))
-        dept_id = self.department_id.id if self.department_id else self.env['hr.department'].search([], limit=1).id
-        doc = self.env['kms.document'].sudo().create({
-            'company_id': company.id,
-            'name': f"Knowledge Transfer Guide: {self.name}",
-            'doc_type_id': doc_type.id,
-            'category_id': default_cat.id,
-            'department_id': dept_id,
-            'classification_id': internal_cls.id,
-            'state': 'draft',
-            'summary': f"Knowledge captured from Mentoring {self.name} ({self.sudo().mentor_id.name} -> {self.sudo().mentee_id.name}).\n{self.midpoint_summary or ''}",
-        })
-        self.sudo().write({'promoted_document_id': doc.id, 'related_document_ids': [(4, doc.id)]})
+        return True
+
+    def _prepare_explicit_conversion_defaults(self):
+        self.ensure_one()
+        rec_s = self.sudo()
+        parts = [
+            f"Knowledge captured from Mentoring {rec_s.name} ({rec_s.mentor_id.name} -> {rec_s.mentee_id.name})."
+        ]
+        if rec_s.midpoint_summary:
+            parts.append(rec_s.midpoint_summary)
+        for html_val in (rec_s.transfer_goals, rec_s.contract_goals):
+            txt = self._clean_html_text(html_val)
+            if txt:
+                parts.append(txt)
         return {
-            'type': 'ir.actions.act_window',
-            'res_model': 'kms.document',
-            'res_id': doc.id,
-            'view_mode': 'form',
-            'target': 'current',
+            'document_title': f"Knowledge Transfer Guide: {rec_s.name}",
+            'department_id': rec_s.department_id.id if rec_s.department_id else False,
+            'company_id': (rec_s.company_id or self.env.company).id,
+            'summary': "\n\n".join(parts).strip(),
+            'attachment_file': rec_s.attachment_file or False,
+            'attachment_filename': rec_s.attachment_filename or False,
+            'source_reference': f"Mentoring Engagement: {rec_s.name}",
         }
+
+    def _finalize_explicit_conversion(self, doc):
+        self.ensure_one()
+        self.with_context(kms_mentoring_transition=True).sudo().write({
+            'promoted_document_id': doc.id,
+            'related_document_ids': [(4, doc.id)],
+        })
+        self.message_post(
+            body=_("Mentoring outputs converted to Explicit Draft Document '%s'.") % doc.name
+        )
+
+    def action_promote_to_knowledge_doc(self):
+        """FR-KMS-042: Open Change to Explicit wizard to capture summary/attachment into a Draft KMS Document."""
+        return self.action_open_convert_explicit_wizard()
 
     def action_complete_program(self):
         for rec in self:

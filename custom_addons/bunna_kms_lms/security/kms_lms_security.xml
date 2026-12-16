@@ -212,6 +212,20 @@
             <field name="domain_force">[(1, '=', 1)]</field>
         </record>
 
+        <!-- Course Feedback: Employees see own feedback only -->
+        <record id="rule_lms_course_feedback_employee" model="ir.rule">
+            <field name="name">LMS Course Feedback: Own Feedback Only for Employees</field>
+            <field name="model_id" ref="model_lms_course_feedback"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
+            <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+        </record>
+        <record id="rule_lms_course_feedback_manager" model="ir.rule">
+            <field name="name">LMS Course Feedback: All for Content Owners, Reviewers, Managers &amp; Auditors</field>
+            <field name="model_id" ref="model_lms_course_feedback"/>
+            <field name="groups" eval="[(4, ref('group_kms_lms_content_owner')), (4, ref('group_kms_lms_kmlid')), (4, ref('group_kms_lms_manager')), (4, ref('group_kms_lms_auditor'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+
         <!-- Mentoring: Employees see engagements where they are Mentor or Mentee -->
         <record id="rule_kms_mentoring_employee" model="ir.rule">
             <field name="name">KMS Mentoring: Own Engagements for Employees</field>

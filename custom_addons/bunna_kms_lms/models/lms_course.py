@@ -74,7 +74,12 @@ class LmsCourse(models.Model):
     description = fields.Html(string='Course Overview & Learning Objectives', default='')
 
     category_id = fields.Many2one('lms.course.category', string='Course Category', required=True, tracking=True)
-    reviewer_id = fields.Many2one('res.users', string='Course Reviewer / Approver', tracking=True)
+    reviewer_id = fields.Many2one(
+        'res.users',
+        string='Course Reviewer / Approver',
+        domain="[('employee_ids', '!=', False), ('employee_ids.active', '=', True), ('share', '=', False)]",
+        tracking=True,
+    )
 
     certificate_template_id = fields.Many2one(
         'lms.certificate.template',
@@ -112,7 +117,8 @@ class LmsCourse(models.Model):
     leaderboard_eligible = fields.Boolean(string='Eligible for Monthly Leaderboard', default=True)
     monthly_score_weight = fields.Float(string='Monthly Recognition Weight (%)', default=100.0)
 
-    # FR-LMS-006 & Section 9: Competency & IDP Mapping
+    # FR-LMS-006 & Section 9: Competency Mapping
+    competency_line_ids = fields.One2many('lms.course.competency.line', 'course_id', string='Target Competencies')
     development_area = fields.Char(string='IDP Development Area / Skill Tag')
     target_proficiency_level = fields.Integer(string='Target Proficiency Level (1-5)', default=3)
     competency_ids = fields.Many2many('kms.expert.skill', 'lms_course_skill_rel', 'course_id', 'skill_id', string='Mapped Domain Competencies')
@@ -212,15 +218,26 @@ class LmsCourse(models.Model):
             or user.has_group('bunna_kms_lms.group_kms_lms_auditor')
         )
 
+    def _get_role_learning_path_course_ids(self, emp):
+        """Return published course IDs included in Learning Paths assigned to emp's job role."""
+        if not emp or not emp.job_id:
+            return set()
+        paths = self.env['lms.learning.path'].sudo().search([
+            ('target_role_ids', 'in', [emp.job_id.id]),
+        ])
+        return set(paths.mapped('course_line_ids.course_id').ids)
+
     @api.model
     def _search(self, domain, offset=0, limit=None, order=None, *, active_test=True, bypass_access=False):
         if not bypass_access and not self.env.su and not self.env.context.get('bypass_lms_scope') and not self._is_catalog_privileged():
             emp = self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
             all_recs = self.with_context(bypass_lms_scope=True).sudo().search(Domain(domain))
             enrolled_cids = set(self.env['lms.enrollment'].sudo().search([('employee_id', '=', emp.id)]).mapped('course_id.id')) if emp else set()
+            path_cids = self._get_role_learning_path_course_ids(emp)
             visible_ids = [
                 r.id for r in all_recs
-                if r.id in enrolled_cids or (r.state == 'published' and not r.is_superseded and r.is_employee_in_target_group(emp))
+                if r.id in enrolled_cids
+                or (r.state == 'published' and not r.is_superseded and (r.id in path_cids or r.is_employee_in_target_group(emp)))
             ]
             domain = Domain(domain) & Domain('id', 'in', visible_ids)
         return super()._search(domain, offset=offset, limit=limit, order=order, active_test=active_test, bypass_access=bypass_access)
@@ -236,6 +253,25 @@ class LmsCourse(models.Model):
     def _compute_total_duration(self):
         for rec in self:
             rec.total_duration_hours = sum(rec.lesson_ids.mapped('duration_minutes')) / 60.0
+
+    @api.constrains('reviewer_id')
+    def _check_reviewer_is_employee(self):
+        for rec in self:
+            if rec.reviewer_id:
+                has_emp = self.env['hr.employee'].sudo().search_count([
+                    ('user_id', '=', rec.reviewer_id.id),
+                    ('active', '=', True),
+                ])
+                if not has_emp:
+                    raise ValidationError(_(
+                        "Validation Error: Course Reviewer '%s' must belong to an active employee in the Employee Master."
+                    ) % rec.reviewer_id.name)
+
+    @api.constrains('feedback_low_rating_threshold')
+    def _check_feedback_threshold(self):
+        for rec in self:
+            if rec.feedback_low_rating_threshold < 1.0 or rec.feedback_low_rating_threshold > 5.0:
+                raise ValidationError(_("Validation Error: Low-Rating Quality Flag Threshold must be between 1.0 and 5.0."))
 
     @api.constrains('refresher_course_id')
     def _check_refresher_course_self(self):
@@ -266,6 +302,8 @@ class LmsCourse(models.Model):
         for rec in self:
             if not rec.lesson_ids:
                 raise ValidationError(_("Validation Error: Add at least one lesson before submitting for review."))
+            if any(not l.module_id for l in rec.lesson_ids):
+                raise ValidationError(_("Validation Error: Every lesson must be assigned to a specific Chapter / Module before submitting for review."))
             rec.write({'state': 'review'})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
@@ -345,6 +383,8 @@ class LmsCourse(models.Model):
         for rec in self:
             if not rec.lesson_ids:
                 raise ValidationError(_("Validation Error: Cannot publish a course without any lessons or chapters."))
+            if any(not l.module_id for l in rec.lesson_ids):
+                raise ValidationError(_("Validation Error: Every lesson must be assigned to a specific Chapter / Module before publishing."))
             rec._validate_no_circular_prerequisites()
             rec.write({'state': 'published'})
             self.env['kms.lms.audit.log'].notify_users(
@@ -569,11 +609,13 @@ class LmsCourse(models.Model):
         Enrollment = self.env['lms.enrollment'].sudo()
         my_enrs = {e.course_id.id: e for e in Enrollment.search([('employee_id', '=', emp.id)])} if emp else {}
         lvl_labels = dict(self._fields['course_level'].selection)
+        is_priv = self._is_catalog_privileged()
+        role_path_cids = self._get_role_learning_path_course_ids(emp)
 
         course_cards = []
         for c in courses:
             enr = my_enrs.get(c.id)
-            if not enr and not c.is_employee_in_target_group(emp):
+            if not is_priv and not enr and c.id not in role_path_cids and not c.is_employee_in_target_group(emp):
                 continue
             course_cards.append({
                 'id': c.id,
@@ -590,6 +632,9 @@ class LmsCourse(models.Model):
                 'chapters_count': len(c.lesson_ids),
                 'enrollment_id': enr.id if enr else False,
                 'enrollment_state': enr.state if enr else 'not_enrolled',
+                'has_pending_disqualification': bool(enr and enr.sudo().attempt_ids.filtered(
+                    lambda a: a.state == 'disqualified' and a.hr_decision == 'pending' and not a.reset_archived
+                )),
                 'progress_percentage': round(enr.progress_percentage, 1) if enr else 0.0,
                 'is_mandatory_assignment': bool(enr and (enr.is_mandatory_assignment or enr.enroll_source == 'eds')),
                 'enroll_source': enr.enroll_source if enr else 'catalog',
@@ -611,8 +656,72 @@ class LmsCourse(models.Model):
             if e.pre_assessment_passed or e.post_assessment_passed
         ] if emp else []
 
+        learning_paths = []
+        all_paths = self.env['lms.learning.path'].sudo().search([], order='name')
+        for path in all_paths:
+            lines = path.course_line_ids.sorted(lambda l: (l.sequence, l.id))
+            if not lines:
+                continue
+            role_match = bool(not path.target_role_ids or (emp and emp.job_id and emp.job_id in path.target_role_ids))
+            has_enrolled = any(l.course_id.id in my_enrs for l in lines)
+            if not is_priv and not role_match and not has_enrolled:
+                continue
+            steps = []
+            prev_completed = True
+            completed_steps = 0
+            any_visible_step = False
+            for line in lines:
+                c = line.course_id
+                enr = my_enrs.get(c.id)
+                if not enr and (c.state != 'published' or c.is_superseded):
+                    continue
+                step_accessible = is_priv or bool(enr) or bool(path.target_role_ids and role_match) or c.is_employee_in_target_group(emp)
+                if step_accessible:
+                    any_visible_step = True
+                is_completed = bool(enr and enr.state == 'completed')
+                if is_completed:
+                    completed_steps += 1
+                locked = bool(path.enforce_strict_sequence and not prev_completed)
+                lock_reason = ''
+                if locked and steps:
+                    lock_reason = _("Complete '%s' first") % steps[-1]['name']
+                steps.append({
+                    'step_number': len(steps) + 1,
+                    'course_id': c.id,
+                    'name': c.name,
+                    'code': c.course_code,
+                    'category': c.category_id.name if c.category_id else '',
+                    'level': c.course_level or 'beginner',
+                    'level_label': lvl_labels.get(c.course_level, 'Beginner'),
+                    'duration_hours': round(c.total_duration_hours or 0.0, 2),
+                    'xp': int(c.gamification_points or 0),
+                    'enrollment_id': enr.id if enr else False,
+                    'enrollment_state': enr.state if enr else 'not_enrolled',
+                    'progress_percentage': round(enr.progress_percentage, 1) if enr else 0.0,
+                    'completed': is_completed,
+                    'locked': locked,
+                    'lock_reason': lock_reason,
+                })
+                prev_completed = prev_completed and is_completed
+            if not steps or (not is_priv and not any_visible_step):
+                continue
+            total_steps = len(steps)
+            learning_paths.append({
+                'id': path.id,
+                'name': path.name,
+                'code': path.code or '',
+                'description': path.description or '',
+                'enforce_strict_sequence': bool(path.enforce_strict_sequence),
+                'target_roles': [j.name for j in path.target_role_ids],
+                'completed_steps': completed_steps,
+                'total_steps': total_steps,
+                'progress_percentage': round((completed_steps / total_steps) * 100.0, 1) if total_steps else 0.0,
+                'steps': steps,
+            })
+
         return {
             'courses': course_cards,
+            'learning_paths': learning_paths,
             'my_profile': gamification.get('my_profile', {}),
             'leaderboard': gamification.get('leaderboard', []),
             'badge_levels': gamification.get('badge_levels', []),
@@ -638,6 +747,34 @@ class LmsCourse(models.Model):
                 'enroll_source': 'catalog',
             })
         return enr.action_open_player_ui()
+
+
+class LmsCourseCompetencyLine(models.Model):
+    """Target Competencies and expected proficiency level upon completing the course."""
+    _name = 'lms.course.competency.line'
+    _description = 'LMS Course Target Competency'
+    _order = 'id'
+
+    course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade')
+    competency_id = fields.Many2one('competency.competency', string='Competency', required=True, ondelete='restrict')
+    target_level = fields.Selection([
+        ('1', 'Level 1 - Basic'),
+        ('2', 'Level 2 - Intermediate'),
+        ('3', 'Level 3 - Advanced'),
+        ('4', 'Level 4 - Expert'),
+    ], string='Target Level to Reach', default='3', required=True)
+
+    @api.constrains('course_id', 'competency_id')
+    def _check_unique_competency(self):
+        for rec in self:
+            if rec.course_id and rec.competency_id:
+                dup = rec.course_id.competency_line_ids.filtered(
+                    lambda l: l.id != rec.id and l.competency_id.id == rec.competency_id.id
+                )
+                if dup:
+                    raise ValidationError(_(
+                        "Duplicate Competency Blocked: '%s' is already added to course '%s'."
+                    ) % (rec.competency_id.name, rec.course_id.name))
 
 
 def _append_course_sequence(recordset, vals_list):
@@ -812,6 +949,14 @@ class LmsLesson(models.Model):
     @api.constrains('course_id', 'module_id', 'name', 'prerequisite_lesson_ids')
     def _check_prerequisite_lesson_scope(self):
         for rec in self:
+            if not rec.module_id:
+                raise ValidationError(_(
+                    "Validation Error: Lesson '%s' must always be assigned to a specific Chapter / Module."
+                ) % (rec.name or _('New')))
+            if rec.course_id and rec.module_id.course_id != rec.course_id:
+                raise ValidationError(_(
+                    "Validation Error: Chapter / Module '%s' does not belong to Course '%s'."
+                ) % (rec.module_id.name, rec.course_id.name))
             norm_name = (rec.name or '').strip().lower()
             if norm_name and rec.course_id:
                 dup = rec.course_id.lesson_ids.filtered(
@@ -885,7 +1030,13 @@ class LmsEnrollment(models.Model):
     post_assessment_passed = fields.Boolean(string='Post-Assessment Passed', default=False)
     pre_assessment_score = fields.Float(string='Pre-Assessment Score (%)', default=0.0, readonly=True)
     post_assessment_score = fields.Float(string='Post-Assessment Score (%)', default=0.0, readonly=True)
-    learning_gain = fields.Float(string='Learning Gain (Post - Pre %)', compute='_compute_learning_gain', store=True)
+    learning_gain = fields.Float(string='Learning Gain (Post - Pre %)', compute='_compute_learning_outcome_metrics', store=True)
+    learning_outcome_status = fields.Selection([
+        ('improved', 'Improved'),
+        ('same', 'No Change (Same)'),
+        ('worsened', 'Declined (Worsened)'),
+        ('pending', 'Pending Assessments'),
+    ], string='Learning Outcome Status', compute='_compute_learning_outcome_metrics', store=True, index=True)
     attempt_exhausted = fields.Boolean(string='Assessment Attempts Exhausted', default=False, tracking=True)
     feedback_ids = fields.One2many('lms.course.feedback', 'enrollment_id', string='Course Reaction / Feedback')
     feedback_submitted = fields.Boolean(string='Reaction / Feedback Submitted', compute='_compute_feedback_submitted', store=True)
@@ -895,16 +1046,65 @@ class LmsEnrollment(models.Model):
         ('in_progress', 'In Progress'),
         ('pending_feedback', 'Pending Feedback'),
         ('completed', 'Completed & Certified'),
-        ('overdue', 'Overdue Compliance')
+        ('overdue', 'Overdue Compliance'),
+        ('disqualified', 'Disqualified Course'),
     ], string='Status', default='enrolled', tracking=True, index=True)
 
-    @api.depends('pre_assessment_passed', 'post_assessment_passed', 'pre_assessment_score', 'post_assessment_score')
-    def _compute_learning_gain(self):
+    def _check_disqualification_lock(self):
+        """Block course continuation when disqualified by HR confirmation or awaiting HR review."""
+        self.ensure_one()
+        if self.state == 'disqualified':
+            raise UserError(_(
+                "Disqualified Course: Your enrollment in '%s' has been permanently marked as Disqualified after HR confirmation."
+            ) % self.course_id.name)
+        pending_disq = self.sudo().attempt_ids.filtered(
+            lambda a: a.state == 'disqualified' and a.hr_decision == 'pending' and not a.reset_archived
+        )[:1]
+        if pending_disq:
+            if (pending_disq.appeal_comment or '').strip():
+                raise UserError(_(
+                    "Pending Disqualification Review: You have a pending disqualification on '%s'. "
+                    "Your explanation has been submitted to HR — please wait for HR to confirm or reinstate your attempt before continuing."
+                ) % pending_disq.assessment_id.name)
+            raise UserError(_(
+                "Pending Disqualification Review: You have a pending disqualification on '%s' awaiting HR review. "
+                "Please wait for HR to confirm or reinstate your attempt before continuing."
+            ) % pending_disq.assessment_id.name)
+
+    @api.depends(
+        'pre_assessment_passed', 'post_assessment_passed',
+        'pre_assessment_score', 'post_assessment_score',
+        'attempt_ids.state', 'attempt_ids.assessment_role',
+        'attempt_ids.reset_archived', 'attempt_ids.score_percentage',
+    )
+    def _compute_learning_outcome_metrics(self):
+        """Compute score delta and categorical Pre vs Post assessment outcome status."""
         for rec in self:
-            if rec.pre_assessment_passed and rec.post_assessment_passed:
-                rec.learning_gain = round((rec.post_assessment_score or 0.0) - (rec.pre_assessment_score or 0.0), 2)
-            else:
+            active_attempts = rec.attempt_ids.filtered(
+                lambda a: not a.reset_archived and a.state in ('graded', 'timed_out')
+            )
+            pre_attempts = active_attempts.filtered(lambda a: a.assessment_role == 'pre')
+            post_attempts = active_attempts.filtered(lambda a: a.assessment_role == 'post').sorted(
+                lambda a: (a.submit_time or a.start_time, a.id)
+            )
+            has_pre = bool(rec.pre_assessment_passed or pre_attempts)
+            has_post = bool(rec.post_assessment_passed or post_attempts)
+            if not (has_pre and has_post):
                 rec.learning_gain = 0.0
+                rec.learning_outcome_status = 'pending'
+                continue
+            pre = round(rec.pre_assessment_score or 0.0, 2)
+            post_val = rec.post_assessment_score or 0.0
+            if not post_val and post_attempts:
+                post_val = post_attempts[-1].score_percentage or 0.0
+            post = round(post_val, 2)
+            rec.learning_gain = round(post - pre, 2)
+            if post > pre:
+                rec.learning_outcome_status = 'improved'
+            elif post < pre:
+                rec.learning_outcome_status = 'worsened'
+            else:
+                rec.learning_outcome_status = 'same'
 
     @api.depends('feedback_ids.state')
     def _compute_feedback_submitted(self):
@@ -1041,6 +1241,7 @@ class LmsEnrollment(models.Model):
 
     def action_start_course(self):
         self.ensure_one()
+        self._check_disqualification_lock()
         self._check_learning_path_prerequisite()
         blocking_course_pre = self._get_blocking_course_pre_quiz()
         if blocking_course_pre:
@@ -1075,6 +1276,7 @@ class LmsEnrollment(models.Model):
     def action_complete_current_lesson(self):
         """UI button helper to complete lesson modules and auto-launch Chapter Pre/Post quizzes when applicable."""
         self.ensure_one()
+        self._check_disqualification_lock()
         self._check_learning_path_prerequisite()
         blocking_course_pre = self._get_blocking_course_pre_quiz()
         if blocking_course_pre:
@@ -1094,22 +1296,31 @@ class LmsEnrollment(models.Model):
             return chap_pre.action_start_exam(employee_id=self.employee_id.id)
 
         company = self.company_id or self.env.company
-        if lesson.lesson_type == 'video' and company.lms_enforce_anti_skip and not lesson.can_skip:
-            duration = lesson.video_asset_id.duration_seconds if lesson.video_asset_id else (lesson.duration_minutes * 60)
+        if lesson not in self.completed_lesson_ids and lesson.lesson_type == 'video' and company.lms_enforce_anti_skip and not lesson.can_skip:
+            duration = lesson.video_asset_id._effective_duration_seconds() if lesson.video_asset_id else (lesson.duration_minutes * 60)
             if self.max_watched_seconds < int(duration * 0.90):
                 raise UserError(_(
                     "Anti-Skip Policy Enforced: Mandatory video lesson '%s' must be watched at least 90%% (%d / %d sec recorded)."
                 ) % (lesson.name, self.max_watched_seconds, duration))
 
-        self.record_lesson_completion(lesson.id)
+        if lesson not in self.completed_lesson_ids:
+            self.record_lesson_completion(lesson.id)
 
+        next_act = self._post_completion_next_action(lesson)
+        if next_act:
+            return next_act
+
+    def _post_completion_next_action(self, completed_lesson):
+        """Return any pending quiz action unlocked immediately after completing a chapter, or False."""
+        self.ensure_one()
+        ordered_lessons = self.course_id.lesson_ids.sorted(lambda l: (l.sequence, l.id))
         chap_post = self.course_id.assessment_ids.filtered(
-            lambda a: a.assessment_role == 'post' and a.prerequisite_lesson_id.id == lesson.id and not a._is_passed_for_enrollment(self)
+            lambda a: a.assessment_role == 'post' and a.prerequisite_lesson_id.id == completed_lesson.id and not a._is_passed_for_enrollment(self)
         )[:1]
         if chap_post:
             return chap_post.action_start_exam(employee_id=self.employee_id.id)
 
-        if self.current_lesson_id and self.current_lesson_id.id != lesson.id:
+        if self.current_lesson_id and self.current_lesson_id.id != completed_lesson.id:
             next_chap_pre = self._get_blocking_chapter_pre_quiz(self.current_lesson_id)
             if next_chap_pre:
                 return next_chap_pre.action_start_exam(employee_id=self.employee_id.id)
@@ -1120,6 +1331,7 @@ class LmsEnrollment(models.Model):
             )[:1]
             if final_post:
                 return final_post.action_start_exam(employee_id=self.employee_id.id)
+        return False
 
     def action_open_feedback_form(self):
         """Open (or create) Course Reaction / Feedback + 5-Star Rating form with author-defined questions."""
@@ -1140,6 +1352,7 @@ class LmsEnrollment(models.Model):
             'res_model': 'lms.course.feedback',
             'res_id': fb.id,
             'view_mode': 'form',
+            'views': [[False, 'form']],
             'target': 'new' if self.env.context.get('dialog') else 'current',
         }
 
@@ -1248,6 +1461,11 @@ class LmsEnrollment(models.Model):
 
     def action_open_player_ui(self):
         self.ensure_one()
+        self._check_disqualification_lock()
+        self._check_learning_path_prerequisite()
+        blocking_course_pre = self._get_blocking_course_pre_quiz()
+        if blocking_course_pre:
+            return blocking_course_pre.action_start_exam(employee_id=self.employee_id.id)
         return {
             'type': 'ir.actions.client',
             'tag': 'bunna_lms_course_player',
@@ -1265,7 +1483,7 @@ class LmsEnrollment(models.Model):
         pending_chapter_post = self._get_pending_chapter_post_quiz()
 
         ordered_lessons = course.lesson_ids.sorted(lambda l: (l.sequence, l.id))
-        if not self.current_lesson_id and ordered_lessons:
+        if not blocking_course_pre and not self.current_lesson_id and ordered_lessons:
             first_pending = ordered_lessons.filtered(lambda l: l.id not in completed_ids)[:1] or ordered_lessons[:1]
             self.sudo().write({'current_lesson_id': first_pending.id})
 
@@ -1289,10 +1507,23 @@ class LmsEnrollment(models.Model):
                     locked = True
                     lock_reason = str(exc)
 
+            mod_lessons_all = (
+                ordered_lessons.filtered(lambda l: l.module_id.id == lesson.module_id.id)
+                if lesson.module_id else ordered_lessons.filtered(lambda l: not l.module_id)
+            )
+            mod_comp = len([l for l in mod_lessons_all if l.id in completed_ids])
+            mod_tot = len(mod_lessons_all)
+            mod_pct = round((mod_comp / mod_tot * 100.0), 1) if mod_tot > 0 else 0.0
+            vid_dur = lesson.video_asset_id._effective_duration_seconds() if lesson.video_asset_id else (lesson.duration_minutes * 60)
+
             return {
                 'id': lesson.id,
                 'name': lesson.name,
                 'module_id': lesson.module_id.id if lesson.module_id else False,
+                'module_name': lesson.module_id.name if lesson.module_id else _('Course Chapters'),
+                'module_completed_count': mod_comp,
+                'module_total_count': mod_tot,
+                'module_progress_percentage': mod_pct,
                 'lesson_type': lesson.lesson_type,
                 'duration_minutes': lesson.duration_minutes,
                 'completed': lesson.id in completed_ids,
@@ -1301,7 +1532,7 @@ class LmsEnrollment(models.Model):
                 'lock_reason': lock_reason,
                 'can_skip': bool(lesson.can_skip or not (self.company_id or self.env.company).lms_enforce_anti_skip),
                 'video_asset_id': lesson.video_asset_id.id if lesson.video_asset_id else False,
-                'video_duration': lesson.video_asset_id.duration_seconds if lesson.video_asset_id else (lesson.duration_minutes * 60),
+                'video_duration': vid_dur,
                 'document_id': lesson.document_id.id if lesson.document_id else False,
                 'document_name': lesson.document_id.name if lesson.document_id else '',
                 'document_can_download': bool(lesson.document_id and lesson.document_id._check_document_access(check_download=True)[0]),
@@ -1323,24 +1554,30 @@ class LmsEnrollment(models.Model):
             mod_lessons = ordered_lessons.filtered(lambda l: l.module_id.id == mod.id)
             if not mod_lessons:
                 continue
+            comp_cnt = len([l for l in mod_lessons if l.id in completed_ids])
+            tot_cnt = len(mod_lessons)
             modules_payload.append({
                 'id': mod.id,
                 'name': mod.name,
                 'description': mod.description or '',
                 'lessons': [_lesson_payload(l) for l in mod_lessons],
-                'completed_count': len([l for l in mod_lessons if l.id in completed_ids]),
-                'total_count': len(mod_lessons),
+                'completed_count': comp_cnt,
+                'total_count': tot_cnt,
+                'progress_percentage': round((comp_cnt / tot_cnt * 100.0), 1) if tot_cnt > 0 else 0.0,
             })
 
         standalone = ordered_lessons.filtered(lambda l: not l.module_id)
         if standalone:
+            st_comp = len([l for l in standalone if l.id in completed_ids])
+            st_tot = len(standalone)
             modules_payload.append({
                 'id': 0,
                 'name': _('Course Chapters'),
                 'description': '',
                 'lessons': [_lesson_payload(l) for l in standalone],
-                'completed_count': len([l for l in standalone if l.id in completed_ids]),
-                'total_count': len(standalone),
+                'completed_count': st_comp,
+                'total_count': st_tot,
+                'progress_percentage': round((st_comp / st_tot * 100.0), 1) if st_tot > 0 else 0.0,
             })
 
         quizzes_payload = [{
@@ -1402,9 +1639,11 @@ class LmsEnrollment(models.Model):
                 'description': course.description or '',
             },
             'modules': modules_payload,
-            'current_lesson': _lesson_payload(self.current_lesson_id) if self.current_lesson_id else False,
+            'current_lesson': False if blocking_course_pre else (_lesson_payload(self.current_lesson_id) if self.current_lesson_id else False),
             'assessments': quizzes_payload,
             'blocking_course_pre_id': blocking_course_pre.id if blocking_course_pre else False,
+            'blocking_course_pre_name': blocking_course_pre.name if blocking_course_pre else '',
+            'blocking_course_pre_disclaimer': (blocking_course_pre.disclaimer_text or '') if blocking_course_pre else '',
             'pending_chapter_post_id': pending_chapter_post.id if pending_chapter_post else False,
             'feedback_questions': fb_questions,
         }
@@ -1412,6 +1651,7 @@ class LmsEnrollment(models.Model):
     def action_select_player_lesson(self, lesson_id):
         """Move current lesson inside OWL player cleanly, enforcing quiz/chapter gates."""
         self.ensure_one()
+        self._check_disqualification_lock()
         lesson = self.env['lms.lesson'].browse(int(lesson_id))
         if not lesson.exists() or lesson.course_id != self.course_id:
             raise UserError(_("Invalid chapter selected."))
@@ -1507,6 +1747,60 @@ class LmsCourseFeedbackQuestion(models.Model):
     )
     required = fields.Boolean(string='Required', default=True)
 
+    @api.onchange('question_type')
+    def _onchange_question_type_clear_options(self):
+        for rec in self:
+            if rec.question_type != 'choice':
+                rec.choice_options = False
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('question_type', 'rating_5') != 'choice':
+                vals['choice_options'] = False
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if 'question_type' in vals and vals['question_type'] != 'choice':
+            vals = dict(vals, choice_options=False)
+        elif 'choice_options' in vals and 'question_type' not in vals:
+            for rec in self:
+                if rec.question_type != 'choice' and vals.get('choice_options'):
+                    raise ValidationError(_(
+                        "Validation Error: Choice Options are only allowed when Response Type is 'Multiple Choice'."
+                    ))
+        return super().write(vals)
+
+    @api.constrains('course_id', 'question', 'question_type', 'choice_options')
+    def _check_feedback_question_rules(self):
+        for rec in self:
+            q_txt = (rec.question or '').strip()
+            if not q_txt:
+                raise ValidationError(_("Validation Error: Feedback Question Text cannot be empty."))
+            if rec.course_id:
+                dup = rec.course_id.feedback_question_ids.filtered(
+                    lambda q: q.id != rec.id and (q.question or '').strip().lower() == q_txt.lower()
+                )
+                if dup:
+                    raise ValidationError(_(
+                        "Duplicate Feedback Question Blocked: '%s' is already defined on this course."
+                    ) % q_txt)
+            if rec.question_type == 'choice':
+                opts = [o.strip() for o in (rec.choice_options or '').split(',') if o.strip()]
+                if len(opts) < 2:
+                    raise ValidationError(_(
+                        "Validation Error: Multiple Choice question '%s' must define at least 2 comma-separated Choice Options."
+                    ) % q_txt)
+                lowered = [o.lower() for o in opts]
+                if len(set(lowered)) != len(lowered):
+                    raise ValidationError(_(
+                        "Validation Error: Duplicate Choice Options found in '%s'. Each option must be distinct."
+                    ) % q_txt)
+            elif (rec.choice_options or '').strip():
+                raise ValidationError(_(
+                    "Validation Error: Choice Options can only be set for 'Multiple Choice' questions (not '%s')."
+                ) % dict(rec._fields['question_type'].selection).get(rec.question_type, rec.question_type))
+
 
 class LmsCourseFeedbackLine(models.Model):
     _name = 'lms.course.feedback.line'
@@ -1544,6 +1838,21 @@ class LmsCourseFeedbackLine(models.Model):
                 rec.answer_display = rec.answer_choice or ''
             else:
                 rec.answer_display = rec.answer_text or ''
+
+    @api.constrains('question_id', 'answer_yes_no', 'answer_true_false', 'answer_rating_5', 'answer_rating_10', 'answer_choice', 'answer_text')
+    def _check_line_answer_validity(self):
+        for rec in self:
+            qt = rec.question_id.question_type if rec.question_id else False
+            if qt == 'yes_no' and rec.answer_yes_no and rec.answer_yes_no not in ('yes', 'no'):
+                raise ValidationError(_("Validation Error: Yes/No question '%s' only accepts Yes or No.") % rec.question_text)
+            if qt == 'true_false' and rec.answer_true_false and rec.answer_true_false not in ('true', 'false'):
+                raise ValidationError(_("Validation Error: True/False question '%s' only accepts True or False.") % rec.question_text)
+            if qt == 'choice' and rec.answer_choice and rec.choice_options:
+                allowed = [c.strip() for c in rec.choice_options.split(',') if c.strip()]
+                if allowed and rec.answer_choice.strip() not in allowed:
+                    raise ValidationError(_("Invalid choice '%s' for '%s'. Allowed options: %s") % (
+                        rec.answer_choice, rec.question_text, ', '.join(allowed)
+                    ))
 
 
 class LmsCourseFeedback(models.Model):
@@ -1623,11 +1932,28 @@ class LmsCourseFeedback(models.Model):
 
     def action_submit_feedback(self):
         for rec in self:
+            if rec.state == 'submitted':
+                raise UserError(_("Feedback has already been submitted for this enrollment."))
             for line in rec.line_ids:
-                if line.required and not line.answer_display:
+                qt = line.question_type
+                has_val = False
+                if qt == 'yes_no':
+                    has_val = line.answer_yes_no in ('yes', 'no')
+                elif qt == 'true_false':
+                    has_val = line.answer_true_false in ('true', 'false')
+                elif qt == 'rating_5':
+                    has_val = line.answer_rating_5 in ('1', '2', '3', '4', '5')
+                elif qt == 'rating_10':
+                    has_val = line.answer_rating_10 in tuple(str(i) for i in range(1, 11))
+                elif qt == 'choice':
+                    has_val = bool((line.answer_choice or '').strip())
+                else:
+                    has_val = bool((line.answer_text or '').strip())
+
+                if line.required and not has_val:
                     raise ValidationError(_("Please answer feedback question: '%s'") % line.question_text)
-                if line.question_type == 'choice' and line.answer_choice and line.choice_options:
-                    allowed = [c.strip() for c in line.choice_options.split(',') if c.strip()]
+                if qt == 'choice' and has_val:
+                    allowed = [c.strip() for c in (line.choice_options or '').split(',') if c.strip()]
                     if allowed and line.answer_choice.strip() not in allowed:
                         raise ValidationError(_("Invalid choice '%s' for '%s'. Allowed options: %s") % (
                             line.answer_choice, line.question_text, ', '.join(allowed)
@@ -1638,6 +1964,8 @@ class LmsCourseFeedback(models.Model):
             ))
             if not rec.overall_star_rating and not has_legacy:
                 raise ValidationError(_("Please provide an Overall Course Star Rating (1-5) before submitting feedback."))
+            if rec.overall_star_rating and rec.overall_star_rating not in ('1', '2', '3', '4', '5'):
+                raise ValidationError(_("Overall Course Star Rating must be between 1 and 5."))
             if not has_legacy and (not rec.comments or not rec.comments.strip()):
                 raise ValidationError(_("Please write a brief Course Review & Comment before submitting."))
             rec.write({'state': 'submitted', 'submitted_at': fields.Datetime.now()})

@@ -27,6 +27,8 @@
                     <button name="action_join_cop" string="Join This Community" type="object" class="oe_highlight" invisible="state != 'open'"/>
                     <button name="action_close_cop" string="Close &amp; Summarize Findings" type="object" class="btn-success" invisible="state != 'open' or not user_can_manage"/>
                     <button name="action_reopen_cop" string="Reopen Community" type="object" class="btn-secondary" invisible="state != 'closed' or not user_can_manage"/>
+                    <button name="action_open_convert_explicit_wizard" string="Change to Explicit Document" type="object" class="btn-primary" invisible="not user_can_manage or promoted_document_id"/>
+                    <button name="action_open_convert_explicit_wizard" string="Open Explicit Draft Document" type="object" class="btn-info" invisible="not promoted_document_id"/>
                     <field name="state" widget="statusbar" statusbar_visible="open,closed"/>
                 </header>
                 <sheet>
@@ -59,6 +61,7 @@
                             <field name="member_count"/>
                             <field name="idea_count"/>
                             <field name="thread_count"/>
+                            <field name="promoted_document_id" invisible="not promoted_document_id"/>
                         </group>
                     </group>
                     <notebook>
@@ -137,6 +140,8 @@
                                 <form string="Discussion Thread / Question">
                                     <header>
                                         <button name="action_formalize_to_knowledge_asset" string="Formalize into Knowledge Asset" type="object" class="btn-success" invisible="state != 'answered'"/>
+                                        <button name="action_open_convert_explicit_wizard" string="Change to Explicit Document" type="object" class="btn-primary" invisible="promoted_document_id"/>
+                                        <button name="action_open_convert_explicit_wizard" string="Open Explicit Draft Document" type="object" class="btn-info" invisible="not promoted_document_id"/>
                                         <button name="action_mark_open" string="Re-open Discussion" type="object" class="btn-secondary" invisible="state == 'open'"/>
                                         <field name="state" widget="statusbar" statusbar_visible="open,answered,formalized"/>
                                     </header>
@@ -156,6 +161,7 @@
                                                 <field name="department_id" readonly="1"/>
                                                 <field name="create_date" readonly="1"/>
                                                 <field name="knowledge_capture_id" invisible="not knowledge_capture_id"/>
+                                                <field name="promoted_document_id" invisible="not promoted_document_id"/>
                                             </group>
                                         </group>
                                         <group string="Attachment &amp; Evidence (Base64 Database Storage)">
@@ -238,6 +244,8 @@
             <form string="Discussion Thread / Question">
                 <header>
                     <button name="action_formalize_to_knowledge_asset" string="Formalize into Knowledge Asset" type="object" class="btn-success" invisible="state != 'answered'"/>
+                    <button name="action_open_convert_explicit_wizard" string="Change to Explicit Document" type="object" class="btn-primary" invisible="promoted_document_id"/>
+                    <button name="action_open_convert_explicit_wizard" string="Open Explicit Draft Document" type="object" class="btn-info" invisible="not promoted_document_id"/>
                     <button name="action_mark_open" string="Re-open Discussion" type="object" class="btn-secondary" invisible="state == 'open'"/>
                     <field name="state" widget="statusbar" statusbar_visible="open,answered,formalized"/>
                 </header>
@@ -257,6 +265,7 @@
                             <field name="department_id" readonly="1"/>
                             <field name="create_date" readonly="1"/>
                             <field name="knowledge_capture_id" invisible="not knowledge_capture_id"/>
+                            <field name="promoted_document_id" invisible="not promoted_document_id"/>
                         </group>
                     </group>
                     <group string="Attachment &amp; Evidence (Base64 Database Storage)">
@@ -383,6 +392,8 @@
                 <header>
                     <button name="action_close_forum" string="Close Forum" type="object" class="btn-secondary" invisible="state != 'open'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_reopen_forum" string="Reopen Forum" type="object" class="btn-primary" invisible="state != 'closed'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_open_convert_explicit_wizard" string="Change to Explicit Document" type="object" class="oe_highlight" invisible="not user_can_manage or promoted_document_id"/>
+                    <button name="action_open_convert_explicit_wizard" string="Open Explicit Draft Document" type="object" class="btn-info" invisible="not promoted_document_id"/>
                     <field name="state" widget="statusbar" statusbar_visible="open,closed"/>
                 </header>
                 <sheet>
@@ -405,6 +416,7 @@
                         <group string="Participation Quota">
                             <field name="my_idea_count" readonly="1"/>
                             <field name="idea_count" readonly="1"/>
+                            <field name="promoted_document_id" invisible="not promoted_document_id"/>
                         </group>
                     </group>
                     <group string="Forum Objectives &amp; Guiding Question">

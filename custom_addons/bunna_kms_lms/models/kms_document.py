@@ -175,6 +175,7 @@ class KmsDocument(models.Model):
     download_count = fields.Integer(string='Download Count', default=0, readonly=True)
     user_can_download = fields.Boolean(string='Current User Can Download', compute='_compute_user_can_download')
     user_can_edit_download_scope = fields.Boolean(string='Can Edit Download Scope', compute='_compute_user_can_edit_download_scope')
+    competency_line_ids = fields.One2many('kms.document.competency.line', 'document_id', string='Target Competencies', copy=True)
 
     def init(self):
         self.env.cr.execute("""
@@ -278,15 +279,18 @@ class KmsDocument(models.Model):
             rec.download_domain_job_ids = [(6, 0, d_job)]
             rec.download_domain_emp_ids = [(6, 0, d_emp)]
 
-    @api.depends('author_id', 'reviewer_id')
+    @api.depends('author_id', 'reviewer_id', 'state')
     @api.depends_context('uid')
     def _compute_user_can_edit_download_scope(self):
         for rec in self:
             uid = self.env.user.id
             rec.user_can_edit_download_scope = (
-                self.env.su
-                or uid == rec.author_id.id
-                or uid == rec.reviewer_id.id
+                rec.state not in ('approved', 'archived')
+                and (
+                    self.env.su
+                    or uid == rec.author_id.id
+                    or uid == rec.reviewer_id.id
+                )
             )
 
     @api.depends(
@@ -457,6 +461,15 @@ class KmsDocument(models.Model):
         return records
 
     def write(self, vals):
+        if not self.env.su and not self.env.context.get('kms_doc_workflow'):
+            edited_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids'}
+            if edited_keys:
+                for rec in self:
+                    if rec.state in ('approved', 'archived'):
+                        raise ValidationError(_(
+                            "Locked Document: '%s' is %s and strictly read-only across all fields and tabs. "
+                            "Use 'Revise / New Version' to start an editable Draft revision."
+                        ) % (rec.name, dict(rec._fields['state'].selection).get(rec.state, rec.state)))
         dl_fields = {'download_department_ids', 'download_branch_ids', 'download_job_ids', 'download_employee_ids'}
         if dl_fields.intersection(vals) and not self.env.su:
             for rec in self:
@@ -664,8 +677,8 @@ class KmsDocument(models.Model):
     def action_archive_document(self):
         """Mark document as Archived / Superseded."""
         for rec in self:
-            rec.write({'state': 'archived'})
-            rec.version_ids.write({'state': 'superseded'})
+            rec.with_context(kms_doc_workflow=True).write({'state': 'archived'})
+            rec.version_ids.sudo().write({'state': 'superseded'})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
                 [rec.author_id, rec.reviewer_id],
@@ -698,7 +711,7 @@ class KmsDocument(models.Model):
         self.check_access('unlink')
         to_archive = self.filtered(lambda r: r.state != 'archived')
         if to_archive:
-            to_archive.with_context(tracking_disable=False).write({'state': 'archived'})
+            to_archive.with_context(tracking_disable=False, kms_doc_workflow=True).write({'state': 'archived'})
             for rec in to_archive:
                 rec.version_ids.sudo().write({'state': 'superseded'})
                 self.env['kms.lms.audit.log'].log_event(
@@ -717,7 +730,7 @@ class KmsDocument(models.Model):
         for rec in self:
             if rec.state != 'approved':
                 raise ValidationError(_("Only Approved documents can start a new revision."))
-            rec.write({'state': 'draft', 'review_alert_sent': False})
+            rec.with_context(kms_doc_workflow=True).write({'state': 'draft', 'review_alert_sent': False})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
                 [rec.author_id, rec.reviewer_id],
@@ -786,6 +799,7 @@ class KmsDocument(models.Model):
                 'res_model': 'kms.document.download.wizard',
                 'res_id': wiz.id,
                 'view_mode': 'form',
+                'views': [[False, 'form']],
                 'target': 'new',
             }
 
@@ -947,3 +961,55 @@ class KmsDocumentVersion(models.Model):
                 if not allowed:
                     raise AccessError(reason)
         return super().read(fields=fields, load=load)
+
+
+class KmsDocumentCompetencyLine(models.Model):
+    """Target competencies and proficiency level employees should reach after reading the governed document."""
+    _name = 'kms.document.competency.line'
+    _description = 'KMS Document Target Competency'
+    _order = 'id'
+
+    document_id = fields.Many2one('kms.document', string='Document', required=True, ondelete='cascade')
+    competency_id = fields.Many2one('competency.competency', string='Competency', required=True, ondelete='restrict')
+    target_level = fields.Selection([
+        ('1', 'Level 1 - Basic'),
+        ('2', 'Level 2 - Intermediate'),
+        ('3', 'Level 3 - Advanced'),
+        ('4', 'Level 4 - Expert'),
+    ], string='Target Level to Reach', default='3', required=True)
+
+    @api.constrains('document_id', 'competency_id')
+    def _check_unique_competency(self):
+        for rec in self:
+            if rec.document_id and rec.competency_id:
+                dup = rec.document_id.competency_line_ids.filtered(
+                    lambda l: l.id != rec.id and l.competency_id.id == rec.competency_id.id
+                )
+                if dup:
+                    raise ValidationError(_(
+                        "Duplicate Competency Blocked: '%s' is already added to document '%s'."
+                    ) % (rec.competency_id.name, rec.document_id.name))
+
+    def _check_parent_editable(self, docs):
+        if self.env.su or self.env.context.get('kms_doc_workflow'):
+            return
+        for doc in docs:
+            if doc and doc.state in ('approved', 'archived'):
+                raise ValidationError(_(
+                    "Read-Only Document: '%s' is %s and its Target Competencies cannot be modified."
+                ) % (doc.name, dict(doc._fields['state'].selection).get(doc.state, doc.state)))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        doc_ids = [v['document_id'] for v in vals_list if v.get('document_id')]
+        if doc_ids:
+            self._check_parent_editable(self.env['kms.document'].browse(doc_ids))
+        return super().create(vals_list)
+
+    def write(self, vals):
+        self._check_parent_editable(self.mapped('document_id'))
+        return super().write(vals)
+
+    def unlink(self):
+        self._check_parent_editable(self.mapped('document_id'))
+        return super().unlink()

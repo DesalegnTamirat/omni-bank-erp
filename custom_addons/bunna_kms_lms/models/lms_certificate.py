@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
+import base64
 import datetime
 import hashlib
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
+from odoo.tools.misc import file_open
 
 
 class LmsCertificateRecord(models.Model):
@@ -105,6 +107,114 @@ class LmsCertificateRecord(models.Model):
             'validity_months': validity,
             'status': 'valid',
         })
+
+    def _get_certificate_render_data(self):
+        """Resolve configurable certificate content, Employee Master signatures, and central stamp using sudo."""
+        self.ensure_one()
+        cert = self.sudo()
+        company = (cert.company_id or self.env.company).sudo()
+        tpl = cert.template_id.sudo()
+        if not tpl:
+            tpl = self.env['lms.certificate.template'].sudo().search(
+                [('company_id', 'in', [company.id, False]), ('active', '=', True)],
+                order='sequence, id',
+                limit=1,
+            )
+
+        raw_title = (tpl.certificate_title if tpl and tpl.certificate_title else 'CERTIFICATE OF COMPLETION').strip()
+        subheading = (tpl.certificate_subheading or '').strip() if tpl else ''
+        if subheading:
+            heading_line_1 = raw_title
+            heading_line_2 = subheading
+        elif raw_title.upper().startswith('CERTIFICATE OF '):
+            heading_line_1 = raw_title[:11]
+            heading_line_2 = raw_title[12:].strip()
+        elif raw_title.upper() == 'CERTIFICATE':
+            heading_line_1 = raw_title
+            heading_line_2 = 'OF COMPLETION'
+        else:
+            heading_line_1 = raw_title
+            heading_line_2 = ''
+
+        issue_date_str = cert.issue_date.strftime('%B %d, %Y') if cert.issue_date else ''
+        course = cert.course_id.sudo()
+        dept_name = course.target_department_ids[:1].name if course and hasattr(course, 'target_department_ids') and course.target_department_ids else ''
+        offered_by = (
+            (tpl.offered_by if tpl and tpl.offered_by else '')
+            or (f"{dept_name} - {company.name}" if dept_name and company.name else company.name or 'Bunna Bank')
+        )
+        fmt_ctx = {
+            'offered_by': offered_by,
+            'issue_date': issue_date_str,
+            'course_name': course.name or '',
+            'employee_name': cert.employee_id.name or '',
+        }
+        offer_template = tpl.offer_line_template if tpl else 'offered by {offered_by} on {issue_date}'
+        try:
+            offer_line = (offer_template or '').format(**fmt_ctx) if offer_template else ''
+        except Exception:
+            offer_line = f"offered by {offered_by} on {issue_date_str}" if issue_date_str else f"offered by {offered_by}"
+
+        raw_body = (
+            tpl.body_text if tpl and tpl.body_text
+            else 'This certificate is awarded in recognition of the commitment, time, and effort demonstrated throughout the duration of the course.'
+        )
+        try:
+            body_text = raw_body.format(**fmt_ctx)
+        except Exception:
+            body_text = raw_body
+
+        def _resolve_signatory(emp, fallback_name, fallback_title, fallback_sig):
+            if emp and emp.exists():
+                emp_s = emp.sudo()
+                emp_sig = emp_s.digital_signature if 'digital_signature' in emp_s._fields else False
+                return {
+                    'name': emp_s.name or fallback_name or '',
+                    'title': (emp_s.job_id.name if emp_s.job_id else emp_s.job_title) or fallback_title or '',
+                    'signature': emp_sig or fallback_sig,
+                }
+            return {
+                'name': fallback_name or '',
+                'title': fallback_title or '',
+                'signature': fallback_sig,
+            }
+
+        sig1 = _resolve_signatory(
+            tpl.signatory_1_employee_id if tpl else False,
+            tpl.signatory_1_name if tpl else 'Director - Talent Development',
+            tpl.signatory_1_title if tpl else 'Director - Talent Management Directorate',
+            tpl.signatory_1_signature if tpl else False,
+        )
+        sig2 = _resolve_signatory(
+            tpl.signatory_2_employee_id if tpl else False,
+            tpl.signatory_2_name if tpl else 'Manager - Knowledge Management & Development',
+            tpl.signatory_2_title if tpl else 'Manager - Knowledge Management and Development Division',
+            tpl.signatory_2_signature if tpl else False,
+        )
+
+        default_logo = tpl.header_logo if tpl and tpl.header_logo else False
+        if not default_logo:
+            try:
+                with file_open('bunna_kms_lms/static/src/img/bunna_bank_official_logo.png', 'rb') as f:
+                    default_logo = base64.b64encode(f.read())
+            except Exception:
+                default_logo = company.logo or False
+
+        return {
+            'primary_color': (tpl.primary_color if tpl and tpl.primary_color else '#541718'),
+            'secondary_color': (tpl.secondary_color if tpl and tpl.secondary_color else '#C59B27'),
+            'heading_line_1': heading_line_1,
+            'heading_line_2': heading_line_2,
+            'subtitle': (tpl.subtitle if tpl and tpl.subtitle else 'This is to certify that'),
+            'completion_phrase': (tpl.completion_phrase if tpl and tpl.completion_phrase else 'has successfully completed the online course'),
+            'offer_line': offer_line,
+            'body_text': body_text,
+            'issue_date_str': issue_date_str,
+            'header_logo': default_logo,
+            'stamp': company.lms_certificate_stamp or False,
+            'sig1': sig1,
+            'sig2': sig2,
+        }
 
     def action_print_certificate(self):
         """Generate branded QWeb PDF certificate using the linked template."""

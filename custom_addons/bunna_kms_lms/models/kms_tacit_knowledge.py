@@ -78,7 +78,7 @@ class KmsKnowledgeCapture(models.Model):
     """
     _name = 'kms.knowledge.capture'
     _description = 'Knowledge Capture & Sharing Record'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'kms.explicit.convertible.mixin']
     _order = 'capture_date desc'
 
     company_id = fields.Many2one('res.company', string='Organization / Company', default=lambda self: self.env.company, required=True, index=True)
@@ -116,8 +116,6 @@ class KmsKnowledgeCapture(models.Model):
 
     attachment_file = fields.Binary(string='Attachment / Evidence File (PDF/DOCX/Audio)', attachment=False)
     attachment_filename = fields.Char(string='Attachment Filename')
-
-    promoted_document_id = fields.Many2one('kms.document', string='Promoted Official SOP/Manual', readonly=True)
 
     @api.depends('target_department_ids', 'target_branch_ids', 'target_job_ids')
     def _compute_target_domains(self):
@@ -279,34 +277,51 @@ class KmsKnowledgeCapture(models.Model):
                     'res_id': self.id,
                 })
 
-    def action_promote_to_governed_doc(self):
-        """Convert lessons learned into a formal draft SOP/Manual in the Document Repository."""
+    def _prepare_explicit_conversion_defaults(self):
         self.ensure_one()
-        company = self.company_id or self.env.company
-        default_cat = self.env['kms.document.category'].search([], limit=1)
-        sop_type = self.env['kms.document.type'].search([('code', 'ilike', 'SOP')], limit=1) or self.env['kms.document.type'].search([], limit=1)
-        internal_cls = self.env['kms.document.security.level'].search([('code', 'ilike', 'INTERNAL')], limit=1) or self.env['kms.document.security.level'].search([], limit=1)
-        if not (default_cat and sop_type and internal_cls):
-            raise ValidationError(_("Please configure at least one Document Type, Category, and Security Classification before promoting to a governed document."))
-        dept_id = self.department_id.id if self.department_id else self.env['hr.department'].search([], limit=1).id
-        doc = self.env['kms.document'].create({
-            'company_id': company.id,
-            'name': f"SOP: {self.name}",
-            'doc_type_id': sop_type.id,
-            'category_id': default_cat.id,
-            'department_id': dept_id,
-            'classification_id': internal_cls.id,
-            'state': 'draft',
-            'summary': f"Synthesized from explicit knowledge session '{self.name}' (Contributors: {', '.join((self.contributor_ids | self.expert_id).mapped('name'))}).",
-        })
-        self.write({'state': 'converted', 'promoted_document_id': doc.id})
+        rec_s = self.sudo()
+        parts = []
+        for val in (rec_s.lessons_learned, rec_s.key_findings, rec_s.context_background):
+            txt = self._clean_html_text(val)
+            if txt:
+                parts.append(txt)
+        for line in rec_s.qa_line_ids:
+            q = (line.question or '').strip()
+            a = (line.answer or '').strip()
+            if q or a:
+                parts.append(f"Q: {q}\nA: {a}" if q else a)
+        contributors = ', '.join((rec_s.contributor_ids | rec_s.expert_id).mapped('name'))
+        if contributors:
+            parts.append(_("Contributors: %s") % contributors)
+
+        att_file = rec_s.attachment_file or False
+        att_name = rec_s.attachment_filename or False
+        if not att_file:
+            with_att = rec_s.qa_line_ids.filtered(lambda l: l.attachment_file)[:1]
+            if with_att:
+                att_file = with_att.attachment_file
+                att_name = with_att.attachment_filename
+
         return {
-            'type': 'ir.actions.act_window',
-            'res_model': 'kms.document',
-            'res_id': doc.id,
-            'view_mode': 'form',
-            'target': 'current',
+            'document_title': f"SOP: {rec_s.name}",
+            'department_id': rec_s.department_id.id if rec_s.department_id else False,
+            'company_id': (rec_s.company_id or self.env.company).id,
+            'summary': "\n\n".join(parts).strip(),
+            'attachment_file': att_file,
+            'attachment_filename': att_name,
+            'source_reference': f"Knowledge Capture ({rec_s.capture_code}): {rec_s.name}",
         }
+
+    def _finalize_explicit_conversion(self, doc):
+        self.ensure_one()
+        self.sudo().write({'state': 'converted', 'promoted_document_id': doc.id})
+        self.message_post(
+            body=_("Promoted to Explicit Draft Document '%s' in the Document Repository.") % doc.name
+        )
+
+    def action_promote_to_governed_doc(self):
+        """Open the Change to Explicit wizard so summary/attachment flow into a draft Document Repository record."""
+        return self.action_open_convert_explicit_wizard()
 
 
 class KmsKnowledgeCaptureQa(models.Model):
@@ -334,7 +349,7 @@ class KmsLessonLearned(models.Model):
     """
     _name = 'kms.lesson.learned'
     _description = 'Project Lessons Learned'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'kms.explicit.convertible.mixin']
     _order = 'create_date desc, id desc'
 
     company_id = fields.Many2one('res.company', string='Organization / Company', default=lambda self: self.env.company, required=True, index=True)
@@ -545,6 +560,41 @@ class KmsLessonLearned(models.Model):
     def action_reopen_lessons(self):
         for rec in self:
             rec.with_context(ll_internal_write=True).write({'state': 'open'})
+
+    def _prepare_explicit_conversion_defaults(self):
+        self.ensure_one()
+        rec_s = self.sudo()
+        parts = []
+        if rec_s.project_overview:
+            parts.append(_("Project Overview: %s") % rec_s.project_overview)
+        for entry in rec_s.entry_ids:
+            author = entry.employee_id.name if entry.employee_id else _('Contributor')
+            if entry.lesson_text:
+                parts.append(f"- {author}: {entry.lesson_text}")
+
+        att_file = False
+        att_name = False
+        with_att = rec_s.entry_ids.filtered(lambda e: e.attachment_file)[:1]
+        if with_att:
+            att_file = with_att.attachment_file
+            att_name = with_att.attachment_filename
+
+        return {
+            'document_title': rec_s.name,
+            'department_id': rec_s.department_id.id if rec_s.department_id else False,
+            'company_id': (rec_s.company_id or self.env.company).id,
+            'summary': "\n\n".join(parts).strip(),
+            'attachment_file': att_file,
+            'attachment_filename': att_name,
+            'source_reference': f"Lessons Learned ({rec_s.code}): {rec_s.name}",
+        }
+
+    def _finalize_explicit_conversion(self, doc):
+        self.ensure_one()
+        self.with_context(ll_internal_write=True).sudo().write({'promoted_document_id': doc.id})
+        self.message_post(
+            body=_("Lessons Learned converted to Explicit Draft Document '%s'.") % doc.name
+        )
 
 
 class KmsLessonLearnedEntry(models.Model):

@@ -62,7 +62,14 @@ class KmsLmsIntegrationQueue(models.Model):
             'pre_assessment_score': enrollment.pre_assessment_score,
             'post_assessment_score': enrollment.post_assessment_score,
             'learning_gain': enrollment.learning_gain,
-            'competency_ids': enrollment.course_id.competency_ids.mapped('name') if enrollment.course_id.competency_ids else [],
+            'competency_ids': (
+                [l.competency_id.name for l in enrollment.course_id.competency_line_ids if l.competency_id]
+                or (enrollment.course_id.competency_ids.mapped('name') if enrollment.course_id.competency_ids else [])
+            ),
+            'competency_targets': [
+                {'competency': l.competency_id.name, 'target_level': l.target_level}
+                for l in enrollment.course_id.competency_line_ids if l.competency_id
+            ],
             'external_competencies': enrollment.course_id.external_competency_ids_str or '',
         }
         created = self.browse()

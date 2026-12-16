@@ -194,6 +194,8 @@
                 <header>
                     <button name="action_close_lessons" string="Close Project" type="object" class="btn-secondary" invisible="state != 'open'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_reopen_lessons" string="Reopen Project" type="object" class="btn-primary" invisible="state != 'closed'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_open_convert_explicit_wizard" string="Change to Explicit Document" type="object" class="oe_highlight" invisible="not user_can_manage or promoted_document_id"/>
+                    <button name="action_open_convert_explicit_wizard" string="Open Explicit Draft Document" type="object" class="btn-info" invisible="not promoted_document_id"/>
                     <field name="state" widget="statusbar" statusbar_visible="open,closed"/>
                 </header>
                 <sheet>
@@ -217,6 +219,7 @@
                         </group>
                         <group>
                             <field name="entry_count" readonly="1"/>
+                            <field name="promoted_document_id" invisible="not promoted_document_id"/>
                         </group>
                     </group>
                     <group string="Project Overview">
@@ -264,5 +267,39 @@
         <field name="name">Lessons Learned</field>
         <field name="res_model">kms.lesson.learned</field>
         <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="view_kms_convert_explicit_wizard_form" model="ir.ui.view">
+        <field name="name">kms.convert.explicit.wizard.form</field>
+        <field name="model">kms.convert.explicit.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Change Tacit Knowledge to Explicit (Draft Document)">
+                <div class="alert alert-info mb-3" role="alert">
+                    Add or refine the <strong>Explicit Summary</strong> and/or <strong>Attach a Document</strong>. Saving creates a <strong>Draft</strong> document in the Document Repository with this summary and attachment.
+                </div>
+                <group>
+                    <group string="Target Draft Document">
+                        <field name="source_reference" readonly="1"/>
+                        <field name="document_title" placeholder="Explicit document title..."/>
+                        <field name="doc_type_id"/>
+                        <field name="category_id"/>
+                    </group>
+                    <group string="Governance Metadata">
+                        <field name="company_id" groups="base.group_multi_company" readonly="1"/>
+                        <field name="department_id"/>
+                        <field name="classification_id"/>
+                        <field name="attachment_file" filename="attachment_filename"/>
+                        <field name="attachment_filename" invisible="1"/>
+                    </group>
+                </group>
+                <group string="Explicit Summary / Key Takeaways">
+                    <field name="summary" nolabel="1" placeholder="Summarize tacit knowledge, findings, or procedures to appear in the Draft Document..."/>
+                </group>
+                <footer>
+                    <button name="action_confirm_convert" string="Create Draft Explicit Document" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
     </record>
 </odoo>

@@ -108,6 +108,128 @@
         <field name="search_view_id" ref="view_lms_enrollment_search"/>
     </record>
 
+    <!-- 2b. Dedicated Pre vs Post Assessment Outcome Report (Employee Breakdown + Filters) -->
+    <record id="view_lms_assessment_outcome_list" model="ir.ui.view">
+        <field name="name">lms.assessment.outcome.report.list</field>
+        <field name="model">lms.enrollment</field>
+        <field name="priority">30</field>
+        <field name="arch" type="xml">
+            <list string="Pre vs Post Assessment Outcome Report" create="0" edit="0" delete="0"
+                  decoration-success="learning_outcome_status == 'improved'"
+                  decoration-info="learning_outcome_status == 'same'"
+                  decoration-danger="learning_outcome_status == 'worsened'"
+                  decoration-muted="learning_outcome_status == 'pending'">
+                <field name="employee_id"/>
+                <field name="department_id"/>
+                <field name="operating_unit_id"/>
+                <field name="job_id"/>
+                <field name="course_id"/>
+                <field name="pre_assessment_score" string="Pre-Assessment (%)" avg="Avg Pre %"/>
+                <field name="post_assessment_score" string="Post-Assessment (%)" avg="Avg Post %"/>
+                <field name="learning_gain" string="Difference (%)" avg="Avg Gain %"/>
+                <field name="learning_outcome_status" string="Outcome Status" widget="badge"
+                       decoration-success="learning_outcome_status == 'improved'"
+                       decoration-info="learning_outcome_status == 'same'"
+                       decoration-danger="learning_outcome_status == 'worsened'"
+                       decoration-muted="learning_outcome_status == 'pending'"/>
+                <field name="state" string="Course Status" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_lms_assessment_outcome_search" model="ir.ui.view">
+        <field name="name">lms.assessment.outcome.report.search</field>
+        <field name="model">lms.enrollment</field>
+        <field name="priority">30</field>
+        <field name="arch" type="xml">
+            <search string="Filter Pre vs Post Assessment Outcomes">
+                <field name="employee_id"/>
+                <field name="course_id"/>
+                <field name="department_id"/>
+                <field name="operating_unit_id"/>
+                <field name="job_id"/>
+                <field name="learning_outcome_status"/>
+                <filter string="Improved" name="filter_improved" domain="[('learning_outcome_status', '=', 'improved')]"/>
+                <filter string="No Change (Same)" name="filter_same" domain="[('learning_outcome_status', '=', 'same')]"/>
+                <filter string="Declined (Worsened)" name="filter_worsened" domain="[('learning_outcome_status', '=', 'worsened')]"/>
+                <filter string="Pending Assessments" name="filter_pending" domain="[('learning_outcome_status', '=', 'pending')]"/>
+                <separator/>
+                <filter string="Completed Courses" name="filter_completed" domain="[('state', '=', 'completed')]"/>
+                <group>
+                    <filter string="Course" name="group_course" context="{'group_by': 'course_id'}"/>
+                    <filter string="Department" name="group_department" context="{'group_by': 'department_id'}"/>
+                    <filter string="Operating Unit" name="group_operating_unit" context="{'group_by': 'operating_unit_id'}"/>
+                    <filter string="Job Position" name="group_job" context="{'group_by': 'job_id'}"/>
+                    <filter string="Outcome Status" name="group_outcome" context="{'group_by': 'learning_outcome_status'}"/>
+                    <filter string="Employee" name="group_employee" context="{'group_by': 'employee_id'}"/>
+                </group>
+                <searchpanel>
+                    <field name="course_id" icon="fa-book" enable_counters="1"/>
+                    <field name="department_id" icon="fa-sitemap" enable_counters="1"/>
+                    <field name="operating_unit_id" icon="fa-building" enable_counters="1"/>
+                    <field name="job_id" icon="fa-briefcase" enable_counters="1"/>
+                    <field name="learning_outcome_status" icon="fa-line-chart" enable_counters="1"/>
+                </searchpanel>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_lms_assessment_outcome_pivot" model="ir.ui.view">
+        <field name="name">lms.assessment.outcome.report.pivot</field>
+        <field name="model">lms.enrollment</field>
+        <field name="priority">30</field>
+        <field name="arch" type="xml">
+            <pivot string="Pre vs Post Assessment Outcome Matrix">
+                <field name="department_id" type="row"/>
+                <field name="course_id" type="row"/>
+                <field name="learning_outcome_status" type="col"/>
+                <field name="pre_assessment_score" type="measure"/>
+                <field name="post_assessment_score" type="measure"/>
+                <field name="learning_gain" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_lms_assessment_outcome_graph" model="ir.ui.view">
+        <field name="name">lms.assessment.outcome.report.graph</field>
+        <field name="model">lms.enrollment</field>
+        <field name="priority">30</field>
+        <field name="arch" type="xml">
+            <graph string="Pre vs Post Assessment Outcome Breakdown" type="bar">
+                <field name="course_id"/>
+                <field name="learning_outcome_status"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="action_lms_assessment_outcome_report" model="ir.actions.act_window">
+        <field name="name">Pre vs Post Assessment Outcome Report</field>
+        <field name="res_model">lms.enrollment</field>
+        <field name="view_mode">list,pivot,graph,form</field>
+        <field name="search_view_id" ref="view_lms_assessment_outcome_search"/>
+    </record>
+
+    <record id="action_lms_assessment_outcome_view_list" model="ir.actions.act_window.view">
+        <field name="sequence" eval="1"/>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_lms_assessment_outcome_list"/>
+        <field name="act_window_id" ref="action_lms_assessment_outcome_report"/>
+    </record>
+
+    <record id="action_lms_assessment_outcome_view_pivot" model="ir.actions.act_window.view">
+        <field name="sequence" eval="2"/>
+        <field name="view_mode">pivot</field>
+        <field name="view_id" ref="view_lms_assessment_outcome_pivot"/>
+        <field name="act_window_id" ref="action_lms_assessment_outcome_report"/>
+    </record>
+
+    <record id="action_lms_assessment_outcome_view_graph" model="ir.actions.act_window.view">
+        <field name="sequence" eval="3"/>
+        <field name="view_mode">graph</field>
+        <field name="view_id" ref="view_lms_assessment_outcome_graph"/>
+        <field name="act_window_id" ref="action_lms_assessment_outcome_report"/>
+    </record>
+
     <!-- 3. Configurable Notification Rules (FR-LMS-028) -->
     <record id="view_kms_lms_notification_rule_list" model="ir.ui.view">
         <field name="name">kms.lms.notification.rule.list</field>

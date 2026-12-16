@@ -3,6 +3,7 @@ from . import kms_lms_scope_mixin
 from . import kms_lms_taxonomy
 from . import kms_lms_config_settings
 from . import kms_document
+from . import kms_convert_explicit_wizard
 from . import kms_dashboard
 from . import kms_digital_library
 from . import kms_cop

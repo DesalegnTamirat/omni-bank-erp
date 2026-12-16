@@ -10,7 +10,7 @@
                     <group>
                         <group>
                             <field name="course_id" readonly="1"/>
-                            <field name="module_id" domain="[('course_id', '=', course_id)]"/>
+                            <field name="module_id" domain="[('course_id', '=', course_id)]" required="1"/>
                             <field name="name"/>
                             <field name="lesson_type"/>
                         </group>
@@ -88,7 +88,7 @@
                             <field name="company_id" groups="base.group_multi_company" readonly="state == 'archived'"/>
                             <field name="category_id" readonly="state == 'archived'"/>
                             <field name="course_level" readonly="state == 'archived'"/>
-                            <field name="reviewer_id" readonly="state == 'archived'"/>
+                            <field name="reviewer_id" readonly="state == 'archived'" options="{'no_create': True}"/>
                             <field name="certificate_template_id" readonly="state == 'archived'"/>
                             <field name="certificate_validity_months" readonly="state == 'archived'"/>
                             <field name="refresher_course_id" readonly="state == 'archived'"/>
@@ -133,7 +133,7 @@
                                 <list string="Chapters / Lessons" editable="bottom" open_form_view="1">
                                     <field name="sequence" widget="handle"/>
                                     <field name="course_id" column_invisible="1"/>
-                                    <field name="module_id" domain="[('course_id', '=', parent.id)]"/>
+                                    <field name="module_id" domain="[('course_id', '=', parent.id)]" required="1"/>
                                     <field name="name"/>
                                     <field name="lesson_type"/>
                                     <field name="duration_minutes"/>
@@ -147,7 +147,7 @@
                                         <group>
                                             <group>
                                                 <field name="course_id" invisible="1"/>
-                                                <field name="module_id" domain="[('course_id', '=', parent.id)]"/>
+                                                <field name="module_id" domain="[('course_id', '=', parent.id)]" required="1"/>
                                                 <field name="name"/>
                                                 <field name="lesson_type"/>
                                             </group>
@@ -175,11 +175,13 @@
                                     <field name="monthly_score_weight" readonly="state == 'archived'"/>
                                     <field name="use_custom_gamification" invisible="1"/>
                                 </group>
-                                <group string="Competency &amp; IDP Mapping (FR-LMS-006)">
-                                    <field name="development_area" readonly="state == 'archived'"/>
-                                    <field name="target_proficiency_level" readonly="state == 'archived'"/>
-                                    <field name="competency_ids" widget="many2many_tags" readonly="state == 'archived'"/>
-                                    <field name="external_competency_ids_str" readonly="state == 'archived'"/>
+                                <group string="Competencies &amp; Target Levels">
+                                    <field name="competency_line_ids" widget="autosave_one2many" nolabel="1" colspan="2" readonly="state == 'archived'">
+                                        <list string="Target Competencies" editable="bottom">
+                                            <field name="competency_id" options="{'no_create': True}"/>
+                                            <field name="target_level"/>
+                                        </list>
+                                    </field>
                                 </group>
                             </group>
                             <group string="Course Feedback Builder &amp; Star Rating Policy (LMS #5)">
@@ -200,7 +202,7 @@
                                     <field name="sequence" widget="handle"/>
                                     <field name="question"/>
                                     <field name="question_type"/>
-                                    <field name="choice_options" placeholder="Option A, Option B, Option C"/>
+                                    <field name="choice_options" placeholder="Option A, Option B, Option C" readonly="question_type != 'choice'" required="question_type == 'choice'"/>
                                     <field name="required"/>
                                 </list>
                             </field>
@@ -296,19 +298,21 @@
         <field name="name">lms.enrollment.list</field>
         <field name="model">lms.enrollment</field>
         <field name="arch" type="xml">
-            <list string="Assigned &amp; Active Courses" decoration-success="state == 'completed'" decoration-warning="state == 'in_progress'" decoration-danger="state == 'overdue'">
+            <list string="Assigned &amp; Active Courses" create="0" decoration-success="state == 'completed'" decoration-warning="state == 'in_progress'" decoration-danger="state in ('overdue', 'disqualified')">
                 <field name="course_id"/>
                 <field name="course_level" widget="badge"/>
                 <field name="employee_id"/>
                 <field name="gender"/>
                 <field name="department_id"/>
                 <field name="operating_unit_id"/>
+                <field name="job_id"/>
                 <field name="enroll_source"/>
                 <field name="enrollment_date"/>
                 <field name="deadline_date"/>
                 <field name="pre_assessment_score"/>
                 <field name="post_assessment_score"/>
                 <field name="learning_gain"/>
+                <field name="learning_outcome_status" widget="badge" decoration-success="learning_outcome_status == 'improved'" decoration-info="learning_outcome_status == 'same'" decoration-danger="learning_outcome_status == 'worsened'" decoration-muted="learning_outcome_status == 'pending'"/>
                 <field name="progress_percentage" widget="progressbar"/>
                 <field name="state" widget="badge"/>
             </list>
@@ -319,15 +323,18 @@
         <field name="name">lms.enrollment.form</field>
         <field name="model">lms.enrollment</field>
         <field name="arch" type="xml">
-            <form string="Course Player &amp; Enrollment Progress">
+            <form string="Course Player &amp; Enrollment Progress" create="0">
                 <header>
-                    <button name="action_open_player_ui" string="Open Course Player UI" type="object" class="oe_highlight"/>
-                    <button name="action_start_course" string="Start / Resume Course" type="object" class="btn-secondary" invisible="state in ('pending_feedback', 'completed')"/>
+                    <button name="action_open_player_ui" string="Open Course Player UI" type="object" class="oe_highlight" invisible="state == 'disqualified'"/>
+                    <button name="action_start_course" string="Start / Resume Course" type="object" class="btn-secondary" invisible="state in ('pending_feedback', 'completed', 'disqualified')"/>
                     <button name="action_complete_current_lesson" string="Complete Current Chapter" type="object" class="btn-success" invisible="state != 'in_progress'"/>
                     <button name="action_open_feedback_form" string="Submit Course Reaction / Feedback" type="object" class="btn-warning" invisible="state != 'pending_feedback'"/>
-                    <field name="state" widget="statusbar" statusbar_visible="enrolled,in_progress,pending_feedback,completed,overdue"/>
+                    <field name="state" widget="statusbar" statusbar_visible="enrolled,in_progress,pending_feedback,completed,overdue,disqualified"/>
                 </header>
                 <sheet>
+                    <div class="alert alert-danger mb-2" role="alert" invisible="state != 'disqualified'">
+                        <strong>Disqualified Course:</strong> HR confirmed an integrity disqualification on this enrollment. Course continuation is locked.
+                    </div>
                     <div class="alert alert-warning mb-2" role="alert" invisible="state != 'pending_feedback'">
                         <strong>Pending Feedback (Certificate Withheld):</strong> Please click <b>Submit Course Reaction / Feedback</b> to complete this course and unlock your certificate.
                     </div>
@@ -396,8 +403,13 @@
                 <field name="gender"/>
                 <field name="course_level"/>
                 <field name="enroll_source"/>
+                <field name="learning_outcome_status"/>
                 <filter string="Active / Assigned (Not Completed)" name="active_assigned" domain="[('state', 'in', ('enrolled', 'in_progress', 'overdue', 'pending_feedback'))]"/>
+                <filter string="Improved (Post &gt; Pre)" name="outcome_improved" domain="[('learning_outcome_status', '=', 'improved')]"/>
+                <filter string="No Change / Same (Post = Pre)" name="outcome_same" domain="[('learning_outcome_status', '=', 'same')]"/>
+                <filter string="Declined / Worsened (Post &lt; Pre)" name="outcome_worsened" domain="[('learning_outcome_status', '=', 'worsened')]"/>
                 <filter string="Overdue" name="overdue" domain="[('state', '=', 'overdue')]"/>
+                <filter string="Disqualified" name="disqualified" domain="[('state', '=', 'disqualified')]"/>
                 <filter string="Completed" name="completed" domain="[('state', '=', 'completed')]"/>
                 <separator/>
                 <filter string="EDS Mandatory" name="eds_mandatory" domain="[('enroll_source', '=', 'eds')]"/>
@@ -411,14 +423,16 @@
                     <filter string="Job Position" name="group_job" context="{'group_by': 'job_id'}"/>
                     <filter string="Gender" name="group_gender" context="{'group_by': 'gender'}"/>
                     <filter string="Employee" name="group_emp" context="{'group_by': 'employee_id'}"/>
+                    <filter string="Outcome Status" name="group_outcome" context="{'group_by': 'learning_outcome_status'}"/>
                     <filter string="Source (EDS vs Catalog)" name="group_source" context="{'group_by': 'enroll_source'}"/>
                     <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
                 </group>
                 <searchpanel>
+                    <field name="course_id" icon="fa-book" enable_counters="1"/>
                     <field name="department_id" icon="fa-sitemap" enable_counters="1"/>
                     <field name="operating_unit_id" icon="fa-building" enable_counters="1"/>
-                    <field name="gender" icon="fa-venus-mars" enable_counters="1"/>
-                    <field name="course_level" icon="fa-signal" enable_counters="1"/>
+                    <field name="job_id" icon="fa-briefcase" enable_counters="1"/>
+                    <field name="learning_outcome_status" icon="fa-line-chart" enable_counters="1"/>
                     <field name="state" icon="fa-tasks" enable_counters="1"/>
                 </searchpanel>
             </search>
@@ -550,7 +564,7 @@
                         <list string="Feedback Questions" editable="bottom" create="0" delete="0">
                             <field name="question_text" readonly="1"/>
                             <field name="question_type" readonly="1"/>
-                            <field name="choice_options" readonly="1" column_invisible="1"/>
+                            <field name="choice_options" readonly="1" invisible="question_type != 'choice'"/>
                             <field name="answer_yes_no" invisible="question_type != 'yes_no'"/>
                             <field name="answer_true_false" invisible="question_type != 'true_false'"/>
                             <field name="answer_rating_5" invisible="question_type != 'rating_5'"/>

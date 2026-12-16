@@ -318,11 +318,15 @@
                         <!-- Action Center -->
                         <div class="col-lg-6">
                             <div class="card border-0 shadow-sm h-100">
-                                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                                    <span><i class="fa fa-bell-o text-warning me-2"/> Action Center &amp; Pending Items</span>
+                                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center"
+                                     role="button" t-on-click="() => this.toggleSection('actionCenter')">
+                                    <span>
+                                        <i t-attf-class="fa #{state.collapsedSections.actionCenter ? 'fa-chevron-right' : 'fa-chevron-down'} text-muted me-2"/>
+                                        <i class="fa fa-bell-o text-warning me-2"/> Action Center &amp; Pending Items
+                                    </span>
                                     <span class="badge bg-secondary rounded-pill" t-esc="state.actionCenter.length"/>
                                 </div>
-                                <div class="card-body">
+                                <div class="card-body" t-if="!state.collapsedSections.actionCenter">
                                     <div t-if="!state.actionCenter.length" class="text-muted small py-3 text-center">
                                         You have no pending KMS reviews, mentoring requests, or overdue tasks right now.
                                     </div>
@@ -351,10 +355,15 @@
                         <!-- Document Lifecycle & Department Breakdown -->
                         <div class="col-lg-6">
                             <div class="card border-0 shadow-sm mb-3">
-                                <div class="card-header bg-white fw-bold">
-                                    <i class="fa fa-pie-chart text-primary me-2"/> Document Lifecycle &amp; Protection Coverage
+                                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center"
+                                     role="button" t-on-click="() => this.toggleSection('docLifecycle')">
+                                    <span>
+                                        <i t-attf-class="fa #{state.collapsedSections.docLifecycle ? 'fa-chevron-right' : 'fa-chevron-down'} text-muted me-2"/>
+                                        <i class="fa fa-pie-chart text-primary me-2"/> Document Lifecycle &amp; Protection Coverage
+                                    </span>
+                                    <span class="badge bg-light text-dark border" t-esc="state.kpis.docs_total || 0"/>
                                 </div>
-                                <div class="card-body">
+                                <div class="card-body" t-if="!state.collapsedSections.docLifecycle">
                                     <div class="progress mb-3" style="height: 20px; border-radius: 8px;">
                                         <div class="progress-bar bg-success" t-attf-style="width: #{docLifecycleSummary.approvedPct}%"
                                              title="Approved">
@@ -385,14 +394,19 @@
                             </div>
 
                             <div class="card border-0 shadow-sm">
-                                <div class="card-header bg-white fw-bold">
-                                    <i class="fa fa-bar-chart text-success me-2"/> Knowledge Assets by Department
+                                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center"
+                                     role="button" t-on-click="() => this.toggleSection('deptBreakdown')">
+                                    <span>
+                                        <i t-attf-class="fa #{state.collapsedSections.deptBreakdown ? 'fa-chevron-right' : 'fa-chevron-down'} text-muted me-2"/>
+                                        <i class="fa fa-bar-chart text-success me-2"/> Knowledge Assets by Department
+                                    </span>
+                                    <span class="badge bg-light text-dark border" t-esc="state.deptBreakdown.length"/>
                                 </div>
-                                <div class="card-body">
+                                <div class="card-body" t-if="!state.collapsedSections.deptBreakdown">
                                     <div t-if="!state.deptBreakdown.length" class="text-muted small text-center py-2">
                                         No department-tagged KMS assets yet.
                                     </div>
-                                    <t t-foreach="state.deptBreakdown" t-as="d" t-key="d.name">
+                                    <t t-foreach="state.deptBreakdown" t-as="d" t-key="d.id or d_index">
                                         <div class="mb-2">
                                             <div class="d-flex justify-content-between small mb-1">
                                                 <span class="fw-semibold" t-esc="d.name"/>
@@ -410,20 +424,48 @@
                             </div>
                         </div>
 
-                        <!-- Recent KMS Activity & Audit Feed -->
+                        <!-- Recent KMS Activity & Audit Feed (Collapsible + Groupable) -->
                         <div class="col-12">
                             <div class="card border-0 shadow-sm">
-                                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                                    <span><i class="fa fa-history text-secondary me-2"/> Recent KMS Activity &amp; Audit Trail</span>
-                                    <button t-if="state.userInfo.is_auditor or state.userInfo.is_admin" type="button"
-                                            class="btn btn-sm btn-outline-secondary"
-                                            t-on-click="() => this.openAction('bunna_kms_lms.action_kms_lms_audit_log')">
-                                        Open Full Audit Log
-                                    </button>
+                                <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <div class="d-flex align-items-center gap-2" role="button"
+                                         t-on-click="() => this.toggleSection('activityFeed')">
+                                        <i t-attf-class="fa #{state.collapsedSections.activityFeed ? 'fa-chevron-right' : 'fa-chevron-down'} text-muted"/>
+                                        <span><i class="fa fa-history text-secondary me-1"/> Recent KMS Activity &amp; Audit Trail</span>
+                                        <span class="badge bg-secondary rounded-pill" t-esc="filteredActivity.length"/>
+                                    </div>
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        <t t-if="!state.collapsedSections.activityFeed and state.activityGroupedBySubsystem and groupedActivity.length">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                    t-on-click="() => this.setAllActivityGroups(false)">
+                                                <i class="fa fa-plus-square-o me-1"/> Expand All Groups
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                    t-on-click="() => this.setAllActivityGroups(true)">
+                                                <i class="fa fa-minus-square-o me-1"/> Collapse All Groups
+                                            </button>
+                                        </t>
+                                        <button type="button"
+                                                t-attf-class="btn btn-sm #{state.activityGroupedBySubsystem ? 'btn-primary' : 'btn-outline-secondary'}"
+                                                t-on-click="toggleActivityGrouping">
+                                            <i class="fa fa-folder-open-o me-1"/> Group by Subsystem
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-primary"
+                                                t-on-click="() => this.toggleSection('activityFeed')">
+                                            <i t-attf-class="fa #{state.collapsedSections.activityFeed ? 'fa-expand' : 'fa-compress'} me-1"/>
+                                            <t t-if="state.collapsedSections.activityFeed">Expand Records</t>
+                                            <t t-else="">Collapse Records</t>
+                                        </button>
+                                        <button t-if="state.userInfo.is_auditor or state.userInfo.is_admin" type="button"
+                                                class="btn btn-sm btn-outline-secondary"
+                                                t-on-click="() => this.openAction('bunna_kms_lms.action_kms_lms_audit_log')">
+                                            Open Full Audit Log
+                                        </button>
+                                    </div>
                                 </div>
-                                <div class="table-responsive">
+                                <div t-if="!state.collapsedSections.activityFeed" class="table-responsive" style="max-height: 440px; overflow-y: auto;">
                                     <table class="table table-sm table-hover align-middle mb-0">
-                                        <thead class="table-light">
+                                        <thead class="table-light sticky-top">
                                             <tr>
                                                 <th>Timestamp</th>
                                                 <th>User</th>
@@ -434,21 +476,50 @@
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            <tr t-if="!state.activityFeed.length">
+                                            <tr t-if="!filteredActivity.length">
                                                 <td colspan="6" class="text-center text-muted py-3">No recent KMS activity recorded in this period.</td>
                                             </tr>
-                                            <t t-foreach="state.activityFeed" t-as="log" t-key="log.id">
-                                                <tr class="small">
-                                                    <td class="text-muted text-nowrap" t-esc="log.timestamp"/>
-                                                    <td class="fw-semibold" t-esc="log.user"/>
-                                                    <td><span class="badge bg-light text-dark border" t-esc="log.subsystem"/></td>
-                                                    <td>
-                                                        <span t-attf-class="badge #{log.action === 'denied' ? 'bg-danger' : log.action === 'approve' ? 'bg-success' : log.action === 'download' ? 'bg-warning text-dark' : 'bg-info text-dark'}"
-                                                              t-esc="log.action_label"/>
-                                                    </td>
-                                                    <td t-esc="log.document_name"/>
-                                                    <td class="text-muted" t-esc="log.details"/>
-                                                </tr>
+                                            <t t-if="!state.activityGroupedBySubsystem">
+                                                <t t-foreach="filteredActivity" t-as="log" t-key="log.id">
+                                                    <tr class="small">
+                                                        <td class="text-muted text-nowrap" t-esc="log.timestamp"/>
+                                                        <td class="fw-semibold" t-esc="log.user"/>
+                                                        <td><span class="badge bg-light text-dark border" t-esc="log.subsystem"/></td>
+                                                        <td>
+                                                            <span t-attf-class="badge #{log.action === 'denied' ? 'bg-danger' : log.action === 'approve' ? 'bg-success' : log.action === 'download' ? 'bg-warning text-dark' : 'bg-info text-dark'}"
+                                                                  t-esc="log.action_label"/>
+                                                        </td>
+                                                        <td t-esc="log.document_name"/>
+                                                        <td class="text-muted" t-esc="log.details"/>
+                                                    </tr>
+                                                </t>
+                                            </t>
+                                            <t t-else="">
+                                                <t t-foreach="groupedActivity" t-as="grp" t-key="grp.subsystem">
+                                                    <tr class="table-secondary fw-semibold" role="button"
+                                                        t-on-click="() => this.toggleActivityGroup(grp.subsystem)">
+                                                        <td colspan="6">
+                                                            <i t-attf-class="fa #{isActivityGroupCollapsed(grp.subsystem) ? 'fa-chevron-right' : 'fa-chevron-down'} me-2"/>
+                                                            <span t-esc="grp.subsystem"/>
+                                                            <span class="badge bg-dark rounded-pill ms-2" t-esc="grp.rows.length"/>
+                                                        </td>
+                                                    </tr>
+                                                    <t t-if="!isActivityGroupCollapsed(grp.subsystem)">
+                                                        <t t-foreach="grp.rows" t-as="log" t-key="log.id">
+                                                            <tr class="small">
+                                                                <td class="text-muted text-nowrap ps-4" t-esc="log.timestamp"/>
+                                                                <td class="fw-semibold" t-esc="log.user"/>
+                                                                <td><span class="badge bg-light text-dark border" t-esc="log.subsystem"/></td>
+                                                                <td>
+                                                                    <span t-attf-class="badge #{log.action === 'denied' ? 'bg-danger' : log.action === 'approve' ? 'bg-success' : log.action === 'download' ? 'bg-warning text-dark' : 'bg-info text-dark'}"
+                                                                          t-esc="log.action_label"/>
+                                                                </td>
+                                                                <td t-esc="log.document_name"/>
+                                                                <td class="text-muted" t-esc="log.details"/>
+                                                            </tr>
+                                                        </t>
+                                                    </t>
+                                                </t>
                                             </t>
                                         </tbody>
                                     </table>

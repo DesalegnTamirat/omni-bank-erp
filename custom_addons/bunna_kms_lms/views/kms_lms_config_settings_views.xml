@@ -77,6 +77,7 @@
                                     <field name="lms_certificate_validity_months"/>
                                     <field name="lms_cert_expiry_alert_days"/>
                                     <field name="lms_auto_recertify_on_expiry"/>
+                                    <field name="lms_certificate_stamp" widget="image" options="{'size': [128, 128]}"/>
                                 </group>
                             </group>
                         </page>

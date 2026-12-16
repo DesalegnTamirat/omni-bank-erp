@@ -66,6 +66,12 @@
                         </button>
                     </li>
                     <li class="nav-item">
+                        <button type="button" t-attf-class="nav-link #{state.activeTab === 'paths' ? 'active' : 'bg-white border'}"
+                                t-on-click="() => this.setTab('paths')">
+                            <i class="fa fa-road me-1"/> Learning Paths (<t t-esc="state.learningPaths.length"/>)
+                        </button>
+                    </li>
+                    <li class="nav-item">
                         <button type="button" t-attf-class="nav-link #{state.activeTab === 'leaderboard' ? 'active' : 'bg-white border'}"
                                 t-on-click="() => this.setTab('leaderboard')">
                             <i class="fa fa-trophy me-1"/> XP Leaderboard &amp; Badge Levels
@@ -125,6 +131,15 @@
                                                 <span t-if="c.is_mandatory_assignment" class="badge bg-danger">
                                                     EDS Mandatory
                                                 </span>
+                                                <span t-if="c.enrollment_state === 'disqualified'" class="badge bg-danger">
+                                                    Disqualified Course
+                                                </span>
+                                                <span t-elif="c.has_pending_disqualification" class="badge bg-warning text-dark">
+                                                    Pending HR Disqualification Review
+                                                </span>
+                                                <span t-elif="c.enrollment_state === 'enrolled' or !c.enrollment_id" class="badge bg-secondary-subtle text-dark border">
+                                                    Not Taken
+                                                </span>
                                             </div>
                                         </div>
                                         <div>
@@ -137,9 +152,14 @@
                                                     <div class="progress-bar bg-success" t-attf-style="width: #{c.progress_percentage}%"/>
                                                 </div>
                                             </t>
-                                            <button type="button" class="btn btn-primary w-100"
+                                            <button t-if="c.enrollment_state === 'disqualified'"
+                                                    type="button" class="btn btn-danger w-100" disabled="disabled">
+                                                <i class="fa fa-ban me-1"/> Disqualified Course
+                                            </button>
+                                            <button t-else="" type="button" class="btn btn-primary w-100"
                                                     t-on-click="() => this.openCoursePlayer(c.id)">
                                                 <t t-if="c.enrollment_state === 'completed'">Review Course</t>
+                                                <t t-elif="c.enrollment_state === 'enrolled' and !c.has_pending_disqualification">Start Course</t>
                                                 <t t-elif="c.enrollment_id">Continue Learning</t>
                                                 <t t-else="">Start Course</t>
                                             </button>
@@ -151,7 +171,105 @@
                     </div>
                 </t>
 
-                <!-- TAB 2: XP Leaderboard & Badge Levels -->
+                <!-- TAB 2: Structured Learning Paths -->
+                <t t-if="state.activeTab === 'paths'">
+                    <div t-if="!state.learningPaths.length" class="alert alert-info">
+                        No structured learning paths are currently assigned to your role or catalog.
+                    </div>
+                    <div class="d-flex flex-column gap-4">
+                        <t t-foreach="state.learningPaths" t-as="lp" t-key="lp.id">
+                            <div class="card border-0 shadow-sm overflow-hidden">
+                                <div class="card-header bg-white border-bottom p-3 p-md-4">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                                        <div>
+                                            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                                <span t-if="lp.code" class="badge bg-dark" t-esc="lp.code"/>
+                                                <span t-if="lp.enforce_strict_sequence" class="badge bg-warning text-dark">
+                                                    <i class="fa fa-lock me-1"/>Sequential Path
+                                                </span>
+                                                <span t-else="" class="badge bg-info text-dark">
+                                                    <i class="fa fa-random me-1"/>Flexible Order
+                                                </span>
+                                                <t t-foreach="lp.target_roles" t-as="role" t-key="role">
+                                                    <span class="badge bg-light text-secondary border" t-esc="role"/>
+                                                </t>
+                                            </div>
+                                            <h4 class="fw-bold mb-1" t-esc="lp.name"/>
+                                            <p t-if="lp.description" class="text-muted small mb-0" t-esc="lp.description"/>
+                                        </div>
+                                        <div style="min-width: 220px;">
+                                            <div class="d-flex justify-content-between small text-muted mb-1">
+                                                <span><t t-esc="lp.completed_steps"/> / <t t-esc="lp.total_steps"/> Courses Completed</span>
+                                                <strong t-esc="`${lp.progress_percentage}%`"/>
+                                            </div>
+                                            <div class="progress" style="height: 10px;">
+                                                <div class="progress-bar bg-success" t-attf-style="width: #{lp.progress_percentage}%"/>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="card-body bg-light p-3 p-md-4">
+                                    <div class="row g-3">
+                                        <t t-foreach="lp.steps" t-as="step" t-key="step.course_id">
+                                            <div class="col-md-6 col-xl-4">
+                                                <div t-attf-class="card h-100 border #{step.completed ? 'border-success' : step.locked ? 'border-light opacity-75' : 'border-primary'} shadow-sm">
+                                                    <div class="card-body d-flex flex-column justify-content-between p-3">
+                                                        <div>
+                                                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                                                <span t-attf-class="badge rounded-pill #{step.completed ? 'bg-success' : step.locked ? 'bg-secondary' : 'bg-primary'}">
+                                                                    <t t-if="step.completed"><i class="fa fa-check me-1"/>Step <t t-esc="step.step_number"/></t>
+                                                                    <t t-elif="step.locked"><i class="fa fa-lock me-1"/>Step <t t-esc="step.step_number"/></t>
+                                                                    <t t-else="">Step <t t-esc="step.step_number"/></t>
+                                                                </span>
+                                                                <span class="badge bg-light text-dark border" t-esc="step.level_label"/>
+                                                            </div>
+                                                            <h6 class="fw-bold mb-1" t-esc="step.name"/>
+                                                            <div class="small text-muted mb-2">
+                                                                <span t-esc="step.code"/>
+                                                                <t t-if="step.category"> • <t t-esc="step.category"/></t>
+                                                                • <t t-esc="step.duration_hours"/>h • +<t t-esc="step.xp"/> XP
+                                                            </div>
+                                                            <t t-if="step.enrollment_id">
+                                                                <div class="d-flex justify-content-between small text-muted mb-1">
+                                                                    <span>Progress</span>
+                                                                    <strong t-esc="`${step.progress_percentage}%`"/>
+                                                                </div>
+                                                                <div class="progress mb-3" style="height: 6px;">
+                                                                    <div class="progress-bar bg-success" t-attf-style="width: #{step.progress_percentage}%"/>
+                                                                </div>
+                                                            </t>
+                                                        </div>
+                                                        <div>
+                                                            <button t-if="step.locked" type="button" class="btn btn-sm btn-outline-secondary w-100" disabled="disabled"
+                                                                    t-att-title="step.lock_reason">
+                                                                <i class="fa fa-lock me-1"/>
+                                                                <t t-esc="step.lock_reason or 'Locked'"/>
+                                                            </button>
+                                                            <button t-elif="step.completed" type="button" class="btn btn-sm btn-outline-success w-100"
+                                                                    t-on-click="() => this.openCoursePlayer(step.course_id)">
+                                                                <i class="fa fa-check-circle me-1"/> Completed • Review Course
+                                                            </button>
+                                                            <button t-elif="step.enrollment_id" type="button" class="btn btn-sm btn-primary w-100"
+                                                                    t-on-click="() => this.openCoursePlayer(step.course_id)">
+                                                                <i class="fa fa-play me-1"/> Continue Learning
+                                                            </button>
+                                                            <button t-else="" type="button" class="btn btn-sm btn-outline-primary w-100 fw-semibold"
+                                                                    t-on-click="() => this.openCoursePlayer(step.course_id)">
+                                                                <i class="fa fa-plus-circle me-1"/> Enroll &amp; Start Course
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </t>
+                                    </div>
+                                </div>
+                            </div>
+                        </t>
+                    </div>
+                </t>
+
+                <!-- TAB 3: XP Leaderboard & Badge Levels -->
                 <t t-if="state.activeTab === 'leaderboard'">
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                         <h4 class="mb-0 fw-bold">Top Learners &amp; Knowledge Champions</h4>
@@ -329,7 +447,7 @@
                             <div class="mb-3">
                                 <div class="d-flex justify-content-between align-items-center fw-bold small px-2 py-2 bg-white rounded border mb-1">
                                     <span t-esc="mod.name"/>
-                                    <span class="badge bg-secondary" t-esc="`${mod.completed_count}/${mod.total_count}`"/>
+                                    <span class="badge bg-secondary" t-esc="`${mod.completed_count}/${mod.total_count} (${mod.progress_percentage}%)`"/>
                                 </div>
                                 <div class="list-group list-group-flush">
                                     <t t-foreach="mod.lessons" t-as="les" t-key="les.id">
@@ -375,8 +493,28 @@
 
                     <!-- Right Content Viewer -->
                     <div class="col-lg-8 col-xl-9 p-4 bg-white">
+                        <!-- Mandatory Course Start Pre-Assessment Gate -->
+                        <t t-if="state.data.blocking_course_pre_id">
+                            <div class="card border-warning shadow-sm">
+                                <div class="card-body p-4">
+                                    <div class="d-flex align-items-center gap-2 text-warning mb-2">
+                                        <i class="fa fa-clipboard fa-lg"/>
+                                        <span class="text-uppercase fw-bold small">Course Start Prerequisite</span>
+                                    </div>
+                                    <h3 class="fw-bold mb-2" t-esc="state.data.blocking_course_pre_name || 'Pre-Training Assessment'"/>
+                                    <p class="text-muted mb-3">
+                                        You must complete the Pre-Training Assessment before starting course chapters or videos.
+                                    </p>
+                                    <div t-if="state.data.blocking_course_pre_disclaimer" class="alert alert-info small mb-4" t-esc="state.data.blocking_course_pre_disclaimer"/>
+                                    <button type="button" class="btn btn-primary btn-lg px-4"
+                                            t-on-click="() => this.startAssessment(state.data.blocking_course_pre_id)">
+                                        <i class="fa fa-play-circle me-2"/> Start Pre-Assessment Now
+                                    </button>
+                                </div>
+                            </div>
+                        </t>
                         <!-- Custom Feedback & 5-Star Rating View -->
-                        <t t-if="state.showFeedback or state.data.state === 'pending_feedback'">
+                        <t t-elif="state.showFeedback or state.data.state === 'pending_feedback'">
                             <div class="card border shadow-sm">
                                 <div class="card-body p-4">
                                     <h4 class="fw-bold mb-1">Course Feedback &amp; 5-Star Rating</h4>
@@ -458,10 +596,11 @@
                         <!-- Active Lesson Content -->
                         <t t-elif="state.data.current_lesson">
                             <t t-set="les" t-value="state.data.current_lesson"/>
-                            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+                            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
                                 <div>
                                     <h3 class="fw-bold mb-1" t-esc="les.name"/>
                                     <span class="badge bg-info text-dark text-uppercase" t-esc="les.lesson_type"/>
+                                    <span class="badge bg-light text-dark border ms-2" t-esc="les.module_name"/>
                                     <span t-if="les.completed" class="badge bg-success ms-2">Completed</span>
                                 </div>
                                 <div class="d-flex gap-2">
@@ -472,6 +611,35 @@
                                     <button type="button" class="btn btn-success" t-on-click="completeCurrentChapter">
                                         <i class="fa fa-check me-1"/> Complete Chapter &amp; Continue
                                     </button>
+                                </div>
+                            </div>
+
+                            <!-- Section & Current Video Completion Percentages -->
+                            <div class="row g-2 mb-3">
+                                <div t-attf-class="#{les.lesson_type === 'video' ? 'col-md-6' : 'col-12'}">
+                                    <div class="bg-light border rounded px-3 py-2">
+                                        <div class="d-flex justify-content-between small mb-1">
+                                            <span class="text-muted fw-semibold">
+                                                Section Completion (<t t-esc="les.module_name"/>: <t t-esc="les.module_completed_count"/>/<t t-esc="les.module_total_count"/>)
+                                            </span>
+                                            <strong class="text-success" t-esc="`${les.module_progress_percentage || 0}%`"/>
+                                        </div>
+                                        <div class="progress" style="height: 6px;">
+                                            <div class="progress-bar bg-success" t-attf-style="width: #{les.module_progress_percentage || 0}%"/>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div t-if="les.lesson_type === 'video'" class="col-md-6">
+                                    <t t-set="vidPct" t-value="les.completed ? 100 : (state.vidMaxPct || 0)"/>
+                                    <div class="bg-light border rounded px-3 py-2">
+                                        <div class="d-flex justify-content-between small mb-1">
+                                            <span class="text-muted fw-semibold">Video Watched Completion</span>
+                                            <strong class="text-primary" t-esc="`${vidPct}%`"/>
+                                        </div>
+                                        <div class="progress" style="height: 6px;">
+                                            <div class="progress-bar bg-primary" t-attf-style="width: #{vidPct}%"/>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
