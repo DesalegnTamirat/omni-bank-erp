@@ -28,8 +28,8 @@
             <form string="Governed Document">
                 <header>
                     <button name="action_submit_for_review" string="Submit for Review" type="object" class="oe_highlight" invisible="state != 'draft'"/>
-                    <button name="action_approve_and_publish" string="Approve &amp; Publish" type="object" class="btn-success" invisible="state != 'review' or is_creator" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_return_with_feedback" string="Return with Feedback" type="object" class="btn-danger" invisible="state != 'review' or is_creator" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_approve_and_publish" string="Approve &amp; Publish" type="object" class="btn-success" invisible="state != 'review' or not user_can_review"/>
+                    <button name="action_return_with_feedback" string="Return with Feedback" type="object" class="btn-danger" invisible="state != 'review' or not user_can_review"/>
                     <button name="action_new_revision" string="Revise / New Version" type="object" class="btn-secondary" invisible="state != 'approved'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_archive_document" string="Archive / Supersede" type="object" invisible="state != 'approved'" groups="bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_view_secure_document" string="Secure In-Browser View" type="object" class="btn-secondary" invisible="state not in ('review', 'approved')"/>
@@ -39,6 +39,7 @@
                 <sheet>
                     <field name="active" invisible="1"/>
                     <field name="is_creator" invisible="1"/>
+                    <field name="user_can_review" invisible="1"/>
                     <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
                     <div class="oe_title">
                         <span class="o_form_label">Governed Document Code</span>

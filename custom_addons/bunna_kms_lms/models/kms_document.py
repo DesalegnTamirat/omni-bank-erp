@@ -167,12 +167,24 @@ class KmsDocument(models.Model):
     author_id = fields.Many2one('res.users', string='Content Owner / SME', default=lambda self: self.env.user, required=True, tracking=True)
     reviewer_id = fields.Many2one('res.users', string='Designated Reviewer / KM Approver', tracking=True)
     is_creator = fields.Boolean(compute='_compute_is_creator')
+    user_can_review = fields.Boolean(compute='_compute_is_creator')
 
-    @api.depends('author_id')
+    @api.depends('author_id', 'reviewer_id')
     @api.depends_context('uid')
     def _compute_is_creator(self):
+        is_km_mgr = (
+            self.env.is_admin()
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_kmlid')
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager')
+        )
         for rec in self:
-            rec.is_creator = (self.env.user == (rec.author_id or self.env.user))
+            is_creator = (self.env.user == (rec.author_id or self.env.user))
+            rec.is_creator = is_creator
+            rec.user_can_review = (not is_creator or self.env.is_superuser()) and (
+                (rec.reviewer_id and self.env.user == rec.reviewer_id)
+                or (not rec.reviewer_id and is_km_mgr)
+                or self.env.is_admin()
+            )
 
     @api.constrains('author_id', 'reviewer_id')
     def _check_reviewer_not_creator(self):
@@ -640,7 +652,7 @@ class KmsDocument(models.Model):
                 summary=rec.review_feedback or _("Approved official version"),
                 approve=True,
             )
-            rec.write({
+            rec.sudo().write({
                 'state': 'approved',
                 'current_version_id': new_version.id,
                 'review_feedback': False,
@@ -687,10 +699,14 @@ class KmsDocument(models.Model):
     def action_return_with_feedback(self):
         """Reviewer returns document to Draft with comments."""
         for rec in self:
+            if self.env.user == rec.author_id and not self.env.is_superuser():
+                raise UserError(_("Segregation of Duties: You cannot return a document you created."))
+            if rec.reviewer_id and self.env.user != rec.reviewer_id and not self.env.is_admin():
+                raise UserError(_("Access Denied: Only the designated reviewer (%s) or a System Administrator can return this document.") % rec.reviewer_id.name)
             if not rec.review_feedback or not rec.review_feedback.strip():
                 raise ValidationError(_("Validation Error: Please provide detailed comments/feedback in the 'Review Comments / Feedback' field before returning the document."))
             
-            rec.write({'state': 'draft'})
+            rec.sudo().write({'state': 'draft'})
 
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
