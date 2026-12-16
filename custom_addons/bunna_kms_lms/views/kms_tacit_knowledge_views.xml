@@ -106,18 +106,18 @@
                         <span class="o_form_label">Knowledge Capture Code</span>
                         <h1><field name="capture_code" readonly="1"/></h1>
                         <label for="name" string="Session / Case Study Title"/>
-                        <h2><field name="name" placeholder="e.g. Mitigating Letter of Credit Discrepancies in Trade Services"/></h2>
+                        <h2><field name="name" readonly="state in ('published', 'converted')" placeholder="e.g. Mitigating Letter of Credit Discrepancies in Trade Services"/></h2>
                     </div>
                     <group>
                         <group string="Contributors &amp; Methodology">
-                            <field name="capture_type_id"/>
-                            <field name="contributor_ids" widget="many2many_tags" context="{'kms_employee_select': True}"/>
-                            <field name="expert_id" context="{'kms_employee_select': True}"/>
-                            <field name="facilitator_id" context="{'kms_employee_select': True}"/>
+                            <field name="capture_type_id" readonly="state in ('published', 'converted')"/>
+                            <field name="contributor_ids" widget="many2many_tags" context="{'kms_employee_select': True}" readonly="state in ('published', 'converted')"/>
+                            <field name="expert_id" context="{'kms_employee_select': True}" readonly="state in ('published', 'converted')"/>
+                            <field name="facilitator_id" context="{'kms_employee_select': True}" readonly="state in ('published', 'converted')"/>
                         </group>
                         <group string="Scope">
-                            <field name="department_id"/>
-                            <field name="capture_date"/>
+                            <field name="department_id" readonly="state in ('published', 'converted')"/>
+                            <field name="capture_date" readonly="state in ('published', 'converted')"/>
                             <field name="attachment_file" filename="attachment_filename"/>
                             <field name="attachment_filename" invisible="1"/>
                             <field name="promoted_document_id" invisible="not promoted_document_id"/>

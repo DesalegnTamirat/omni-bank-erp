@@ -953,6 +953,24 @@ class KmsDocumentVersion(models.Model):
             'target': 'self',
         }
 
+    def write(self, vals):
+        if not self.env.su and not self.env.context.get('kms_doc_workflow'):
+            for rec in self:
+                if rec.state in ('approved', 'superseded'):
+                    raise ValidationError(_(
+                        "Locked Version: Version '%s' (%s) is '%s' and cannot be modified.")
+                        % (rec.version_number, rec.document_id.name, rec.state))
+        return super().write(vals)
+
+    def unlink(self):
+        if not self.env.su:
+            for rec in self:
+                if rec.state in ('approved', 'superseded'):
+                    raise ValidationError(_(
+                        "Locked Version: Approved or superseded document version '%s' cannot be deleted.")
+                        % rec.version_number)
+        return super().unlink()
+
     def read(self, fields=None, load='_classic_read'):
         """Block direct binary reads on version files when parent document prohibits download or user lacks historical privilege."""
         if (fields is None or 'file_binary' in fields) and not self.env.su and not self.env.context.get('bin_size'):

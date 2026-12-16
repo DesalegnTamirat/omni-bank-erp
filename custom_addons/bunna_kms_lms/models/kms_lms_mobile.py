@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import models, fields, api, _
+from odoo.exceptions import UserError
 
 
 class KmsLmsMobileDevice(models.Model):
@@ -37,9 +38,16 @@ class KmsLmsMobileDevice(models.Model):
         'Device identifier must be unique per user.',
     )
 
+    def write(self, vals):
+        if not self.env.su and not self.env.context.get('kms_mobile_workflow'):
+            edited = set(vals.keys()) - {'message_follower_ids', 'activity_ids'}
+            if edited and any(rec.state == 'revoked' for rec in self):
+                raise UserError(_("A remotely revoked mobile session cannot be modified."))
+        return super().write(vals)
+
     def action_revoke_device(self):
         for rec in self:
-            rec.write({'state': 'revoked', 'offline_course_ids': [(5, 0, 0)]})
+            rec.with_context(kms_mobile_workflow=True).write({'state': 'revoked', 'offline_course_ids': [(5, 0, 0)]})
             rec.message_post(body=_("Mobile device '%s' remotely revoked by %s.") % (rec.device_name, self.env.user.name))
             self.env['kms.lms.audit.log'].log_event(
                 action='mobile_revoke',

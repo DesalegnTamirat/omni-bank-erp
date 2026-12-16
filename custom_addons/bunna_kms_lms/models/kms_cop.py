@@ -438,7 +438,25 @@ class KmsCopThread(models.Model):
 
     def action_mark_open(self):
         self.ensure_one()
-        self.state = 'open'
+        if self.state == 'formalized':
+            raise UserError(_("A thread already formalized into a Knowledge Asset cannot be reopened."))
+        self.with_context(kms_cop_workflow=True).write({'state': 'open'})
+
+    def write(self, vals):
+        if not self.env.su and not self.env.context.get('kms_cop_workflow'):
+            edited = set(vals.keys()) - {'message_follower_ids', 'activity_ids', 'views_count'}
+            if edited:
+                for rec in self:
+                    if rec.state == 'formalized':
+                        raise UserError(_("Thread '%s' has been formalized into a Knowledge Asset and is locked.") % rec.title)
+        return super().write(vals)
+
+    def unlink(self):
+        if not self.env.su:
+            for rec in self:
+                if rec.state == 'formalized':
+                    raise UserError(_("Formalized CoP threads cannot be deleted."))
+        return super().unlink()
 
     def action_formalize_to_knowledge_asset(self):
         """Convert this solved discussion thread into a governed tacit knowledge capture asset."""

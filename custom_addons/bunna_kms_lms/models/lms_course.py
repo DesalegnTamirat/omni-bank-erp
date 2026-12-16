@@ -72,6 +72,12 @@ class LmsCourse(models.Model):
     name = fields.Char(string='Course Title', required=True, tracking=True, index=True)
     course_code = fields.Char(string='Course Code', copy=False, default=lambda self: _('New'), index=True)
     description = fields.Html(string='Course Overview & Learning Objectives', default='')
+    minor_correction_active = fields.Boolean(
+        string='Minor Correction Mode',
+        default=False,
+        copy=False,
+        help='Explicitly enabled via Minor Correction on a published course to allow in-place fixes.',
+    )
 
     category_id = fields.Many2one('lms.course.category', string='Course Category', required=True, tracking=True)
     reviewer_id = fields.Many2one(
@@ -298,13 +304,43 @@ class LmsCourse(models.Model):
                 vals['course_code'] = self.env['ir.sequence'].next_by_code('lms.course.sequence') or 'CRS-001'
         return super().create(vals_list)
 
+    def write(self, vals):
+        if not self.env.su and not self.env.context.get('lms_course_workflow'):
+            edited_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids'}
+            if edited_keys:
+                for rec in self:
+                    if rec.state == 'archived':
+                        raise ValidationError(_(
+                            "Locked Course: '%s' is Archived and strictly read-only. "
+                            "Create a new course or duplicate to make changes."
+                        ) % rec.name)
+                    if rec.state in ('review', 'approved'):
+                        raise ValidationError(_(
+                            "Locked Course: '%s' is currently in %s and cannot be edited directly. "
+                            "Return it to Draft first to modify course structure or settings."
+                        ) % (rec.name, rec.state))
+                    if rec.state == 'published' and not rec.minor_correction_active:
+                        raise ValidationError(_(
+                            "Published Course Locked: '%s' is Published. Click 'Minor Correction (Preserve Progress)' "
+                            "for minor in-place edits, or 'Substantive Change (New Version)' to create a new Draft version."
+                        ) % rec.name)
+        return super().write(vals)
+
+    def unlink(self):
+        if not self.env.su:
+            for rec in self:
+                if rec.state != 'draft':
+                    raise UserError(_(
+                        "Cannot delete course '%s' because its status is '%s'. Archive it instead.") % (rec.name, rec.state))
+        return super().unlink()
+
     def action_submit_for_review(self):
         for rec in self:
             if not rec.lesson_ids:
                 raise ValidationError(_("Validation Error: Add at least one lesson before submitting for review."))
             if any(not l.module_id for l in rec.lesson_ids):
                 raise ValidationError(_("Validation Error: Every lesson must be assigned to a specific Chapter / Module before submitting for review."))
-            rec.write({'state': 'review'})
+            rec.with_context(lms_course_workflow=True).write({'state': 'review', 'minor_correction_active': False})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
                 [rec.reviewer_id, rec.create_uid],
@@ -326,7 +362,7 @@ class LmsCourse(models.Model):
         for rec in self:
             if rec.reviewer_id and self.env.user != rec.reviewer_id and not self.env.is_admin() and not self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager'):
                 raise UserError(_("Only the designated reviewer (%s) or LMS Administrator can approve this course.") % rec.reviewer_id.name)
-            rec.write({'state': 'approved'})
+            rec.with_context(lms_course_workflow=True).write({'state': 'approved'})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
                 [rec.create_uid, rec.reviewer_id],
@@ -340,7 +376,7 @@ class LmsCourse(models.Model):
 
     def action_return_to_draft(self):
         for rec in self:
-            rec.write({'state': 'draft'})
+            rec.with_context(lms_course_workflow=True).write({'state': 'draft', 'minor_correction_active': False})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
                 [rec.create_uid, rec.reviewer_id],
@@ -386,7 +422,7 @@ class LmsCourse(models.Model):
             if any(not l.module_id for l in rec.lesson_ids):
                 raise ValidationError(_("Validation Error: Every lesson must be assigned to a specific Chapter / Module before publishing."))
             rec._validate_no_circular_prerequisites()
-            rec.write({'state': 'published'})
+            rec.with_context(lms_course_workflow=True).write({'state': 'published', 'minor_correction_active': False})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
                 [rec.create_uid, rec.reviewer_id],
@@ -444,7 +480,7 @@ class LmsCourse(models.Model):
 
     def action_archive_course(self):
         for rec in self:
-            rec.write({'state': 'archived'})
+            rec.with_context(lms_course_workflow=True).write({'state': 'archived', 'minor_correction_active': False})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
                 [rec.create_uid, rec.reviewer_id],
@@ -461,7 +497,10 @@ class LmsCourse(models.Model):
     def action_minor_correction_mode(self):
         """FR-LMS-001 Step 8: Explicit Minor Correction (edit existing published version in place without resetting learner progress)."""
         for rec in self:
-            rec.message_post(body=_("Minor Correction applied to %s v%s by %s. Learner progress preserved.") % (
+            if rec.state != 'published':
+                raise UserError(_("Minor Correction is only available on Published courses."))
+            rec.with_context(lms_course_workflow=True).write({'minor_correction_active': True})
+            rec.message_post(body=_("Minor Correction mode enabled for %s v%s by %s. Learner progress preserved.") % (
                 rec.name, rec.course_version, self.env.user.name
             ))
             self.env['kms.lms.audit.log'].log_event(
@@ -503,10 +542,11 @@ class LmsCourse(models.Model):
                 'post_assessment_score': 0.0,
                 'completed_lesson_ids': [(5, 0, 0)],
             })
-        self.write({
+        self.with_context(lms_course_workflow=True).write({
             'state': 'archived',
             'is_superseded': True,
             'superseded_by_id': new_course.id,
+            'minor_correction_active': False,
         })
         self.env['kms.lms.audit.log'].log_event(
             action='archive', subsystem='lms_course', res_model='lms.course',
@@ -823,6 +863,26 @@ class LmsCourseModule(models.Model):
         _append_course_sequence(self, vals_list)
         return super().create(vals_list)
 
+    def _check_course_editable(self):
+        if self.env.su or self.env.context.get('lms_course_workflow'):
+            return
+        for rec in self:
+            c = rec.course_id
+            if not c:
+                continue
+            if c.state in ('review', 'approved', 'archived') or (c.state == 'published' and not c.minor_correction_active):
+                raise ValidationError(_(
+                    "Locked Lesson: Course '%s' is '%s' and its lessons cannot be modified or deleted directly.")
+                    % (c.name, c.state))
+
+    def write(self, vals):
+        self._check_course_editable()
+        return super().write(vals)
+
+    def unlink(self):
+        self._check_course_editable()
+        return super().unlink()
+
     @api.constrains('course_id', 'name', 'prerequisite_module_ids')
     def _check_module_uniqueness_and_cycles(self):
         for rec in self:
@@ -861,6 +921,8 @@ class LmsLesson(models.Model):
     _order = 'sequence, id'
 
     course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade')
+    course_state = fields.Selection(related='course_id.state', string='Course Status', readonly=True)
+    course_minor_correction = fields.Boolean(related='course_id.minor_correction_active', readonly=True)
     module_id = fields.Many2one('lms.course.module', string='Module', domain="[('course_id', '=', course_id)]", ondelete='set null')
     company_id = fields.Many2one('res.company', related='course_id.company_id', store=True, index=True)
     name = fields.Char(string='Chapter / Lesson Title', required=True)
@@ -874,6 +936,26 @@ class LmsLesson(models.Model):
     def create(self, vals_list):
         _append_course_sequence(self, vals_list)
         return super().create(vals_list)
+
+    def _check_course_editable(self):
+        if self.env.su or self.env.context.get('lms_course_workflow'):
+            return
+        for rec in self:
+            c = rec.course_id
+            if not c:
+                continue
+            if c.state in ('review', 'approved', 'archived') or (c.state == 'published' and not c.minor_correction_active):
+                raise ValidationError(_(
+                    "Locked Lesson: Course '%s' is '%s' and its lessons cannot be modified or deleted directly.")
+                    % (c.name, c.state))
+
+    def write(self, vals):
+        self._check_course_editable()
+        return super().write(vals)
+
+    def unlink(self):
+        self._check_course_editable()
+        return super().unlink()
 
     lesson_type = fields.Selection([
         ('video', 'Internal Hosted Video (Protected)'),
@@ -1968,7 +2050,7 @@ class LmsCourseFeedback(models.Model):
                 raise ValidationError(_("Overall Course Star Rating must be between 1 and 5."))
             if not has_legacy and (not rec.comments or not rec.comments.strip()):
                 raise ValidationError(_("Please write a brief Course Review & Comment before submitting."))
-            rec.write({'state': 'submitted', 'submitted_at': fields.Datetime.now()})
+            rec.with_context(lms_feedback_workflow=True).write({'state': 'submitted', 'submitted_at': fields.Datetime.now()})
             self.env['kms.lms.audit.log'].log_event(
                 action='feedback_submit', subsystem='lms_course', res_model='lms.course.feedback',
                 res_id=rec.id, document_name=rec.course_id.name, company_id=rec.company_id.id,
@@ -1984,3 +2066,14 @@ class LmsCourseFeedback(models.Model):
                         rec.course_id.avg_feedback_rating, rec.course_id.feedback_low_rating_threshold or 3.0
                     )
                 )
+
+    def write(self, vals):
+        if not self.env.su and not self.env.context.get('lms_feedback_workflow'):
+            if any(rec.state == 'submitted' for rec in self):
+                raise UserError(_("Submitted learner feedback is immutable and cannot be modified."))
+        return super().write(vals)
+
+    def unlink(self):
+        if not self.env.su and any(rec.state == 'submitted' for rec in self):
+            raise UserError(_("Submitted learner feedback cannot be deleted."))
+        return super().unlink()

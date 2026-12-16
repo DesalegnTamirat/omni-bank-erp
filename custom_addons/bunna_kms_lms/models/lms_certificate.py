@@ -221,9 +221,21 @@ class LmsCertificateRecord(models.Model):
         self.ensure_one()
         return self.env.ref('bunna_kms_lms.action_report_lms_certificate').report_action(self)
 
+    def write(self, vals):
+        if not self.env.su and not self.env.context.get('lms_cert_workflow'):
+            edited = set(vals.keys()) - {'message_follower_ids', 'activity_ids'}
+            if edited:
+                raise UserError(_("Issued certificates are immutable and cannot be modified directly. Use 'Revoke Certificate' if needed."))
+        return super().write(vals)
+
+    def unlink(self):
+        if not self.env.su:
+            raise UserError(_("Issued training certificates cannot be deleted for audit compliance."))
+        return super().unlink()
+
     def action_revoke_certificate(self):
         for rec in self:
-            rec.write({'status': 'revoked'})
+            rec.with_context(lms_cert_workflow=True).write({'status': 'revoked'})
             rec.message_post(body=_("Certificate '%s' has been REVOKED by %s.") % (rec.certificate_number, self.env.user.name))
             self.env['kms.lms.audit.log'].log_event(
                 action='cert_revoked',
@@ -244,10 +256,10 @@ class LmsCertificateRecord(models.Model):
             company = cert.company_id or self.env.company
             lead_days = company.lms_cert_expiry_alert_days or 30
             if cert.expiry_date < today:
-                cert.status = 'expired'
+                cert.with_context(lms_cert_workflow=True).write({'status': 'expired'})
                 self._maybe_trigger_recertification(cert, company, today)
             elif (cert.expiry_date - today).days <= lead_days and cert.status != 'expiring_soon':
-                cert.status = 'expiring_soon'
+                cert.with_context(lms_cert_workflow=True).write({'status': 'expiring_soon'})
                 cert.employee_id.message_post(
                     body=_("Certificate '%s' for course '%s' expires on %s. Please complete recertification.") % (
                         cert.certificate_number, cert.course_id.name, cert.expiry_date

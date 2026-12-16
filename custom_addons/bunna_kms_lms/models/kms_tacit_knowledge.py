@@ -202,6 +202,14 @@ class KmsKnowledgeCapture(models.Model):
         return records
 
     def write(self, vals):
+        if not self.env.su and not self.env.context.get('kms_tacit_workflow'):
+            edited = set(vals.keys()) - {'message_follower_ids', 'activity_ids', 'promoted_document_id'}
+            if edited:
+                for rec in self:
+                    if rec.state in ('published', 'converted'):
+                        raise UserError(_(
+                            "Locked Knowledge Asset: '%s' is '%s' and cannot be modified directly.")
+                            % (rec.name, rec.state))
         vals_copy = dict(vals)
         emp_vals = {}
         for fname in ('contributor_ids', 'target_employee_ids'):
@@ -216,9 +224,16 @@ class KmsKnowledgeCapture(models.Model):
             self._notify_mentioned_contributors()
         return res
 
+    def unlink(self):
+        if not self.env.su:
+            for rec in self:
+                if rec.state in ('published', 'converted'):
+                    raise UserError(_("Published or converted knowledge captures cannot be deleted."))
+        return super().unlink()
+
     def action_validate(self):
         self.ensure_one()
-        self.write({'state': 'reviewed'})
+        self.with_context(kms_tacit_workflow=True).write({'state': 'reviewed'})
         self.env['kms.lms.audit.log'].notify_users(
             self,
             (self.contributor_ids | self.expert_id | self.facilitator_id).mapped('user_id') | self.create_uid,
@@ -231,7 +246,7 @@ class KmsKnowledgeCapture(models.Model):
 
     def action_publish(self):
         self.ensure_one()
-        self.write({'state': 'published'})
+        self.with_context(kms_tacit_workflow=True).write({'state': 'published'})
         helper = self.env['kms.lms.scope.mixin']
         has_target = bool(
             self.target_department_ids or self.target_branch_ids

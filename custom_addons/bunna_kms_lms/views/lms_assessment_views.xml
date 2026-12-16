@@ -83,32 +83,34 @@
                     <button name="action_start_exam" string="Start Assessment (Gate Check)" type="object" class="oe_highlight"/>
                 </header>
                 <sheet>
+                    <field name="course_state" invisible="1"/>
+                    <field name="course_minor_correction" invisible="1"/>
                     <div class="oe_title">
                         <label for="name" string="Assessment Title"/>
-                        <h1><field name="name" placeholder="e.g. AML/CFT Knowledge &amp; Regulatory Final Exam"/></h1>
+                        <h1><field name="name" placeholder="e.g. AML/CFT Knowledge &amp; Regulatory Final Exam" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/></h1>
                         <label for="course_id" string="Associated Course"/>
-                        <h2><field name="course_id"/></h2>
+                        <h2><field name="course_id" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/></h2>
                     </div>
                     <group>
                         <group string="Exam Rules &amp; Integrity Controls">
-                            <field name="assessment_role"/>
-                            <field name="prerequisite_lesson_id" domain="[('course_id', '=', course_id)]"/>
-                            <field name="time_limit_minutes"/>
-                            <field name="passing_score_percentage" invisible="assessment_role == 'pre'"/>
-                            <field name="max_attempts" invisible="assessment_role == 'pre'"/>
-                            <field name="show_pre_score" invisible="assessment_role != 'pre'"/>
-                            <field name="enforce_integrity_controls"/>
-                            <field name="require_fullscreen" invisible="not enforce_integrity_controls"/>
+                            <field name="assessment_role" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="prerequisite_lesson_id" domain="[('course_id', '=', course_id)]" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="time_limit_minutes" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="passing_score_percentage" invisible="assessment_role == 'pre'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="max_attempts" invisible="assessment_role == 'pre'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="show_pre_score" invisible="assessment_role != 'pre'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="enforce_integrity_controls" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="require_fullscreen" invisible="not enforce_integrity_controls" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                         </group>
                         <group string="Randomization Configuration">
-                            <field name="randomize_questions"/>
-                            <field name="sample_size"/>
-                            <field name="question_pool_ids" widget="many2many_tags"/>
+                            <field name="randomize_questions" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="sample_size" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="question_pool_ids" widget="many2many_tags" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                         </group>
                     </group>
                     <group string="Instructions &amp; Disclaimer">
-                        <field name="disclaimer_text" invisible="assessment_role != 'pre'"/>
-                        <field name="instructions_html"/>
+                        <field name="disclaimer_text" invisible="assessment_role != 'pre'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                        <field name="instructions_html" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                     </group>
                     <notebook>
                         <page string="Candidate Attempts History" name="attempts">

@@ -124,6 +124,17 @@ class LmsQuestionPool(models.Model):
         return records
 
     def write(self, vals):
+        if not self.env.su and not self.env.context.get('kms_sync_boolean_options'):
+            Answer = self.env['lms.assessment.attempt.answer'].sudo()
+            for rec in self:
+                if rec.course_id and (rec.course_id.state in ('review', 'approved', 'archived') or (rec.course_id.state == 'published' and not rec.course_id.minor_correction_active)):
+                    raise ValidationError(_(
+                        "Locked Question: Course '%s' is '%s' and its question bank cannot be modified.")
+                        % (rec.course_id.name, rec.course_id.state))
+                if set(vals) & {'question_text', 'question_type', 'points', 'option_ids'} and Answer.search_count([('question_id', '=', rec.id)]):
+                    raise ValidationError(_(
+                        "Locked Question: '%s' has already been used in learner exam attempts and cannot be altered.")
+                        % (rec.question_text or rec.id))
         if vals.get('question_type') == 'boolean' and 'option_ids' not in vals:
             for rec in self:
                 texts = [(o.option_text or '').strip().lower() for o in rec.option_ids]
@@ -145,6 +156,13 @@ class LmsQuestionPool(models.Model):
         return res
 
     def unlink(self):
+        if not self.env.su:
+            Answer = self.env['lms.assessment.attempt.answer'].sudo()
+            for rec in self:
+                if rec.course_id and (rec.course_id.state in ('review', 'approved', 'archived') or (rec.course_id.state == 'published' and not rec.course_id.minor_correction_active)):
+                    raise ValidationError(_("Locked Question: Cannot delete questions from a locked or published course."))
+                if Answer.search_count([('question_id', '=', rec.id)]):
+                    raise ValidationError(_("Locked Question: Cannot delete a question that already has learner exam attempts."))
         return super(LmsQuestionPool, self.with_context(kms_sync_boolean_options=True)).unlink()
 
     @api.constrains('question_type', 'option_ids')
@@ -237,6 +255,8 @@ class LmsAssessment(models.Model):
     company_id = fields.Many2one('res.company', related='course_id.company_id', store=True, index=True)
     name = fields.Char(string='Assessment Title', required=True)
     course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade')
+    course_state = fields.Selection(related='course_id.state', string='Course Status', readonly=True)
+    course_minor_correction = fields.Boolean(related='course_id.minor_correction_active', readonly=True)
     assessment_role = fields.Selection([
         ('post', 'Post-Training Final Assessment'),
         ('pre', 'Pre-Training Baseline / Diagnostic'),
@@ -500,6 +520,27 @@ class LmsAssessment(models.Model):
         return self._attempt_form_action(new_attempt.id)
 
 
+    def write(self, vals):
+        if not self.env.su and not self.env.context.get('lms_course_workflow'):
+            for rec in self:
+                c = rec.course_id
+                if c and (c.state in ('review', 'approved', 'archived') or (c.state == 'published' and not c.minor_correction_active)):
+                    raise ValidationError(_(
+                        "Locked Assessment: Course '%s' is '%s' and its assessment configuration cannot be modified directly.")
+                        % (c.name, c.state))
+        return super().write(vals)
+
+    def unlink(self):
+        if not self.env.su and not self.env.context.get('lms_course_workflow'):
+            for rec in self:
+                c = rec.course_id
+                if c and (c.state in ('review', 'approved', 'archived') or (c.state == 'published' and not c.minor_correction_active)):
+                    raise ValidationError(_(
+                        "Locked Assessment: Cannot delete an assessment from course '%s' in status '%s'.")
+                        % (c.name, c.state))
+        return super().unlink()
+
+
 class LmsAssessmentAttempt(models.Model):
     """
     Candidate individual attempt execution, answer recording, server-side timer enforcement,
@@ -565,6 +606,31 @@ class LmsAssessmentAttempt(models.Model):
         ('confirmed_disqualified', 'Disqualification Confirmed (Disqualified Course)'),
     ], string='HR Disqualification Decision', default='pending', tracking=True)
     reset_archived = fields.Boolean(string='Superseded by Disqualification Reset', default=False)
+
+    def write(self, vals):
+        if not self.env.su and not self.env.context.get('lms_attempt_workflow'):
+            edited = set(vals.keys()) - {'message_follower_ids', 'activity_ids'}
+            if edited:
+                for rec in self:
+                    if rec.state in ('graded', 'timed_out'):
+                        raise UserError(_("Finalized exam attempts (%s) are locked and cannot be modified.") % rec.state)
+                    if rec.state == 'disqualified':
+                        allowed = set()
+                        if rec.hr_decision == 'pending':
+                            if not rec.appeal_submitted:
+                                allowed.add('appeal_comment')
+                            if self.env.user.has_group('bunna_kms_lms.group_kms_lms_kmlid') or self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager'):
+                                allowed.add('reinstate_justification')
+                        if edited - allowed:
+                            raise UserError(_("Disqualified exam attempts are locked except for pending appeal/HR review notes."))
+        return super().write(vals)
+
+    def unlink(self):
+        if not self.env.su:
+            for rec in self:
+                if rec.state != 'in_progress':
+                    raise UserError(_("Finalized or disqualified exam attempts cannot be deleted."))
+        return super().unlink()
 
     def action_acknowledge_integrity(self):
         for rec in self:

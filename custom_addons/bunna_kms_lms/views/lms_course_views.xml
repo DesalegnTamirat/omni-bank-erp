@@ -7,27 +7,31 @@
         <field name="arch" type="xml">
             <form string="Chapter / Lesson">
                 <sheet>
+                    <field name="course_state" invisible="1"/>
+                    <field name="course_minor_correction" invisible="1"/>
                     <group>
                         <group>
                             <field name="course_id" readonly="1"/>
-                            <field name="module_id" domain="[('course_id', '=', course_id)]" required="1"/>
-                            <field name="name"/>
-                            <field name="lesson_type"/>
+                            <field name="module_id" domain="[('course_id', '=', course_id)]" required="1" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="name" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="lesson_type" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                         </group>
                         <group>
-                            <field name="duration_minutes"/>
-                            <field name="can_skip" invisible="lesson_type != 'video'"/>
+                            <field name="duration_minutes" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="can_skip" invisible="lesson_type != 'video'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="prerequisite_lesson_ids" widget="many2many_tags"
-                                   domain="[('course_id', '=', course_id), ('module_id', '=', module_id), ('id', '!=', id)]"/>
-                            <field name="video_asset_id" invisible="lesson_type != 'video'" required="lesson_type == 'video'"/>
-                            <field name="document_id" invisible="lesson_type != 'document'" required="lesson_type == 'document'"/>
+                                   domain="[('course_id', '=', course_id), ('module_id', '=', module_id), ('id', '!=', id)]"
+                                   readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="video_asset_id" invisible="lesson_type != 'video'" required="lesson_type == 'video'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="document_id" invisible="lesson_type != 'document'" required="lesson_type == 'document'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="interactive_filename" invisible="1"/>
-                            <field name="interactive_file" filename="interactive_filename" invisible="lesson_type != 'interactive'"/>
+                            <field name="interactive_file" filename="interactive_filename" invisible="lesson_type != 'interactive'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                         </group>
                     </group>
                     <div class="mt-3" invisible="lesson_type == 'video'">
                         <h4 class="o_horizontal_separator mt-2 mb-2">HTML5 Interactive Guide / Lesson Instructions</h4>
                         <field name="content_html" nolabel="1"
+                               readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"
                                placeholder="Type instructions here, or upload an .html file above to populate automatically..."/>
                     </div>
                 </sheet>
@@ -71,29 +75,30 @@
                     <button name="action_publish_course" string="Publish &amp; Enroll Target Staff" type="object" class="oe_highlight" invisible="state not in ('draft', 'approved')" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_self_enroll" string="Enroll / Start Course" type="object" class="btn-primary" invisible="state != 'published' or is_superseded"/>
                     <button name="action_open_course_player_ui" string="Open Course Player UI" type="object" class="btn-success" invisible="state != 'published' or is_superseded"/>
-                    <button name="action_minor_correction_mode" string="Minor Correction (Preserve Progress)" type="object" class="btn-secondary" invisible="state != 'published'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_minor_correction_mode" string="Minor Correction (Preserve Progress)" type="object" class="btn-secondary" invisible="state != 'published' or minor_correction_active" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_supersede_and_create_version" string="Substantive Change (New Version)" type="object" class="btn-warning" invisible="state != 'published'" groups="bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_archive_course" string="Archive Course" type="object" invisible="state not in ('published', 'approved')" groups="bunna_kms_lms.group_kms_lms_manager"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,review,approved,published,archived"/>
                 </header>
                 <sheet>
+                    <field name="minor_correction_active" invisible="1"/>
                     <div class="oe_title">
                         <span class="o_form_label">Course Code</span>
                         <h1><field name="course_code" readonly="1"/></h1>
                         <label for="name" string="Course Title"/>
-                        <h2><field name="name" placeholder="e.g. Mandatory AML/CFT &amp; Sanctions Screening Compliance 2026" readonly="state == 'archived'"/></h2>
+                        <h2><field name="name" placeholder="e.g. Mandatory AML/CFT &amp; Sanctions Screening Compliance 2026" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/></h2>
                     </div>
                     <group>
                         <group string="Classification &amp; Scope">
-                            <field name="company_id" groups="base.group_multi_company" readonly="state == 'archived'"/>
-                            <field name="category_id" readonly="state == 'archived'"/>
-                            <field name="course_level" readonly="state == 'archived'"/>
-                            <field name="reviewer_id" readonly="state == 'archived'" options="{'no_create': True}"/>
-                            <field name="certificate_template_id" readonly="state == 'archived'"/>
-                            <field name="certificate_validity_months" readonly="state == 'archived'"/>
-                            <field name="refresher_course_id" readonly="state == 'archived'"/>
-                            <field name="is_mandatory" readonly="state == 'archived'"/>
-                            <field name="pre_assessment_required" readonly="state == 'archived'"/>
+                            <field name="company_id" groups="base.group_multi_company" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="category_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="course_level" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="reviewer_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)" options="{'no_create': True}"/>
+                            <field name="certificate_template_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="certificate_validity_months" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="refresher_course_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="is_mandatory" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="pre_assessment_required" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="course_version" readonly="1"/>
                             <field name="is_superseded" readonly="1" invisible="not is_superseded"/>
                             <field name="superseded_by_id" readonly="1" invisible="not superseded_by_id"/>
@@ -102,23 +107,23 @@
                             <field name="target_domain_ou_ids" invisible="1"/>
                             <field name="target_domain_job_ids" invisible="1"/>
                             <field name="target_domain_emp_ids" invisible="1"/>
-                            <field name="target_department_ids" widget="many2many_tags" readonly="state == 'archived'"/>
-                            <field name="target_operating_unit_ids" widget="many2many_tags" readonly="state == 'archived'"
+                            <field name="target_department_ids" widget="many2many_tags" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="target_operating_unit_ids" widget="many2many_tags" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"
                                    domain="[('id', 'in', target_domain_ou_ids)] if target_department_ids else []"/>
-                            <field name="target_job_ids" widget="many2many_tags" readonly="state == 'archived'"
+                            <field name="target_job_ids" widget="many2many_tags" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"
                                    domain="[('id', 'in', target_domain_job_ids)] if (target_operating_unit_ids or target_department_ids) else []"/>
-                            <field name="target_employee_ids" widget="many2many_tags" readonly="state == 'archived'"
+                            <field name="target_employee_ids" widget="many2many_tags" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"
                                    domain="[('id', 'in', target_domain_emp_ids)]"/>
-                            <field name="deadline_days" readonly="state == 'archived'"/>
+                            <field name="deadline_days" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="total_duration_hours" widget="float_time" readonly="1"/>
                         </group>
                     </group>
                     <notebook class="o_kms_lms_notebook">
                         <page string="Overview &amp; Objectives" name="overview">
-                            <field name="description" placeholder="Course syllabus, expected outcomes, and regulatory references..."/>
+                            <field name="description" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)" placeholder="Course syllabus, expected outcomes, and regulatory references..."/>
                         </page>
                         <page string="Modules &amp; Prerequisites" name="modules">
-                            <field name="module_ids" widget="autosave_one2many" context="{'default_course_id': id}" readonly="state == 'archived'">
+                            <field name="module_ids" widget="autosave_one2many" context="{'default_course_id': id}" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)">
                                 <list string="Course Modules" editable="bottom">
                                     <field name="sequence" widget="handle"/>
                                     <field name="course_id" column_invisible="1"/>
@@ -129,7 +134,7 @@
                             </field>
                         </page>
                         <page string="Chapters &amp; Lessons (Anti-Skip Sequence)" name="lessons">
-                            <field name="lesson_ids" widget="autosave_one2many" context="{'default_course_id': id}" readonly="state == 'archived'">
+                            <field name="lesson_ids" widget="autosave_one2many" context="{'default_course_id': id}" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)">
                                 <list string="Chapters / Lessons" editable="bottom" open_form_view="1">
                                     <field name="sequence" widget="handle"/>
                                     <field name="course_id" column_invisible="1"/>
@@ -157,6 +162,8 @@
                                                 <field name="prerequisite_lesson_ids" widget="many2many_tags" domain="[('course_id', '=', parent.id), ('module_id', '=', module_id), ('id', '!=', id)]"/>
                                                 <field name="video_asset_id" invisible="lesson_type != 'video'"/>
                                                 <field name="document_id" invisible="lesson_type != 'document'"/>
+                                                <field name="interactive_filename" invisible="1"/>
+                                                <field name="interactive_file" filename="interactive_filename" invisible="lesson_type != 'interactive'"/>
                                             </group>
                                         </group>
                                         <group string="HTML5 Interactive Guide / Lesson Instructions">
@@ -169,14 +176,14 @@
                         <page string="Gamification, Competency &amp; Feedback" name="gamification_feedback">
                             <group>
                                 <group string="Course XP &amp; Badges (LMS #1)">
-                                    <field name="gamification_points" readonly="state == 'archived'"/>
-                                    <field name="gamification_badge_id" readonly="state == 'archived'"/>
-                                    <field name="leaderboard_eligible" readonly="state == 'archived'"/>
-                                    <field name="monthly_score_weight" readonly="state == 'archived'"/>
+                                    <field name="gamification_points" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                                    <field name="gamification_badge_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                                    <field name="leaderboard_eligible" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                                    <field name="monthly_score_weight" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                                     <field name="use_custom_gamification" invisible="1"/>
                                 </group>
                                 <group string="Competencies &amp; Target Levels">
-                                    <field name="competency_line_ids" widget="autosave_one2many" nolabel="1" colspan="2" readonly="state == 'archived'">
+                                    <field name="competency_line_ids" widget="autosave_one2many" nolabel="1" colspan="2" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)">
                                         <list string="Target Competencies" editable="bottom">
                                             <field name="competency_id" options="{'no_create': True}"/>
                                             <field name="target_level"/>
@@ -186,9 +193,9 @@
                             </group>
                             <group string="Course Feedback Builder &amp; Star Rating Policy (LMS #5)">
                                 <group>
-                                    <field name="feedback_required" readonly="state == 'archived'"/>
-                                    <field name="feedback_anonymous" readonly="state == 'archived'"/>
-                                    <field name="feedback_low_rating_threshold" readonly="state == 'archived'"/>
+                                    <field name="feedback_required" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                                    <field name="feedback_anonymous" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                                    <field name="feedback_low_rating_threshold" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                                 </group>
                                 <group>
                                     <field name="avg_feedback_rating" readonly="1"/>
@@ -197,7 +204,7 @@
                                 </group>
                             </group>
                             <separator string="Custom Course Feedback Questions (Yes/No, True/False, 1-5, 1-10, Choice, Open Text)"/>
-                            <field name="feedback_question_ids" widget="autosave_one2many" readonly="state == 'archived'">
+                            <field name="feedback_question_ids" widget="autosave_one2many" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)">
                                 <list string="Feedback Questions" editable="bottom">
                                     <field name="sequence" widget="handle"/>
                                     <field name="question"/>
@@ -219,7 +226,7 @@
                             </field>
                         </page>
                         <page string="Course Question Bank" name="question_bank">
-                            <field name="question_ids" widget="autosave_one2many" context="{'default_course_id': id, 'default_category_id': category_id}" readonly="state == 'archived'">
+                            <field name="question_ids" widget="autosave_one2many" context="{'default_course_id': id, 'default_category_id': category_id}" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)">
                                 <list string="Course Questions" open_form_view="True">
                                     <field name="sequence" widget="handle"/>
                                     <field name="course_id" column_invisible="1"/>
@@ -231,7 +238,7 @@
                             </field>
                         </page>
                         <page string="Assessment Gate" name="assessments">
-                            <field name="assessment_ids" widget="autosave_one2many" context="{'default_course_id': id}" readonly="state == 'archived'">
+                            <field name="assessment_ids" widget="autosave_one2many" context="{'default_course_id': id}" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)">
                                 <list string="Assessments" editable="bottom" open_form_view="True">
                                     <field name="course_id" column_invisible="1"/>
                                     <field name="name"/>

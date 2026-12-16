@@ -314,21 +314,21 @@
                 <sheet>
                     <group>
                         <group string="Device Identity">
-                            <field name="company_id" groups="base.group_multi_company"/>
-                            <field name="user_id"/>
-                            <field name="employee_id"/>
-                            <field name="device_name"/>
-                            <field name="device_uuid"/>
-                            <field name="platform"/>
+                            <field name="company_id" groups="base.group_multi_company" readonly="state == 'revoked'"/>
+                            <field name="user_id" readonly="state == 'revoked'"/>
+                            <field name="employee_id" readonly="1"/>
+                            <field name="device_name" readonly="state == 'revoked'"/>
+                            <field name="device_uuid" readonly="1"/>
+                            <field name="platform" readonly="state == 'revoked'"/>
                         </group>
                         <group string="Activity &amp; Security">
-                            <field name="biometric_enabled"/>
-                            <field name="last_active_at"/>
-                            <field name="last_offline_sync_at"/>
+                            <field name="biometric_enabled" readonly="state == 'revoked'"/>
+                            <field name="last_active_at" readonly="1"/>
+                            <field name="last_offline_sync_at" readonly="1"/>
                         </group>
                     </group>
                     <group string="Offline Cached Courses">
-                        <field name="offline_course_ids" widget="many2many_tags"/>
+                        <field name="offline_course_ids" widget="many2many_tags" readonly="1"/>
                     </group>
                 </sheet>
                 <chatter/>
