@@ -647,16 +647,14 @@ class KmsLmsStreamController(http.Controller):
                         parts = [p.strip() for p in single_line.split('|') if p.strip()]
                         stamp_lines = []
                         if len(parts) >= 4:
-                            # Format: Line 1: Name, ID | Line 2: Operating Unit | Line 3: Department | Line 4: Classification • Timestamp
+                            # Format: Line 1: Name, ID | Line 2: Operating Unit | Line 3: Department | Line 4: Date & Time (one line)
                             stamp_lines.append(parts[0])
                             stamp_lines.append(parts[1])
-                            for wrapped in textwrap.wrap(parts[2], width=32):
+                            for wrapped in textwrap.wrap(parts[2], width=34):
                                 stamp_lines.append(wrapped)
-                            tail = ' • '.join(parts[3:])
-                            for wrapped in textwrap.wrap(tail, width=36):
-                                stamp_lines.append(wrapped)
+                            stamp_lines.append(parts[-1])
                         else:
-                            stamp_lines = textwrap.wrap(single_line, width=32) or [single_line]
+                            stamp_lines = textwrap.wrap(single_line, width=34) or [single_line]
 
                         c.saveState()
                         c.translate(w / 2.0, h / 2.0)
