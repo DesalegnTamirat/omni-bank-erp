@@ -641,22 +641,66 @@ class KmsLmsStreamController(http.Controller):
                             mask='auto',
                         )
 
-                    # 2. Diagonal traceability watermark (2x size, clearly visible yet readable)
+                    # 2. Centered Bank Stamp Watermark (multi-line stamp box in the middle of the page)
                     if single_line:
+                        import textwrap
+                        parts = [p.strip() for p in single_line.split('|') if p.strip()]
+                        stamp_lines = []
+                        if len(parts) >= 4:
+                            # Format: Line 1: Name, ID | Line 2: Operating Unit | Line 3: Department | Line 4: Classification • Timestamp
+                            stamp_lines.append(parts[0])
+                            stamp_lines.append(parts[1])
+                            for wrapped in textwrap.wrap(parts[2], width=32):
+                                stamp_lines.append(wrapped)
+                            tail = ' • '.join(parts[3:])
+                            for wrapped in textwrap.wrap(tail, width=36):
+                                stamp_lines.append(wrapped)
+                        else:
+                            stamp_lines = textwrap.wrap(single_line, width=32) or [single_line]
+
                         c.saveState()
                         c.translate(w / 2.0, h / 2.0)
-                        c.rotate(34)
-                        fs = 17.0
-                        max_diag = math.hypot(w, h) * 0.86
-                        str_w = c.stringWidth(single_line, 'Helvetica-Bold', fs)
-                        if str_w > max_diag and str_w > 0:
-                            fs = max(10.0, round(fs * (max_diag / str_w), 2))
-                        c.setFont('Helvetica-Bold', fs)
+                        c.rotate(18)
+
+                        fs_head = 16.0
+                        fs_body = 14.0
+                        line_gap = 19.0
+                        max_box_w = min(w * 0.68, 360.0)
+                        # Scale down slightly only if a single line is still wider than max_box_w
+                        widest = max(
+                            [c.stringWidth(stamp_lines[0], 'Helvetica-Bold', fs_head)]
+                            + [c.stringWidth(ln, 'Helvetica', fs_body) for ln in stamp_lines[1:]]
+                        )
+                        if widest > (max_box_w - 28.0) and widest > 0:
+                            scale = max(0.72, (max_box_w - 28.0) / widest)
+                            fs_head = round(fs_head * scale, 2)
+                            fs_body = round(fs_body * scale, 2)
+                            line_gap = round(line_gap * scale, 2)
+                            widest = widest * scale
+
+                        box_w = min(max_box_w, max(widest + 32.0, 210.0))
+                        box_h = len(stamp_lines) * line_gap + 22.0
+
+                        # Double-border stamp frame
                         try:
+                            c.setStrokeColorRGB(0.32, 0.14, 0.14, alpha=0.34)
                             c.setFillColorRGB(0.32, 0.14, 0.14, alpha=0.36)
                         except TypeError:
+                            c.setStrokeColorRGB(0.62, 0.54, 0.54)
                             c.setFillColorRGB(0.62, 0.54, 0.54)
-                        c.drawCentredString(0, 0, single_line)
+
+                        c.setLineWidth(1.5)
+                        c.roundRect(-box_w / 2.0, -box_h / 2.0, box_w, box_h, 8.0, stroke=1, fill=0)
+                        c.setLineWidth(0.6)
+                        c.roundRect(-box_w / 2.0 + 3.5, -box_h / 2.0 + 3.5, box_w - 7.0, box_h - 7.0, 6.0, stroke=1, fill=0)
+
+                        top_y = (box_h / 2.0) - 11.0 - (line_gap * 0.72)
+                        for idx, ln in enumerate(stamp_lines):
+                            if idx == 0:
+                                c.setFont('Helvetica-Bold', fs_head)
+                            else:
+                                c.setFont('Helvetica', fs_body)
+                            c.drawCentredString(0, top_y - idx * line_gap, ln)
                         c.restoreState()
 
                     # 3. Sleek footer strip: hairline + Bunna logo + traceability metadata
