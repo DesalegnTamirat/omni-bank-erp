@@ -581,22 +581,130 @@ class KmsLmsStreamController(http.Controller):
             pdf_doc.close()
             return output_bytes
         except Exception as e:
-            _logger.warning("PyMuPDF watermark/encrypt fallback: %s", e)
+            _logger.info("PyMuPDF unavailable (%s); applying ReportLab + PyPDF2 watermark.", e)
 
-        if encrypt:
-            try:
-                import PyPDF2
-                reader = PyPDF2.PdfReader(io.BytesIO(pdf_bytes))
-                writer = PyPDF2.PdfWriter()
-                for page in reader.pages:
-                    writer.add_page(page)
+        # Fallback (and primary when PyMuPDF is not installed): ReportLab + PyPDF2 + PIL
+        try:
+            import PyPDF2
+            from reportlab.pdfgen import canvas as rl_canvas
+            from reportlab.lib.utils import ImageReader
+            from PIL import Image as PILImage
+
+            center_logo_rl = self._prepare_logo_variant(logo_bytes, opacity=0.10) if logo_bytes else b''
+            footer_logo_rl = self._prepare_logo_variant(logo_bytes, opacity=0.88) if logo_bytes else b''
+
+            center_img_reader = None
+            center_aspect = 0.55
+            if center_logo_rl:
+                try:
+                    pil_c = PILImage.open(io.BytesIO(center_logo_rl))
+                    if pil_c.width:
+                        center_aspect = pil_c.height / float(pil_c.width)
+                    center_img_reader = ImageReader(io.BytesIO(center_logo_rl))
+                except Exception:
+                    center_img_reader = None
+
+            footer_img_reader = None
+            footer_aspect = 0.55
+            if footer_logo_rl:
+                try:
+                    pil_f = PILImage.open(io.BytesIO(footer_logo_rl))
+                    if pil_f.width:
+                        footer_aspect = pil_f.height / float(pil_f.width)
+                    footer_img_reader = ImageReader(io.BytesIO(footer_logo_rl))
+                except Exception:
+                    footer_img_reader = None
+
+            reader = PyPDF2.PdfReader(io.BytesIO(pdf_bytes))
+            writer = PyPDF2.PdfWriter()
+            overlay_cache = {}
+            single_line = ' '.join((watermark_text or '').split())
+
+            for page in reader.pages:
+                w = float(page.mediabox.width or 595.0)
+                h = float(page.mediabox.height or 842.0)
+                dim_key = (round(w, 1), round(h, 1))
+                if dim_key not in overlay_cache:
+                    ov_buf = io.BytesIO()
+                    c = rl_canvas.Canvas(ov_buf, pagesize=(w, h))
+
+                    # 1. Soft center Bunna Bank logo (non-distracting opacity=0.10)
+                    if center_img_reader:
+                        logo_w = min(w * 0.22, 130.0)
+                        logo_h = logo_w * center_aspect
+                        c.drawImage(
+                            center_img_reader,
+                            (w - logo_w) / 2.0,
+                            (h - logo_h) / 2.0,
+                            width=logo_w,
+                            height=logo_h,
+                            mask='auto',
+                        )
+
+                    # 2. Gentle diagonal traceability watermark (visible, low alpha)
+                    if single_line:
+                        c.saveState()
+                        c.translate(w / 2.0, h / 2.0)
+                        c.rotate(32)
+                        fs = 8.5
+                        max_diag = min(w, h) * 0.95
+                        str_w = c.stringWidth(single_line, 'Helvetica', fs)
+                        if str_w > max_diag and str_w > 0:
+                            fs = max(5.2, round(fs * (max_diag / str_w), 2))
+                        c.setFont('Helvetica', fs)
+                        try:
+                            c.setFillColorRGB(0.42, 0.42, 0.42, alpha=0.22)
+                        except TypeError:
+                            c.setFillColorRGB(0.76, 0.76, 0.76)
+                        c.drawCentredString(0, 0, single_line)
+                        c.restoreState()
+
+                    # 3. Sleek footer strip: hairline + Bunna logo + traceability metadata
+                    c.saveState()
+                    c.setStrokeColorRGB(0.86, 0.86, 0.88)
+                    c.setLineWidth(0.5)
+                    c.line(24, 24, w - 24, 24)
+                    text_x = 24.0
+                    if footer_img_reader:
+                        fh = 13.0
+                        fw = min(fh / max(footer_aspect, 0.2), 28.0)
+                        fh = fw * footer_aspect
+                        c.drawImage(
+                            footer_img_reader,
+                            24.0,
+                            9.0 + (13.0 - fh) / 2.0,
+                            width=fw,
+                            height=fh,
+                            mask='auto',
+                        )
+                        text_x = 24.0 + fw + 6.0
+                    if single_line:
+                        f_fs = 6.8
+                        avail_w = max(w - text_x - 24.0, 120.0)
+                        f_sw = c.stringWidth(single_line, 'Helvetica', f_fs)
+                        if f_sw > avail_w and f_sw > 0:
+                            f_fs = max(4.8, round(f_fs * (avail_w / f_sw), 2))
+                        c.setFont('Helvetica', f_fs)
+                        c.setFillColorRGB(0.33, 0.11, 0.11)
+                        c.drawString(text_x, 12.5, single_line)
+                    c.restoreState()
+
+                    c.save()
+                    ov_buf.seek(0)
+                    overlay_cache[dim_key] = PyPDF2.PdfReader(ov_buf).pages[0]
+
+                page.merge_page(overlay_cache[dim_key])
+                writer.add_page(page)
+
+            if encrypt:
                 u_pw = encrypt if isinstance(encrypt, str) else ""
                 writer.encrypt(user_password=u_pw, owner_password=secrets.token_hex(16), use_128bit=True)
-                buf = io.BytesIO()
-                writer.write(buf)
-                return buf.getvalue()
-            except Exception:
-                pass
+            out_buf = io.BytesIO()
+            writer.write(out_buf)
+            return out_buf.getvalue()
+        except Exception as rl_err:
+            _logger.warning("ReportLab + PyPDF2 watermark fallback failed: %s", rl_err)
+
         return output_bytes
 
     def _rasterize_pdf_to_protected_html(self, pdf_bytes, title, wm_text='', fallback_text='', allow_download_url='', auto_unlocked_for=''):
