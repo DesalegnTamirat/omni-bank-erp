@@ -1196,7 +1196,7 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
 </body></html>"""
         return Response(page_html, headers=[('Content-Type', 'text/html; charset=utf-8')])
 
-    @http.route('/kms/library/download/<int:lib_id>', type='http', auth='user')
+    @http.route('/kms/library/download/<int:lib_id>', type='http', auth='user', methods=['GET', 'POST'])
     def download_library_material(self, lib_id, **kwargs):
         lib = request.env['kms.digital.library'].sudo().browse(lib_id)
         if not lib.exists() or not lib.file_binary:
@@ -1210,6 +1210,25 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
             )
             return Response(f"Access Denied: {html.escape(reason)}", status=403)
 
+        user_pw = ''
+        if lib.is_encrypted:
+            action_url = f'/kms/library/download/{lib.id}'
+            if request.httprequest.method == 'POST':
+                pw1 = kwargs.get('pdf_password', '')
+                pw2 = kwargs.get('confirm_password', '')
+                err = ''
+                if not pw1 or len(pw1) < 4:
+                    err = 'Password must be at least 4 characters long.'
+                elif pw1 != pw2:
+                    err = 'Passwords do not match.'
+                if err:
+                    csrf_val = html.escape(request.csrf_token())
+                    return Response(self._render_password_prompt_html(lib.title, err, csrf_val, action_url=action_url), headers=[('Content-Type', 'text/html; charset=utf-8')])
+                user_pw = pw1
+            if not user_pw:
+                csrf_val = html.escape(request.csrf_token())
+                return Response(self._render_password_prompt_html(lib.title, '', csrf_val, action_url=action_url), headers=[('Content-Type', 'text/html; charset=utf-8')])
+
         raw_bytes = base64.b64decode(lib.file_binary)
         company = lib.company_id or request.env.company
         wm_text = self._build_watermark_text(company, 'DIGITAL LIBRARY', lib.title, request.env.user)
@@ -1218,7 +1237,7 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
         output_bytes = self._apply_watermark_and_encryption(
             raw_bytes,
             wm_text if wm_active else '',
-            encrypt=False,
+            encrypt=user_pw if lib.is_encrypted else False,
             company=company,
             filename=src_name,
             title=lib.title,
@@ -1226,6 +1245,7 @@ iframe {{ width:100%; height:calc(100vh - 82px); border:none; background:#fff; }
         )
         is_pdf_out = bool(output_bytes and output_bytes.startswith(b'%PDF'))
         filename = self._pdf_download_filename(src_name, f'library_{lib.id}') if is_pdf_out else src_name
+        lib.sudo().write({'download_count': lib.download_count + 1})
         request.env['kms.lms.audit.log'].log_event(
             action='download',
             subsystem='kms_lib',

@@ -11,8 +11,10 @@
                 <field name="publisher"/>
                 <field name="topic_ids" widget="many2many_tags"/>
                 <field name="related_course_ids" widget="many2many_tags"/>
+                <field name="current_version_number"/>
                 <field name="access_count"/>
                 <field name="view_only"/>
+                <field name="is_encrypted"/>
             </list>
         </field>
     </record>
@@ -24,9 +26,10 @@
             <form string="Digital Library Reference Material">
                 <header>
                     <button name="action_read_material" string="Read in In-App Reader / Open Link" type="object" class="btn-primary"/>
-                    <button name="action_download_material" string="Download Reference (Protected PDF)" type="object" class="btn-secondary" invisible="view_only"/>
+                    <button name="action_download_material" string="Download Reference (Protected PDF)" type="object" class="btn-secondary" invisible="not user_can_download"/>
                 </header>
                 <sheet>
+                    <field name="user_can_download" invisible="1"/>
                     <div class="oe_title">
                         <label for="title" string="Material Title"/>
                         <h1><field name="title" placeholder="e.g. Credit Risk Analysis: Modern Banking Perspectives"/></h1>
@@ -40,14 +43,15 @@
                             <field name="publication_year"/>
                             <field name="isbn_issn"/>
                             <field name="material_type_id"/>
+                            <field name="current_version_number" readonly="1"/>
                             <field name="view_only"/>
+                            <field name="is_encrypted"/>
                         </group>
                         <group string="Taxonomy &amp; Integration">
                             <field name="topic_ids" widget="many2many_tags"/>
-                            <field name="target_department_ids" widget="many2many_tags"/>
-                            <field name="target_job_ids" widget="many2many_tags"/>
                             <field name="related_course_ids" widget="many2many_tags"/>
                             <field name="access_count"/>
+                            <field name="download_count"/>
                         </group>
                     </group>
                     <notebook>
@@ -56,11 +60,61 @@
                                 <field name="abstract" placeholder="Abstract, executive summary, or chapter guide..."/>
                             </group>
                             <group string="Digital Content Source" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager">
-                                <field name="file_binary" filename="file_name" invisible="view_only and id"/>
+                                <field name="file_binary" filename="file_name"/>
                                 <field name="file_name" invisible="1"/>
                                 <field name="video_asset_id"/>
                                 <field name="external_url" placeholder="https://..."/>
                             </group>
+                        </page>
+                        <page string="Access Control &amp; Distribution Scope" name="access_scope" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor">
+                            <field name="allowed_domain_ou_ids" invisible="1"/>
+                            <field name="allowed_domain_job_ids" invisible="1"/>
+                            <field name="allowed_domain_emp_ids" invisible="1"/>
+                            <field name="download_domain_ou_ids" invisible="1"/>
+                            <field name="download_domain_job_ids" invisible="1"/>
+                            <field name="download_domain_emp_ids" invisible="1"/>
+                            <group>
+                                <group string="Authorized Readers (Empty = All Employees / Policy Default)">
+                                    <field name="allowed_department_ids" widget="many2many_tags"/>
+                                    <field name="allowed_branch_ids" widget="many2many_tags"
+                                           domain="[('id', 'in', allowed_domain_ou_ids)] if allowed_department_ids else []"/>
+                                    <field name="allowed_job_ids" widget="many2many_tags"
+                                           domain="[('id', 'in', allowed_domain_job_ids)] if (allowed_branch_ids or allowed_department_ids) else []"/>
+                                    <field name="allowed_employee_ids" widget="many2many_tags"
+                                           domain="[('id', 'in', allowed_domain_emp_ids)] if (allowed_department_ids or allowed_branch_ids or allowed_job_ids) else []"/>
+                                </group>
+                                <group string="Authorized Downloaders &amp; Usage Telemetry" invisible="not view_only">
+                                    <field name="download_department_ids" widget="many2many_tags"/>
+                                    <field name="download_branch_ids" widget="many2many_tags"
+                                           domain="[('id', 'in', download_domain_ou_ids)] if download_department_ids else []"/>
+                                    <field name="download_job_ids" widget="many2many_tags"
+                                           domain="[('id', 'in', download_domain_job_ids)] if (download_branch_ids or download_department_ids) else []"/>
+                                    <field name="download_employee_ids" widget="many2many_tags"
+                                           domain="[('id', 'in', download_domain_emp_ids)] if (download_department_ids or download_branch_ids or download_job_ids) else []"/>
+                                    <field name="access_count" readonly="1"/>
+                                    <field name="download_count" readonly="1"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Target Competencies" name="competencies">
+                            <field name="competency_line_ids">
+                                <list string="Competencies to Improve" editable="bottom">
+                                    <field name="competency_id" options="{'no_create': True}"/>
+                                    <field name="target_level"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Version History &amp; Audit Lifecycle" name="version_history" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor">
+                            <field name="version_ids" readonly="1">
+                                <list string="Version Records">
+                                    <field name="version_number"/>
+                                    <field name="file_name"/>
+                                    <field name="change_summary"/>
+                                    <field name="state" widget="badge"/>
+                                    <field name="uploaded_by"/>
+                                    <field name="version_date"/>
+                                </list>
+                            </field>
                         </page>
                     </notebook>
                 </sheet>

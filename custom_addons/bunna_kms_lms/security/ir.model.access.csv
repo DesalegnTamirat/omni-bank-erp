@@ -34,6 +34,15 @@ access_kms_dig_lib_sme,kms.digital.library.sme,model_kms_digital_library,group_k
 access_kms_dig_lib_kmlid,kms.digital.library.kmlid,model_kms_digital_library,group_kms_lms_kmlid,1,1,1,0
 access_kms_dig_lib_mgr,kms.digital.library.mgr,model_kms_digital_library,group_kms_lms_manager,1,1,1,1
 access_kms_dig_lib_auditor,kms.digital.library.auditor,model_kms_digital_library,group_kms_lms_auditor,1,0,0,0
+access_kms_dig_lib_comp_emp,kms.digital.library.competency.line.emp,model_kms_digital_library_competency_line,group_kms_lms_employee,1,0,0,0
+access_kms_dig_lib_comp_sme,kms.digital.library.competency.line.sme,model_kms_digital_library_competency_line,group_kms_lms_content_owner,1,1,1,1
+access_kms_dig_lib_comp_kmlid,kms.digital.library.competency.line.kmlid,model_kms_digital_library_competency_line,group_kms_lms_kmlid,1,1,1,1
+access_kms_dig_lib_comp_mgr,kms.digital.library.competency.line.mgr,model_kms_digital_library_competency_line,group_kms_lms_manager,1,1,1,1
+access_kms_dig_lib_ver_emp,kms.digital.library.version.emp,model_kms_digital_library_version,group_kms_lms_employee,1,0,0,0
+access_kms_dig_lib_ver_sme,kms.digital.library.version.sme,model_kms_digital_library_version,group_kms_lms_content_owner,1,1,1,0
+access_kms_dig_lib_ver_kmlid,kms.digital.library.version.kmlid,model_kms_digital_library_version,group_kms_lms_kmlid,1,1,1,0
+access_kms_dig_lib_ver_mgr,kms.digital.library.version.mgr,model_kms_digital_library_version,group_kms_lms_manager,1,1,1,1
+access_kms_dig_lib_ver_aud,kms.digital.library.version.auditor,model_kms_digital_library_version,group_kms_lms_auditor,1,0,0,0
 
 access_kms_cop_emp,kms.cop.emp,model_kms_cop,group_kms_lms_employee,1,1,1,0
 access_kms_cop_sme,kms.cop.sme,model_kms_cop,group_kms_lms_content_owner,1,1,1,0
