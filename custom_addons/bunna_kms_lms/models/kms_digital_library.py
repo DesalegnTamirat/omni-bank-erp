@@ -198,11 +198,31 @@ class KmsDigitalLibrary(models.Model):
             USING gin (to_tsvector('english', coalesce(title, '') || ' ' || coalesce(author, '') || ' ' || coalesce(abstract, '') || ' ' || coalesce(extracted_text, '')))
         """)
 
+    @api.model
+    def _validate_unencrypted_pdf(self, b64_data):
+        if not b64_data:
+            return
+        try:
+            raw = base64.b64decode(b64_data)
+            if raw.startswith(b'%PDF'):
+                import io, PyPDF2
+                reader = PyPDF2.PdfReader(io.BytesIO(raw))
+                if reader.is_encrypted and not reader.decrypt(''):
+                    raise ValidationError(_(
+                        "The uploaded PDF is already password-protected. Please upload an unencrypted PDF so KMS can apply dynamic watermarking and download encryption."
+                    ))
+        except ValidationError:
+            raise
+        except Exception:
+            pass
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
-            if vals.get('file_binary') and not vals.get('extracted_text'):
-                vals['extracted_text'] = _extract_library_text(vals['file_binary'])
+            if vals.get('file_binary'):
+                self._validate_unencrypted_pdf(vals['file_binary'])
+                if not vals.get('extracted_text'):
+                    vals['extracted_text'] = _extract_library_text(vals['file_binary'])
         records = super().create(vals_list)
         for rec in records:
             if rec.file_binary:
@@ -251,6 +271,7 @@ class KmsDigitalLibrary(models.Model):
 
     def write(self, vals):
         if vals.get('file_binary'):
+            self._validate_unencrypted_pdf(vals['file_binary'])
             vals['extracted_text'] = _extract_library_text(vals['file_binary'])
         if vals.get('view_only') is False:
             vals.setdefault('download_department_ids', [(5, 0, 0)])

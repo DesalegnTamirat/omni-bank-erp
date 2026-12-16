@@ -59,11 +59,12 @@
                             <group>
                                 <field name="abstract" placeholder="Abstract, executive summary, or chapter guide..."/>
                             </group>
-                            <group string="Digital Content Source" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager">
-                                <field name="file_binary" filename="file_name"/>
+                            <group string="Digital Content Source">
+                                <field name="file_binary" filename="file_name" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                                 <field name="file_name" invisible="1"/>
-                                <field name="video_asset_id"/>
-                                <field name="external_url" placeholder="https://..."/>
+                                <field name="video_asset_id" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                                <field name="external_url" widget="url" placeholder="https://..." invisible="not external_url" groups="!bunna_kms_lms.group_kms_lms_content_owner,!bunna_kms_lms.group_kms_lms_kmlid,!bunna_kms_lms.group_kms_lms_manager"/>
+                                <field name="external_url" widget="url" placeholder="https://..." groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                             </group>
                         </page>
                         <page string="Access Control &amp; Distribution Scope" name="access_scope" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor">
