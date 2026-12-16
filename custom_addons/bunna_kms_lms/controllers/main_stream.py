@@ -641,21 +641,21 @@ class KmsLmsStreamController(http.Controller):
                             mask='auto',
                         )
 
-                    # 2. Gentle diagonal traceability watermark (visible, low alpha)
+                    # 2. Diagonal traceability watermark (2x size, clearly visible yet readable)
                     if single_line:
                         c.saveState()
                         c.translate(w / 2.0, h / 2.0)
-                        c.rotate(32)
-                        fs = 8.5
-                        max_diag = min(w, h) * 0.95
-                        str_w = c.stringWidth(single_line, 'Helvetica', fs)
+                        c.rotate(34)
+                        fs = 17.0
+                        max_diag = math.hypot(w, h) * 0.86
+                        str_w = c.stringWidth(single_line, 'Helvetica-Bold', fs)
                         if str_w > max_diag and str_w > 0:
-                            fs = max(5.2, round(fs * (max_diag / str_w), 2))
-                        c.setFont('Helvetica', fs)
+                            fs = max(10.0, round(fs * (max_diag / str_w), 2))
+                        c.setFont('Helvetica-Bold', fs)
                         try:
-                            c.setFillColorRGB(0.42, 0.42, 0.42, alpha=0.22)
+                            c.setFillColorRGB(0.32, 0.14, 0.14, alpha=0.36)
                         except TypeError:
-                            c.setFillColorRGB(0.76, 0.76, 0.76)
+                            c.setFillColorRGB(0.62, 0.54, 0.54)
                         c.drawCentredString(0, 0, single_line)
                         c.restoreState()
 
