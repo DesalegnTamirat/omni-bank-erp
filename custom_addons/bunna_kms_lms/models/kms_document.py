@@ -300,15 +300,18 @@ class KmsDocument(models.Model):
     @api.depends('author_id', 'reviewer_id', 'state')
     @api.depends_context('uid')
     def _compute_user_can_edit_download_scope(self):
+        is_mgr = (
+            self.env.su
+            or self.env.is_admin()
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_kmlid')
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager')
+        )
+        uid = self.env.user.id
         for rec in self:
-            uid = self.env.user.id
             rec.user_can_edit_download_scope = (
-                rec.state not in ('approved', 'archived')
-                and (
-                    self.env.su
-                    or uid == rec.author_id.id
-                    or uid == rec.reviewer_id.id
-                )
+                is_mgr
+                or uid == rec.author_id.id
+                or uid == rec.reviewer_id.id
             )
 
     @api.depends(
@@ -494,10 +497,13 @@ class KmsDocument(models.Model):
                             "Use 'Revise / New Version' to start an editable Draft revision."
                         ) % (rec.name, dict(rec._fields['state'].selection).get(rec.state, rec.state)))
         dl_fields = {'download_department_ids', 'download_branch_ids', 'download_job_ids', 'download_employee_ids'}
-        if dl_fields.intersection(vals) and not self.env.su:
+        if dl_fields.intersection(vals) and not self.env.su and not self.env.is_admin() and not (
+            self.env.user.has_group('bunna_kms_lms.group_kms_lms_kmlid')
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager')
+        ):
             for rec in self:
                 if self.env.user != rec.author_id and self.env.user != rec.reviewer_id:
-                    raise AccessError(_("Access Denied: Only the Content Creator (%s) or Designated Reviewer (%s) can change Authorized Downloaders.") % (
+                    raise AccessError(_("Access Denied: Only the Content Creator (%s), Designated Reviewer (%s), or KMLID/Manager can change Authorized Downloaders.") % (
                         rec.author_id.name, rec.reviewer_id.name or _('Unassigned')
                     ))
         if any(k in vals for k in ('classification_id', 'company_id')):
