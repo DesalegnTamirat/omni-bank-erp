@@ -615,8 +615,8 @@ class KmsMentoringAssignment(models.Model):
         for rec in self:
             if rec.state != 'active':
                 raise ValidationError(_("Only Stage 3 (Meet & Practice) engagements can be submitted for Mid-Point Review."))
-            if not rec._is_participant_or_hr():
-                raise AccessError(_("Only the Mentor, Mentee, or HR/KM Managers can submit for Mid-Point Review."))
+            if not (rec.is_current_mentor or rec._is_hr_km_user()):
+                raise AccessError(_("Only the assigned Mentor or HR/KM Managers can submit for Mid-Point Review."))
             completed_sessions = rec.session_ids.filtered(lambda s: s.state == 'completed')
             progressed_tasks = rec.task_ids.filtered(lambda t: t.state in ('in_progress', 'done'))
             if not completed_sessions and not progressed_tasks:
