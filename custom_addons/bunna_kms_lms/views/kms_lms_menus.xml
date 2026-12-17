@@ -7,7 +7,7 @@
     </record>
 
     <menuitem id="menu_kms_lms_root"
-              name="KMS Dashboard"
+              name="Knowledge &amp; Learning"
               web_icon="bunna_kms_lms,static/description/icon.png"
               action="action_kms_dashboard_client"
               sequence="15"/>
@@ -156,7 +156,8 @@
     <menuitem id="menu_kms_lms_governance_root"
               name="Analytics &amp; Audit"
               parent="menu_kms_lms_root"
-              sequence="30"/>
+              sequence="30"
+              groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
 
     <menuitem id="menu_kms_grp_recognition"
               name="Recognition &amp; Outcomes"
@@ -193,7 +194,7 @@
               name="Governance &amp; System"
               parent="menu_kms_lms_governance_root"
               sequence="20"
-              groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_employee"/>
+              groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor"/>
 
     <menuitem id="menu_kms_lms_audit_trail"
               name="Compliance Audit Trail &amp; Logs"

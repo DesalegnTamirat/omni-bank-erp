@@ -135,9 +135,25 @@
         </field>
     </record>
 
+    <record id="view_kms_lms_gamification_point_search" model="ir.ui.view">
+        <field name="name">kms.lms.gamification.point.search</field>
+        <field name="model">kms.lms.gamification.point</field>
+        <field name="arch" type="xml">
+            <search string="Search Points &amp; Leaderboard">
+                <field name="employee_id"/>
+                <field name="department_id"/>
+                <field name="source_type"/>
+                <filter name="group_by_employee" string="Employee" context="{'group_by': 'employee_id'}"/>
+                <filter name="group_by_department" string="Department" context="{'group_by': 'department_id'}"/>
+                <filter name="group_by_source" string="Contribution Source" context="{'group_by': 'source_type'}"/>
+            </search>
+        </field>
+    </record>
+
     <record id="action_kms_lms_gamification_point" model="ir.actions.act_window">
         <field name="name">Points Ledger &amp; Leaderboard</field>
         <field name="res_model">kms.lms.gamification.point</field>
         <field name="view_mode">list,pivot,graph</field>
+        <field name="context">{'search_default_group_by_employee': 1}</field>
     </record>
 </odoo>
