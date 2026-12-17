@@ -1533,18 +1533,13 @@ class KmsMentorFinder(models.TransientModel):
                         )
                         cand_emp_ids = [p['employee_id'][0] for p in all_approved if p.get('employee_id') and p['employee_id'][0] not in emp_ids]
                         if cand_emp_ids:
-                            eval_lines = self.env['competency.assessment.line'].sudo().search_read(
-                                [
-                                    ('assessment_id.employee_id', 'in', cand_emp_ids),
-                                    ('competency_id', '=', comp_ext_id),
-                                    ('current_level_num', '>', mentee_lvl),
-                                ],
-                                ['assessment_id'],
-                            )
+                            eval_lines = self.env['competency.assessment.line'].sudo().search([
+                                ('assessment_id.employee_id', 'in', cand_emp_ids),
+                                ('competency_id', '=', comp_ext_id),
+                                ('current_level_num', '>', mentee_lvl),
+                            ])
                             if eval_lines:
-                                assess_ids = list({el['assessment_id'][0] for el in eval_lines if el.get('assessment_id')})
-                                assessments = self.env['hr.competency.assessment'].sudo().browse(assess_ids)
-                                emp_ids.update(assessments.mapped('employee_id').ids)
+                                emp_ids.update(eval_lines.mapped('assessment_id.employee_id').ids)
             rec.eligible_mentor_employee_ids = [(6, 0, list(emp_ids))]
 
     @api.depends('selected_mentor_id', 'competency_key', 'mentee_id')
