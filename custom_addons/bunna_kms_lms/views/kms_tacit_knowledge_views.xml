@@ -180,6 +180,7 @@
                 <field name="code"/>
                 <field name="name"/>
                 <field name="department_id"/>
+                <field name="operating_unit_id"/>
                 <field name="creator_id"/>
                 <field name="entry_count"/>
                 <field name="state" widget="badge"/>
@@ -217,6 +218,7 @@
                         <group>
                             <field name="code" readonly="1"/>
                             <field name="department_id" readonly="state != 'draft' or not user_can_manage"/>
+                            <field name="operating_unit_id" readonly="state != 'draft' or not user_can_manage"/>
                             <field name="creator_id" readonly="1"/>
                         </group>
                         <group>

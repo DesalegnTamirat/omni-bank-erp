@@ -383,6 +383,7 @@ class KmsLessonLearned(models.Model):
     code = fields.Char(string='Project Code', copy=False, default=lambda self: _('New'))
     creator_id = fields.Many2one('res.users', string='Created By', default=lambda self: self.env.user, readonly=True)
     department_id = fields.Many2one('hr.department', string='Sponsoring Department')
+    operating_unit_id = fields.Many2one('operating.unit', string='Sponsoring Branch / Operating Unit', tracking=True)
     project_overview = fields.Text(string='Project Summary & Objectives')
     state = fields.Selection([
         ('draft', 'Draft'),
