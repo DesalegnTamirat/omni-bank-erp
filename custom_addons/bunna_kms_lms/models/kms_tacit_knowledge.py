@@ -385,9 +385,10 @@ class KmsLessonLearned(models.Model):
     department_id = fields.Many2one('hr.department', string='Sponsoring Department')
     project_overview = fields.Text(string='Project Summary & Objectives')
     state = fields.Selection([
+        ('draft', 'Draft'),
         ('open', 'Open for Lesson Contributions'),
         ('closed', 'Closed & Archived'),
-    ], string='Status', default='open', required=True, tracking=True)
+    ], string='Status', default='draft', required=True, tracking=True)
 
     # Contributor Target Group
     contrib_department_ids = fields.Many2many('hr.department', 'kms_ll_contrib_dept_rel', 'll_id', 'dept_id', string='Contributor Departments')
@@ -468,6 +469,9 @@ class KmsLessonLearned(models.Model):
     def _user_can_view_ll(self, user=None):
         self.ensure_one()
         user = user or self.env.user
+        rec_s = self.sudo()
+        if rec_s.state == 'draft':
+            return bool(self._is_priv(user) or user == rec_s.creator_id or user == rec_s.create_uid)
         if self._is_priv(user) or user.has_group('bunna_kms_lms.group_kms_lms_auditor') or user == self.creator_id or self._user_can_contribute_ll(user):
             return True
         has_view = bool(
@@ -544,7 +548,6 @@ class KmsLessonLearned(models.Model):
         for rec, emp_vals in zip(records, deferred_emps):
             if emp_vals:
                 rec.with_context(ll_internal_write=True).sudo().write(emp_vals)
-        records._notify_contributors()
         return records
 
     def write(self, vals):
@@ -560,11 +563,21 @@ class KmsLessonLearned(models.Model):
                     )
                     if content_keys <= {'entry_ids'}:
                         if rec.state != 'open':
-                            raise UserError(_("This Lessons Learned project is closed."))
+                            raise UserError(_("Lessons can only be added when the project is Open for Lesson Contributions."))
                         if not rec._user_can_contribute_ll():
                             raise AccessError(_("Access Denied: Only employees in the Contributor Target Group can add lessons learned."))
                     elif not is_manager:
                         raise AccessError(_("Access Denied: Only the Project Creator or KM/HR Administrator can edit project details."))
+                    elif rec.state != 'draft':
+                        allowed_after_start = {
+                            'contrib_department_ids', 'contrib_branch_ids', 'contrib_job_ids', 'contrib_employee_ids',
+                            'viewer_department_ids', 'viewer_branch_ids', 'viewer_job_ids', 'viewer_employee_ids',
+                            'entry_ids',
+                        }
+                        if not (content_keys <= allowed_after_start):
+                            raise UserError(_(
+                                "Once a Lessons Learned project is started, only the Contributor and Viewer target groups can be updated."
+                            ))
         vals_copy = dict(vals)
         emp_vals = {}
         for fname in ('contrib_employee_ids', 'viewer_employee_ids'):
@@ -576,8 +589,18 @@ class KmsLessonLearned(models.Model):
         if emp_vals:
             super(KmsLessonLearned, self.sudo()).write(emp_vals)
         if any(k in vals for k in ('contrib_department_ids', 'contrib_branch_ids', 'contrib_job_ids', 'contrib_employee_ids')):
-            self._notify_contributors()
+            self.filtered(lambda r: r.state == 'open')._notify_contributors()
         return res
+
+    def action_start_lessons(self):
+        for rec in self:
+            if not rec.user_can_manage:
+                raise AccessError(_("Only the Project Creator or KM/HR Administrator can start this Lessons Learned project."))
+            if rec.state != 'draft':
+                raise UserError(_("This Lessons Learned project has already been started."))
+            rec.with_context(ll_internal_write=True).write({'state': 'open'})
+            rec._notify_contributors()
+            rec.message_post(body=_("Lessons Learned project started and opened for contributions by %s.") % self.env.user.name)
 
     def action_close_lessons(self):
         for rec in self:

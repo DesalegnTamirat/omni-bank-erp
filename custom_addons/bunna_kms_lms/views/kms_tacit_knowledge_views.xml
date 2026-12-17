@@ -176,7 +176,7 @@
         <field name="name">kms.lesson.learned.list</field>
         <field name="model">kms.lesson.learned</field>
         <field name="arch" type="xml">
-            <list string="Project Lessons Learned" decoration-success="state == 'open'" decoration-muted="state == 'closed'">
+            <list string="Project Lessons Learned" decoration-info="state == 'draft'" decoration-success="state == 'open'" decoration-muted="state == 'closed'">
                 <field name="code"/>
                 <field name="name"/>
                 <field name="department_id"/>
@@ -193,11 +193,12 @@
         <field name="arch" type="xml">
             <form string="Project Lessons Learned">
                 <header>
-                    <button name="action_close_lessons" string="Close Project" type="object" class="btn-secondary" invisible="state != 'open'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_reopen_lessons" string="Reopen Project" type="object" class="btn-primary" invisible="state != 'closed'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_open_convert_explicit_wizard" string="Change to Explicit Document" type="object" class="oe_highlight" invisible="not user_can_manage or promoted_document_id"/>
+                    <button name="action_start_lessons" string="Start Project" type="object" class="btn-primary" invisible="state != 'draft' or not user_can_manage"/>
+                    <button name="action_close_lessons" string="Close Project" type="object" class="btn-secondary" invisible="state != 'open' or not user_can_manage"/>
+                    <button name="action_reopen_lessons" string="Reopen Project" type="object" class="btn-primary" invisible="state != 'closed' or not user_can_manage"/>
+                    <button name="action_open_convert_explicit_wizard" string="Change to Explicit Document" type="object" class="oe_highlight" invisible="state == 'draft' or not user_can_manage or promoted_document_id"/>
                     <button name="action_open_convert_explicit_wizard" string="Open Explicit Draft Document" type="object" class="btn-info" invisible="not promoted_document_id"/>
-                    <field name="state" widget="statusbar" statusbar_visible="open,closed"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,open,closed"/>
                 </header>
                 <sheet>
                     <field name="contrib_domain_ou_ids" invisible="1"/>
@@ -210,12 +211,12 @@
                     <field name="user_can_manage" invisible="1"/>
                     <div class="oe_title">
                         <span class="o_form_label">Project Title</span>
-                        <h1><field name="name" readonly="not user_can_manage" placeholder="e.g. Core Banking T24 Migration Phase II"/></h1>
+                        <h1><field name="name" readonly="state != 'draft' or not user_can_manage" placeholder="e.g. Core Banking T24 Migration Phase II"/></h1>
                     </div>
                     <group>
                         <group>
                             <field name="code" readonly="1"/>
-                            <field name="department_id" readonly="not user_can_manage"/>
+                            <field name="department_id" readonly="state != 'draft' or not user_can_manage"/>
                             <field name="creator_id" readonly="1"/>
                         </group>
                         <group>
@@ -224,8 +225,11 @@
                         </group>
                     </group>
                     <group string="Project Overview">
-                        <field name="project_overview" nolabel="1" readonly="not user_can_manage" placeholder="Brief context of the project and what areas teams should document lessons for..."/>
+                        <field name="project_overview" nolabel="1" readonly="state != 'draft' or not user_can_manage" placeholder="Brief context of the project and what areas teams should document lessons for..."/>
                     </group>
+                    <div class="alert alert-info mb-2" role="alert" invisible="state != 'draft'">
+                        <strong>Draft Mode:</strong> Configure the project overview and target groups, then click <strong>Start Project</strong> to open it for lesson contributions.
+                    </div>
                     <div class="alert alert-warning mb-2" role="alert" invisible="user_can_contribute or state != 'open'">
                         <strong>View-Only Access:</strong> Only employees in the Contributor Target Group can add new lessons learned.
                     </div>
@@ -244,16 +248,16 @@
                         <page string="Target Groups (Contributors &amp; Viewers)" name="targets" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor">
                             <group>
                                 <group string="Contributor Target Group (Allowed to Add Lessons)">
-                                    <field name="contrib_department_ids" widget="many2many_tags" readonly="not user_can_manage"/>
-                                    <field name="contrib_branch_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', contrib_domain_ou_ids)] if contrib_department_ids else []"/>
-                                    <field name="contrib_job_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', contrib_domain_job_ids)] if (contrib_branch_ids or contrib_department_ids) else []"/>
-                                    <field name="contrib_employee_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', contrib_domain_emp_ids)] if (contrib_department_ids or contrib_branch_ids or contrib_job_ids) else []" context="{'kms_employee_select': True}"/>
+                                    <field name="contrib_department_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage"/>
+                                    <field name="contrib_branch_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage" domain="[('id', 'in', contrib_domain_ou_ids)] if contrib_department_ids else []"/>
+                                    <field name="contrib_job_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage" domain="[('id', 'in', contrib_domain_job_ids)] if (contrib_branch_ids or contrib_department_ids) else []"/>
+                                    <field name="contrib_employee_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage" domain="[('id', 'in', contrib_domain_emp_ids)] if (contrib_department_ids or contrib_branch_ids or contrib_job_ids) else []" context="{'kms_employee_select': True}"/>
                                 </group>
                                 <group string="Viewer Target Group (Empty = Everyone Can See)">
-                                    <field name="viewer_department_ids" widget="many2many_tags" readonly="not user_can_manage"/>
-                                    <field name="viewer_branch_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', viewer_domain_ou_ids)] if viewer_department_ids else []"/>
-                                    <field name="viewer_job_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', viewer_domain_job_ids)] if (viewer_branch_ids or viewer_department_ids) else []"/>
-                                    <field name="viewer_employee_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', viewer_domain_emp_ids)] if (viewer_department_ids or viewer_branch_ids or viewer_job_ids) else []" context="{'kms_employee_select': True}"/>
+                                    <field name="viewer_department_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage"/>
+                                    <field name="viewer_branch_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage" domain="[('id', 'in', viewer_domain_ou_ids)] if viewer_department_ids else []"/>
+                                    <field name="viewer_job_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage" domain="[('id', 'in', viewer_domain_job_ids)] if (viewer_branch_ids or viewer_department_ids) else []"/>
+                                    <field name="viewer_employee_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage" domain="[('id', 'in', viewer_domain_emp_ids)] if (viewer_department_ids or viewer_branch_ids or viewer_job_ids) else []" context="{'kms_employee_select': True}"/>
                                 </group>
                             </group>
                         </page>
