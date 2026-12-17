@@ -61,6 +61,11 @@ class KmsCommunityOfPractice(models.Model):
     member_count = fields.Integer(string='Member Count', compute='_compute_member_count', store=True)
 
     idea_ids = fields.One2many('kms.cop.idea', 'cop_id', string='CoP Ideas & Attachments')
+    idea_sort_by = fields.Selection([
+        ('latest', 'Latest'),
+        ('most_liked', 'Most Liked'),
+    ], string='Sort Ideas By', default='latest', store=False)
+    most_liked_idea_ids = fields.Many2many('kms.cop.idea', compute='_compute_most_liked_ideas', string='Most Liked Ideas')
     idea_count = fields.Integer(string='Ideas Count', compute='_compute_thread_count')
     thread_ids = fields.One2many('kms.cop.thread', 'cop_id', string='Discussion Threads / Q&A')
     thread_count = fields.Integer(string='Discussions Count', compute='_compute_thread_count')
@@ -110,6 +115,12 @@ class KmsCommunityOfPractice(models.Model):
         for rec in self:
             rec.thread_count = len(rec.thread_ids)
             rec.idea_count = len(rec.idea_ids)
+
+    @api.depends('idea_ids', 'idea_ids.like_count')
+    def _compute_most_liked_ideas(self):
+        for rec in self:
+            sorted_ideas = rec.idea_ids.sorted(key=lambda i: (i.like_count, i.id), reverse=True)
+            rec.most_liked_idea_ids = [(6, 0, sorted_ideas.ids)]
 
     def _is_user_privileged_mgr(self, user=None):
         is_explicit = user is not None
@@ -404,6 +415,30 @@ class KmsCopIdea(models.Model):
     idea_body = fields.Text(string='Detailed Idea / Practical Know-How', required=True)
     attachment_file = fields.Binary(string='Attachment (Optional)', attachment=False)
     attachment_filename = fields.Char(string='Attachment Filename')
+    liked_user_ids = fields.Many2many('res.users', 'kms_cop_idea_like_rel', 'idea_id', 'user_id', string='Liked By')
+    like_count = fields.Integer(string='Likes', compute='_compute_like_count', store=True, default=0)
+    user_has_liked = fields.Boolean(string='Liked by Me', compute='_compute_user_has_liked')
+
+    @api.depends('liked_user_ids')
+    def _compute_like_count(self):
+        for rec in self:
+            rec.like_count = len(rec.liked_user_ids)
+
+    @api.depends('liked_user_ids')
+    @api.depends_context('uid')
+    def _compute_user_has_liked(self):
+        uid = self.env.user.id
+        for rec in self:
+            rec.user_has_liked = uid in rec.sudo().liked_user_ids.ids
+
+    def action_toggle_like(self):
+        uid = self.env.user.id
+        for rec in self:
+            rec_s = rec.sudo()
+            if uid in rec_s.liked_user_ids.ids:
+                rec_s.write({'liked_user_ids': [(3, uid)]})
+            else:
+                rec_s.write({'liked_user_ids': [(4, uid)]})
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -707,6 +742,11 @@ class KmsDiscussionForum(models.Model):
     target_domain_emp_ids = fields.Many2many('hr.employee', compute='_compute_target_domains', store=False)
 
     idea_ids = fields.One2many('kms.discussion.idea', 'forum_id', string='Submitted Ideas')
+    idea_sort_by = fields.Selection([
+        ('latest', 'Latest'),
+        ('most_liked', 'Most Liked'),
+    ], string='Sort Ideas By', default='latest', store=False)
+    most_liked_idea_ids = fields.Many2many('kms.discussion.idea', compute='_compute_most_liked_ideas', string='Most Liked Ideas')
     idea_count = fields.Integer(string='Total Ideas', compute='_compute_idea_stats')
     my_idea_count = fields.Integer(string='My Submitted Ideas', compute='_compute_idea_stats')
     user_can_add_idea = fields.Boolean(string='Can Submit Idea', compute='_compute_idea_stats')
@@ -759,6 +799,12 @@ class KmsDiscussionForum(models.Model):
                 rec.target_job_ids, rec.target_employee_ids,
             )
             rec.user_can_add_idea = (rec.state == 'open') and bool(emp) and in_scope and (mine < rec.max_ideas_per_employee)
+
+    @api.depends('idea_ids', 'idea_ids.like_count')
+    def _compute_most_liked_ideas(self):
+        for rec in self:
+            sorted_ideas = rec.idea_ids.sorted(key=lambda i: (i.like_count, i.id), reverse=True)
+            rec.most_liked_idea_ids = [(6, 0, sorted_ideas.ids)]
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -914,6 +960,30 @@ class KmsDiscussionIdea(models.Model):
     idea_details = fields.Text(string='Idea Explanation', required=True)
     attachment_file = fields.Binary(string='Supporting Attachment', attachment=False)
     attachment_filename = fields.Char(string='Filename')
+    liked_user_ids = fields.Many2many('res.users', 'kms_discussion_idea_like_rel', 'idea_id', 'user_id', string='Liked By')
+    like_count = fields.Integer(string='Likes', compute='_compute_like_count', store=True, default=0)
+    user_has_liked = fields.Boolean(string='Liked by Me', compute='_compute_user_has_liked')
+
+    @api.depends('liked_user_ids')
+    def _compute_like_count(self):
+        for rec in self:
+            rec.like_count = len(rec.liked_user_ids)
+
+    @api.depends('liked_user_ids')
+    @api.depends_context('uid')
+    def _compute_user_has_liked(self):
+        uid = self.env.user.id
+        for rec in self:
+            rec.user_has_liked = uid in rec.sudo().liked_user_ids.ids
+
+    def action_toggle_like(self):
+        uid = self.env.user.id
+        for rec in self:
+            rec_s = rec.sudo()
+            if uid in rec_s.liked_user_ids.ids:
+                rec_s.write({'liked_user_ids': [(3, uid)]})
+            else:
+                rec_s.write({'liked_user_ids': [(4, uid)]})
 
     @api.constrains('forum_id', 'employee_id')
     def _check_employee_idea_limit(self):

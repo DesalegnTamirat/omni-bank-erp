@@ -75,14 +75,35 @@
                             </group>
                         </page>
                         <page string="Ideas &amp; Practitioner Contributions" name="ideas">
-                            <field name="idea_ids" readonly="not user_can_contribute">
-                                <list string="CoP Ideas" editable="bottom">
+                            <group>
+                                <field name="idea_sort_by" widget="radio" options="{'horizontal': true}" readonly="0"/>
+                            </group>
+                            <field name="idea_ids" readonly="not user_can_contribute" invisible="idea_sort_by == 'most_liked'">
+                                <list string="CoP Ideas" editable="bottom" default_order="create_date desc, id desc">
                                     <field name="contributor_id" readonly="1"/>
                                     <field name="idea_title"/>
                                     <field name="idea_body"/>
                                     <field name="attachment_file" filename="attachment_filename"/>
                                     <field name="attachment_filename" column_invisible="1"/>
                                     <field name="create_date" readonly="1"/>
+                                    <field name="like_count" string="Likes" readonly="1"/>
+                                    <field name="user_has_liked" column_invisible="1"/>
+                                    <button name="action_toggle_like" type="object" string="Like" icon="fa-thumbs-up" class="btn-outline-primary btn-sm" invisible="user_has_liked"/>
+                                    <button name="action_toggle_like" type="object" string="Dislike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
+                                </list>
+                            </field>
+                            <field name="most_liked_idea_ids" readonly="1" invisible="idea_sort_by != 'most_liked'">
+                                <list string="Most Liked CoP Ideas" default_order="like_count desc, id desc">
+                                    <field name="contributor_id" readonly="1"/>
+                                    <field name="idea_title"/>
+                                    <field name="idea_body"/>
+                                    <field name="attachment_file" filename="attachment_filename"/>
+                                    <field name="attachment_filename" column_invisible="1"/>
+                                    <field name="create_date" readonly="1"/>
+                                    <field name="like_count" string="Likes" readonly="1"/>
+                                    <field name="user_has_liked" column_invisible="1"/>
+                                    <button name="action_toggle_like" type="object" string="Like" icon="fa-thumbs-up" class="btn-outline-primary btn-sm" invisible="user_has_liked"/>
+                                    <button name="action_toggle_like" type="object" string="Dislike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
                                 </list>
                             </field>
                         </page>
@@ -435,14 +456,35 @@
                     </div>
                     <notebook>
                         <page string="Employee Ideas" name="ideas">
-                            <field name="idea_ids" readonly="not user_can_add_idea">
-                                <list string="Ideas" editable="bottom">
+                            <group>
+                                <field name="idea_sort_by" widget="radio" options="{'horizontal': true}" readonly="0"/>
+                            </group>
+                            <field name="idea_ids" readonly="not user_can_add_idea" invisible="idea_sort_by == 'most_liked'">
+                                <list string="Ideas" editable="bottom" default_order="create_date desc, id desc">
                                     <field name="employee_id" readonly="1"/>
                                     <field name="idea_title"/>
                                     <field name="idea_details"/>
                                     <field name="attachment_file" filename="attachment_filename"/>
                                     <field name="attachment_filename" column_invisible="1"/>
                                     <field name="create_date" readonly="1"/>
+                                    <field name="like_count" string="Likes" readonly="1"/>
+                                    <field name="user_has_liked" column_invisible="1"/>
+                                    <button name="action_toggle_like" type="object" string="Like" icon="fa-thumbs-up" class="btn-outline-primary btn-sm" invisible="user_has_liked"/>
+                                    <button name="action_toggle_like" type="object" string="Dislike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
+                                </list>
+                            </field>
+                            <field name="most_liked_idea_ids" readonly="1" invisible="idea_sort_by != 'most_liked'">
+                                <list string="Most Liked Ideas" default_order="like_count desc, id desc">
+                                    <field name="employee_id" readonly="1"/>
+                                    <field name="idea_title"/>
+                                    <field name="idea_details"/>
+                                    <field name="attachment_file" filename="attachment_filename"/>
+                                    <field name="attachment_filename" column_invisible="1"/>
+                                    <field name="create_date" readonly="1"/>
+                                    <field name="like_count" string="Likes" readonly="1"/>
+                                    <field name="user_has_liked" column_invisible="1"/>
+                                    <button name="action_toggle_like" type="object" string="Like" icon="fa-thumbs-up" class="btn-outline-primary btn-sm" invisible="user_has_liked"/>
+                                    <button name="action_toggle_like" type="object" string="Dislike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
                                 </list>
                             </field>
                         </page>
