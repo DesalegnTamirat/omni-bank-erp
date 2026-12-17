@@ -1493,24 +1493,59 @@ class KmsMentorFinder(models.TransientModel):
     @api.depends('mentee_id', 'competency_key')
     def _compute_eligible_mentors(self):
         for rec in self:
-            emp_ids = []
+            emp_ids = set()
             if rec.mentee_id and rec.competency_key:
                 assigned = rec._resolve_employee_assigned_competencies(rec.mentee_id)
                 comp_info = assigned.get(rec.competency_key)
                 if comp_info:
                     mentee_lvl = comp_info['level']
                     comp_ext_id = comp_info['ext_id']
-                    comp_name = comp_info['name']
-                    excluded_ids = rec._get_excluded_director_ids(rec.mentee_id)
-                    approved_profiles = self.env['kms.mentor.profile'].sudo().search([
-                        ('state', '=', 'approved'),
-                        ('employee_id', 'not in', list(excluded_ids)),
-                    ])
-                    for prof in approved_profiles:
-                        m_lvl = rec._get_mentor_level_for_competency(prof, comp_ext_id, comp_name)
-                        if m_lvl > mentee_lvl and prof.employee_id:
-                            emp_ids.append(prof.employee_id.id)
-            rec.eligible_mentor_employee_ids = [(6, 0, emp_ids)]
+                    comp_name = (comp_info['name'] or '').strip()
+                    excluded_ids = list(rec._get_excluded_director_ids(rec.mentee_id))
+
+                    # Single batch query on kms.mentor.competency.line (eliminates N+1 queries)
+                    line_domain = [
+                        ('profile_id.state', '=', 'approved'),
+                        ('profile_id.employee_id', '!=', False),
+                        ('profile_id.employee_id', 'not in', excluded_ids),
+                        ('proficiency_level', '>', mentee_lvl),
+                    ]
+                    if comp_ext_id and comp_name:
+                        line_domain += ['|', ('ext_competency_id', '=', comp_ext_id), ('competency_name', '=ilike', comp_name)]
+                    elif comp_ext_id:
+                        line_domain.append(('ext_competency_id', '=', comp_ext_id))
+                    elif comp_name:
+                        line_domain.append(('competency_name', '=ilike', comp_name))
+
+                    matching_lines = self.env['kms.mentor.competency.line'].sudo().search_read(
+                        line_domain, ['profile_id']
+                    )
+                    matched_prof_ids = [l['profile_id'][0] for l in matching_lines if l.get('profile_id')]
+                    if matched_prof_ids:
+                        profs = self.env['kms.mentor.profile'].sudo().browse(matched_prof_ids)
+                        emp_ids.update(profs.mapped('employee_id').ids)
+
+                    # Batch fallback from Competency Management for approved mentors without explicit line
+                    if comp_ext_id and 'competency.assessment.line' in self.env:
+                        all_approved = self.env['kms.mentor.profile'].sudo().search_read(
+                            [('state', '=', 'approved'), ('employee_id', '!=', False), ('employee_id', 'not in', excluded_ids)],
+                            ['employee_id'],
+                        )
+                        cand_emp_ids = [p['employee_id'][0] for p in all_approved if p.get('employee_id') and p['employee_id'][0] not in emp_ids]
+                        if cand_emp_ids:
+                            eval_lines = self.env['competency.assessment.line'].sudo().search_read(
+                                [
+                                    ('assessment_id.employee_id', 'in', cand_emp_ids),
+                                    ('competency_id', '=', comp_ext_id),
+                                    ('current_level_num', '>', mentee_lvl),
+                                ],
+                                ['assessment_id'],
+                            )
+                            if eval_lines:
+                                assess_ids = list({el['assessment_id'][0] for el in eval_lines if el.get('assessment_id')})
+                                assessments = self.env['hr.competency.assessment'].sudo().browse(assess_ids)
+                                emp_ids.update(assessments.mapped('employee_id').ids)
+            rec.eligible_mentor_employee_ids = [(6, 0, list(emp_ids))]
 
     @api.depends('selected_mentor_id', 'competency_key', 'mentee_id')
     def _compute_selected_mentor_level(self):
