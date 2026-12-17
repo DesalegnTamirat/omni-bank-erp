@@ -534,7 +534,7 @@ class KmsLmsMonthlyRecognition(models.Model):
     _name = 'kms.lms.monthly.recognition'
     _description = 'KMS & LMS Monthly Recognition Record'
     _inherit = ['mail.thread', 'mail.activity.mixin']
-    _order = 'year desc, month desc, award_type'
+    _order = 'year desc, month desc, award_type asc, score_achieved desc, id desc'
 
     company_id = fields.Many2one('res.company', string='Organization / Company', default=lambda self: self.env.company, required=True, index=True)
     name = fields.Char(string='Recognition Title', compute='_compute_name', store=True)
@@ -554,6 +554,7 @@ class KmsLmsMonthlyRecognition(models.Model):
     department_id = fields.Many2one('hr.department', string='Department / Unit', related='winner_employee_id.department_id', store=True)
 
     score_achieved = fields.Float(string='Evaluation Score / Points', required=True)
+    rank = fields.Integer(string='Rank', compute='_compute_rank')
     metrics_summary = fields.Text(string='Performance Highlights / Activity Metrics', required=True)
     supervisor_id = fields.Many2one('hr.employee', string='Direct Supervisor', related='winner_employee_id.parent_id', store=True)
 
@@ -570,6 +571,22 @@ class KmsLmsMonthlyRecognition(models.Model):
             award = "Best Scorer" if rec.award_type == 'lms_scorer' else "Best Contributor"
             emp = rec.winner_employee_id.name if rec.winner_employee_id else "TBD"
             rec.name = f"{award} - {rec.month}/{rec.year}: {emp}"
+
+    @api.depends('score_achieved', 'award_type', 'month', 'year')
+    def _compute_rank(self):
+        for rec in self:
+            if not rec.id:
+                rec.rank = 0
+                continue
+            higher = self.sudo().search_count([
+                ('year', '=', rec.year),
+                ('month', '=', rec.month),
+                ('award_type', '=', rec.award_type),
+                '|',
+                ('score_achieved', '>', rec.score_achieved),
+                '&', ('score_achieved', '=', rec.score_achieved), ('id', '<', rec.id),
+            ])
+            rec.rank = higher + 1
 
     def action_mark_reviewed(self):
         for rec in self:

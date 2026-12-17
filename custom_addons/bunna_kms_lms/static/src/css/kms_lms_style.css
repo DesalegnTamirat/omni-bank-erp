@@ -29,7 +29,10 @@
 }
 
 .o_lms_hub_root {
-    min-height: calc(100vh - 50px);
+    height: 100%;
+    max-height: calc(100vh - 46px);
+    overflow-y: auto;
+    overflow-x: hidden;
     background: #f8fafc;
 }
 
@@ -56,7 +59,10 @@
 }
 
 .o_lms_player_root {
-    min-height: calc(100vh - 50px);
+    height: 100%;
+    max-height: calc(100vh - 46px);
+    overflow-y: auto;
+    overflow-x: hidden;
     background: #f8fafc;
 }
 
@@ -66,7 +72,10 @@
 
 /* Executive KMS Dashboard */
 .o_kms_dashboard_root {
-    min-height: calc(100vh - 50px);
+    height: 100%;
+    max-height: calc(100vh - 46px);
+    overflow-y: auto;
+    overflow-x: hidden;
     background: #f8fafc;
 }
 

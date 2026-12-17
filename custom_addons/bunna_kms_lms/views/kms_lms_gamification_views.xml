@@ -4,7 +4,8 @@
         <field name="name">kms.lms.monthly.recognition.tree</field>
         <field name="model">kms.lms.monthly.recognition</field>
         <field name="arch" type="xml">
-            <list string="Monthly Recognitions &amp; Leaderboards" decoration-info="state == 'draft'" decoration-success="state == 'published'">
+            <list string="Monthly Recognitions &amp; Leaderboards" create="0" default_order="score_achieved desc, id desc" decoration-info="state == 'draft'" decoration-success="state == 'published'">
+                <field name="rank"/>
                 <field name="year"/>
                 <field name="month"/>
                 <field name="award_type"/>
@@ -12,6 +13,7 @@
                 <field name="department_id"/>
                 <field name="score_achieved"/>
                 <field name="state" widget="badge"/>
+                <button name="action_publish_recognition" string="Select as Best" type="object" class="btn-success btn-sm" invisible="state in ('published', 'revoked')" groups="bunna_kms_lms.group_kms_lms_manager"/>
             </list>
         </field>
     </record>
@@ -20,7 +22,7 @@
         <field name="name">kms.lms.monthly.recognition.form</field>
         <field name="model">kms.lms.monthly.recognition</field>
         <field name="arch" type="xml">
-            <form string="Monthly Recognition Record">
+            <form string="Monthly Recognition Record" create="0">
                 <header>
                     <button name="action_mark_reviewed" string="Mark Reviewed" type="object" class="btn-info" invisible="state != 'draft'" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_publish_recognition" string="Publish &amp; Broadcast Award" type="object" class="oe_highlight" invisible="state in ('published', 'revoked')" groups="bunna_kms_lms.group_kms_lms_manager"/>
@@ -122,7 +124,7 @@
         <field name="name">kms.lms.gamification.point.list</field>
         <field name="model">kms.lms.gamification.point</field>
         <field name="arch" type="xml">
-            <list string="Gamification Points Leaderboard">
+            <list string="Gamification Points Leaderboard" create="0">
                 <field name="date_awarded"/>
                 <field name="employee_id"/>
                 <field name="department_id"/>

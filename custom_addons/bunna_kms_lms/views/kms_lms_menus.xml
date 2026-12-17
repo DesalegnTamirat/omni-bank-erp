@@ -209,12 +209,6 @@
               sequence="30"
               groups="bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor"/>
 
-    <menuitem id="menu_kms_lms_mobile_devices"
-              name="Mobile &amp; Offline Devices"
-              parent="menu_kms_grp_system_audit"
-              action="action_kms_lms_mobile_device"
-              sequence="40"/>
-
     <!-- ===================================================================== -->
     <!-- Configuration Submenus (Odoo Grouped Navigation)                      -->
     <!-- ===================================================================== -->
