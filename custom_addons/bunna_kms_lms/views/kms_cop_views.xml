@@ -89,7 +89,7 @@
                                     <field name="like_count" string="Likes" readonly="1"/>
                                     <field name="user_has_liked" column_invisible="1"/>
                                     <button name="action_toggle_like" type="object" string="Like" icon="fa-thumbs-up" class="btn-outline-primary btn-sm" invisible="user_has_liked"/>
-                                    <button name="action_toggle_like" type="object" string="Dislike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
+                                    <button name="action_toggle_like" type="object" string="Unlike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
                                 </list>
                             </field>
                             <field name="most_liked_idea_ids" readonly="1" invisible="idea_sort_by != 'most_liked'">
@@ -103,7 +103,7 @@
                                     <field name="like_count" string="Likes" readonly="1"/>
                                     <field name="user_has_liked" column_invisible="1"/>
                                     <button name="action_toggle_like" type="object" string="Like" icon="fa-thumbs-up" class="btn-outline-primary btn-sm" invisible="user_has_liked"/>
-                                    <button name="action_toggle_like" type="object" string="Dislike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
+                                    <button name="action_toggle_like" type="object" string="Unlike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
                                 </list>
                             </field>
                         </page>
@@ -470,7 +470,7 @@
                                     <field name="like_count" string="Likes" readonly="1"/>
                                     <field name="user_has_liked" column_invisible="1"/>
                                     <button name="action_toggle_like" type="object" string="Like" icon="fa-thumbs-up" class="btn-outline-primary btn-sm" invisible="user_has_liked"/>
-                                    <button name="action_toggle_like" type="object" string="Dislike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
+                                    <button name="action_toggle_like" type="object" string="Unlike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
                                 </list>
                             </field>
                             <field name="most_liked_idea_ids" readonly="1" invisible="idea_sort_by != 'most_liked'">
@@ -484,7 +484,7 @@
                                     <field name="like_count" string="Likes" readonly="1"/>
                                     <field name="user_has_liked" column_invisible="1"/>
                                     <button name="action_toggle_like" type="object" string="Like" icon="fa-thumbs-up" class="btn-outline-primary btn-sm" invisible="user_has_liked"/>
-                                    <button name="action_toggle_like" type="object" string="Dislike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
+                                    <button name="action_toggle_like" type="object" string="Unlike" icon="fa-thumbs-down" class="btn-primary btn-sm" invisible="not user_has_liked"/>
                                 </list>
                             </field>
                         </page>

@@ -254,7 +254,9 @@ class KmsCommunityOfPractice(models.Model):
 
     def write(self, vals):
         if not self.env.su and not self.env.context.get('cop_internal_write'):
-            content_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids'}
+            content_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids', 'idea_sort_by', 'most_liked_idea_ids'}
+            if not content_keys and (set(vals.keys()) & {'idea_sort_by', 'most_liked_idea_ids'}):
+                return True
             if content_keys and content_keys != {'member_ids'}:
                 for rec in self:
                     rec_s = rec.sudo()
@@ -826,7 +828,9 @@ class KmsDiscussionForum(models.Model):
     def write(self, vals):
         if not self.env.su and not self.env.context.get('forum_internal_write'):
             locked_fields = {'name', 'max_ideas_per_employee', 'objective', 'question'}
-            content_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids'}
+            content_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids', 'idea_sort_by', 'most_liked_idea_ids'}
+            if not content_keys and (set(vals.keys()) & {'idea_sort_by', 'most_liked_idea_ids'}):
+                return True
             if content_keys:
                 emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
                 is_priv = (
