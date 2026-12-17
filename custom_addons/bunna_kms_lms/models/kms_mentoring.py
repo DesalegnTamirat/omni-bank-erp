@@ -1473,6 +1473,92 @@ class KmsMentorFinder(models.TransientModel):
         help='Lists only competencies from Competency Management where your evaluated level is below the required proficiency.',
     )
     suggestion_ids = fields.One2many('kms.mentor.suggestion', 'finder_id', string='Suggested Approved Mentors')
+    eligible_mentor_employee_ids = fields.Many2many(
+        'hr.employee', compute='_compute_eligible_mentors', store=False, string='Eligible Mentors',
+    )
+    selected_mentor_id = fields.Many2one(
+        'hr.employee', string='Select Eligible Mentor',
+        domain="[('id', 'in', eligible_mentor_employee_ids)]",
+    )
+    selected_mentor_department_id = fields.Many2one(
+        'hr.department', related='selected_mentor_id.department_id', string='Mentor Department', readonly=True,
+    )
+    selected_mentor_job_id = fields.Many2one(
+        'hr.job', related='selected_mentor_id.job_id', string='Mentor Job Position', readonly=True,
+    )
+    selected_mentor_level = fields.Integer(
+        string='Mentor Proficiency Level', compute='_compute_selected_mentor_level', store=False,
+    )
+
+    @api.depends('mentee_id', 'competency_key')
+    def _compute_eligible_mentors(self):
+        for rec in self:
+            emp_ids = []
+            if rec.mentee_id and rec.competency_key:
+                assigned = rec._resolve_employee_assigned_competencies(rec.mentee_id)
+                comp_info = assigned.get(rec.competency_key)
+                if comp_info:
+                    mentee_lvl = comp_info['level']
+                    comp_ext_id = comp_info['ext_id']
+                    comp_name = comp_info['name']
+                    excluded_ids = rec._get_excluded_director_ids(rec.mentee_id)
+                    approved_profiles = self.env['kms.mentor.profile'].sudo().search([
+                        ('state', '=', 'approved'),
+                        ('employee_id', 'not in', list(excluded_ids)),
+                    ])
+                    for prof in approved_profiles:
+                        m_lvl = rec._get_mentor_level_for_competency(prof, comp_ext_id, comp_name)
+                        if m_lvl > mentee_lvl and prof.employee_id:
+                            emp_ids.append(prof.employee_id.id)
+            rec.eligible_mentor_employee_ids = [(6, 0, emp_ids)]
+
+    @api.depends('selected_mentor_id', 'competency_key', 'mentee_id')
+    def _compute_selected_mentor_level(self):
+        for rec in self:
+            lvl = 0
+            if rec.selected_mentor_id and rec.competency_key and rec.mentee_id:
+                assigned = rec._resolve_employee_assigned_competencies(rec.mentee_id)
+                comp_info = assigned.get(rec.competency_key)
+                if comp_info:
+                    prof = self.env['kms.mentor.profile'].sudo().search([
+                        ('employee_id', '=', rec.selected_mentor_id.id),
+                        ('state', '=', 'approved'),
+                    ], limit=1)
+                    if prof:
+                        lvl = rec._get_mentor_level_for_competency(prof, comp_info['ext_id'], comp_info['name'])
+            rec.selected_mentor_level = lvl
+
+    @api.onchange('competency_key')
+    def _onchange_competency_key(self):
+        self.selected_mentor_id = False
+
+    def action_request_selected_mentor(self):
+        self.ensure_one()
+        if not self.competency_key:
+            raise ValidationError(_("Please select a competency with a gap first."))
+        if not self.selected_mentor_id:
+            raise ValidationError(_("Please select an eligible mentor from the dropdown."))
+        assigned = self._resolve_employee_assigned_competencies(self.mentee_id)
+        if self.competency_key not in assigned:
+            raise ValidationError(_("Validation Error: You can only search for mentors using competencies where you have a development gap."))
+        comp_info = assigned[self.competency_key]
+        prof = self.env['kms.mentor.profile'].sudo().search([
+            ('employee_id', '=', self.selected_mentor_id.id),
+            ('state', '=', 'approved'),
+        ], limit=1)
+        if not prof:
+            raise ValidationError(_("Selected employee does not have an Approved Mentor Profile."))
+        m_lvl = self._get_mentor_level_for_competency(prof, comp_info['ext_id'], comp_info['name'])
+        if m_lvl <= comp_info['level']:
+            raise ValidationError(_("Selected mentor's proficiency level (%s) must be higher than your current level (%s).") % (m_lvl, comp_info['level']))
+        sug = self.env['kms.mentor.suggestion'].create({
+            'finder_id': self.id,
+            'profile_id': prof.id,
+            'competency_name': comp_info['name'],
+            'mentee_level': comp_info['level'],
+            'mentor_level': m_lvl,
+        })
+        return sug.action_select_mentor()
 
     @api.model
     def _resolve_employee_assigned_competencies(self, emp):

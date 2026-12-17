@@ -364,24 +364,24 @@
         <field name="arch" type="xml">
             <form string="Find a Competency-Matched Mentor">
                 <div class="alert alert-info mb-2" role="alert">
-                    Select one of your assigned competencies below to discover <b>Approved Mentors</b> who hold a higher proficiency level and are outside your immediate reporting line.
+                    Select one of your assigned competencies below, then pick an <b>Approved Mentor</b> who holds a higher proficiency level and is outside your immediate reporting line.
                 </div>
+                <field name="eligible_mentor_employee_ids" invisible="1"/>
                 <group>
                     <field name="mentee_id" readonly="1"/>
                     <field name="competency_key"/>
+                    <field name="selected_mentor_id"
+                           options="{'no_create': True, 'no_open': True}"
+                           context="{'kms_employee_select': True}"
+                           invisible="not competency_key"/>
+                    <field name="selected_mentor_department_id" invisible="not selected_mentor_id"/>
+                    <field name="selected_mentor_job_id" invisible="not selected_mentor_id"/>
+                    <field name="selected_mentor_level" invisible="not selected_mentor_id"/>
                 </group>
-                <button name="action_find_mentors" string="Find Matching Approved Mentors" type="object" class="btn-primary mb-3"/>
-                <field name="suggestion_ids" readonly="1">
-                    <list string="Suggested Approved Mentors">
-                        <field name="employee_id"/>
-                        <field name="department_id"/>
-                        <field name="job_id"/>
-                        <field name="competency_name"/>
-                        <field name="mentee_level"/>
-                        <field name="mentor_level"/>
-                        <button name="action_select_mentor" string="Select Mentor &amp; Request" type="object" class="btn-success"/>
-                    </list>
-                </field>
+                <footer>
+                    <button name="action_request_selected_mentor" string="Send Mentoring Request" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
             </form>
         </field>
     </record>
