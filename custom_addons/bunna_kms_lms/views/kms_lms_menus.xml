@@ -85,12 +85,6 @@
               action="action_kms_mentor_profile"
               sequence="64"/>
 
-    <menuitem id="menu_kms_protected_opener"
-              name="Open Protected File"
-              parent="menu_kms_root"
-              action="action_kms_protected_opener_url"
-              sequence="70"/>
-
     <!-- ===================================================================== -->
     <!-- LMS (Learning Management System) Submenus                             -->
     <!-- ===================================================================== -->
@@ -137,13 +131,6 @@
               parent="menu_lms_root"
               action="action_lms_course_feedback"
               sequence="55"
-              groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
-
-    <menuitem id="menu_kms_lms_recommendations"
-              name="IDP &amp; Competency Recommendations"
-              parent="menu_lms_root"
-              action="action_kms_lms_recommendation"
-              sequence="58"
               groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
 
     <menuitem id="menu_lms_video_assets"
