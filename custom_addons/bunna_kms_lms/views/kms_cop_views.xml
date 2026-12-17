@@ -376,7 +376,7 @@
         <field name="name">kms.discussion.forum.list</field>
         <field name="model">kms.discussion.forum</field>
         <field name="arch" type="xml">
-            <list string="Discussion Forums" decoration-success="state == 'open'" decoration-muted="state == 'closed'">
+            <list string="Discussion Forums" decoration-info="state == 'draft'" decoration-success="state == 'open'" decoration-muted="state == 'closed'">
                 <field name="code"/>
                 <field name="name"/>
                 <field name="creator_id"/>
@@ -393,11 +393,12 @@
         <field name="arch" type="xml">
             <form string="Discussion Forum">
                 <header>
-                    <button name="action_close_forum" string="Close Forum" type="object" class="btn-secondary" invisible="state != 'open'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_reopen_forum" string="Reopen Forum" type="object" class="btn-primary" invisible="state != 'closed'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_open_convert_explicit_wizard" string="Change to Explicit Document" type="object" class="oe_highlight" invisible="not user_can_manage or promoted_document_id"/>
+                    <button name="action_start_forum" string="Start Forum" type="object" class="btn-primary" invisible="state != 'draft' or not user_can_manage"/>
+                    <button name="action_close_forum" string="Close Forum" type="object" class="btn-secondary" invisible="state != 'open' or not user_can_manage"/>
+                    <button name="action_reopen_forum" string="Reopen Forum" type="object" class="btn-primary" invisible="state != 'closed' or not user_can_manage"/>
+                    <button name="action_open_convert_explicit_wizard" string="Change to Explicit Document" type="object" class="oe_highlight" invisible="state == 'draft' or not user_can_manage or promoted_document_id"/>
                     <button name="action_open_convert_explicit_wizard" string="Open Explicit Draft Document" type="object" class="btn-info" invisible="not promoted_document_id"/>
-                    <field name="state" widget="statusbar" statusbar_visible="open,closed"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,open,closed"/>
                 </header>
                 <sheet>
                     <field name="id" invisible="1"/>
@@ -408,13 +409,13 @@
                     <field name="user_can_manage" invisible="1"/>
                     <div class="oe_title">
                         <span class="o_form_label">Discussion Forum</span>
-                        <h1><field name="name" readonly="id" placeholder="e.g. Digital Customer Onboarding Improvement Ideas"/></h1>
+                        <h1><field name="name" readonly="state != 'draft' or not user_can_manage" placeholder="e.g. Digital Customer Onboarding Improvement Ideas"/></h1>
                     </div>
                     <group>
                         <group string="Forum Configuration">
                             <field name="code" readonly="1"/>
                             <field name="creator_id" readonly="1"/>
-                            <field name="max_ideas_per_employee" readonly="id"/>
+                            <field name="max_ideas_per_employee" readonly="state != 'draft' or not user_can_manage"/>
                         </group>
                         <group string="Participation Quota">
                             <field name="my_idea_count" readonly="1"/>
@@ -423,10 +424,13 @@
                         </group>
                     </group>
                     <group string="Forum Objectives &amp; Guiding Question">
-                        <field name="objective" readonly="id"/>
-                        <field name="question" readonly="id"/>
+                        <field name="objective" readonly="state != 'draft' or not user_can_manage"/>
+                        <field name="question" readonly="state != 'draft' or not user_can_manage"/>
                     </group>
-                    <div class="alert alert-info mb-2" role="alert" invisible="user_can_add_idea or state != 'open'">
+                    <div class="alert alert-info mb-2" role="alert" invisible="state != 'draft'">
+                        <strong>Draft Mode:</strong> Configure the forum objectives and target audience, then click <strong>Start Forum</strong> to open it for employee ideas.
+                    </div>
+                    <div class="alert alert-info mb-2" role="alert" invisible="not id or user_can_add_idea or state != 'open'">
                         You have reached the maximum allowed ideas (<field name="max_ideas_per_employee" readonly="1" nolabel="1"/>) or are outside this forum's target scope.
                     </div>
                     <notebook>
@@ -444,10 +448,10 @@
                         </page>
                         <page string="Target Audience (Optional)" name="target">
                             <group>
-                                <field name="target_department_ids" widget="many2many_tags" readonly="not user_can_manage"/>
-                                <field name="target_branch_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', target_domain_ou_ids)] if target_department_ids else []"/>
-                                <field name="target_job_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', target_domain_job_ids)] if (target_branch_ids or target_department_ids) else []"/>
-                                <field name="target_employee_ids" widget="many2many_tags" readonly="not user_can_manage" domain="[('id', 'in', target_domain_emp_ids)] if (target_department_ids or target_branch_ids or target_job_ids) else []" context="{'kms_employee_select': True}"/>
+                                <field name="target_department_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage"/>
+                                <field name="target_branch_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage" domain="[('id', 'in', target_domain_ou_ids)] if target_department_ids else []"/>
+                                <field name="target_job_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage" domain="[('id', 'in', target_domain_job_ids)] if (target_branch_ids or target_department_ids) else []"/>
+                                <field name="target_employee_ids" widget="many2many_tags" readonly="state == 'closed' or not user_can_manage" domain="[('id', 'in', target_domain_emp_ids)] if (target_department_ids or target_branch_ids or target_job_ids) else []" context="{'kms_employee_select': True}"/>
                             </group>
                         </page>
                     </notebook>

@@ -712,9 +712,10 @@ class KmsDiscussionForum(models.Model):
     user_can_add_idea = fields.Boolean(string='Can Submit Idea', compute='_compute_idea_stats')
     user_can_manage = fields.Boolean(string='Can Manage Forum', compute='_compute_idea_stats')
     state = fields.Selection([
+        ('draft', 'Draft'),
         ('open', 'Open for Ideas'),
         ('closed', 'Closed'),
-    ], string='Status', default='open', required=True, tracking=True)
+    ], string='Status', default='draft', required=True, tracking=True)
 
     @api.constrains('max_ideas_per_employee')
     def _check_max_ideas_positive(self):
@@ -780,8 +781,6 @@ class KmsDiscussionForum(models.Model):
         if not self.env.su and not self.env.context.get('forum_internal_write'):
             locked_fields = {'name', 'max_ideas_per_employee', 'objective', 'question'}
             content_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids'}
-            if content_keys & locked_fields:
-                raise UserError(_("Forum Title, Max Ideas Allowed, Objectives, and Discussion Question are locked once the forum is created and saved."))
             if content_keys:
                 emp = self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1)
                 is_priv = (
@@ -793,9 +792,11 @@ class KmsDiscussionForum(models.Model):
                 for rec in self:
                     rec_s = rec.sudo()
                     is_manager = is_priv or (self.env.user == rec_s.creator_id) or (self.env.user == rec_s.create_uid)
+                    if rec.state != 'draft' and (content_keys & locked_fields):
+                        raise UserError(_("Forum Title, Max Ideas Allowed, Objectives, and Discussion Question are locked once the forum is started."))
                     if content_keys <= {'idea_ids'}:
                         if rec.state != 'open':
-                            raise UserError(_("Discussion Forum '%s' is closed.") % rec.name)
+                            raise UserError(_("Ideas can only be submitted when Discussion Forum '%s' is Open for Ideas.") % rec.name)
                         in_scope = self.env['kms.lms.scope.mixin'].matches_org_scope(
                             emp, rec_s.target_department_ids, rec_s.target_branch_ids,
                             rec_s.target_job_ids, rec_s.target_employee_ids,
@@ -812,6 +813,39 @@ class KmsDiscussionForum(models.Model):
         if target_emps is not None:
             super(KmsDiscussionForum, self.sudo()).write({'target_employee_ids': target_emps})
         return res
+
+    def _notify_targeted_participants(self):
+        helper = self.env['kms.lms.scope.mixin']
+        for rec in self:
+            rec_s = rec.sudo()
+            has_scope = bool(
+                rec_s.target_department_ids or rec_s.target_branch_ids
+                or rec_s.target_job_ids or rec_s.target_employee_ids
+            )
+            if not has_scope:
+                continue
+            emps = helper.resolve_scope_employees(
+                rec_s.company_id.id, rec_s.target_department_ids, rec_s.target_branch_ids,
+                rec_s.target_job_ids, rec_s.target_employee_ids,
+            )
+            users = emps.mapped('user_id')
+            if users:
+                self.env['kms.lms.audit.log'].notify_users(
+                    rec, users,
+                    subject=_("Discussion Forum Opened: %s") % rec.name,
+                    message_text=_("You are invited to share ideas in Discussion Forum '%s' (%s).") % (rec.name, rec.code),
+                    toast_type='info',
+                )
+
+    def action_start_forum(self):
+        for rec in self:
+            if not rec.user_can_manage:
+                raise AccessError(_("Only the Forum Creator or KM/HR Administrator can start this Discussion Forum."))
+            if rec.state != 'draft':
+                raise UserError(_("This Discussion Forum has already been started."))
+            rec.with_context(forum_internal_write=True).write({'state': 'open'})
+            rec._notify_targeted_participants()
+            rec.message_post(body=_("Discussion Forum started and opened for ideas by %s.") % self.env.user.name)
 
     def action_close_forum(self):
         for rec in self:
