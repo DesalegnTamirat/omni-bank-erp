@@ -459,12 +459,32 @@ class KmsDocument(models.Model):
 
         return True, ''
 
+    @api.model
+    def _validate_unencrypted_pdf(self, b64_data):
+        if not b64_data:
+            return
+        try:
+            raw = base64.b64decode(b64_data)
+            if raw.startswith(b'%PDF'):
+                import io, PyPDF2
+                reader = PyPDF2.PdfReader(io.BytesIO(raw))
+                if reader.is_encrypted and not reader.decrypt(''):
+                    raise ValidationError(_(
+                        "The uploaded PDF is already password-protected. Please upload an unencrypted PDF so KMS can apply dynamic watermarking and optional download encryption."
+                    ))
+        except ValidationError:
+            raise
+        except Exception:
+            pass
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
             self._apply_classification_enforcement(vals)
-            if vals.get('active_file') and not vals.get('extracted_text'):
-                vals['extracted_text'] = _extract_document_text(vals['active_file'])
+            if vals.get('active_file'):
+                self._validate_unencrypted_pdf(vals['active_file'])
+                if not vals.get('extracted_text'):
+                    vals['extracted_text'] = _extract_document_text(vals['active_file'])
             if vals.get('document_code', _('New')) == _('New'):
                 doc_type_code = 'DOC'
                 if vals.get('doc_type_id'):
@@ -494,6 +514,8 @@ class KmsDocument(models.Model):
         return records
 
     def write(self, vals):
+        if vals.get('active_file'):
+            self._validate_unencrypted_pdf(vals['active_file'])
         if not self.env.su and not self.env.context.get('kms_doc_workflow'):
             always_editable_scope = {
                 'allowed_department_ids', 'allowed_branch_ids', 'allowed_job_ids', 'allowed_employee_ids',
@@ -1022,6 +1044,8 @@ class KmsDocumentVersion(models.Model):
         }
 
     def write(self, vals):
+        if vals.get('active_file'):
+            self._validate_unencrypted_pdf(vals['active_file'])
         if not self.env.su and not self.env.context.get('kms_doc_workflow'):
             for rec in self:
                 if rec.state in ('approved', 'superseded'):

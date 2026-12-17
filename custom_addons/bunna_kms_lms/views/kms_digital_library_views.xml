@@ -26,7 +26,8 @@
             <form string="Digital Library Reference Material">
                 <header>
                     <button name="action_read_material" string="Read in In-App Reader / Open Link" type="object" class="btn-primary"/>
-                    <button name="action_download_material" string="Download Reference (Protected PDF)" type="object" class="btn-secondary" invisible="not user_can_download"/>
+                    <button name="action_download_material" string="Download" type="object" class="btn-secondary" invisible="not user_can_download or is_encrypted"/>
+                    <button name="action_download_material" string="Secure Download (Protected PDF)" type="object" class="btn-secondary" invisible="not user_can_download or not is_encrypted"/>
                 </header>
                 <sheet>
                     <field name="user_can_download" invisible="1"/>
