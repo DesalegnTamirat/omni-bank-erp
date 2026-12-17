@@ -644,8 +644,8 @@ class KmsMentoringAssignment(models.Model):
         self.ensure_one()
         if self.state not in ('active', 'under_review', 'completed'):
             raise ValidationError(_("Outputs can only be converted to an SOP/Document during or after Stage 3 (Meet & Practice)."))
-        if not self._is_participant_or_hr():
-            raise AccessError(_("Only the Mentor, Mentee, or HR/KM Managers can convert mentoring outputs to a Knowledge Document."))
+        if not self._is_hr_km_user():
+            raise AccessError(_("Only authorized HR / KM / L&D Administrators can convert mentoring outputs to a Knowledge Document."))
         return True
 
     def _prepare_explicit_conversion_defaults(self):
