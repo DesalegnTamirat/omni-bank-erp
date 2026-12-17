@@ -104,8 +104,9 @@
         <field name="arch" type="xml">
             <form string="Mentoring Assignment">
                 <header>
-                    <button name="action_mentor_accept" string="Accept Request &amp; Plan Tasks" type="object" class="oe_highlight" invisible="state != 'draft' or mentor_accepted or not is_current_mentor"/>
-                    <button name="action_mentor_decline" string="Decline Request" type="object" class="btn-danger" invisible="state != 'draft' or mentor_accepted or not is_current_mentor"/>
+                    <button name="action_send_invitation" string="Send Invitation" type="object" class="oe_highlight" invisible="state != 'draft' or invitation_sent or not is_current_mentee"/>
+                    <button name="action_mentor_accept" string="Accept Request &amp; Plan Tasks" type="object" class="oe_highlight" invisible="state != 'draft' or not invitation_sent or mentor_accepted or not is_current_mentor"/>
+                    <button name="action_mentor_decline" string="Decline Request" type="object" class="btn-danger" invisible="state != 'draft' or not invitation_sent or mentor_accepted or not is_current_mentor"/>
                     <button name="action_mentee_accept" string="Mentee Accept Match" type="object" class="btn-secondary" invisible="state != 'draft' or mentee_accepted or not is_current_mentee"/>
                     <button name="action_request_rematch" string="Request Re-Match (Blame-Free)" type="object" class="btn-warning" invisible="state not in ('draft', 'contract') or (not is_current_mentee and not is_current_mentor and not is_hr_km_manager)"/>
                     <button name="action_move_to_contract" string="Confirm Match → Stage 2 (Contract)" type="object" class="btn-secondary" invisible="state != 'draft' or not mentor_accepted or not mentee_accepted" groups="bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_kmlid"/>
@@ -120,11 +121,15 @@
                     <field name="is_current_mentor" invisible="1"/>
                     <field name="is_current_mentee" invisible="1"/>
                     <field name="is_hr_km_manager" invisible="1"/>
-                    <div class="alert alert-info mb-2" role="alert" invisible="state != 'draft' or mentor_accepted or not is_current_mentee">
-                        <strong>Pending Mentor Acceptance:</strong> Your mentoring request has been sent to the selected Mentor. They have been notified to Accept or Decline your request.
+                    <field name="invitation_sent" invisible="1"/>
+                    <div class="alert alert-info mb-2" role="alert" invisible="state != 'draft' or invitation_sent or not is_current_mentee">
+                        <strong>Draft Request:</strong> Set your Commencement Date and Target Completion Date, then click <b>Send Invitation</b> to notify your selected Mentor.
                     </div>
-                    <div class="alert alert-warning mb-2" role="alert" invisible="state != 'draft' or mentor_accepted or not is_current_mentor">
-                        <strong>New Mentoring Request:</strong> A mentee selected you as their Mentor. Review the details below and click <b>Accept Request &amp; Plan Tasks</b> or <b>Decline Request</b>.
+                    <div class="alert alert-info mb-2" role="alert" invisible="state != 'draft' or not invitation_sent or mentor_accepted or not is_current_mentee">
+                        <strong>Pending Mentor Acceptance:</strong> Your invitation has been sent to the selected Mentor. They have been notified to Accept or Decline your request.
+                    </div>
+                    <div class="alert alert-warning mb-2" role="alert" invisible="state != 'draft' or not invitation_sent or mentor_accepted or not is_current_mentor">
+                        <strong>New Mentoring Invitation:</strong> A mentee invited you as their Mentor. Fill in Delivery Format, adjust Dates or upload a Mentoring Plan if needed, and click <b>Accept Request &amp; Plan Tasks</b> or <b>Decline Request</b>.
                     </div>
                     <div class="alert alert-danger mb-2" role="alert" invisible="state != 'terminated' or not mentor_decline_reason">
                         <strong>Mentoring Request Declined:</strong> Mentor <field name="mentor_id" readonly="1" class="oe_inline"/> declined this request. Reason: <field name="mentor_decline_reason" readonly="1" class="oe_inline"/>
@@ -135,21 +140,21 @@
                     </div>
                     <group>
                         <group string="Stage 1: Program, Match &amp; Participants">
-                            <field name="company_id" groups="base.group_multi_company" readonly="state in ('completed', 'terminated')"/>
-                            <field name="program_id" readonly="state in ('completed', 'terminated')"/>
-                            <field name="mentoring_type" readonly="state in ('completed', 'terminated')"/>
-                            <field name="purpose" readonly="state in ('completed', 'terminated')"/>
-                            <field name="initiator_source" readonly="state in ('completed', 'terminated')"/>
-                            <field name="delivery_format" readonly="state in ('completed', 'terminated')"/>
-                            <field name="mentor_id" readonly="state != 'draft'"/>
-                            <field name="mentee_id" readonly="state != 'draft'"/>
-                            <field name="line_manager_id" readonly="state in ('completed', 'terminated')"/>
+                            <field name="company_id" groups="base.group_multi_company" readonly="1"/>
+                            <field name="program_id" readonly="1"/>
+                            <field name="mentoring_type" readonly="1"/>
+                            <field name="purpose" readonly="1"/>
+                            <field name="initiator_source" readonly="1"/>
+                            <field name="delivery_format" readonly="(not is_current_mentor and not is_hr_km_manager) or state in ('completed', 'terminated')"/>
+                            <field name="mentor_id" readonly="1"/>
+                            <field name="mentee_id" readonly="1"/>
+                            <field name="line_manager_id" readonly="1"/>
                             <field name="additional_mentee_ids" widget="many2many_tags" invisible="mentoring_type not in ('group', 'mentoring_circle')" readonly="state in ('completed', 'terminated')"/>
-                            <field name="department_id"/>
+                            <field name="department_id" readonly="1"/>
                             <field name="competency_name" readonly="1" invisible="not competency_name"/>
                             <field name="mentee_competency_level" readonly="1" invisible="not competency_name"/>
                             <field name="mentor_competency_level" readonly="1" invisible="not competency_name"/>
-                            <field name="target_competency_id" readonly="state in ('completed', 'terminated')"/>
+                            <field name="target_competency_id" readonly="1"/>
                             <field name="ppdd_eligibility_confirmed" groups="bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_kmlid" readonly="state in ('completed', 'terminated')"/>
                             <field name="mentor_accepted" readonly="1"/>
                             <field name="mentee_accepted" readonly="1"/>
@@ -158,13 +163,13 @@
                             <field name="mentor_decline_reason" readonly="1" invisible="not mentor_decline_reason"/>
                         </group>
                         <group string="Timeline, Progress &amp; Milestones">
-                            <field name="start_date" readonly="state in ('completed', 'terminated')"/>
-                            <field name="target_end_date" readonly="state in ('completed', 'terminated')"/>
+                            <field name="start_date" readonly="state in ('completed', 'terminated') or (not is_current_mentor and not is_hr_km_manager and (not is_current_mentee or invitation_sent))"/>
+                            <field name="target_end_date" readonly="state in ('completed', 'terminated') or (not is_current_mentor and not is_hr_km_manager and (not is_current_mentee or invitation_sent))"/>
                             <field name="exit_target_date" invisible="initiator_source != 'retirement_transfer'" required="initiator_source == 'retirement_transfer'" readonly="state in ('completed', 'terminated')"/>
                             <field name="actual_end_date" readonly="1"/>
                             <field name="progress_percentage" widget="progressbar" readonly="state in ('completed', 'terminated')"/>
                             <field name="reassessment_requested" readonly="1"/>
-                            <field name="attachment_file" filename="attachment_filename" readonly="state in ('completed', 'terminated')"/>
+                            <field name="attachment_file" filename="attachment_filename" readonly="(not is_current_mentor and not is_hr_km_manager) or state in ('completed', 'terminated')"/>
                             <field name="attachment_filename" invisible="1"/>
                         </group>
                     </group>

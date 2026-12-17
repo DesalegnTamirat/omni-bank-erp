@@ -148,6 +148,7 @@ class KmsMentoringAssignment(models.Model):
     mentor_competency_level = fields.Integer(string='Mentor Level', default=0)
 
     # Stage 1 (Match & Eligibility)
+    invitation_sent = fields.Boolean(string='Invitation Sent', default=False, tracking=True, copy=False)
     mentor_accepted = fields.Boolean(string='Mentor Accepted Match', default=False, tracking=True)
     mentee_accepted = fields.Boolean(string='Mentee Accepted Match', default=False, tracking=True)
     ppdd_eligibility_confirmed = fields.Boolean(string='PPDD Manual Eligibility Override', default=False, help='Confirm eligibility manually when Competency integration is unavailable.')
@@ -429,11 +430,43 @@ class KmsMentoringAssignment(models.Model):
                         'respondent_role': 'mentee',
                     })
 
+    def action_send_invitation(self):
+        """Mentee sends the mentoring invitation to the selected Mentor."""
+        for rec in self:
+            if rec.state != 'draft':
+                raise ValidationError(_("Only Stage 1 draft requests can be sent as an invitation."))
+            if not self.env.su and not rec.is_current_mentee and not rec.is_hr_km_manager:
+                raise AccessError(_("Only the Primary Mentee or HR/KM Manager can send the mentoring invitation."))
+            if rec.invitation_sent:
+                raise ValidationError(_("Invitation has already been sent to the Mentor."))
+            rec.sudo().write({'invitation_sent': True, 'mentee_accepted': True})
+            mentor = rec.sudo().mentor_id
+            mentee = rec.sudo().mentee_id
+            rec.message_post(body=_("Mentoring invitation sent to %s by %s.") % (mentor.name, self.env.user.name))
+            if mentor and mentor.user_id:
+                self.env['kms.lms.audit.log'].notify_users(
+                    rec, [mentor.user_id],
+                    subject=_("New Mentoring Invitation from %s") % mentee.name,
+                    message_text=_(
+                        "%s invited you as a Mentor for competency '%s' (Your Level: %s, Mentee Level: %s). "
+                        "Open the assignment to set Delivery Format, upload Mentoring Plan, and Accept or Decline."
+                    ) % (mentee.name, rec.competency_name or '', rec.mentor_competency_level, rec.mentee_competency_level),
+                    toast_type='info',
+                )
+                rec.sudo().activity_schedule(
+                    'mail.mail_activity_data_todo',
+                    summary=_('Accept / Review Mentoring Invitation from %s') % mentee.name,
+                    note=_("Mentoring request for competency: %s") % (rec.competency_name or ''),
+                    user_id=mentor.user_id.id,
+                )
+
     def action_mentor_accept(self):
         """Mentor accepts request and is taken directly to the Tasks & Meetings workspace."""
         for rec in self:
             if rec.state != 'draft' or rec.mentor_accepted:
                 raise ValidationError(_("Only pending Stage 1 mentoring requests can be accepted by the Mentor."))
+            if not rec.invitation_sent:
+                raise ValidationError(_("The mentee must click 'Send Invitation' before the mentor can accept."))
             if not self.env.su and (not rec.sudo().mentor_id.user_id or rec.sudo().mentor_id.user_id != self.env.user):
                 raise AccessError(_("Only the assigned Mentor (%s) can accept this mentoring request.") % (rec.sudo().mentor_id.name or ''))
             rec.sudo().write({
@@ -1770,8 +1803,18 @@ class KmsMentorSuggestion(models.TransientModel):
                 "Duplicate Request Blocked: You already have an active or pending mentoring request (%s) with %s for '%s'."
             ) % (existing.name, mentor.name, self.competency_name))
         today = fields.Date.context_today(self)
+        comp_prog = self.env['kms.mentoring.program'].sudo().search([('mentoring_type', '=', 'technical')], limit=1)
+        if not comp_prog:
+            comp_prog = self.env['kms.mentoring.program'].sudo().create({
+                'company_id': (mentee.company_id or self.env.company).id,
+                'name': 'Competency-Based Mentoring Program',
+                'code': 'MPRG-COMP',
+                'mentoring_type': 'technical',
+                'delivery_format': 'hybrid',
+            })
         assign = self.env['kms.mentoring.assignment'].sudo().create({
             'company_id': (mentee.company_id or self.env.company).id,
+            'program_id': comp_prog.id,
             'mentoring_type': 'technical',
             'purpose': 'technical_gap',
             'initiator_source': 'mentee_request',
@@ -1780,6 +1823,7 @@ class KmsMentorSuggestion(models.TransientModel):
             'mentee_id': mentee.id,
             'mentee_accepted': True,
             'mentor_accepted': False,
+            'invitation_sent': False,
             'competency_name': self.competency_name,
             'mentee_competency_level': self.mentee_level,
             'mentor_competency_level': self.mentor_level,
@@ -1790,24 +1834,9 @@ class KmsMentorSuggestion(models.TransientModel):
             ),
             'state': 'draft',
         })
-        if mentor.user_id:
-            self.env['kms.lms.audit.log'].notify_users(
-                assign, [mentor.user_id],
-                subject=_("New Mentoring Request from %s") % mentee.name,
-                message_text=_("%s requested you as a Mentor for competency '%s' (Your Level: %s, Mentee Level: %s). Open the assignment to Accept or Decline.") % (
-                    mentee.name, self.competency_name, self.mentor_level, self.mentee_level
-                ),
-                toast_type='info',
-            )
-            assign.activity_schedule(
-                'mail.mail_activity_data_todo',
-                summary=_('Accept / Review Mentoring Request from %s') % mentee.name,
-                note=_("Mentoring request for competency: %s") % self.competency_name,
-                user_id=mentor.user_id.id,
-            )
         return {
             'type': 'ir.actions.act_window',
-            'name': _('Mentoring Request Sent'),
+            'name': _('Mentoring Assignment'),
             'res_model': 'kms.mentoring.assignment',
             'res_id': assign.id,
             'view_mode': 'form',

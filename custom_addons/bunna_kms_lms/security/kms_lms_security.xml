@@ -231,7 +231,7 @@
             <field name="name">KMS Mentoring: Own Engagements for Employees</field>
             <field name="model_id" ref="model_kms_mentoring_assignment"/>
             <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
-            <field name="domain_force">['|', '|', ('mentor_id.user_id', '=', user.id), ('mentee_id.user_id', '=', user.id), ('additional_mentee_ids.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', ('mentee_id.user_id', '=', user.id), '|', ('additional_mentee_ids.user_id', '=', user.id), '&amp;', ('mentor_id.user_id', '=', user.id), '|', ('invitation_sent', '=', True), ('state', '!=', 'draft')]</field>
         </record>
         <record id="rule_kms_mentoring_manager" model="ir.rule">
             <field name="name">KMS Mentoring: All for Reviewers, Managers &amp; Auditors</field>
