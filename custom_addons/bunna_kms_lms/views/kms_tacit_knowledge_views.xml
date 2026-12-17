@@ -126,6 +126,7 @@
                     <field name="target_domain_ou_ids" invisible="1"/>
                     <field name="target_domain_job_ids" invisible="1"/>
                     <field name="target_domain_emp_ids" invisible="1"/>
+                    <field name="qa_allowed_contributor_ids" invisible="1"/>
                     <notebook>
                         <page string="Background &amp; Context" name="context">
                             <field name="context_background" placeholder="Describe the operational challenge, incident, or topic context..."/>
@@ -133,7 +134,7 @@
                         <page string="Q&amp;A &amp; Idea Contributions" name="qa_lines">
                             <field name="qa_line_ids">
                                 <list string="Q&amp;A Lines" editable="bottom">
-                                    <field name="contributor_id" context="{'kms_employee_select': True}"/>
+                                    <field name="contributor_id" domain="[('id', 'in', parent.qa_allowed_contributor_ids)]" context="{'kms_employee_select': True}"/>
                                     <field name="question"/>
                                     <field name="answer"/>
                                     <field name="attachment_file" filename="attachment_filename"/>

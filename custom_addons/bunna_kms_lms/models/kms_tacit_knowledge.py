@@ -106,6 +106,7 @@ class KmsKnowledgeCapture(models.Model):
     target_domain_ou_ids = fields.Many2many('operating.unit', compute='_compute_target_domains', store=False)
     target_domain_job_ids = fields.Many2many('hr.job', compute='_compute_target_domains', store=False)
     target_domain_emp_ids = fields.Many2many('hr.employee', compute='_compute_target_domains', store=False)
+    qa_allowed_contributor_ids = fields.Many2many('hr.employee', compute='_compute_qa_allowed_contributors', store=False)
 
     state = fields.Selection([
         ('draft', 'Draft Capture (Open for Contributors)'),
@@ -127,6 +128,12 @@ class KmsKnowledgeCapture(models.Model):
             rec.target_domain_ou_ids = [(6, 0, ou_ids)]
             rec.target_domain_job_ids = [(6, 0, job_ids)]
             rec.target_domain_emp_ids = [(6, 0, emp_ids)]
+
+    @api.depends('contributor_ids', 'expert_id', 'facilitator_id')
+    def _compute_qa_allowed_contributors(self):
+        for rec in self:
+            allowed = rec.contributor_ids | rec.expert_id | rec.facilitator_id
+            rec.qa_allowed_contributor_ids = [(6, 0, allowed.ids)]
 
     def _is_user_hr_or_admin(self, user=None):
         is_explicit = user is not None
