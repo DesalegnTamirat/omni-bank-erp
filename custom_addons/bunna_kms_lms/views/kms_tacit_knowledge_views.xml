@@ -49,7 +49,7 @@
                             <field name="mobile_phone"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Competency &amp; Experience Highlights" name="skills">
                             <field name="skills_summary" readonly="not user_can_manage" placeholder="Summary of specialized know-how, system competencies, certifications, and banking experience..."/>
                         </page>
@@ -130,7 +130,7 @@
                     <field name="target_domain_job_ids" invisible="1"/>
                     <field name="target_domain_emp_ids" invisible="1"/>
                     <field name="qa_allowed_contributor_ids" invisible="1"/>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Background &amp; Context" name="context">
                             <field name="context_background" placeholder="Describe the operational challenge, incident, or topic context..."/>
                         </page>
@@ -238,7 +238,7 @@
                     <div class="alert alert-warning mb-2" role="alert" invisible="user_can_contribute or state != 'open'">
                         <strong>View-Only Access:</strong> Only employees in the Contributor Target Group can add new lessons learned.
                     </div>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Submitted Lessons Learned" name="entries">
                             <field name="entry_ids" readonly="not user_can_contribute">
                                 <list string="Lessons" editable="bottom">

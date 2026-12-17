@@ -41,7 +41,7 @@
                         </group>
                     </group>
 
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="KMS Document Governance" name="kms_governance">
                             <group>
                                 <group string="Review &amp; Confidentiality Policies">

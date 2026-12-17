@@ -55,7 +55,7 @@
                             <field name="download_count"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Abstract &amp; Content File" name="content">
                             <group>
                                 <field name="abstract" placeholder="Abstract, executive summary, or chapter guide..."/>

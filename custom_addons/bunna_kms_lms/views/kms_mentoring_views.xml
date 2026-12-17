@@ -46,7 +46,7 @@
                             <field name="min_mentor_experience_years"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Eligibility &amp; Checkpoints" name="rules">
                             <group>
                                 <field name="eligibility_criteria"/>
@@ -173,7 +173,7 @@
                             <field name="attachment_filename" invisible="1"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Tasks &amp; Action Plan" name="tasks">
                             <field name="task_ids" readonly="state in ('draft', 'completed', 'terminated') or (not is_current_mentor and not is_hr_km_manager)">
                                 <list string="Mentoring Tasks" editable="bottom" decoration-success="state == 'done'" decoration-info="state == 'in_progress'">
@@ -319,7 +319,7 @@
                     <group string="Mentoring Bio &amp; Focus Areas">
                         <field name="bio" nolabel="1"/>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Competency Proficiency Levels" name="competencies">
                             <field name="competency_line_ids" readonly="1" force_save="1">
                                 <list string="Competencies" create="0" delete="0" edit="0">

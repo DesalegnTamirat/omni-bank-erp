@@ -46,7 +46,7 @@
                             <field name="score_achieved" readonly="state == 'published'"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Performance Highlights &amp; Metrics" name="metrics">
                             <field name="metrics_summary" placeholder="Summary of accomplishments, course test scores, knowledge uploads, CoP leadership..."/>
                         </page>

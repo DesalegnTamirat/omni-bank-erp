@@ -47,7 +47,7 @@
                             <field name="id" widget="lms_video_player" nolabel="1"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Adaptive Bitrate Renditions" name="renditions">
                             <field name="rendition_ids">
                                 <list editable="bottom">

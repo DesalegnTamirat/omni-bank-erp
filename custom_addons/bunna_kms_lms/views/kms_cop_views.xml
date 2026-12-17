@@ -71,7 +71,7 @@
                             <field name="promoted_document_id" invisible="not promoted_document_id"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Charter, Objectives &amp; Question" name="objectives">
                             <group>
                                 <field name="question_prompt" readonly="state != 'draft' or not user_can_manage" placeholder="Key problem statement or guiding question for CoP practitioners..."/>
@@ -196,7 +196,7 @@
                                             <field name="attachment_file" filename="attachment_filename"/>
                                             <field name="attachment_filename" invisible="1"/>
                                         </group>
-                                        <notebook>
+                                        <notebook class="o_kms_lms_notebook">
                                             <page string="Question Details &amp; Operational Context" name="details">
                                                 <field name="body" placeholder="Describe the operational challenge, background context, or question in detail..."/>
                                             </page>
@@ -300,7 +300,7 @@
                         <field name="attachment_file" filename="attachment_filename"/>
                         <field name="attachment_filename" invisible="1"/>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Question Details &amp; Operational Context" name="details">
                             <field name="body" placeholder="Describe the operational challenge, background context, or question in detail..."/>
                         </page>
@@ -458,7 +458,7 @@
                     <div class="alert alert-info mb-2" role="alert" invisible="not id or user_can_add_idea or state != 'open'">
                         You have reached the maximum allowed ideas (<field name="max_ideas_per_employee" readonly="1" nolabel="1"/>) or are outside this forum's target scope.
                     </div>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Employee Ideas" name="ideas">
                             <group>
                                 <field name="idea_sort_by" widget="radio" options="{'horizontal': true}" readonly="0"/>

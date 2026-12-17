@@ -28,7 +28,7 @@
                             <field name="points"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Question Text" name="qtext">
                             <field name="question_text" placeholder="Enter question statement..."/>
                         </page>
@@ -112,7 +112,7 @@
                         <field name="disclaimer_text" invisible="assessment_role != 'pre'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                         <field name="instructions_html" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Candidate Attempts History" name="attempts">
                             <field name="attempt_ids" readonly="1">
                                 <list string="Attempts" decoration-success="is_passed == True" decoration-danger="state == 'disqualified' or (is_passed == False and state != 'in_progress')">
@@ -190,7 +190,7 @@
                         <field name="disclaimer_text" readonly="1" invisible="assessment_role != 'pre'"/>
                         <field name="instructions_html" readonly="1"/>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Candidate Attempts History" name="attempts">
                             <field name="attempt_ids" readonly="1">
                                 <list string="Attempts" decoration-success="is_passed == True" decoration-danger="state == 'disqualified' or (is_passed == False and state != 'in_progress')">
@@ -300,7 +300,7 @@
                             <field name="reinstate_justification" readonly="hr_decision != 'pending'" placeholder="HR decision notes / justification..."/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Exam Questions &amp; Answers" name="questions" invisible="state == 'in_progress' and enforce_integrity_controls and not integrity_acknowledged">
                             <field name="answer_ids" readonly="state != 'in_progress'">
                                 <list string="Questions" create="0" delete="0" editable="bottom">

@@ -106,24 +106,43 @@
     flex-shrink: 0;
 }
 
-/* Keep horizontal notebook tabs on a single scrollable line without shrinking or overlapping */
-.o_form_view .o_notebook.horizontal .o_notebook_headers {
+/* Keep KMS/LMS notebook tabs on a single horizontally scrollable line without shrinking or overlapping
+   (must beat hr_employee_custom.css specificity which forces width: 100% and flex-shrink: 1) */
+.o_form_view .o_notebook.o_kms_lms_notebook .o_notebook_headers,
+.o_form_view .o_notebook .o_notebook_headers {
+    display: block !important;
     overflow-x: auto !important;
     overflow-y: hidden !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    scrollbar-width: thin;
 }
 
-.o_form_view .o_notebook.horizontal .o_notebook_headers .nav-tabs {
+.o_form_view .o_notebook.o_kms_lms_notebook .o_notebook_headers .nav-tabs,
+.o_form_view .o_notebook .o_notebook_headers .nav-tabs {
+    display: flex !important;
     flex-wrap: nowrap !important;
-    width: max-content;
-    min-width: 100%;
+    width: max-content !important;
+    min-width: 100% !important;
+    max-width: none !important;
+    gap: 0.25rem !important;
 }
 
-.o_form_view .o_notebook.horizontal .o_notebook_headers .nav-item {
+.o_form_view .o_notebook.o_kms_lms_notebook .o_notebook_headers .nav-item:not(.dropdown):not(.o_notebook_more):not(.o_nav_entry_dropdown),
+.o_form_view .o_notebook .o_notebook_headers .nav-item:not(.dropdown):not(.o_notebook_more):not(.o_nav_entry_dropdown) {
     flex: 0 0 auto !important;
+    flex-grow: 0 !important;
     flex-shrink: 0 !important;
+    width: auto !important;
     min-width: max-content !important;
+    max-width: none !important;
 }
 
-.o_form_view .o_notebook.horizontal .o_notebook_headers .nav-link {
+.o_form_view .o_notebook.o_kms_lms_notebook .o_notebook_headers .nav-link,
+.o_form_view .o_notebook .o_notebook_headers .nav-link {
     white-space: nowrap !important;
+    width: auto !important;
+    max-width: none !important;
+    overflow: visible !important;
+    padding: 0.55rem 0.95rem !important;
 }

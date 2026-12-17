@@ -69,7 +69,7 @@
                             <field name="user_can_download" invisible="1"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook class="o_kms_lms_notebook">
                         <page string="Executive Summary &amp; Document File" name="document_content">
                             <group>
                                 <field name="summary" placeholder="Provide a concise executive summary outlining the purpose, scope, and applicability of this document..." readonly="state in ('approved', 'archived')"/>
