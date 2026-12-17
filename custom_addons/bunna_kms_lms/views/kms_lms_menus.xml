@@ -215,20 +215,6 @@
               action="action_kms_lms_mobile_device"
               sequence="40"/>
 
-    <menuitem id="menu_kms_lms_integration_queue"
-              name="Integration Sync &amp; Exception Queue"
-              parent="menu_kms_grp_system_audit"
-              action="action_kms_lms_integration_queue"
-              sequence="45"
-              groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor"/>
-
-    <menuitem id="menu_kms_protected_package"
-              name="Protected Download Vault"
-              parent="menu_kms_grp_system_audit"
-              action="action_kms_protected_package"
-              sequence="50"
-              groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager,bunna_kms_lms.group_kms_lms_auditor"/>
-
     <!-- ===================================================================== -->
     <!-- Configuration Submenus (Odoo Grouped Navigation)                      -->
     <!-- ===================================================================== -->
