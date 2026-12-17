@@ -21,7 +21,23 @@ class KmsCommunityOfPractice(models.Model):
     name = fields.Char(string='Community Name', required=True, tracking=True)
     code = fields.Char(string='Code', copy=False, default=lambda self: _('New'))
     category_id = fields.Many2one('kms.cop.category', string='Domain Practice Area', required=True, tracking=True)
+    expert_match_by = fields.Selection([
+        ('skill_tag', 'By Skill Tag / Expertise'),
+        ('competency', 'By Competency'),
+    ], string='Match Experts By', default='skill_tag', required=True, tracking=True)
     skill_ids = fields.Many2many('kms.expert.skill', 'kms_cop_skill_rel', 'cop_id', 'skill_id', string='Skill Tags')
+    competency_ids = fields.Many2many(
+        'competency.competency',
+        'kms_cop_competency_rel',
+        'cop_id',
+        'competency_id',
+        string='Target Competencies',
+    )
+    available_expert_ids = fields.Many2many(
+        'kms.expert.directory',
+        compute='_compute_available_expert_ids',
+        store=False,
+    )
     expert_ids = fields.Many2many('kms.expert.directory', 'kms_cop_expert_rel', 'cop_id', 'expert_id', string='Directory Experts')
 
     facilitator_id = fields.Many2one('hr.employee', string='Creator / Facilitator / Lead Expert', required=True, tracking=True,
@@ -105,6 +121,25 @@ class KmsCommunityOfPractice(models.Model):
             rec.viewer_domain_ou_ids = [(6, 0, v_ou)]
             rec.viewer_domain_job_ids = [(6, 0, v_job)]
             rec.viewer_domain_emp_ids = [(6, 0, v_emp)]
+
+    @api.depends('expert_match_by', 'skill_ids', 'competency_ids')
+    def _compute_available_expert_ids(self):
+        Expert = self.env['kms.expert.directory'].sudo()
+        for rec in self:
+            if rec.expert_match_by == 'competency' and rec.competency_ids:
+                experts = Expert.search([
+                    ('active', '=', True),
+                    ('competency_ids', 'in', rec.competency_ids.ids),
+                ])
+                rec.available_expert_ids = [(6, 0, experts.ids)]
+            elif rec.expert_match_by == 'skill_tag' and rec.skill_ids:
+                experts = Expert.search([
+                    ('active', '=', True),
+                    ('skill_ids', 'in', rec.skill_ids.ids),
+                ])
+                rec.available_expert_ids = [(6, 0, experts.ids)]
+            else:
+                rec.available_expert_ids = [(5, 0, 0)]
 
     @api.depends('member_ids')
     def _compute_member_count(self):

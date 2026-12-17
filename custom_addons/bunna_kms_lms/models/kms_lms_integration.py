@@ -207,8 +207,79 @@ class KmsLmsIntegrationQueue(models.Model):
         return True, f"Logged competency growth evidence on assessment #{assess.id}."
 
     def _safe_push_to_eds(self, payload):
-        """Safely records EDS learning transcript/post-score payload."""
-        return True, f"EDS training transcript event queued & verified for {self.employee_id.name}."
+        """Push LMS course completion & certificate status back to EDS Sessions, Enrollments & Routings."""
+        if 'eds.session' not in self.env or 'eds.enrollment' not in self.env:
+            return True, f"EDS module not installed; training transcript queued locally for {self.employee_id.name}."
+
+        enrollment = self.enrollment_id.sudo() if self.enrollment_id else False
+        course_id = (enrollment.course_id.id if enrollment and enrollment.course_id else payload.get('course_id'))
+        emp = self.employee_id.sudo()
+        if not course_id or not emp:
+            return True, f"EDS transcript logged for {emp.name if emp else 'employee'} (no course reference)."
+
+        updated_sessions = 0
+        updated_enrollments = 0
+
+        # 1. Refresh matching E-Learning EDS Sessions
+        if 'eds.session.lms.course' in self.env:
+            session_lines = self.env['eds.session.lms.course'].sudo().search([
+                ('lms_course_id', '=', int(course_id)),
+            ])
+            sessions = session_lines.mapped('session_id').filtered(
+                lambda s: s.delivery_method == 'elearning' and emp.id in s.enrollment_ids.mapped('employee_id').ids
+            )
+            if sessions:
+                sessions._refresh_lms_status_lines()
+                updated_sessions = len(sessions)
+
+        # 2. Update matching eds.enrollment LMS feedback fields
+        cert_state = False
+        if enrollment and 'lms.certificate.record' in self.env:
+            cert = self.env['lms.certificate.record'].sudo().search([
+                ('enrollment_id', '=', enrollment.id),
+            ], order='id desc', limit=1)
+            if not cert:
+                cert = self.env['lms.certificate.record'].sudo().search([
+                    ('employee_id', '=', emp.id),
+                    ('course_id', '=', int(course_id)),
+                ], order='id desc', limit=1)
+            if cert:
+                cert_state = cert.status
+
+        EdsEnrollment = self.env['eds.enrollment'].sudo()
+        eds_enr_domain = [('employee_id', '=', emp.id)]
+        if enrollment and 'lms_enrollment_ref' in EdsEnrollment._fields:
+            matched_enrs = EdsEnrollment.search(eds_enr_domain + [
+                '|',
+                ('lms_enrollment_ref', '=', str(enrollment.id)),
+                ('session_id.lms_course_line_ids.lms_course_id', '=', int(course_id)),
+            ])
+            if matched_enrs:
+                vals = {}
+                if 'lms_enrollment_ref' in EdsEnrollment._fields:
+                    vals['lms_enrollment_ref'] = str(enrollment.id)
+                if 'lms_completion_state' in EdsEnrollment._fields:
+                    vals['lms_completion_state'] = enrollment.state
+                if 'lms_completion_date' in EdsEnrollment._fields:
+                    vals['lms_completion_date'] = enrollment.completion_date or fields.Date.today()
+                if 'lms_certificate_state' in EdsEnrollment._fields and cert_state:
+                    vals['lms_certificate_state'] = cert_state
+                if vals:
+                    matched_enrs.write(vals)
+                    updated_enrollments = len(matched_enrs)
+
+        # 3. Reconcile matching eds.lms.routing if present
+        reconciled_routes = 0
+        if 'eds.lms.routing' in self.env:
+            routes = self.env['eds.lms.routing'].sudo().search([('lms_ref', '=', str(int(course_id)))])
+            if routes:
+                routes.action_reconcile_lms()
+                reconciled_routes = len(routes)
+
+        return True, (
+            f"Synced EDS for {emp.name}: {updated_sessions} session(s) refreshed, "
+            f"{updated_enrollments} EDS enrollment(s) updated, {reconciled_routes} route(s) reconciled."
+        )
 
     def action_process_now(self):
         Audit = self.env['kms.lms.audit.log'].sudo()

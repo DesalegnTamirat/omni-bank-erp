@@ -23,7 +23,15 @@ class KmsExpertDirectory(models.Model):
     expertise_domain_id = fields.Many2one('kms.expert.domain', string='Primary Area of Expertise', required=True)
 
     skills_summary = fields.Text(string='Technical Competencies & Experience Highlights', required=True)
-    skill_ids = fields.Many2many('kms.expert.skill', 'kms_expert_skill_rel', 'expert_id', 'skill_id', string='Specialized Skills & Competencies')
+    skill_ids = fields.Many2many('kms.expert.skill', 'kms_expert_skill_rel', 'expert_id', 'skill_id', string='Skill Tags')
+    competency_ids = fields.Many2many(
+        'competency.competency',
+        'kms_expert_competency_rel',
+        'expert_id',
+        'competency_id',
+        string='Expert Competencies',
+        help='Competencies in which this employee is a recognized subject matter expert.',
+    )
     years_in_banking = fields.Integer(string='Years of Domain Experience', default=5)
     willing_to_mentor = fields.Boolean(string='Available for Mentoring Staff', default=True)
     endorsements_count = fields.Integer(string='Peer Endorsements', default=0, readonly=True)

@@ -74,8 +74,8 @@ access_kms_capture_kmlid,kms.knowledge.capture.kmlid,model_kms_knowledge_capture
 access_kms_capture_mgr,kms.knowledge.capture.mgr,model_kms_knowledge_capture,group_kms_lms_manager,1,1,1,1
 access_kms_capture_auditor,kms.knowledge.capture.auditor,model_kms_knowledge_capture,group_kms_lms_auditor,1,0,0,0
 
-access_kms_mentor_emp,kms.mentoring.assignment.emp,model_kms_mentoring_assignment,group_kms_lms_employee,1,1,1,0
-access_kms_mentor_sme,kms.mentoring.assignment.sme,model_kms_mentoring_assignment,group_kms_lms_content_owner,1,1,1,0
+access_kms_mentor_emp,kms.mentoring.assignment.emp,model_kms_mentoring_assignment,group_kms_lms_employee,1,1,0,0
+access_kms_mentor_sme,kms.mentoring.assignment.sme,model_kms_mentoring_assignment,group_kms_lms_content_owner,1,1,0,0
 access_kms_mentor_kmlid,kms.mentoring.assignment.kmlid,model_kms_mentoring_assignment,group_kms_lms_kmlid,1,1,1,0
 access_kms_mentor_mgr,kms.mentoring.assignment.mgr,model_kms_mentoring_assignment,group_kms_lms_manager,1,1,1,1
 access_kms_mentor_auditor,kms.mentoring.assignment.auditor,model_kms_mentoring_assignment,group_kms_lms_auditor,1,0,0,0

@@ -290,8 +290,6 @@ class HelpdeskApiController(http.Controller):
         if not description and not subject:
             return self._json_error("Either 'subject' or 'description' is required to create a ticket.", status=400)
 
-        if not description:
-            description = subject
         if not subject:
             subject = description[:60]
 
@@ -346,8 +344,8 @@ class HelpdeskApiController(http.Controller):
             if domain:
                 partner = partner_model.search(["|"] * (len(domain) - 1) + domain, limit=1)
 
-        # Create partner if not found and customer details are provided
-        if not partner and (customer_name or phone or email or account_number):
+        # Create partner if not found and an actual customer name is provided
+        if not partner and customer_name:
             try:
                 partner_vals = {
                     "name": customer_name or phone or account_number or "API Customer",
@@ -486,7 +484,7 @@ class HelpdeskApiController(http.Controller):
         # Build ticket create dictionary
         ticket_vals = {
             "name": subject,
-            "description": description,
+            "description": description or False,
             "priority": priority,
             "channel_type": resolved_channel_type,
             "channel_id": channel.id if channel else False,
@@ -494,7 +492,7 @@ class HelpdeskApiController(http.Controller):
             "company_id": user.company_id.id or 1,
             "partner_id": partner.id if partner else False,
             "partner_name": partner.name if partner else (customer_name or False),
-            "customer_name": customer_name or (partner.name if partner else "Customer"),
+            "customer_name": customer_name or (partner.name if partner else False),
             "partner_phone": phone or (partner.phone if partner else False),
             "phone_number": phone or (partner.phone if partner else False),
             "partner_phone_secondary": phone_secondary,

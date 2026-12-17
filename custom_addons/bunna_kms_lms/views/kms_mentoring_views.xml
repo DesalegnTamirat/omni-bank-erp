@@ -104,7 +104,7 @@
         <field name="arch" type="xml">
             <form string="Mentoring Assignment">
                 <header>
-                    <button name="action_send_invitation" string="Send Invitation" type="object" class="oe_highlight" invisible="state != 'draft' or invitation_sent or not is_current_mentee"/>
+                    <button name="action_send_invitation" string="Send Invitation" type="object" class="oe_highlight" invisible="state != 'draft' or invitation_sent or (not is_current_mentee and not is_hr_km_manager)"/>
                     <button name="action_mentor_accept" string="Accept Request &amp; Plan Tasks" type="object" class="oe_highlight" invisible="state != 'draft' or not invitation_sent or mentor_accepted or not is_current_mentor"/>
                     <button name="action_mentor_decline" string="Decline Request" type="object" class="btn-danger" invisible="state != 'draft' or not invitation_sent or mentor_accepted or not is_current_mentor"/>
                     <button name="action_mentee_accept" string="Mentee Accept Match" type="object" class="btn-secondary" invisible="state != 'draft' or mentee_accepted or not is_current_mentee"/>
@@ -141,13 +141,13 @@
                     <group>
                         <group string="Stage 1: Program, Match &amp; Participants">
                             <field name="company_id" groups="base.group_multi_company" readonly="1"/>
-                            <field name="program_id" readonly="1"/>
-                            <field name="mentoring_type" readonly="1"/>
-                            <field name="purpose" readonly="1"/>
-                            <field name="initiator_source" readonly="1"/>
+                            <field name="program_id" readonly="not is_hr_km_manager or state != 'draft'"/>
+                            <field name="mentoring_type" readonly="not is_hr_km_manager or state != 'draft'"/>
+                            <field name="purpose" readonly="not is_hr_km_manager or state != 'draft'"/>
+                            <field name="initiator_source" readonly="not is_hr_km_manager or state != 'draft'"/>
                             <field name="delivery_format" readonly="(not is_current_mentor and not is_hr_km_manager) or state in ('completed', 'terminated')"/>
-                            <field name="mentor_id" readonly="1"/>
-                            <field name="mentee_id" readonly="1"/>
+                            <field name="mentor_id" readonly="not is_hr_km_manager or state != 'draft'"/>
+                            <field name="mentee_id" readonly="not is_hr_km_manager or state != 'draft'"/>
                             <field name="line_manager_id" readonly="1"/>
                             <field name="additional_mentee_ids" widget="many2many_tags" invisible="mentoring_type not in ('group', 'mentoring_circle')" readonly="state in ('completed', 'terminated')"/>
                             <field name="department_id" readonly="1"/>

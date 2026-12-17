@@ -326,7 +326,7 @@
         <field name="name">lms.assessment.attempt.disqualified.list</field>
         <field name="model">lms.assessment.attempt</field>
         <field name="arch" type="xml">
-            <list string="Disqualified Exam Attempts (HR Review)" decoration-danger="hr_decision == 'confirmed_disqualified'" decoration-warning="hr_decision == 'pending'" decoration-success="hr_decision == 'reinstated'">
+            <list string="Disqualified Exam Attempts (HR Review)" create="0" decoration-danger="hr_decision == 'confirmed_disqualified'" decoration-warning="hr_decision == 'pending'" decoration-success="hr_decision == 'reinstated'">
                 <field name="employee_id"/>
                 <field name="assessment_id"/>
                 <field name="attempt_number"/>

@@ -10,6 +10,8 @@
                 <field name="expertise_domain_id"/>
                 <field name="job_id"/>
                 <field name="department_id"/>
+                <field name="skill_ids" widget="many2many_tags" optional="show"/>
+                <field name="competency_ids" widget="many2many_tags" optional="show"/>
                 <field name="years_in_banking"/>
                 <field name="willing_to_mentor"/>
                 <field name="endorsements_count"/>
@@ -35,6 +37,7 @@
                         <group string="Core Expertise">
                             <field name="expertise_domain_id" readonly="not user_can_manage"/>
                             <field name="skill_ids" widget="many2many_tags" readonly="not user_can_manage"/>
+                            <field name="competency_ids" widget="many2many_tags" readonly="not user_can_manage" placeholder="Select competencies where this employee is an expert..."/>
                             <field name="years_in_banking" readonly="not user_can_manage"/>
                             <field name="willing_to_mentor" readonly="not user_can_manage"/>
                             <field name="endorsements_count" readonly="1"/>

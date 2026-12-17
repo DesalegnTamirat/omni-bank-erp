@@ -1056,7 +1056,7 @@ class HelpdeskTicket(models.Model):
 
 
 
-    description = fields.Html(required=True, sanitize_style=True)
+    description = fields.Html(sanitize_style=True)
 
 
 
@@ -1446,10 +1446,6 @@ class HelpdeskTicket(models.Model):
 
 
         string="Customer Name",
-
-
-
-        required=True,
 
 
 

@@ -52,10 +52,14 @@
                     </div>
                     <group>
                         <group string="Leadership &amp; Domain">
+                            <field name="available_expert_ids" invisible="1"/>
                             <field name="code" readonly="1"/>
                             <field name="category_id" readonly="state != 'draft' or not user_can_manage"/>
-                            <field name="skill_ids" widget="many2many_tags" readonly="state != 'draft' or not user_can_manage"/>
-                            <field name="expert_ids" widget="many2many_tags" readonly="state != 'draft' or not user_can_manage"/>
+                            <field name="expert_match_by" widget="radio" options="{'horizontal': true}" readonly="state != 'draft' or not user_can_manage"/>
+                            <field name="skill_ids" widget="many2many_tags" invisible="expert_match_by != 'skill_tag'" readonly="state != 'draft' or not user_can_manage"/>
+                            <field name="competency_ids" widget="many2many_tags" invisible="expert_match_by != 'competency'" readonly="state != 'draft' or not user_can_manage"/>
+                            <field name="expert_ids" widget="many2many_tags" readonly="state != 'draft' or not user_can_manage"
+                                   domain="[('id', 'in', available_expert_ids)] if ((expert_match_by == 'competency' and competency_ids) or (expert_match_by == 'skill_tag' and skill_ids)) else []"/>
                             <field name="facilitator_id" readonly="state != 'draft' or not user_can_manage" context="{'kms_employee_select': True}"/>
                             <field name="co_facilitator_id" readonly="state != 'draft' or not user_can_manage" context="{'kms_employee_select': True}"/>
                             <field name="department_id" readonly="state != 'draft' or not user_can_manage"/>

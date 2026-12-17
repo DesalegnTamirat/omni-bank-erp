@@ -163,13 +163,6 @@
                     <filter string="Outcome Status" name="group_outcome" context="{'group_by': 'learning_outcome_status'}"/>
                     <filter string="Employee" name="group_employee" context="{'group_by': 'employee_id'}"/>
                 </group>
-                <searchpanel>
-                    <field name="course_id" icon="fa-book" enable_counters="1"/>
-                    <field name="department_id" icon="fa-sitemap" enable_counters="1"/>
-                    <field name="operating_unit_id" icon="fa-building" enable_counters="1"/>
-                    <field name="job_id" icon="fa-briefcase" enable_counters="1"/>
-                    <field name="learning_outcome_status" icon="fa-line-chart" enable_counters="1"/>
-                </searchpanel>
             </search>
         </field>
     </record>
@@ -347,7 +340,7 @@
         <field name="name">kms.storage.monitor.form</field>
         <field name="model">kms.storage.monitor</field>
         <field name="arch" type="xml">
-            <form string="KMS &amp; LMS Storage Utilization Monitor">
+            <form string="KMS &amp; LMS Storage Utilization Monitor" create="0" delete="0">
                 <header>
                     <button name="action_refresh_and_check_alerts" string="Refresh Metrics &amp; Check Thresholds" type="object" class="oe_highlight"/>
                     <field name="health_status" widget="statusbar" statusbar_visible="healthy,warning,critical"/>

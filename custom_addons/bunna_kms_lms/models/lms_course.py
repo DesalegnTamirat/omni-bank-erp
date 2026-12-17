@@ -22,13 +22,47 @@ class LmsLearningPath(models.Model):
     name = fields.Char(string='Learning Path Title', required=True, tracking=True)
     code = fields.Char(string='Code', copy=False, default=lambda self: _('New'))
     description = fields.Text(string='Description & Objectives')
-    target_role_ids = fields.Many2many('hr.job', string='Target Roles / Positions')
+    target_department_ids = fields.Many2many(
+        'hr.department', 'lms_path_dept_rel', 'path_id', 'dept_id', string='Target Departments'
+    )
+    target_operating_unit_ids = fields.Many2many(
+        'operating.unit', 'lms_path_ou_rel', 'path_id', 'ou_id', string='Target Branches / Operating Units'
+    )
+    target_role_ids = fields.Many2many('hr.job', string='Target Job Positions')
+    target_employee_ids = fields.Many2many(
+        'hr.employee', 'lms_path_emp_rel', 'path_id', 'emp_id', string='Target Employees'
+    )
+    target_domain_ou_ids = fields.Many2many('operating.unit', compute='_compute_target_domains')
+    target_domain_job_ids = fields.Many2many('hr.job', compute='_compute_target_domains')
+    target_domain_emp_ids = fields.Many2many('hr.employee', compute='_compute_target_domains')
     enforce_strict_sequence = fields.Boolean(
         string='Enforce Strict Course Sequencing',
         default=True,
         help='When enabled, course N+1 remains locked until course N is 100% completed with passed assessment.'
     )
     course_line_ids = fields.One2many('lms.learning.path.line', 'path_id', string='Ordered Course Sequence')
+
+    @api.depends('target_department_ids', 'target_operating_unit_ids', 'target_role_ids')
+    def _compute_target_domains(self):
+        helper = self.env['kms.lms.scope.mixin']
+        for rec in self:
+            ou_ids, job_ids, emp_ids = helper.resolve_cascading_scope_ids(
+                rec.target_department_ids, rec.target_operating_unit_ids, rec.target_role_ids
+            )
+            rec.target_domain_ou_ids = [(6, 0, ou_ids)]
+            rec.target_domain_job_ids = [(6, 0, job_ids)]
+            rec.target_domain_emp_ids = [(6, 0, emp_ids)]
+
+    def is_employee_in_target_group(self, emp):
+        """Return True if target group is empty (all employees) or emp matches cascading target filters."""
+        self.ensure_one()
+        return self.env['kms.lms.scope.mixin'].matches_org_scope(
+            emp,
+            self.target_department_ids,
+            self.target_operating_unit_ids,
+            self.target_role_ids,
+            self.target_employee_ids,
+        )
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -244,12 +278,12 @@ class LmsCourse(models.Model):
         )
 
     def _get_role_learning_path_course_ids(self, emp):
-        """Return published course IDs included in Learning Paths assigned to emp's job role."""
-        if not emp or not emp.job_id:
+        """Return published course IDs included in Learning Paths matching emp's cascading target group."""
+        if not emp:
             return set()
-        paths = self.env['lms.learning.path'].sudo().search([
-            ('target_role_ids', 'in', [emp.job_id.id]),
-        ])
+        paths = self.env['lms.learning.path'].sudo().search([]).filtered(
+            lambda p: p.is_employee_in_target_group(emp)
+        )
         return set(paths.mapped('course_line_ids.course_id').ids)
 
     @api.model
@@ -736,7 +770,11 @@ class LmsCourse(models.Model):
             lines = path.course_line_ids.sorted(lambda l: (l.sequence, l.id))
             if not lines:
                 continue
-            role_match = bool(not path.target_role_ids or (emp and emp.job_id and emp.job_id in path.target_role_ids))
+            has_path_target = bool(
+                path.target_department_ids or path.target_operating_unit_ids
+                or path.target_role_ids or path.target_employee_ids
+            )
+            role_match = path.is_employee_in_target_group(emp)
             has_enrolled = any(l.course_id.id in my_enrs for l in lines)
             if not is_priv and not role_match and not has_enrolled:
                 continue
@@ -749,7 +787,7 @@ class LmsCourse(models.Model):
                 enr = my_enrs.get(c.id)
                 if not enr and (c.state != 'published' or c.is_superseded):
                     continue
-                step_accessible = is_priv or bool(enr) or bool(path.target_role_ids and role_match) or c.is_employee_in_target_group(emp)
+                step_accessible = is_priv or bool(enr) or bool(has_path_target and role_match) or c.is_employee_in_target_group(emp)
                 if step_accessible:
                     any_visible_step = True
                 is_completed = bool(enr and enr.state == 'completed')

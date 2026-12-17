@@ -58,13 +58,34 @@ class EdsLmsRouting(models.Model):
 
     def _lms_course_lineage_ids(self, lms_course):
         """Return this version and its predecessors for existing learner links."""
+        if not lms_course:
+            return []
+        Course = self.env['lms.course'].sudo()
         lineage = []
         seen = set()
-        while lms_course and lms_course.id not in seen:
-            lineage.append(lms_course.id)
-            seen.add(lms_course.id)
-            lms_course = lms_course.previous_version_id
+        frontier = lms_course
+        while frontier and frontier.id not in seen:
+            lineage.append(frontier.id)
+            seen.add(frontier.id)
+            if 'previous_version_id' in Course._fields and frontier.previous_version_id:
+                frontier = frontier.previous_version_id
+            elif 'superseded_by_id' in Course._fields:
+                prev = Course.search([('superseded_by_id', '=', frontier.id)], limit=1)
+                frontier = prev
+            else:
+                break
         return lineage
+
+    def _is_published_latest_lms_course(self, course):
+        if not course or course.state != 'published':
+            return False
+        if 'is_superseded' in course._fields and course.is_superseded:
+            return False
+        if 'is_latest_version' in course._fields and not course.is_latest_version:
+            return False
+        if 'active' in course._fields and not course.active:
+            return False
+        return True
 
     def _resolve_lms_course(self):
         """Find the published successor of the course stored on this route."""
@@ -73,27 +94,38 @@ class EdsLmsRouting(models.Model):
         course = Course.browse(
             int(self.lms_ref) if self.lms_ref and self.lms_ref.isdigit() else 0
         ).exists()
-        if not course or (course.state == 'published' and course.is_latest_version and course.active):
+        if not course or self._is_published_latest_lms_course(course):
             return course
-        frontier = course
-        visited = {course.id}
-        latest = Course.browse()
-        while frontier:
-            successors = Course.search([('previous_version_id', 'in', frontier.ids)])
-            successors = successors.filtered(lambda successor: successor.id not in visited)
-            if not successors:
-                break
-            current = successors.filtered(
-                lambda successor: successor.state == 'published'
-                and successor.is_latest_version and successor.active
-            )
-            if len(current) > 1:
-                raise UserError(_('Multiple published LMS successors exist for this EDS route.'))
-            if current:
-                latest = current
-            visited.update(successors.ids)
-            frontier = successors
-        return latest or course
+        # Follow bunna_kms_lms superseded_by_id chain if present
+        if 'superseded_by_id' in Course._fields:
+            cur = course
+            seen = {cur.id}
+            latest_pub = cur if self._is_published_latest_lms_course(cur) else Course.browse()
+            while cur.superseded_by_id and cur.superseded_by_id.id not in seen:
+                cur = cur.superseded_by_id
+                seen.add(cur.id)
+                if self._is_published_latest_lms_course(cur):
+                    latest_pub = cur
+            if latest_pub:
+                return latest_pub
+        if 'previous_version_id' in Course._fields:
+            frontier = course
+            visited = {course.id}
+            latest = Course.browse()
+            while frontier:
+                successors = Course.search([('previous_version_id', 'in', frontier.ids)])
+                successors = successors.filtered(lambda successor: successor.id not in visited)
+                if not successors:
+                    break
+                current = successors.filtered(lambda s: self._is_published_latest_lms_course(s))
+                if len(current) > 1:
+                    raise UserError(_('Multiple published LMS successors exist for this EDS route.'))
+                if current:
+                    latest = current
+                visited.update(successors.ids)
+                frontier = successors
+            return latest or course
+        return course
 
     def action_sync_to_lms(self):
         for rec in self:
@@ -111,15 +143,16 @@ class EdsLmsRouting(models.Model):
                         if 'code' in self.env[cat_model]._fields:
                             cat_vals['code'] = 'EDS_IMPORT'
                         category = self.env[cat_model].sudo().create(cat_vals)
-                    values = {
+                    raw_values = {
                         'name': rec.course_id.name,
                         'category_id': category.id,
                         'description': rec.course_id.description or rec.course_id.name,
                         'target_department_ids': [(6, 0, rec.course_id.department_ids.ids)],
                         'target_job_ids': [(6, 0, rec.course_id.target_audience_ids.ids)],
+                        'reviewer_id': self.env.user.id,
                     }
-                    if 'reviewer_id' in self.env['lms.course']._fields:
-                        values['reviewer_id'] = self.env.user.id
+                    course_fields = self.env['lms.course']._fields
+                    values = {k: v for k, v in raw_values.items() if k in course_fields}
                     lms_course = rec._resolve_lms_course()
                     if lms_course:
                         if lms_course.state == 'draft':
@@ -153,11 +186,12 @@ class EdsLmsRouting(models.Model):
         self.ensure_one()
         if not self.session_id:
             return 0
-        if (lms_course.state != 'published' or not lms_course.is_latest_version
-                or not lms_course.active):
+        if not self._is_published_latest_lms_course(lms_course):
             return 0
         Enrollment = self.env['lms.enrollment'].sudo()
+        enroll_fields = Enrollment._fields
         lineage_ids = self._lms_course_lineage_ids(lms_course)
+        order_str = 'attempt_number desc, id desc' if 'attempt_number' in enroll_fields else 'id desc'
         created = 0
         for eds_enrollment in self.session_id.enrollment_ids.filtered(
             lambda enrollment: enrollment.state in ('enrolled', 'completed')
@@ -176,16 +210,26 @@ class EdsLmsRouting(models.Model):
                 ('course_id', '=', lms_course.id),
                 ('employee_id', '=', eds_enrollment.employee_id.id),
                 ('state', 'in', ('enrolled', 'in_progress')),
-            ], order='attempt_number desc, id desc', limit=1)
+            ], order=order_str, limit=1)
             if existing:
                 eds_enrollment.sudo().lms_enrollment_ref = str(existing.id)
                 continue
-            lms_enrollment = Enrollment.create({
+            due_dt = fields.Date.to_date(self.session_id.date_end) if self.session_id.date_end else fields.Date.context_today(self)
+            enr_vals = {
                 'course_id': lms_course.id,
                 'employee_id': eds_enrollment.employee_id.id,
-                'is_mandatory': self.course_id.category == 'technical_compliance',
-                'due_date': fields.Date.to_date(self.session_id.date_end) if self.session_id.date_end else False,
-            })
+            }
+            if 'enroll_source' in enroll_fields:
+                enr_vals['enroll_source'] = 'eds'
+            if 'is_mandatory_assignment' in enroll_fields:
+                enr_vals['is_mandatory_assignment'] = True
+            elif 'is_mandatory' in enroll_fields:
+                enr_vals['is_mandatory'] = self.course_id.category == 'technical_compliance'
+            if 'deadline_date' in enroll_fields:
+                enr_vals['deadline_date'] = due_dt
+            elif 'due_date' in enroll_fields and self.session_id.date_end:
+                enr_vals['due_date'] = due_dt
+            lms_enrollment = Enrollment.create(enr_vals)
             eds_enrollment.sudo().lms_enrollment_ref = str(lms_enrollment.id)
             created += 1
         return created
@@ -199,8 +243,7 @@ class EdsLmsRouting(models.Model):
             lms_course = rec._resolve_lms_course()
             if not lms_course:
                 raise UserError(_('The linked LMS course no longer exists.'))
-            if (lms_course.state != 'published' or not lms_course.is_latest_version
-                    or not lms_course.active):
+            if not rec._is_published_latest_lms_course(lms_course):
                 raise UserError(_('Publish the current LMS course before syncing participants.'))
             if rec.lms_ref != str(lms_course.id):
                 rec.write({'lms_ref': str(lms_course.id)})
@@ -221,8 +264,7 @@ class EdsLmsRouting(models.Model):
                     lms_course = routing._resolve_lms_course()
                     if not lms_course:
                         continue
-                    if (lms_course.state == 'published' and lms_course.is_latest_version
-                            and lms_course.active and routing.lms_ref != str(lms_course.id)):
+                    if routing._is_published_latest_lms_course(lms_course) and routing.lms_ref != str(lms_course.id):
                         routing.write({
                             'lms_ref': str(lms_course.id),
                             'last_sync_date': fields.Datetime.now(),
@@ -232,17 +274,41 @@ class EdsLmsRouting(models.Model):
             except Exception:
                 _logger.exception('EDS nightly LMS reconciliation failed for routing %s', routing.id)
 
+    def _get_enrollment_certificate_state(self, lms_enrollment, lineage_ids, today):
+        """Resolve certificate status across bunna_kms_lms (lms.certificate.record) or legacy certificate_id."""
+        if not lms_enrollment:
+            return False
+        cert = False
+        cert_status = False
+        if 'certificate_id' in lms_enrollment._fields and lms_enrollment.certificate_id:
+            cert = lms_enrollment.certificate_id
+            cert_status = getattr(cert, 'state', False) or getattr(cert, 'status', False)
+        elif 'lms.certificate.record' in self.env:
+            Cert = self.env['lms.certificate.record'].sudo()
+            cert = Cert.search([('enrollment_id', '=', lms_enrollment.id)], order='id desc', limit=1)
+            if not cert and lms_enrollment.employee_id:
+                cert = Cert.search([
+                    ('employee_id', '=', lms_enrollment.employee_id.id),
+                    ('course_id', 'in', lineage_ids or [lms_enrollment.course_id.id]),
+                ], order='id desc', limit=1)
+            if cert:
+                cert_status = cert.status
+        if cert and cert_status == 'valid' and cert.expiry_date and cert.expiry_date < today:
+            cert_status = 'expired'
+        return cert_status
+
     def action_reconcile_lms(self):
         """Refresh course metrics and each EDS participant's LMS evidence."""
         if not self.env.registry.get('lms.enrollment'):
             return
+        Enrollment = self.env['lms.enrollment'].sudo()
+        order_str = 'attempt_number desc, id desc' if 'attempt_number' in Enrollment._fields else 'id desc'
         for rec in self:
             if not rec.lms_ref or not rec.lms_ref.isdigit():
                 continue
             course_id = int(rec.lms_ref)
             lms_course = self.env['lms.course'].sudo().browse(course_id).exists()
             lineage_ids = rec._lms_course_lineage_ids(lms_course)
-            Enrollment = self.env['lms.enrollment'].sudo()
             today = fields.Date.context_today(rec)
             if rec.session_id:
                 participants = rec.session_id.enrollment_ids.filtered(
@@ -260,14 +326,10 @@ class EdsLmsRouting(models.Model):
                         lms_enrollment = Enrollment.browse()
                     if not lms_enrollment:
                         lms_enrollment = Enrollment.search([
-                            ('course_id', '=', course_id),
+                            ('course_id', 'in', lineage_ids or [course_id]),
                             ('employee_id', '=', participant.employee_id.id),
-                        ], order='attempt_number desc, id desc', limit=1)
-                    certificate = lms_enrollment.certificate_id
-                    certificate_state = certificate.state if certificate else False
-                    if (certificate_state == 'valid' and certificate.expiry_date
-                            and certificate.expiry_date < today):
-                        certificate_state = 'expired'
+                        ], order=order_str, limit=1)
+                    certificate_state = rec._get_enrollment_certificate_state(lms_enrollment, lineage_ids, today)
                     participant.sudo().write({
                         'lms_enrollment_ref': str(lms_enrollment.id) if lms_enrollment else False,
                         'lms_completion_state': lms_enrollment.state if lms_enrollment else False,
@@ -279,7 +341,7 @@ class EdsLmsRouting(models.Model):
                 total = len(participants)
             else:
                 enrollments = Enrollment.search([
-                    ('course_id', 'in', lineage_ids),
+                    ('course_id', 'in', lineage_ids or [course_id]),
                 ], order='employee_id, id desc')
                 latest_by_employee = {}
                 for enrollment in enrollments:
@@ -299,12 +361,16 @@ class EdsEnrollmentLmsFeedback(models.Model):
     lms_completion_state = fields.Selection([
         ('enrolled', 'Not Started'),
         ('in_progress', 'In Progress'),
+        ('pending_feedback', 'Pending Feedback'),
         ('completed', 'Completed'),
+        ('overdue', 'Overdue'),
+        ('disqualified', 'Disqualified'),
         ('failed', 'Failed'),
     ], string='LMS Completion', readonly=True, copy=False)
     lms_completion_date = fields.Date(string='LMS Completion Date', readonly=True, copy=False)
     lms_certificate_state = fields.Selection([
         ('valid', 'Valid'),
+        ('expiring_soon', 'Expiring Soon'),
         ('expired', 'Expired'),
         ('revoked', 'Revoked'),
     ], string='LMS Certificate', readonly=True, copy=False)

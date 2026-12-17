@@ -4,7 +4,7 @@
         <field name="name">lms.certificate.record.tree</field>
         <field name="model">lms.certificate.record</field>
         <field name="arch" type="xml">
-            <list string="Issued Certificates" decoration-success="status == 'valid'" decoration-warning="status == 'expiring_soon'" decoration-danger="status == 'expired'">
+            <list string="Issued Certificates" create="0" decoration-success="status == 'valid'" decoration-warning="status == 'expiring_soon'" decoration-danger="status == 'expired'">
                 <field name="certificate_number"/>
                 <field name="employee_id"/>
                 <field name="department_id"/>
@@ -21,7 +21,7 @@
         <field name="name">lms.certificate.record.form</field>
         <field name="model">lms.certificate.record</field>
         <field name="arch" type="xml">
-            <form string="Training Certificate">
+            <form string="Training Certificate" create="0">
                 <header>
                     <button name="action_print_certificate" string="Print Official Certificate (PDF)" type="object" class="oe_highlight" invisible="status == 'revoked'"/>
                     <button name="action_revoke_certificate" string="Revoke Certificate" type="object" class="btn-danger" invisible="status == 'revoked'" groups="bunna_kms_lms.group_kms_lms_manager"/>

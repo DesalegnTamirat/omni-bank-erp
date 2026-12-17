@@ -436,14 +436,6 @@
                     <filter string="Source (EDS vs Catalog)" name="group_source" context="{'group_by': 'enroll_source'}"/>
                     <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
                 </group>
-                <searchpanel>
-                    <field name="course_id" icon="fa-book" enable_counters="1"/>
-                    <field name="department_id" icon="fa-sitemap" enable_counters="1"/>
-                    <field name="operating_unit_id" icon="fa-building" enable_counters="1"/>
-                    <field name="job_id" icon="fa-briefcase" enable_counters="1"/>
-                    <field name="learning_outcome_status" icon="fa-line-chart" enable_counters="1"/>
-                    <field name="state" icon="fa-tasks" enable_counters="1"/>
-                </searchpanel>
             </search>
         </field>
     </record>
@@ -497,8 +489,17 @@
                             <field name="code" readonly="1"/>
                             <field name="enforce_strict_sequence"/>
                         </group>
-                        <group>
-                            <field name="target_role_ids" widget="many2many_tags"/>
+                        <group string="Target Group (Empty = All Employees)">
+                            <field name="target_domain_ou_ids" invisible="1"/>
+                            <field name="target_domain_job_ids" invisible="1"/>
+                            <field name="target_domain_emp_ids" invisible="1"/>
+                            <field name="target_department_ids" widget="many2many_tags"/>
+                            <field name="target_operating_unit_ids" widget="many2many_tags"
+                                   domain="[('id', 'in', target_domain_ou_ids)] if target_department_ids else []"/>
+                            <field name="target_role_ids" widget="many2many_tags"
+                                   domain="[('id', 'in', target_domain_job_ids)] if (target_operating_unit_ids or target_department_ids) else []"/>
+                            <field name="target_employee_ids" widget="many2many_tags"
+                                   domain="[('id', 'in', target_domain_emp_ids)] if (target_department_ids or target_operating_unit_ids or target_role_ids) else []"/>
                         </group>
                     </group>
                     <notebook class="o_kms_lms_notebook">
@@ -531,7 +532,7 @@
         <field name="name">lms.course.feedback.list</field>
         <field name="model">lms.course.feedback</field>
         <field name="arch" type="xml">
-            <list string="Course Reaction &amp; Feedback">
+            <list string="Course Reaction &amp; Feedback" create="0">
                 <field name="course_id"/>
                 <field name="course_version"/>
                 <field name="respondent_label"/>
@@ -546,7 +547,7 @@
         <field name="name">lms.course.feedback.form</field>
         <field name="model">lms.course.feedback</field>
         <field name="arch" type="xml">
-            <form string="Course Reaction &amp; Feedback">
+            <form string="Course Reaction &amp; Feedback" create="0">
                 <header>
                     <button name="action_submit_feedback" string="Submit Feedback &amp; Complete Course" type="object" class="oe_highlight" invisible="state == 'submitted'"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted"/>
