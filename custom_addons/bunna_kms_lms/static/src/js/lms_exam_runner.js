@@ -313,16 +313,14 @@ export class LmsExamRunner extends Component {
             const d = this.state.data;
             if (d && d.post_fail_action === "retake") {
                 this.notification.add(
-                    `You scored ${d.score_percentage}% (Pass mark: ${d.passing_score_percentage}%). You have ${d.attempts_remaining} attempt(s) remaining — taking you to retake the assessment...`,
+                    `You scored ${d.score_percentage}% (Pass mark: ${d.passing_score_percentage}%). Review your answers below and click 'Retake Assessment' when you are ready (${d.attempts_remaining} attempt(s) left).`,
                     { type: "warning" }
                 );
-                this._scheduleRedirect(() => this.retakeAssessment(), 2500);
             } else if (d && d.post_fail_action === "restart_course") {
                 this.notification.add(
                     `You scored ${d.score_percentage}% (Pass mark: ${d.passing_score_percentage}%). All ${d.max_attempts} attempt(s) are used. Course flagged as Not Taken to restart fresh (your initial Pre-Assessment result is kept).`,
                     { type: "danger" }
                 );
-                this._scheduleRedirect(() => this.backToHub(), 3000);
             } else {
                 this.notification.add("Assessment submitted successfully.", { type: "success" });
             }
@@ -395,6 +393,21 @@ export class LmsExamRunner extends Component {
         this._leavingIntentionally = true;
         this._detachGuardListeners();
         await this.action.doAction("bunna_kms_lms.action_lms_hub_client", { clearBreadcrumbs: true });
+    }
+
+    async openCourseFeedback() {
+        if (!this.state.data || !this.state.data.enrollment_id || this.state.busy) {
+            return;
+        }
+        this._leavingIntentionally = true;
+        this._detachGuardListeners();
+        await this.action.doAction({
+            type: "ir.actions.client",
+            tag: "bunna_lms_course_player",
+            name: this.state.data.course_name || "Course Feedback",
+            context: { default_enrollment_id: this.state.data.enrollment_id },
+            params: { enrollment_id: this.state.data.enrollment_id, open_feedback: true },
+        });
     }
 
     async backToCourse() {

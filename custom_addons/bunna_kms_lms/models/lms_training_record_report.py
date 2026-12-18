@@ -94,7 +94,6 @@ class LmsTrainingRecordReportWizard(models.TransientModel):
     Bunna Bank Training Record layout with centered Bunna Bank logo and header banner.
     """
     _name = 'lms.training.record.report.wizard'
-    _inherit = ['hr.bunna.excel.report.mixin']
     _description = 'LMS Training Report & Record (Excel)'
 
     date_from = fields.Date(string='Joined From')

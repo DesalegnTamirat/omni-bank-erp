@@ -248,29 +248,46 @@
                                 <div t-if="state.data.post_fail_action === 'retake'" class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                                     <span>
                                         <strong>Attempt Not Passed:</strong> You scored <strong t-esc="state.data.score_percentage"/>% (Pass mark: <strong t-esc="state.data.passing_score_percentage"/>%).
-                                        You still have <strong t-esc="state.data.attempts_remaining"/> attempt(s) left — taking you to retake the assessment...
+                                        You still have <strong t-esc="state.data.attempts_remaining"/> attempt(s) left. Take your time to review your answers below, then click <strong>Retake Assessment</strong> when ready.
                                     </span>
                                     <button type="button" class="btn btn-sm btn-warning fw-semibold" t-att-disabled="state.busy" t-on-click="() => this.retakeAssessment()">
-                                        Retake Now
+                                        <i class="fa fa-refresh me-1"/> Retake Assessment
                                     </button>
                                 </div>
 
                                 <div t-elif="state.data.post_fail_action === 'restart_course'" class="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                                     <span>
                                         <strong>All Attempts Used:</strong> You scored <strong t-esc="state.data.score_percentage"/>% (Pass mark: <strong t-esc="state.data.passing_score_percentage"/>%).
-                                        This course has been reset to <strong>Not Taken</strong> so you can restart fresh (your first Pre-Assessment result is preserved). Redirecting to Learning Hub...
+                                        This course has been reset to <strong>Not Taken</strong> so you can restart fresh (your first Pre-Assessment result is preserved).
                                     </span>
                                     <button type="button" class="btn btn-sm btn-danger fw-semibold" t-on-click="() => this.backToHub()">
                                         Go to Learning Hub
                                     </button>
                                 </div>
 
-                                <button type="button"
-                                        t-if="!state.data.post_fail_action"
-                                        class="btn btn-primary"
-                                        t-on-click="() => this.backToCourse()">
-                                    <i class="fa fa-arrow-left me-1"/> Return to Course
-                                </button>
+                                <div t-if="state.data.assessment_role === 'post' and state.data.is_passed and state.data.enrollment_state === 'pending_feedback' and !state.data.feedback_submitted"
+                                     class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                    <span>
+                                        <t t-if="state.data.feedback_required">
+                                            <strong>Course Passed — Feedback Required for Certificate:</strong> Please complete a brief Course Feedback to unlock and preview your official Certificate.
+                                        </t>
+                                        <t t-else="">
+                                            <strong>Course Passed!</strong> Share your Course Feedback to help improve future training.
+                                        </t>
+                                    </span>
+                                    <button type="button" class="btn btn-sm btn-success fw-semibold" t-att-disabled="state.busy" t-on-click="() => this.openCourseFeedback()">
+                                        <i class="fa fa-commenting me-1"/> Submit Course Feedback
+                                    </button>
+                                </div>
+
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button type="button"
+                                            t-if="!state.data.post_fail_action"
+                                            class="btn btn-primary"
+                                            t-on-click="() => this.backToCourse()">
+                                        <i class="fa fa-arrow-left me-1"/> Return to Course
+                                    </button>
+                                </div>
                             </div>
                         </div>
 

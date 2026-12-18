@@ -184,6 +184,7 @@
                             <group>
                                 <group string="Course XP &amp; Badges (LMS #1)">
                                     <field name="gamification_points" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                                    <field name="retake_xp_penalty" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                                     <field name="gamification_badge_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                                     <field name="leaderboard_eligible" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                                     <field name="monthly_score_weight" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>

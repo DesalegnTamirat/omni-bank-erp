@@ -191,6 +191,12 @@ class LmsCourse(models.Model):
     # FR-LMS-005 & LMS #1: Course XP, Badges & Recognition
     use_custom_gamification = fields.Boolean(string='Custom Course Gamification Settings', default=True)
     gamification_points = fields.Float(string='Completion XP', default=50.0, help='XP earned by employee upon completing this course.')
+    retake_xp_penalty = fields.Float(
+        string='Retake XP Penalty',
+        default=0.0,
+        help='Maximum XP deducted when passing on the final allowed attempt (0 = no penalty). '
+             'Intermediate attempts are penalized proportionally: penalty * (attempt - 1) / (max_attempts - 1).',
+    )
     gamification_badge_id = fields.Many2one('kms.lms.badge', string='Course Completion Badge')
     leaderboard_eligible = fields.Boolean(string='Eligible for Monthly Leaderboard', default=True)
     monthly_score_weight = fields.Float(string='Monthly Recognition Weight (%)', default=100.0)
@@ -348,6 +354,16 @@ class LmsCourse(models.Model):
                     raise ValidationError(_(
                         "Validation Error: Course Reviewer '%s' must belong to an active employee in the Employee Master."
                     ) % rec.reviewer_id.name)
+
+    @api.constrains('retake_xp_penalty', 'gamification_points')
+    def _check_retake_xp_penalty(self):
+        for rec in self:
+            if (rec.retake_xp_penalty or 0.0) < 0.0:
+                raise ValidationError(_("Retake XP Penalty cannot be negative."))
+            if (rec.retake_xp_penalty or 0.0) > (rec.gamification_points or 0.0):
+                raise ValidationError(_(
+                    "Retake XP Penalty (%.2f) cannot exceed the course Completion XP (%.2f)."
+                ) % (rec.retake_xp_penalty or 0.0, rec.gamification_points or 0.0))
 
     @api.constrains('feedback_low_rating_threshold')
     def _check_feedback_threshold(self):
@@ -1624,8 +1640,35 @@ class LmsEnrollment(models.Model):
                     course_id=rec.course_id.id,
                     enrollment_id=rec.id,
                 )
-            # Award course XP & sync level badges (LMS #1)
-            xp_amt = rec.course_id.gamification_points or 0.0
+            # Award course XP & sync level badges (LMS #1), applying proportional retake penalty if configured
+            base_xp = rec.course_id.gamification_points or 0.0
+            max_penalty = rec.course_id.retake_xp_penalty or 0.0
+            penalty_xp = 0.0
+            desc = f"Completed Course: {rec.course_id.name}"
+            if base_xp > 0 and max_penalty > 0:
+                passed_post = rec.sudo().attempt_ids.filtered(
+                    lambda a: a.assessment_role == 'post'
+                    and not a.prerequisite_lesson_id
+                    and a.is_passed
+                    and not a.reset_archived
+                ).sorted(lambda a: a.id, reverse=True)[:1]
+                if not passed_post:
+                    passed_post = rec.sudo().attempt_ids.filtered(
+                        lambda a: a.assessment_role == 'post'
+                        and a.is_passed
+                        and not a.reset_archived
+                    ).sorted(lambda a: a.id, reverse=True)[:1]
+                if passed_post:
+                    attempt_num = max(1, passed_post.attempt_number or 1)
+                    max_attempts = max(1, passed_post.assessment_id.max_attempts or 1)
+                    if max_attempts > 1 and attempt_num > 1:
+                        ratio = min(attempt_num - 1, max_attempts - 1) / float(max_attempts - 1)
+                        penalty_xp = round(max_penalty * ratio, 2)
+                        desc = (
+                            f"Completed Course: {rec.course_id.name} "
+                            f"(Attempt #{attempt_num}/{max_attempts}, Retake Penalty: -{penalty_xp:.2f} XP)"
+                        )
+            xp_amt = max(0.0, round(base_xp - penalty_xp, 2))
             if xp_amt > 0 and 'kms.lms.gamification.point' in self.env:
                 Point = self.env['kms.lms.gamification.point'].sudo()
                 already_xp = Point.search_count([
@@ -1639,7 +1682,7 @@ class LmsEnrollment(models.Model):
                         'company_id': company.id,
                         'source_type': 'lms_completion',
                         'points': xp_amt,
-                        'description': f"Completed Course: {rec.course_id.name}",
+                        'description': desc,
                         'res_model': 'lms.enrollment',
                         'res_id': rec.id,
                     })
@@ -1962,7 +2005,19 @@ class LmsEnrollment(models.Model):
             'comments': comment or '',
         })
         fb.sudo().action_submit_feedback()
-        return {'ok': True, 'enrollment_state': self.state}
+        cert = self.env['lms.certificate.record'].sudo().search([
+            ('enrollment_id', '=', self.id),
+        ], order='id desc', limit=1)
+        if not cert and self.employee_id and self.course_id:
+            cert = self.env['lms.certificate.record'].sudo().search([
+                ('employee_id', '=', self.employee_id.id),
+                ('course_id', '=', self.course_id.id),
+            ], order='id desc', limit=1)
+        return {
+            'ok': True,
+            'enrollment_state': self.state,
+            'certificate_id': cert.id if cert else False,
+        }
 
 
 class LmsCourseFeedbackQuestion(models.Model):
@@ -2225,6 +2280,26 @@ class LmsCourseFeedback(models.Model):
                         rec.course_id.avg_feedback_rating, rec.course_id.feedback_low_rating_threshold or 3.0
                     )
                 )
+        if len(self) == 1:
+            cert = False
+            if self.enrollment_id:
+                cert = self.env['lms.certificate.record'].sudo().search([
+                    ('enrollment_id', '=', self.enrollment_id.id),
+                ], order='id desc', limit=1)
+            if not cert and self.employee_id and self.course_id:
+                cert = self.env['lms.certificate.record'].sudo().search([
+                    ('employee_id', '=', self.employee_id.id),
+                    ('course_id', '=', self.course_id.id),
+                ], order='id desc', limit=1)
+            if cert:
+                return {
+                    'type': 'ir.actions.act_window',
+                    'name': _('My Training Certificate'),
+                    'res_model': 'lms.certificate.record',
+                    'res_id': cert.id,
+                    'views': [[False, 'form']],
+                    'target': 'current',
+                }
 
     def write(self, vals):
         if not self.env.su and not self.env.context.get('lms_feedback_workflow'):

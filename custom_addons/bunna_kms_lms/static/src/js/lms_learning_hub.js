@@ -117,7 +117,7 @@ export class LmsCoursePlayer extends Component {
         this.state = useState({
             loading: true,
             data: null,
-            showFeedback: false,
+            showFeedback: Boolean(params.open_feedback),
             fbStar: 5,
             fbComment: "",
             fbAnswers: {},
@@ -482,7 +482,7 @@ export class LmsCoursePlayer extends Component {
             this.notification.add("Please write a brief Course Review Comment before submitting.", { type: "danger" });
             return;
         }
-        await this.orm.call("lms.enrollment", "action_submit_player_feedback", [
+        const res = await this.orm.call("lms.enrollment", "action_submit_player_feedback", [
             [this.enrollmentId],
             this.state.fbStar,
             this.state.fbComment,
@@ -491,6 +491,20 @@ export class LmsCoursePlayer extends Component {
         this.notification.add("Thank you! Your rating and feedback have been saved.", { type: "success" });
         this.state.showFeedback = false;
         await this.refreshPlayer();
+        const certId = (res && res.certificate_id) || (this.state.data && this.state.data.certificate_id);
+        if (certId) {
+            await this.action.doAction({
+                type: "ir.actions.act_window",
+                res_model: "lms.certificate.record",
+                res_id: certId,
+                views: [[false, "form"]],
+                target: "current",
+            });
+            const pdfAct = await this.orm.call("lms.certificate.record", "action_print_certificate", [[certId]]);
+            if (pdfAct) {
+                await this.action.doAction(pdfAct);
+            }
+        }
     }
 }
 

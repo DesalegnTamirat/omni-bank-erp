@@ -139,7 +139,7 @@ class LmsCertificateTemplate(models.Model):
 
     @staticmethod
     def _extract_employee_signatory_vals(employee):
-        emp = employee.sudo()
+        emp = employee.sudo().with_context(bin_size=False)
         position = emp.job_id.name if emp.job_id else (emp.job_title or '')
         sig = emp.digital_signature if 'digital_signature' in emp._fields else False
         return emp.name or '', position, sig
@@ -211,6 +211,27 @@ class LmsCertificateTemplate(models.Model):
 
     def write(self, vals):
         return super().write(self._apply_employee_signatory_vals(vals))
+
+    def _sync_employee_signatures_from_master(self):
+        if self.env.context.get('skip_sig_sync'):
+            return
+        for rec in self.sudo().with_context(bin_size=False):
+            updates = {}
+            for idx in (1, 2):
+                emp = rec[f'signatory_{idx}_employee_id'].with_context(bin_size=False)
+                if emp and 'digital_signature' in emp._fields and emp.digital_signature:
+                    if rec[f'signatory_{idx}_signature'] != emp.digital_signature:
+                        updates[f'signatory_{idx}_signature'] = emp.digital_signature
+            if updates:
+                rec.with_context(skip_sig_sync=True, bin_size=False).write(updates)
+
+    def read(self, fields=None, load='_classic_read'):
+        self._sync_employee_signatures_from_master()
+        return super().read(fields=fields, load=load)
+
+    def web_read(self, specification):
+        self._sync_employee_signatures_from_master()
+        return super().web_read(specification)
 
     validity_months = fields.Integer(
         string='Validity Duration (Months)',

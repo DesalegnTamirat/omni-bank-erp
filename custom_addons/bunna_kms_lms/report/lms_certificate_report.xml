@@ -129,21 +129,20 @@
 
                         <!-- Main Certificate Content -->
                         <div style="position: relative; z-index: 4; padding: 18mm 40mm 16mm 40mm; text-align: center;">
-                            <!-- Top-Center Official Bunna Bank Emblem & Titles Below Logo -->
+                            <!-- Top-Center Official Bunna Bank Logo (PNG includes Emblem, Amharic & English Title) -->
                             <div style="text-align: center;">
                                 <t t-if="d['custom_header_logo']">
-                                    <img t-att-src="image_data_uri(d['custom_header_logo'])" style="max-height: 68px; max-width: 240px; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
+                                    <img t-att-src="image_data_uri(d['custom_header_logo'])" style="max-height: 88px; max-width: 260px; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
+                                </t>
+                                <t t-elif="d['header_logo']">
+                                    <img t-att-src="image_data_uri(d['header_logo'])" style="max-height: 92px; width: auto; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
                                 </t>
                                 <t t-else="">
                                     <img t-if="d['emblem_logo']" t-att-src="image_data_uri(d['emblem_logo'])" style="height: 56px; width: 56px; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
-                                    <img t-elif="d['header_logo']" t-att-src="image_data_uri(d['header_logo'])" style="height: 56px; width: auto; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
+                                    <div style="font-size: 14px; font-weight: 800; letter-spacing: 0.7px; color: #2B1718; line-height: 1.15; margin-top: 2px;">
+                                        BUNNA BANK
+                                    </div>
                                 </t>
-                                <div style="font-family: 'Ebrima', 'Nyala', 'Noto Sans Ethiopic', 'Abyssinica SIL', 'DejaVu Sans', sans-serif; font-size: 20px; font-weight: 800; color: #2B1718; line-height: 1.15;">
-                                    ቡና ባንክ
-                                </div>
-                                <div style="font-size: 14px; font-weight: 800; letter-spacing: 0.7px; color: #2B1718; line-height: 1.15; margin-top: 1px;">
-                                    BUNNA BANK
-                                </div>
                             </div>
 
                             <!-- Title -->
@@ -177,11 +176,11 @@
                         </div>
 
                         <!-- Signatories & Optional Official Stamp (Borderless Flex-Free Inline Blocks, Top-Aligned Lines) -->
-                        <div style="position: absolute; bottom: 24mm; left: 72mm; right: 72mm; z-index: 4; text-align: center; font-size: 0;">
+                        <div style="position: absolute; bottom: 21mm; left: 72mm; right: 72mm; z-index: 4; text-align: center; font-size: 0;">
                             <!-- Signatory 1 (Left) -->
                             <div style="display: inline-block; width: 41%; vertical-align: top; text-align: center; padding: 0 8px; box-sizing: border-box;">
-                                <div style="height: 44px; line-height: 44px; text-align: center; margin-bottom: 3px;">
-                                    <img t-if="d['sig1']['signature']" t-att-src="image_data_uri(d['sig1']['signature'])" style="max-height: 42px; max-width: 185px; vertical-align: bottom; object-fit: contain;"/>
+                                <div style="height: 82px; line-height: 82px; text-align: center; margin-bottom: 4px;">
+                                    <img t-if="d['sig1']['signature']" t-att-src="image_data_uri(d['sig1']['signature'])" style="height: 78px; width: auto; max-width: 240px; vertical-align: bottom; object-fit: contain;"/>
                                 </div>
                                 <div style="border-top: 1.3px solid #7E5B5C; width: 88%; margin: 0 auto 6px auto;"/>
                                 <div style="font-size: 15px; font-weight: 400; color: #3D1618; text-transform: uppercase; line-height: 1.25;">
@@ -199,8 +198,8 @@
 
                             <!-- Signatory 2 (Right) -->
                             <div style="display: inline-block; width: 41%; vertical-align: top; text-align: center; padding: 0 8px; box-sizing: border-box;">
-                                <div style="height: 44px; line-height: 44px; text-align: center; margin-bottom: 3px;">
-                                    <img t-if="d['sig2']['signature']" t-att-src="image_data_uri(d['sig2']['signature'])" style="max-height: 42px; max-width: 185px; vertical-align: bottom; object-fit: contain;"/>
+                                <div style="height: 82px; line-height: 82px; text-align: center; margin-bottom: 4px;">
+                                    <img t-if="d['sig2']['signature']" t-att-src="image_data_uri(d['sig2']['signature'])" style="height: 78px; width: auto; max-width: 240px; vertical-align: bottom; object-fit: contain;"/>
                                 </div>
                                 <div style="border-top: 1.3px solid #7E5B5C; width: 88%; margin: 0 auto 6px auto;"/>
                                 <div style="font-size: 15px; font-weight: 400; color: #3D1618; text-transform: uppercase; line-height: 1.25;">
