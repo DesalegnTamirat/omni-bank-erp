@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_lms_training_record_report_wizard_form" model="ir.ui.view">
+        <field name="name">lms.training.record.report.wizard.form</field>
+        <field name="model">lms.training.record.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Training Report and Record (Excel)">
+                <sheet>
+                    <group>
+                        <group string="Reporting Period">
+                            <field name="date_from"/>
+                            <field name="date_to"/>
+                        </group>
+                        <group string="Training Filters">
+                            <field name="delivery_type"/>
+                            <field name="state_filter"/>
+                        </group>
+                    </group>
+                    <group string="Scope Filters (Optional)">
+                        <field name="course_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                        <field name="department_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                        <field name="operating_unit_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                    </group>
+                    <div class="alert alert-info mb-0" role="status">
+                        Generates the standardized <strong>Training Report and Record</strong> Excel workbook
+                        with live KPI formulas (Total records, Finished, Ongoing, Joined, Withdrawn, Completion rate, Total cost),
+                        grouped columns (Learner Profile, Training, Progress, Cost (ETB), Notes), and automatic row status/duration formulas.
+                    </div>
+                </sheet>
+                <footer>
+                    <button name="action_export_excel" string="Download Excel (.xlsx)" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_lms_training_record_report" model="ir.actions.act_window">
+        <field name="name">Training Report &amp; Record (Excel)</field>
+        <field name="res_model">lms.training.record.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

@@ -35,7 +35,7 @@
                     <t t-set="d" t-value="cert._get_certificate_render_data()"/>
                     <t t-set="p_color" t-value="d['primary_color']"/>
                     <t t-set="s_color" t-value="d['secondary_color']"/>
-                    <div class="page" style="position: relative; width: 100%; height: 260mm; overflow: hidden; margin: 0; padding: 0; background-color: #FFFFFF; font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; color: #1A1A1A; box-sizing: border-box;">
+                    <div class="page" style="position: relative; width: 100%; height: 261mm; overflow: hidden; margin: 0; padding: 0; background-color: #FFFFFF; font-family: 'Segoe UI', 'DejaVu Sans', 'Helvetica Neue', Arial, sans-serif; color: #3D1618; box-sizing: border-box;">
                         <style>
                             @page {
                                 size: A4 landscape;
@@ -49,115 +49,171 @@
                             }
                         </style>
 
-                        <!-- Top-Left Geometric Coffee/Maroon Diagonal Ribbons -->
-                        <svg viewBox="0 0 380 210" width="440" height="245" style="position: absolute; top: 0; left: 0; z-index: 1;">
-                            <polygon points="0,0 245,0 0,130" t-att-fill="p_color"/>
-                            <polygon points="82,86 305,0 326,22 92,135" fill="#7D5A5B" fill-opacity="0.72"/>
-                            <polygon points="150,0 325,0 132,102 104,78" fill="#8C6D6E" fill-opacity="0.38"/>
-                            <polygon points="0,124 85,78 96,95 0,144" fill="#CFC4C4"/>
-                            <line x1="0" y1="176" x2="62" y2="144" stroke="#7D5A5B" stroke-width="1.6"/>
-                            <line x1="278" y1="54" x2="368" y2="8" stroke="#7D5A5B" stroke-width="1.4"/>
-                            <line x1="305" y1="58" x2="376" y2="22" stroke="#7D5A5B" stroke-width="1.4"/>
+                        <!-- Top-Left Ornate Gold Flourish & Inner Border Lines -->
+                        <svg viewBox="0 0 240 270" width="250" height="281" style="position: absolute; top: 9mm; left: 9mm; z-index: 2;">
+                            <!-- Thin mauve-maroon corner frame lines -->
+                            <line x1="22" y1="24" x2="240" y2="24" stroke="#7E5B5C" stroke-width="1.3"/>
+                            <line x1="22" y1="24" x2="22" y2="270" stroke="#7E5B5C" stroke-width="1.3"/>
+                            <!-- Corner maroon pointed leaf accent -->
+                            <path d="M 10 12 Q 24 14 27 28 Q 14 25 10 12 Z" t-att-fill="p_color"/>
+                            <!-- Horizontal top ornate gold scroll & laurel leaves -->
+                            <path d="M 24 22 C 62 15, 118 27, 174 20 C 202 16, 214 6, 226 14 C 234 20, 230 34, 216 34 C 206 34, 204 24, 212 20" fill="none" t-att-stroke="s_color" stroke-width="1.8" stroke-linecap="round"/>
+                            <path d="M 26 26 C 58 32, 92 28, 124 22" fill="none" t-att-stroke="s_color" stroke-width="1.3" stroke-linecap="round"/>
+                            <path d="M 134 21 Q 142 12 149 16 Q 141 24 134 21 Z" t-att-fill="s_color"/>
+                            <path d="M 148 21 Q 156 12 163 16 Q 155 24 148 21 Z" t-att-fill="s_color"/>
+                            <path d="M 162 20 Q 170 11 177 15 Q 169 23 162 20 Z" t-att-fill="s_color"/>
+                            <path d="M 176 19 Q 184 10 191 14 Q 183 22 176 19 Z" t-att-fill="s_color"/>
+                            <path d="M 138 24 Q 146 33 153 29 Q 145 21 138 24 Z" t-att-fill="s_color"/>
+                            <path d="M 152 24 Q 160 33 167 29 Q 159 21 152 24 Z" t-att-fill="s_color"/>
+                            <path d="M 166 23 Q 174 32 181 28 Q 173 20 166 23 Z" t-att-fill="s_color"/>
+                            <!-- Vertical left ornate gold scroll & laurel leaves -->
+                            <path d="M 21 26 C 14 68, 28 118, 19 182 C 15 214, 14 238, 20 256" fill="none" t-att-stroke="s_color" stroke-width="1.8" stroke-linecap="round"/>
+                            <path d="M 24 34 C 36 58, 78 62, 82 98 C 85 124, 64 138, 46 132 C 33 128, 32 110, 44 104 C 54 100, 62 108, 56 116" fill="none" t-att-stroke="s_color" stroke-width="1.7" stroke-linecap="round"/>
+                            <path d="M 23 116 C 48 128, 72 152, 68 184 C 65 204, 52 214, 42 208 C 34 204, 34 192, 43 188 C 50 185, 56 192, 51 198" fill="none" t-att-stroke="s_color" stroke-width="1.5" stroke-linecap="round"/>
+                            <path d="M 21 154 Q 12 162 16 169 Q 24 161 21 154 Z" t-att-fill="s_color"/>
+                            <path d="M 20 170 Q 11 178 15 185 Q 23 177 20 170 Z" t-att-fill="s_color"/>
+                            <path d="M 19 186 Q 10 194 14 201 Q 22 193 19 186 Z" t-att-fill="s_color"/>
+                            <path d="M 24 158 Q 33 166 29 173 Q 21 165 24 158 Z" t-att-fill="s_color"/>
+                            <path d="M 23 174 Q 32 182 28 189 Q 20 181 23 174 Z" t-att-fill="s_color"/>
+                            <path d="M 22 190 Q 31 198 27 205 Q 19 197 22 190 Z" t-att-fill="s_color"/>
                         </svg>
 
-                        <!-- Bottom-Right Geometric Coffee/Maroon Diagonal Ribbons -->
-                        <svg viewBox="0 0 380 210" width="440" height="245" style="position: absolute; bottom: 0; right: 0; z-index: 1;">
-                            <polygon points="380,210 135,210 380,80" t-att-fill="p_color"/>
-                            <polygon points="298,124 75,210 54,188 288,75" fill="#7D5A5B" fill-opacity="0.72"/>
-                            <polygon points="230,210 55,210 248,108 276,132" fill="#8C6D6E" fill-opacity="0.38"/>
-                            <polygon points="380,86 295,132 284,115 380,66" fill="#CFC4C4"/>
-                            <line x1="380" y1="34" x2="318" y2="66" stroke="#7D5A5B" stroke-width="1.6"/>
-                            <line x1="102" y1="156" x2="12" y2="202" stroke="#7D5A5B" stroke-width="1.4"/>
-                            <line x1="75" y1="152" x2="4" y2="188" stroke="#7D5A5B" stroke-width="1.4"/>
+                        <!-- Bottom-Right Ornate Gold Flourish (180-deg Mirror of Top-Left) -->
+                        <svg viewBox="0 0 240 270" width="250" height="281" style="position: absolute; bottom: 9mm; right: 9mm; z-index: 2;">
+                            <g transform="translate(240,270) rotate(180)">
+                                <line x1="22" y1="24" x2="240" y2="24" stroke="#7E5B5C" stroke-width="1.3"/>
+                                <line x1="22" y1="24" x2="22" y2="270" stroke="#7E5B5C" stroke-width="1.3"/>
+                                <path d="M 10 12 Q 24 14 27 28 Q 14 25 10 12 Z" t-att-fill="p_color"/>
+                                <path d="M 24 22 C 62 15, 118 27, 174 20 C 202 16, 214 6, 226 14 C 234 20, 230 34, 216 34 C 206 34, 204 24, 212 20" fill="none" t-att-stroke="s_color" stroke-width="1.8" stroke-linecap="round"/>
+                                <path d="M 26 26 C 58 32, 92 28, 124 22" fill="none" t-att-stroke="s_color" stroke-width="1.3" stroke-linecap="round"/>
+                                <path d="M 134 21 Q 142 12 149 16 Q 141 24 134 21 Z" t-att-fill="s_color"/>
+                                <path d="M 148 21 Q 156 12 163 16 Q 155 24 148 21 Z" t-att-fill="s_color"/>
+                                <path d="M 162 20 Q 170 11 177 15 Q 169 23 162 20 Z" t-att-fill="s_color"/>
+                                <path d="M 176 19 Q 184 10 191 14 Q 183 22 176 19 Z" t-att-fill="s_color"/>
+                                <path d="M 138 24 Q 146 33 153 29 Q 145 21 138 24 Z" t-att-fill="s_color"/>
+                                <path d="M 152 24 Q 160 33 167 29 Q 159 21 152 24 Z" t-att-fill="s_color"/>
+                                <path d="M 166 23 Q 174 32 181 28 Q 173 20 166 23 Z" t-att-fill="s_color"/>
+                                <path d="M 21 26 C 14 68, 28 118, 19 182 C 15 214, 14 238, 20 256" fill="none" t-att-stroke="s_color" stroke-width="1.8" stroke-linecap="round"/>
+                                <path d="M 24 34 C 36 58, 78 62, 82 98 C 85 124, 64 138, 46 132 C 33 128, 32 110, 44 104 C 54 100, 62 108, 56 116" fill="none" t-att-stroke="s_color" stroke-width="1.7" stroke-linecap="round"/>
+                                <path d="M 23 116 C 48 128, 72 152, 68 184 C 65 204, 52 214, 42 208 C 34 204, 34 192, 43 188 C 50 185, 56 192, 51 198" fill="none" t-att-stroke="s_color" stroke-width="1.5" stroke-linecap="round"/>
+                                <path d="M 21 154 Q 12 162 16 169 Q 24 161 21 154 Z" t-att-fill="s_color"/>
+                                <path d="M 20 170 Q 11 178 15 185 Q 23 177 20 170 Z" t-att-fill="s_color"/>
+                                <path d="M 19 186 Q 10 194 14 201 Q 22 193 19 186 Z" t-att-fill="s_color"/>
+                                <path d="M 24 158 Q 33 166 29 173 Q 21 165 24 158 Z" t-att-fill="s_color"/>
+                                <path d="M 23 174 Q 32 182 28 189 Q 20 181 23 174 Z" t-att-fill="s_color"/>
+                                <path d="M 22 190 Q 31 198 27 205 Q 19 197 22 190 Z" t-att-fill="s_color"/>
+                            </g>
                         </svg>
 
-                        <!-- Top-Right Official Institution Logo -->
-                        <div style="position: absolute; top: 20mm; right: 24mm; z-index: 5; text-align: center;">
-                            <img t-if="d['header_logo']" t-att-src="image_data_uri(d['header_logo'])" style="max-height: 145px; max-width: 180px; object-fit: contain;"/>
-                        </div>
+                        <!-- Top-Right Gold Wedge, Burgundy Diagonal Triangle & Rounded Edge Pill -->
+                        <svg viewBox="0 0 440 250" width="495" height="282" style="position: absolute; top: 0; right: 0; z-index: 2;">
+                            <polygon points="10,0 440,0 440,165 370,152" t-att-fill="s_color"/>
+                            <polygon points="230,0 440,0 440,240" t-att-fill="p_color"/>
+                            <rect x="175" y="-22" width="285" height="60" rx="22" ry="22" t-att-fill="p_color"/>
+                        </svg>
+
+                        <!-- Bottom-Left Gold Wedge, Burgundy Diagonal Triangle & Rounded Edge Pill (180-deg Mirror) -->
+                        <svg viewBox="0 0 440 250" width="495" height="282" style="position: absolute; bottom: 0; left: 0; z-index: 2;">
+                            <g transform="translate(440,250) rotate(180)">
+                                <polygon points="10,0 440,0 440,165 370,152" t-att-fill="s_color"/>
+                                <polygon points="230,0 440,0 440,240" t-att-fill="p_color"/>
+                                <rect x="175" y="-22" width="285" height="60" rx="22" ry="22" t-att-fill="p_color"/>
+                            </g>
+                        </svg>
+
+                        <!-- Straight Thin Inner Border Lines -->
+                        <div style="position: absolute; top: 15.2mm; left: 74mm; right: 122mm; border-top: 1px solid #7E5B5C; z-index: 2;"/>
+                        <div style="position: absolute; top: 82mm; bottom: 68mm; left: 14.9mm; border-left: 1px solid #7E5B5C; z-index: 2;"/>
+                        <div style="position: absolute; top: 68mm; bottom: 82mm; right: 14.9mm; border-right: 1px solid #7E5B5C; z-index: 2;"/>
+                        <div style="position: absolute; bottom: 15.2mm; left: 122mm; right: 74mm; border-top: 1px solid #7E5B5C; z-index: 2;"/>
 
                         <!-- Main Certificate Content -->
-                        <div style="position: relative; z-index: 4; padding: 30mm 32mm 16mm 32mm; text-align: center;">
-                            <!-- Title -->
-                            <div style="font-size: 64px; font-weight: 900; letter-spacing: 3px; line-height: 1.02; color: #000000; text-transform: uppercase;">
-                                <t t-esc="d['heading_line_1']"/>
+                        <div style="position: relative; z-index: 4; padding: 18mm 40mm 16mm 40mm; text-align: center;">
+                            <!-- Top-Center Official Bunna Bank Emblem & Titles Below Logo -->
+                            <div style="text-align: center;">
+                                <t t-if="d['custom_header_logo']">
+                                    <img t-att-src="image_data_uri(d['custom_header_logo'])" style="max-height: 68px; max-width: 240px; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
+                                </t>
+                                <t t-else="">
+                                    <img t-if="d['emblem_logo']" t-att-src="image_data_uri(d['emblem_logo'])" style="height: 56px; width: 56px; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
+                                    <img t-elif="d['header_logo']" t-att-src="image_data_uri(d['header_logo'])" style="height: 56px; width: auto; object-fit: contain; display: block; margin: 0 auto 4px auto;"/>
+                                </t>
+                                <div style="font-family: 'Ebrima', 'Nyala', 'Noto Sans Ethiopic', 'Abyssinica SIL', 'DejaVu Sans', sans-serif; font-size: 20px; font-weight: 800; color: #2B1718; line-height: 1.15;">
+                                    ቡና ባንክ
+                                </div>
+                                <div style="font-size: 14px; font-weight: 800; letter-spacing: 0.7px; color: #2B1718; line-height: 1.15; margin-top: 1px;">
+                                    BUNNA BANK
+                                </div>
                             </div>
-                            <div t-if="d['heading_line_2']" style="font-size: 27px; font-weight: 800; letter-spacing: 3px; line-height: 1.25; margin-top: 4px; color: #000000; text-transform: uppercase;">
-                                <t t-esc="d['heading_line_2']"/>
+
+                            <!-- Title -->
+                            <div t-attf-style="font-size: 46px; font-weight: 800; letter-spacing: 0.8px; line-height: 1.15; margin-top: 7mm; color: {{p_color}};">
+                                <t t-esc="d['full_title']"/>
                             </div>
 
                             <!-- Presentation Subtitle -->
-                            <div style="font-size: 21px; color: #2B2B2B; margin-top: 16px; font-weight: 400;">
+                            <div style="font-size: 18px; color: #3D1618; margin-top: 6mm; font-weight: 500; letter-spacing: 0.8px; text-transform: uppercase;">
                                 <t t-esc="d['subtitle']"/>
                             </div>
 
-                            <!-- Recipient Cursive Name & Gold Underline -->
-                            <div style="margin: 26px auto 0 auto; width: 68%;">
-                                <div style="font-family: 'Lucida Calligraphy', 'Monotype Corsiva', 'Segoe Script', 'Georgia', cursive; font-style: italic; font-size: 46px; line-height: 1.18; color: #161616; padding-bottom: 8px;">
+                            <!-- Recipient Name & Horizontal Maroon Line -->
+                            <div style="margin: 10mm auto 0 auto; width: 62%;">
+                                <div style="font-size: 30px; font-weight: 700; line-height: 1.22; color: #3D1618; padding-bottom: 6px; letter-spacing: 0.4px;">
                                     <t t-esc="cert.sudo().employee_id.name"/>
                                 </div>
-                                <div t-attf-style="height: 2px; background-color: {{s_color}}; width: 100%; margin: 0 auto;"/>
+                                <div style="border-bottom: 1.5px solid #7E5B5C; width: 100%; margin: 0 auto;"/>
                             </div>
 
-                            <!-- Completion Phrase -->
-                            <div style="font-size: 20px; color: #2B2B2B; margin-top: 22px; font-weight: 400;">
-                                <t t-esc="d['completion_phrase']"/>
+                            <!-- Recognition Body Lines -->
+                            <div style="font-size: 20px; color: #3D1618; max-width: 82%; margin: 8mm auto 0 auto; line-height: 1.58; font-weight: 400;">
+                                <div><t t-esc="d['completion_phrase']"/></div>
+                                <div><t t-esc="d['course_line']"/></div>
+                                <div t-if="d['offered_line']"><t t-esc="d['offered_line']"/></div>
+                                <div t-if="d['date_line']"><t t-esc="d['date_line']"/></div>
+                                <div t-if="d['body_text']" style="font-size: 15px; color: #4E2A2C; margin-top: 6px; line-height: 1.44;">
+                                    <t t-esc="d['body_text']"/>
+                                </div>
                             </div>
-
-                            <!-- Course Title -->
-                            <div style="font-size: 26px; font-weight: 800; color: #000000; text-transform: uppercase; letter-spacing: 0.8px; margin-top: 10px;">
-                                <t t-esc="cert.sudo().course_id.name"/>
-                            </div>
-
-                            <!-- Offer & Date Line + Body Statement -->
-                            <div t-if="d['offer_line']" style="font-size: 18px; color: #2B2B2B; margin-top: 12px; line-height: 1.48;">
-                                <t t-esc="d['offer_line']"/>
-                            </div>
-                            <div t-if="d['body_text']" style="font-size: 18px; color: #2B2B2B; max-width: 76%; margin: 6px auto 0 auto; line-height: 1.52;">
-                                <t t-esc="d['body_text']"/>
-                            </div>
-
-                            <!-- Signatories (Employee Master) & Central Stamp -->
-                            <table style="width: 76%; margin: 24px auto 0 auto; border-collapse: collapse; table-layout: fixed;">
-                                <tr>
-                                    <!-- Signatory 1 (Left) -->
-                                    <td style="width: 37%; vertical-align: bottom; text-align: center; padding: 0 8px;">
-                                        <div style="height: 68px; line-height: 68px; text-align: center; margin-bottom: 4px;">
-                                            <img t-if="d['sig1']['signature']" t-att-src="image_data_uri(d['sig1']['signature'])" style="max-height: 64px; max-width: 210px; vertical-align: bottom; object-fit: contain;"/>
-                                        </div>
-                                        <div t-attf-style="border-top: 1.5px solid {{s_color}}; width: 90%; margin: 0 auto 7px auto;"/>
-                                        <div style="font-size: 18px; font-weight: 800; color: #000000; line-height: 1.22;">
-                                            <t t-esc="d['sig1']['name']"/>
-                                        </div>
-                                        <div style="font-size: 15px; color: #222222; line-height: 1.32; margin-top: 3px;">
-                                            <t t-esc="d['sig1']['title']"/>
-                                        </div>
-                                    </td>
-
-                                    <!-- Central Official Stamp -->
-                                    <td style="width: 26%; vertical-align: middle; text-align: center; padding: 0 4px;">
-                                        <img t-if="d['stamp']" t-att-src="image_data_uri(d['stamp'])" style="max-height: 155px; max-width: 165px; object-fit: contain;"/>
-                                    </td>
-
-                                    <!-- Signatory 2 (Right) -->
-                                    <td style="width: 37%; vertical-align: bottom; text-align: center; padding: 0 8px;">
-                                        <div style="height: 68px; line-height: 68px; text-align: center; margin-bottom: 4px;">
-                                            <img t-if="d['sig2']['signature']" t-att-src="image_data_uri(d['sig2']['signature'])" style="max-height: 64px; max-width: 210px; vertical-align: bottom; object-fit: contain;"/>
-                                        </div>
-                                        <div t-attf-style="border-top: 1.5px solid {{s_color}}; width: 90%; margin: 0 auto 7px auto;"/>
-                                        <div style="font-size: 18px; font-weight: 800; color: #000000; line-height: 1.22;">
-                                            <t t-esc="d['sig2']['name']"/>
-                                        </div>
-                                        <div style="font-size: 15px; color: #222222; line-height: 1.32; margin-top: 3px;">
-                                            <t t-esc="d['sig2']['title']"/>
-                                        </div>
-                                    </td>
-                                </tr>
-                            </table>
                         </div>
 
-                        <!-- Discreet Bottom-Left Serial & Verification Footer -->
-                        <div style="position: absolute; bottom: 8mm; left: 12mm; z-index: 5; font-size: 11px; color: #666666;">
+                        <!-- Signatories & Optional Official Stamp (Borderless Flex-Free Inline Blocks, Top-Aligned Lines) -->
+                        <div style="position: absolute; bottom: 24mm; left: 72mm; right: 72mm; z-index: 4; text-align: center; font-size: 0;">
+                            <!-- Signatory 1 (Left) -->
+                            <div style="display: inline-block; width: 41%; vertical-align: top; text-align: center; padding: 0 8px; box-sizing: border-box;">
+                                <div style="height: 44px; line-height: 44px; text-align: center; margin-bottom: 3px;">
+                                    <img t-if="d['sig1']['signature']" t-att-src="image_data_uri(d['sig1']['signature'])" style="max-height: 42px; max-width: 185px; vertical-align: bottom; object-fit: contain;"/>
+                                </div>
+                                <div style="border-top: 1.3px solid #7E5B5C; width: 88%; margin: 0 auto 6px auto;"/>
+                                <div style="font-size: 15px; font-weight: 400; color: #3D1618; text-transform: uppercase; line-height: 1.25;">
+                                    <t t-esc="d['sig1']['name']"/>
+                                </div>
+                                <div style="font-size: 11px; font-weight: 800; color: #3D1618; text-transform: uppercase; line-height: 1.3; margin-top: 2px;">
+                                    <t t-esc="d['sig1']['title']"/>
+                                </div>
+                            </div>
+
+                            <!-- Optional Central Official Stamp -->
+                            <div style="display: inline-block; width: 18%; vertical-align: top; text-align: center; padding: 12px 4px 0 4px; box-sizing: border-box;">
+                                <img t-if="d['stamp']" t-att-src="image_data_uri(d['stamp'])" style="max-height: 82px; max-width: 92px; object-fit: contain;"/>
+                            </div>
+
+                            <!-- Signatory 2 (Right) -->
+                            <div style="display: inline-block; width: 41%; vertical-align: top; text-align: center; padding: 0 8px; box-sizing: border-box;">
+                                <div style="height: 44px; line-height: 44px; text-align: center; margin-bottom: 3px;">
+                                    <img t-if="d['sig2']['signature']" t-att-src="image_data_uri(d['sig2']['signature'])" style="max-height: 42px; max-width: 185px; vertical-align: bottom; object-fit: contain;"/>
+                                </div>
+                                <div style="border-top: 1.3px solid #7E5B5C; width: 88%; margin: 0 auto 6px auto;"/>
+                                <div style="font-size: 15px; font-weight: 400; color: #3D1618; text-transform: uppercase; line-height: 1.25;">
+                                    <t t-esc="d['sig2']['name']"/>
+                                </div>
+                                <div style="font-size: 11px; font-weight: 800; color: #3D1618; text-transform: uppercase; line-height: 1.3; margin-top: 2px;">
+                                    <t t-esc="d['sig2']['title']"/>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Discreet Verification Footer -->
+                        <div style="position: absolute; bottom: 8mm; left: 95mm; right: 95mm; z-index: 4; text-align: center; font-size: 9.5px; color: #8A6B6C;">
                             Serial: <strong><t t-esc="cert.certificate_number"/></strong>
                             &#160;|&#160; Verification: <strong><t t-esc="cert.verification_hash"/></strong>
                             <t t-if="cert.expiry_date">

@@ -168,6 +168,25 @@ class LmsCourse(models.Model):
         default=False,
         help='When enabled, enrolled learners must submit the Pre-Training Assessment before starting course modules.'
     )
+    delivery_type = fields.Selection([
+        ('internal', 'Internal'),
+        ('external', 'External'),
+    ], string='Delivery Type', default='internal', required=True, tracking=True)
+    provider_name = fields.Char(
+        string='Provider Name (if External)',
+        tracking=True,
+        help='External training provider or institution name (for Training Report & Record).',
+    )
+    trainer_cost = fields.Float(
+        string='Trainer Cost (ETB)',
+        default=0.0,
+        help='Default trainer cost per learner in ETB used for Training Record reporting.',
+    )
+    other_cost = fields.Float(
+        string='Other Cost / Material (ETB)',
+        default=0.0,
+        help='Default material or other training cost per learner in ETB used for Training Record reporting.',
+    )
 
     # FR-LMS-005 & LMS #1: Course XP, Badges & Recognition
     use_custom_gamification = fields.Boolean(string='Custom Course Gamification Settings', default=True)
@@ -226,6 +245,10 @@ class LmsCourse(models.Model):
     target_domain_job_ids = fields.Many2many('hr.job', compute='_compute_target_domains', store=False)
     target_domain_emp_ids = fields.Many2many('hr.employee', compute='_compute_target_domains', store=False)
 
+    target_group_label = fields.Char(
+        string='Target Group (Report Label)',
+        help='Human-readable target group label for Training Record Excel reporting (e.g., Frontline / Customer Service). If blank, derived from Target Audience settings.',
+    )
     deadline_days = fields.Integer(string='Completion Timeframe (Days)', default=30, help='Days allowed to complete upon enrollment')
 
     module_ids = fields.One2many('lms.course.module', 'course_id', string='Course Modules')
@@ -361,7 +384,9 @@ class LmsCourse(models.Model):
         if not self.env.su and not self.env.context.get('lms_course_workflow'):
             always_editable_scope = {
                 'target_audience', 'target_department_ids', 'target_operating_unit_ids',
-                'target_job_ids', 'target_employee_ids', 'competency_line_ids',
+                'target_job_ids', 'target_employee_ids', 'target_group_label',
+                'delivery_type', 'provider_name', 'trainer_cost', 'other_cost',
+                'competency_line_ids',
             }
             edited_keys = set(vals.keys()) - {'message_follower_ids', 'activity_ids'} - always_editable_scope
             if edited_keys:
@@ -1171,8 +1196,16 @@ class LmsEnrollment(models.Model):
     is_mandatory_assignment = fields.Boolean(string='Mandatory Assignment (EDS/Policy)', default=False)
 
     enrollment_date = fields.Date(string='Enrolled On', default=fields.Date.context_today)
+    ongoing_date = fields.Date(string='Ongoing On')
     deadline_date = fields.Date(string='Completion Due Date', required=True)
     completion_date = fields.Date(string='Actual Completed Date')
+    withdrawn_date = fields.Date(
+        string='Withdrawn On',
+        help='Date employee left without finishing for more than one month.',
+    )
+    trainer_cost = fields.Float(string='Trainer Cost (ETB)', default=0.0)
+    other_cost = fields.Float(string='Other Cost / Material (ETB)', default=0.0)
+    report_remark = fields.Char(string='Remark')
 
     progress_percentage = fields.Float(string='Progress (%)', default=0.0, tracking=True)
     current_lesson_id = fields.Many2one('lms.lesson', string='Current Lesson / Resume Point')
@@ -1203,6 +1236,54 @@ class LmsEnrollment(models.Model):
         ('overdue', 'Overdue Compliance'),
         ('disqualified', 'Disqualified Course'),
     ], string='Status', default='enrolled', tracking=True, index=True)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        today = fields.Date.context_today(self)
+        courses = {}
+        for vals in vals_list:
+            cid = vals.get('course_id')
+            if cid and ('trainer_cost' not in vals or 'other_cost' not in vals):
+                course = courses.get(cid)
+                if course is None:
+                    course = self.env['lms.course'].sudo().browse(cid)
+                    courses[cid] = course
+                if 'trainer_cost' not in vals:
+                    vals['trainer_cost'] = course.trainer_cost or 0.0
+                if 'other_cost' not in vals:
+                    vals['other_cost'] = course.other_cost or 0.0
+            if vals.get('state') == 'in_progress' and not vals.get('ongoing_date'):
+                vals['ongoing_date'] = today
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if vals.get('state') == 'in_progress' and 'ongoing_date' not in vals:
+            today = fields.Date.context_today(self)
+            need_ongoing = self.filtered(lambda r: not r.ongoing_date)
+            other = self - need_ongoing
+            res = True
+            if need_ongoing:
+                res = super(LmsEnrollment, need_ongoing).write(dict(vals, ongoing_date=today))
+            if other:
+                res = super(LmsEnrollment, other).write(vals) and res
+            return res
+        return super().write(vals)
+
+    def _get_unappealed_pending_disqualification_action(self):
+        """If learner was disqualified and hasn't submitted their appeal/reasoning yet, open the Exam Runner appeal screen."""
+        self.ensure_one()
+        if self.state == 'disqualified':
+            return False
+        pending_disq = self.sudo().attempt_ids.filtered(
+            lambda a: a.state == 'disqualified'
+            and a.hr_decision == 'pending'
+            and not a.reset_archived
+            and not a.appeal_submitted
+            and not (a.appeal_comment or '').strip()
+        )[:1]
+        if pending_disq and pending_disq.assessment_id:
+            return pending_disq.assessment_id._attempt_form_action(pending_disq.id)
+        return False
 
     def _check_disqualification_lock(self):
         """Block course continuation when disqualified by HR confirmation or awaiting HR review."""
@@ -1395,6 +1476,9 @@ class LmsEnrollment(models.Model):
 
     def action_start_course(self):
         self.ensure_one()
+        appeal_act = self._get_unappealed_pending_disqualification_action()
+        if appeal_act:
+            return appeal_act
         self._check_disqualification_lock()
         self._check_learning_path_prerequisite()
         blocking_course_pre = self._get_blocking_course_pre_quiz()
@@ -1615,6 +1699,9 @@ class LmsEnrollment(models.Model):
 
     def action_open_player_ui(self):
         self.ensure_one()
+        appeal_act = self._get_unappealed_pending_disqualification_action()
+        if appeal_act:
+            return appeal_act
         self._check_disqualification_lock()
         self._check_learning_path_prerequisite()
         blocking_course_pre = self._get_blocking_course_pre_quiz()

@@ -407,6 +407,10 @@ class LmsAssessment(models.Model):
         if not enrollment:
             raise UserError(_("Access Gate Violation: You are not enrolled in the prerequisite course '%s'.") % self.course_id.name)
 
+        appeal_act = enrollment._get_unappealed_pending_disqualification_action()
+        if appeal_act:
+            return appeal_act
+
         enrollment._check_disqualification_lock()
         enrollment._check_learning_path_prerequisite()
 
@@ -588,6 +592,7 @@ class LmsAssessmentAttempt(models.Model):
         ('window_blur', 'Window Minimized / Focus Lost'),
         ('copy_attempt', 'Copy / Cut / Print / Screenshot Attempt'),
         ('right_click', 'Context Menu / Inspect Violation'),
+        ('navigation_leave', 'Navigated Away / Back Button'),
     ], string='Violation Type', readonly=True)
     violation_timestamp = fields.Datetime(string='Violation Timestamp', readonly=True)
     violation_question_id = fields.Many2one('lms.question.pool', string='Question Reached', readonly=True)
@@ -1010,7 +1015,7 @@ class LmsAssessmentAttempt(models.Model):
 
         if rec.state == 'in_progress' and rec.deadline_time and now > rec.deadline_time:
             has_answers = any(ans.selected_option_id or ans.selected_option_ids for ans in rec.answer_ids)
-            if rec.enforce_integrity_controls and not rec.integrity_acknowledged and not has_answers:
+            if not rec.integrity_acknowledged and not has_answers:
                 rec.write({'start_time': now})
             else:
                 rec.action_submit_answers(timed_out=True)

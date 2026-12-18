@@ -221,7 +221,7 @@
                                 <field name="midpoint_review_date" readonly="state in ('completed', 'terminated')"/>
                                 <field name="midpoint_summary" placeholder="Summary shared with Line Manager &amp; PPDD..." readonly="state in ('completed', 'terminated')"/>
                             </group>
-                            <group string="Linked KMS &amp; LMS Assets (FR-KMS-042)">
+                            <group string="Linked KMS &amp; LMS Assets">
                                 <field name="related_document_ids" widget="many2many_tags" readonly="state in ('completed', 'terminated')"/>
                                 <field name="related_library_ids" widget="many2many_tags" readonly="state in ('completed', 'terminated')"/>
                                 <field name="related_cop_ids" widget="many2many_tags" readonly="state in ('completed', 'terminated')"/>

@@ -25,10 +25,13 @@
         <field name="arch" type="xml">
             <form string="Subject Matter Expert Profile">
                 <header>
-                    <button name="action_endorse_expert" string="Endorse Expert" type="object" class="btn-primary"/>
+                    <button name="action_endorse_expert" string="Endorse Expert" type="object" class="btn-primary" invisible="user_has_endorsed or is_own_profile"/>
+                    <button name="action_endorse_expert" string="Endorsed" icon="fa-check" type="object" class="btn-success" disabled="disabled" invisible="not user_has_endorsed"/>
                 </header>
                 <sheet>
                     <field name="user_can_manage" invisible="1"/>
+                    <field name="user_has_endorsed" invisible="1"/>
+                    <field name="is_own_profile" invisible="1"/>
                     <div class="oe_title">
                         <label for="employee_id" string="Staff Member"/>
                         <h1><field name="employee_id" readonly="not user_can_manage"/></h1>
@@ -205,6 +208,7 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,open,closed"/>
                 </header>
                 <sheet>
+                    <field name="originating_domain_ou_ids" invisible="1"/>
                     <field name="contrib_domain_ou_ids" invisible="1"/>
                     <field name="contrib_domain_job_ids" invisible="1"/>
                     <field name="contrib_domain_emp_ids" invisible="1"/>
@@ -221,7 +225,9 @@
                         <group>
                             <field name="code" readonly="1"/>
                             <field name="department_id" readonly="state != 'draft' or not user_can_manage"/>
-                            <field name="operating_unit_id" readonly="state != 'draft' or not user_can_manage"/>
+                            <field name="operating_unit_id"
+                                   domain="[('id', 'in', originating_domain_ou_ids)] if department_id else []"
+                                   readonly="state != 'draft' or not user_can_manage"/>
                             <field name="creator_id" readonly="1"/>
                         </group>
                         <group>

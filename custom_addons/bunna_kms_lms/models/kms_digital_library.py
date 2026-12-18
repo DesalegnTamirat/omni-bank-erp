@@ -112,6 +112,16 @@ class KmsDigitalLibrary(models.Model):
             rec.download_domain_job_ids = [(6, 0, d_job)]
             rec.download_domain_emp_ids = [(6, 0, d_emp)]
 
+    @api.constrains('publication_year')
+    def _check_publication_year(self):
+        current_year = fields.Date.context_today(self).year
+        for rec in self:
+            if rec.publication_year:
+                if rec.publication_year < 1800 or rec.publication_year > current_year:
+                    raise ValidationError(_(
+                        "Validation Error: Publication Year (%s) must be between 1800 and the current year (%s)."
+                    ) % (rec.publication_year, current_year))
+
     @api.constrains('file_binary', 'external_url', 'video_asset_id')
     def _check_content_source(self):
         for rec in self:

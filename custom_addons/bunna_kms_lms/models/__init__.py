@@ -11,6 +11,7 @@ from . import kms_expert_skill
 from . import kms_tacit_knowledge
 from . import kms_mentoring
 from . import lms_course
+from . import lms_training_record_report
 from . import lms_video_asset
 from . import lms_assessment
 from . import lms_certificate_template

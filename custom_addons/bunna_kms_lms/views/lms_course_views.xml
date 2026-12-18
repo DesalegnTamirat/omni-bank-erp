@@ -101,6 +101,10 @@
                             <field name="refresher_course_id" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="is_mandatory" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="pre_assessment_required" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
+                            <field name="delivery_type"/>
+                            <field name="provider_name" invisible="delivery_type != 'external'"/>
+                            <field name="trainer_cost"/>
+                            <field name="other_cost"/>
                             <field name="course_version" readonly="1"/>
                             <field name="is_superseded" readonly="1" invisible="not is_superseded"/>
                             <field name="superseded_by_id" readonly="1" invisible="not superseded_by_id"/>
@@ -116,6 +120,7 @@
                                    domain="[('id', 'in', target_domain_job_ids)] if (target_operating_unit_ids or target_department_ids) else []"/>
                             <field name="target_employee_ids" widget="many2many_tags"
                                    domain="[('id', 'in', target_domain_emp_ids)] if (target_department_ids or target_operating_unit_ids or target_job_ids) else []"/>
+                            <field name="target_group_label" placeholder="e.g. Frontline / Customer Service"/>
                             <field name="deadline_days" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                             <field name="total_duration_hours" widget="float_time" readonly="1"/>
                         </group>
@@ -308,6 +313,9 @@
         <field name="model">lms.enrollment</field>
         <field name="arch" type="xml">
             <list string="Assigned &amp; Active Courses" create="0" decoration-success="state == 'completed'" decoration-warning="state == 'in_progress'" decoration-danger="state in ('overdue', 'disqualified')">
+                <header>
+                    <button name="%(bunna_kms_lms.action_lms_training_record_report)d" string="Export Training Record (.xlsx)" type="action" display="always" class="btn-secondary" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
+                </header>
                 <field name="course_id"/>
                 <field name="course_level" widget="badge"/>
                 <field name="employee_id"/>
@@ -354,9 +362,14 @@
                     <group>
                         <group string="Progress &amp; Compliance">
                             <field name="enrollment_date" readonly="1"/>
+                            <field name="ongoing_date" readonly="1"/>
                             <field name="deadline_date" readonly="1"/>
                             <field name="completion_date" readonly="1"/>
+                            <field name="withdrawn_date" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                             <field name="progress_percentage" widget="progressbar"/>
+                            <field name="trainer_cost" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                            <field name="other_cost" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                            <field name="report_remark" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                             <field name="pre_assessment_passed" readonly="1"/>
                             <field name="pre_assessment_score" readonly="1"/>
                             <field name="post_assessment_passed" readonly="1"/>

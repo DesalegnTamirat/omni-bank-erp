@@ -7,29 +7,69 @@ class KmsDashboardDocument(models.Model):
     _inherit = 'kms.document'
 
     @api.model
-    def _kms_period_bounds(self, period):
+    def _kms_period_bounds(self, period, date_from=False, date_to=False):
         today = fields.Date.context_today(self)
-        if period == 'month':
+        end_d = today
+        if period == 'yesterday':
+            start_d = today - datetime.timedelta(days=1)
+            end_d = start_d
+        elif period == 'week':
+            start_d = today - datetime.timedelta(days=today.weekday())
+        elif period == 'month':
             start_d = today.replace(day=1)
         elif period == 'quarter':
             q_month = ((today.month - 1) // 3) * 3 + 1
             start_d = today.replace(month=q_month, day=1)
+        elif period == 'semi_annual':
+            s_month = 1 if today.month <= 6 else 7
+            start_d = today.replace(month=s_month, day=1)
         elif period == 'year':
             start_d = today.replace(month=1, day=1)
+        elif period == 'custom':
+            start_d = fields.Date.to_date(date_from) if date_from else False
+            end_d = fields.Date.to_date(date_to) if date_to else False
+            if start_d and end_d and end_d < start_d:
+                start_d, end_d = end_d, start_d
+            if not start_d and not end_d:
+                return False, False, False, False
         else:
-            return False, False
-        start_dt = datetime.datetime.combine(start_d, datetime.time.min)
-        return start_d, start_dt
+            return False, False, False, False
+        start_dt = datetime.datetime.combine(start_d, datetime.time.min) if start_d else False
+        end_dt = datetime.datetime.combine(end_d, datetime.time.max) if end_d else False
+        return start_d, end_d, start_dt, end_dt
 
     @api.model
-    def get_kms_dashboard_data(self, period='month', department_id=False):
+    def get_kms_dashboard_data(
+        self,
+        period='month',
+        department_id=False,
+        operating_unit_id=False,
+        scope_mode=False,
+        date_from=False,
+        date_to=False,
+    ):
         """Return unified, access-scoped KMS Dashboard metrics, lists, charts, action queue, and recognition data."""
         user = self.env.user
         company = self.env.company
         today = fields.Date.context_today(self)
         soon_date = today + datetime.timedelta(days=30)
-        start_d, start_dt = self._kms_period_bounds(period)
-        dept_id = int(department_id) if department_id else False
+        start_d, end_d, start_dt, end_dt = self._kms_period_bounds(period, date_from=date_from, date_to=date_to)
+
+        mode = scope_mode or ('department' if department_id else ('workunit' if operating_unit_id else 'bank_wide'))
+        dept_id = int(department_id) if (mode == 'department' and department_id) else False
+        ou_id = int(operating_unit_id) if (mode == 'workunit' and operating_unit_id) else False
+
+        def _apply_dt_range(dom, field_name='create_date'):
+            if start_dt:
+                dom.append((field_name, '>=', fields.Datetime.to_string(start_dt)))
+            if end_dt:
+                dom.append((field_name, '<=', fields.Datetime.to_string(end_dt)))
+
+        def _apply_date_range(dom, field_name):
+            if start_d:
+                dom.append((field_name, '>=', start_d))
+            if end_d:
+                dom.append((field_name, '<=', end_d))
 
         emp = self.env['hr.employee'].sudo().search([('user_id', '=', user.id)], limit=1)
         is_admin = bool(
@@ -50,19 +90,29 @@ class KmsDashboardDocument(models.Model):
             _('Employee (Reader & Contributor)')
         )
 
-        # Departments list for filter dropdown
+        # Departments & Work Units lists for filter dropdowns
         depts = self.env['hr.department'].sudo().search(
             [('company_id', 'in', [company.id, False])],
             order='name asc',
         )
         departments_list = [{'id': d.id, 'name': d.name} for d in depts]
 
+        OU = self.env['operating.unit'].sudo()
+        ou_domain = [('active', '=', True)]
+        if 'company_id' in OU._fields:
+            ou_domain.append(('company_id', 'in', [company.id, False]))
+        operating_units = OU.search(ou_domain, order='name asc')
+        operating_units_list = [{'id': u.id, 'name': u.name} for u in operating_units]
+
         # ------------------------------------------------------------------
         # 1. Governed Document Repository (SOPs & Policies)
         # ------------------------------------------------------------------
         doc_domain = [('active', '=', True)]
+        _apply_dt_range(doc_domain, 'create_date')
         if dept_id:
             doc_domain.append(('department_id', '=', dept_id))
+        if ou_id:
+            doc_domain += ['|', ('operating_unit_id', '=', ou_id), ('allowed_branch_ids', 'in', [ou_id])]
         all_visible_docs = self.env['kms.document'].search(doc_domain)
         docs = self.env['kms.document']
         for d in all_visible_docs:
@@ -112,8 +162,11 @@ class KmsDashboardDocument(models.Model):
         # 2. Digital Library (E-Books, Research & Shared Videos)
         # ------------------------------------------------------------------
         lib_domain = [('company_id', 'in', [company.id, False])]
+        _apply_dt_range(lib_domain, 'create_date')
         if dept_id:
             lib_domain += ['|', ('target_department_ids', '=', False), ('target_department_ids', 'in', [dept_id])]
+        if ou_id:
+            lib_domain += ['|', ('allowed_branch_ids', '=', False), ('allowed_branch_ids', 'in', [ou_id])]
         libs = self.env['kms.digital.library'].search(lib_domain)
         lib_view_only = libs.filtered(lambda r: r.view_only)
         total_lib_reads = sum(libs.mapped('access_count'))
@@ -137,8 +190,16 @@ class KmsDashboardDocument(models.Model):
         # 3. Communities of Practice (CoPs) & Discussion Threads
         # ------------------------------------------------------------------
         cop_domain = [('company_id', 'in', [company.id, False]), ('active', '=', True)]
+        _apply_dt_range(cop_domain, 'create_date')
         if dept_id:
             cop_domain.append(('department_id', '=', dept_id))
+        if ou_id:
+            cop_domain += [
+                '|', '|',
+                ('contrib_branch_ids', 'in', [ou_id]),
+                ('viewer_branch_ids', 'in', [ou_id]),
+                ('facilitator_id.default_operating_unit_id', '=', ou_id),
+            ]
         cops = self.env['kms.cop'].search(cop_domain)
         cops_open = cops.filtered(lambda r: r.state == 'open')
         cops_closed = cops.filtered(lambda r: r.state == 'closed')
@@ -165,8 +226,11 @@ class KmsDashboardDocument(models.Model):
         # 4. Discussion Forums
         # ------------------------------------------------------------------
         forum_domain = [('company_id', 'in', [company.id, False])]
+        _apply_dt_range(forum_domain, 'create_date')
         if dept_id:
             forum_domain += ['|', ('target_department_ids', '=', False), ('target_department_ids', 'in', [dept_id])]
+        if ou_id:
+            forum_domain += ['|', ('target_branch_ids', '=', False), ('target_branch_ids', 'in', [ou_id])]
         forums = self.env['kms.discussion.forum'].search(forum_domain)
         forums_open = forums.filtered(lambda r: r.state == 'open')
         total_forum_ideas = sum(forums.mapped('idea_count'))
@@ -188,8 +252,11 @@ class KmsDashboardDocument(models.Model):
         # 5. Knowledge Capture & Sharing + Lessons Learned
         # ------------------------------------------------------------------
         cap_domain = [('company_id', 'in', [company.id, False])]
+        _apply_date_range(cap_domain, 'capture_date')
         if dept_id:
             cap_domain.append(('department_id', '=', dept_id))
+        if ou_id:
+            cap_domain += ['|', ('expert_id.default_operating_unit_id', '=', ou_id), ('facilitator_id.default_operating_unit_id', '=', ou_id)]
         captures = self.env['kms.knowledge.capture'].search(cap_domain)
         cap_published = captures.filtered(lambda r: r.state in ('published', 'converted'))
         cap_pending = captures.filtered(lambda r: r.state in ('draft', 'reviewed'))
@@ -210,8 +277,11 @@ class KmsDashboardDocument(models.Model):
             })
 
         ll_domain = [('company_id', 'in', [company.id, False])]
+        _apply_dt_range(ll_domain, 'create_date')
         if dept_id:
             ll_domain.append(('department_id', '=', dept_id))
+        if ou_id:
+            ll_domain.append(('operating_unit_id', '=', ou_id))
         lessons = self.env['kms.lesson.learned'].search(ll_domain)
         lessons_open = lessons.filtered(lambda r: r.state == 'open')
         total_lesson_entries = sum(lessons.mapped('entry_count'))
@@ -234,6 +304,8 @@ class KmsDashboardDocument(models.Model):
         exp_domain = [('company_id', 'in', [company.id, False]), ('active', '=', True)]
         if dept_id:
             exp_domain.append(('department_id', '=', dept_id))
+        if ou_id:
+            exp_domain.append(('employee_id.default_operating_unit_id', '=', ou_id))
         experts = self.env['kms.expert.directory'].sudo().search(exp_domain)
         skills_count = self.env['kms.expert.skill'].sudo().search_count([('active', '=', True)])
         total_endorsements = sum(experts.mapped('endorsements_count'))
@@ -256,8 +328,11 @@ class KmsDashboardDocument(models.Model):
         # 7. Mentoring & Knowledge Transfer + Mentor Profile
         # ------------------------------------------------------------------
         ment_domain = [('company_id', 'in', [company.id, False])]
+        _apply_dt_range(ment_domain, 'create_date')
         if dept_id:
             ment_domain.append(('department_id', '=', dept_id))
+        if ou_id:
+            ment_domain += ['|', ('mentor_id.default_operating_unit_id', '=', ou_id), ('mentee_id.default_operating_unit_id', '=', ou_id)]
         mentoring = self.env['kms.mentoring.assignment'].search(ment_domain)
         ment_active = mentoring.filtered(lambda r: r.state in ('contract', 'active', 'under_review'))
         ment_pending = mentoring.filtered(lambda r: r.state == 'draft')
@@ -298,10 +373,11 @@ class KmsDashboardDocument(models.Model):
         # ------------------------------------------------------------------
         kms_sources = ('kms_doc', 'kms_library', 'kms_tacit', 'kms_cop', 'kms_mentoring')
         pt_domain = [('company_id', '=', company.id), ('source_type', 'in', kms_sources)]
-        if start_d:
-            pt_domain.append(('date_awarded', '>=', start_d))
+        _apply_date_range(pt_domain, 'date_awarded')
         if dept_id:
             pt_domain.append(('department_id', '=', dept_id))
+        if ou_id:
+            pt_domain.append(('employee_id.default_operating_unit_id', '=', ou_id))
         kms_pts = self.env['kms.lms.gamification.point'].sudo().search(pt_domain)
 
         channel_labels = {
@@ -459,12 +535,13 @@ class KmsDashboardDocument(models.Model):
             ('company_id', '=', company.id),
             ('subsystem', 'in', ('kms_doc', 'kms_lib', 'kms_tacit', 'kms_mentoring')),
         ]
-        if start_dt:
-            audit_domain.append(('timestamp', '>=', start_dt))
+        _apply_dt_range(audit_domain, 'timestamp')
         if not (is_reviewer or is_auditor):
             audit_domain.append(('user_id', '=', user.id))
         if dept_id:
             audit_domain.append(('department_id', '=', dept_id))
+        if ou_id:
+            audit_domain.append(('user_id.employee_ids.default_operating_unit_id', '=', ou_id))
         audit_logs = self.env['kms.lms.audit.log'].sudo().search(audit_domain, order='timestamp desc, id desc', limit=50)
         action_sel = dict(self.env['kms.lms.audit.log']._fields['action'].selection)
         sub_sel = dict(self.env['kms.lms.audit.log']._fields['subsystem'].selection)
@@ -495,6 +572,7 @@ class KmsDashboardDocument(models.Model):
                 'my_mentor_profile_state': my_mentor_profile.state if my_mentor_profile else 'none',
             },
             'departments': departments_list,
+            'operating_units': operating_units_list,
             'kpis': {
                 'docs_total': len(docs),
                 'docs_approved': len(doc_approved),

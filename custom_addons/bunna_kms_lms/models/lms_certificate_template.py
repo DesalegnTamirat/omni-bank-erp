@@ -17,37 +17,37 @@ class LmsCertificateTemplate(models.Model):
 
     certificate_title = fields.Char(
         string='Certificate Heading / Title',
-        default='CERTIFICATE OF COMPLETION',
+        default='Certificate of Completion',
         required=True,
     )
     certificate_subheading = fields.Char(
         string='Heading Line 2 (Optional)',
-        help="Optional second line beneath the main heading (e.g. 'OF COMPLETION'). Leave empty to auto-split 'CERTIFICATE OF ...'.",
+        help="Optional second line beneath the main heading. Leave empty for a single-line heading like 'Certificate of Completion'.",
     )
     subtitle = fields.Char(
         string='Subtitle / Presentation Line',
-        default='This is to certify that',
+        default='THIS CERTIFICATE IS PROUDLY PRESENTED TO',
         required=True,
     )
     completion_phrase = fields.Char(
         string='Completion Phrase',
-        default='has successfully completed the online course',
+        default='In recognition of the successful completion of',
         required=True,
     )
     offered_by = fields.Char(
         string='Offered By Label',
-        default='Talent Management Directorate - Bunna Bank',
-        help="Used in the offer line below the course title. Leave empty to use the course department and company name.",
+        default='Bunna Bank S.C',
+        help="Used in the offer line below the course title (e.g., 'Bunna Bank S.C IT Security Directorate'). Leave empty to use the course department and company name.",
     )
     offer_line_template = fields.Char(
         string='Offer & Date Line Format',
-        default='offered by {offered_by} on {issue_date}',
+        default='offered by {offered_by} on {issue_date}.',
         help='Supports {offered_by}, {issue_date}, {course_name}, and {employee_name}. Leave empty to omit.',
     )
     body_text = fields.Text(
-        string='Award Statement / Body Text',
-        default='This certificate is awarded in recognition of the commitment, time, and effort demonstrated throughout the duration of the course.',
-        required=True,
+        string='Additional Statement / Body Text (Optional)',
+        default='',
+        required=False,
     )
 
     # Authorized Signatories (Linked to Employee Master for live Name, Position & Signature)
@@ -62,7 +62,7 @@ class LmsCertificateTemplate(models.Model):
         compute='_compute_signatory_1_details',
         store=True,
         readonly=False,
-        default='Director - Talent Development',
+        default='WOLDEMEDHIN KIDANE',
         required=True,
     )
     signatory_1_title = fields.Char(
@@ -70,7 +70,7 @@ class LmsCertificateTemplate(models.Model):
         compute='_compute_signatory_1_details',
         store=True,
         readonly=False,
-        default='Director - Talent Management Directorate',
+        default='DIRECTOR, PEOPLE PERFORMANCE & DEVELOPMENT DIRECTORATE',
         required=True,
     )
     signatory_1_signature = fields.Binary(
@@ -91,7 +91,7 @@ class LmsCertificateTemplate(models.Model):
         compute='_compute_signatory_2_details',
         store=True,
         readonly=False,
-        default='Manager - Knowledge Management & Development',
+        default='AYALEW WALELEGN',
         required=True,
     )
     signatory_2_title = fields.Char(
@@ -99,7 +99,7 @@ class LmsCertificateTemplate(models.Model):
         compute='_compute_signatory_2_details',
         store=True,
         readonly=False,
-        default='Manager - Knowledge Management and Development Division',
+        default='TEAM LEADER–LEARNING AND DEVELOPMENT',
         required=True,
     )
     signatory_2_signature = fields.Binary(
@@ -134,8 +134,8 @@ class LmsCertificateTemplate(models.Model):
             )
             if cfg:
                 cfg.with_context(skip_company_sync=True).write({'lms_certificate_stamp': stamp_val})
-    primary_color = fields.Char(string='Primary Accent Color', default='#541718')
-    secondary_color = fields.Char(string='Secondary Accent Color', default='#C59B27')
+    primary_color = fields.Char(string='Primary Accent Color', default='#6A0E14')
+    secondary_color = fields.Char(string='Secondary Accent Color', default='#C79C46')
 
     @staticmethod
     def _extract_employee_signatory_vals(employee):

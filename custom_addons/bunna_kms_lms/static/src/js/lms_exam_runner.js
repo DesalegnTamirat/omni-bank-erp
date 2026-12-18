@@ -31,6 +31,7 @@ export class LmsExamRunner extends Component {
 
         this._guardAttached = false;
         this._violationTriggered = false;
+        this._leavingIntentionally = false;
         this._autoSubmitCalled = false;
         this._redirectTimer = null;
 
@@ -40,6 +41,30 @@ export class LmsExamRunner extends Component {
             }
         };
         this._onBlur = () => this._reportViolation("window_blur");
+        this._onPopState = () => this._reportViolation("navigation_leave");
+        this._onPageHide = () => {
+            if (this.isActiveIntegrityGuard && !this._violationTriggered && !this._leavingIntentionally) {
+                this._violationTriggered = true;
+                const curQ = this.currentQuestion;
+                try {
+                    fetch("/lms/assessment/violation", {
+                        method: "POST",
+                        keepalive: true,
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            jsonrpc: "2.0",
+                            method: "call",
+                            params: {
+                                attempt_id: this.attemptId,
+                                violation_type: "navigation_leave",
+                                question_id: curQ ? curQ.question_id : false,
+                                device_info: navigator.userAgent || "",
+                            },
+                        }),
+                    });
+                } catch (_e) {}
+            }
+        };
         this._onCopyCut = (ev) => {
             ev.preventDefault();
             this._reportViolation("copy_attempt");
@@ -76,6 +101,9 @@ export class LmsExamRunner extends Component {
         });
 
         onWillUnmount(() => {
+            if (this.isActiveIntegrityGuard && !this._violationTriggered && !this._leavingIntentionally) {
+                this._reportViolation("navigation_leave", { skipReload: true });
+            }
             this._detachGuardListeners();
             if (this._timerInterval) {
                 clearInterval(this._timerInterval);
@@ -122,6 +150,9 @@ export class LmsExamRunner extends Component {
             this._guardAttached = true;
             document.addEventListener("visibilitychange", this._onVisibility);
             window.addEventListener("blur", this._onBlur);
+            window.addEventListener("popstate", this._onPopState);
+            window.addEventListener("pagehide", this._onPageHide);
+            window.addEventListener("beforeunload", this._onPageHide);
             document.addEventListener("copy", this._onCopyCut, true);
             document.addEventListener("cut", this._onCopyCut, true);
             document.addEventListener("contextmenu", this._onContext, true);
@@ -138,6 +169,9 @@ export class LmsExamRunner extends Component {
         this._guardAttached = false;
         document.removeEventListener("visibilitychange", this._onVisibility);
         window.removeEventListener("blur", this._onBlur);
+        window.removeEventListener("popstate", this._onPopState);
+        window.removeEventListener("pagehide", this._onPageHide);
+        window.removeEventListener("beforeunload", this._onPageHide);
         document.removeEventListener("copy", this._onCopyCut, true);
         document.removeEventListener("cut", this._onCopyCut, true);
         document.removeEventListener("contextmenu", this._onContext, true);
@@ -148,8 +182,12 @@ export class LmsExamRunner extends Component {
 
     _tickTimer() {
         const d = this.state.data;
-        if (!d || d.state !== "in_progress" || !d.time_limit_minutes) return;
-        if (d.enforce_integrity_controls && !d.integrity_acknowledged) return;
+        if (!d || d.state !== "in_progress" || !d.integrity_acknowledged) return;
+        if (this.isActiveIntegrityGuard && !document.hasFocus()) {
+            this._reportViolation("window_blur");
+            return;
+        }
+        if (!d.time_limit_minutes) return;
         if (this.state.remainingSeconds > 0) {
             this.state.remainingSeconds -= 1;
         } else if (!this._autoSubmitCalled && !this.state.busy) {
@@ -266,6 +304,7 @@ export class LmsExamRunner extends Component {
         this.state.confirmSubmit = false;
         this.state.busy = true;
         try {
+            this._leavingIntentionally = true;
             this._detachGuardListeners();
             await this.orm.call("lms.assessment.attempt", "action_submit_answers", [[this.attemptId]], {
                 timed_out: Boolean(force && this.state.remainingSeconds <= 0),
@@ -319,6 +358,7 @@ export class LmsExamRunner extends Component {
                 this.state.confirmSubmit = false;
                 this._autoSubmitCalled = false;
                 this._violationTriggered = false;
+                this._leavingIntentionally = false;
                 await this.loadWorkspace();
             } else if (act && act.type) {
                 await this.action.doAction(act);
@@ -352,11 +392,13 @@ export class LmsExamRunner extends Component {
     }
 
     async backToHub() {
+        this._leavingIntentionally = true;
         this._detachGuardListeners();
         await this.action.doAction("bunna_kms_lms.action_lms_hub_client", { clearBreadcrumbs: true });
     }
 
     async backToCourse() {
+        this._leavingIntentionally = true;
         this._detachGuardListeners();
         const act = await this.orm.call("lms.assessment.attempt", "action_back_to_course", [[this.attemptId]]);
         if (act) {
@@ -364,7 +406,7 @@ export class LmsExamRunner extends Component {
         }
     }
 
-    async _reportViolation(violationType) {
+    async _reportViolation(violationType, opts = {}) {
         if (!this.isActiveIntegrityGuard || this._violationTriggered) {
             return;
         }
@@ -378,9 +420,13 @@ export class LmsExamRunner extends Component {
                 question_id: curQ ? curQ.question_id : false,
                 device_info: navigator.userAgent || "",
             });
-            await this.loadWorkspace();
+            if (!opts.skipReload) {
+                await this.loadWorkspace();
+            }
         } catch (_e) {
-            await this.loadWorkspace();
+            if (!opts.skipReload) {
+                await this.loadWorkspace();
+            }
         }
     }
 }

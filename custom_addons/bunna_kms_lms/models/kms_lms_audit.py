@@ -148,15 +148,16 @@ class KmsLmsAuditLog(models.Model):
 
         if post_chatter and hasattr(record, 'message_post'):
             try:
-                if partner_ids and hasattr(record, 'message_subscribe'):
-                    record.sudo().message_subscribe(partner_ids=partner_ids)
-                record.sudo().message_post(
-                    subject=safe_subject,
-                    body=Markup("<p>%s</p>") % escape(safe_msg),
-                    message_type='comment',
-                    subtype_xmlid='mail.mt_comment',
-                    partner_ids=partner_ids,
-                )
+                with self.env.cr.savepoint():
+                    if partner_ids and hasattr(record, 'message_subscribe'):
+                        record.sudo().message_subscribe(partner_ids=partner_ids)
+                    record.sudo().message_post(
+                        subject=safe_subject,
+                        body=Markup("<p>%s</p>") % escape(safe_msg),
+                        message_type='comment',
+                        subtype_xmlid='mail.mt_comment',
+                        partner_ids=partner_ids,
+                    )
             except Exception as exc:
                 _logger.warning("KMS/LMS chatter notify failed on %s(%s): %s", record._name, record.id, exc)
 
@@ -171,32 +172,37 @@ class KmsLmsAuditLog(models.Model):
         ) % (escape(safe_subject), escape(safe_msg), escape(record_url))
 
         sender_partner = self.env.user.partner_id
-        has_discuss = 'discuss.channel' in self.env
+        # Avoid synchronous 1-on-1 DM floods when targeting large bank/department groups (> 30 users),
+        # which caused 120s+ saves and concurrent Discuss channel lock contention.
+        has_discuss = 'discuss.channel' in self.env and len(unique_users) <= 30
+        bus_model = self.env['bus.bus'].sudo()
         for target_user in unique_users:
             target_partner = target_user.partner_id
             if has_discuss:
                 try:
-                    channel_env = self.env['discuss.channel'].sudo()
-                    if target_partner == sender_partner:
-                        channel_env = channel_env.with_user(SUPERUSER_ID)
-                    channel = channel_env._get_or_create_chat(partners_to=[target_partner.id])
-                    if channel:
+                    with self.env.cr.savepoint():
+                        channel_env = self.env['discuss.channel'].sudo()
                         if target_partner == sender_partner:
-                            channel = channel.with_user(SUPERUSER_ID)
-                        channel.with_context(mail_notify_noemail=True).message_post(
-                            body=dm_body,
-                            message_type='comment',
-                            subtype_xmlid='mail.mt_comment',
-                        )
+                            channel_env = channel_env.with_user(SUPERUSER_ID)
+                        channel = channel_env._get_or_create_chat(partners_to=[target_partner.id])
+                        if channel:
+                            if target_partner == sender_partner:
+                                channel = channel.with_user(SUPERUSER_ID)
+                            channel.with_context(mail_notify_noemail=True).message_post(
+                                body=dm_body,
+                                message_type='comment',
+                                subtype_xmlid='mail.mt_comment',
+                            )
                 except Exception as exc:
                     _logger.warning("KMS/LMS Discuss DM failed for partner %s: %s", target_partner.id, exc)
             try:
-                self.env['bus.bus'].sudo()._sendone(target_partner, 'simple_notification', {
-                    'title': safe_subject,
-                    'message': safe_msg,
-                    'type': toast_type,
-                    'sticky': False,
-                })
+                with self.env.cr.savepoint():
+                    bus_model._sendone(target_partner, 'simple_notification', {
+                        'title': safe_subject,
+                        'message': safe_msg,
+                        'type': toast_type,
+                        'sticky': False,
+                    })
             except Exception as exc:
                 _logger.warning("KMS/LMS bus toast failed for partner %s: %s", target_partner.id, exc)
 

@@ -36,6 +36,8 @@ class KmsExpertDirectory(models.Model):
     willing_to_mentor = fields.Boolean(string='Available for Mentoring Staff', default=True)
     endorsements_count = fields.Integer(string='Peer Endorsements', default=0, readonly=True)
     endorsed_by_ids = fields.Many2many('res.users', 'kms_expert_endorse_rel', 'expert_id', 'user_id', string='Endorsed By', readonly=True)
+    user_has_endorsed = fields.Boolean(string='Already Endorsed by Me', compute='_compute_user_endorse_flags')
+    is_own_profile = fields.Boolean(string='Own Profile', compute='_compute_user_endorse_flags')
     user_can_manage = fields.Boolean(string='Can Edit Profile', compute='_compute_user_can_manage')
 
     knowledge_capture_ids = fields.One2many('kms.knowledge.capture', 'expert_id', string='Contributed Knowledge Assets')
@@ -53,6 +55,15 @@ class KmsExpertDirectory(models.Model):
         if not self.id:
             return user.has_group('bunna_kms_lms.group_kms_lms_content_owner')
         return bool(self.sudo().employee_id.user_id == user)
+
+    @api.depends('endorsed_by_ids', 'employee_id.user_id')
+    @api.depends_context('uid')
+    def _compute_user_endorse_flags(self):
+        uid = self.env.user.id
+        for rec in self:
+            rec_s = rec.sudo()
+            rec.user_has_endorsed = uid in rec_s.endorsed_by_ids.ids
+            rec.is_own_profile = bool(rec_s.employee_id and rec_s.employee_id.user_id.id == uid)
 
     @api.depends_context('uid')
     def _compute_user_can_manage(self):
@@ -411,6 +422,7 @@ class KmsLessonLearned(models.Model):
     viewer_job_ids = fields.Many2many('hr.job', 'kms_ll_view_job_rel', 'll_id', 'job_id', string='Viewer Job Positions')
     viewer_employee_ids = fields.Many2many('hr.employee', 'kms_ll_view_emp_rel', 'll_id', 'emp_id', string='Viewer Employees')
 
+    originating_domain_ou_ids = fields.Many2many('operating.unit', compute='_compute_scope_domains', store=False)
     contrib_domain_ou_ids = fields.Many2many('operating.unit', compute='_compute_scope_domains', store=False)
     contrib_domain_job_ids = fields.Many2many('hr.job', compute='_compute_scope_domains', store=False)
     contrib_domain_emp_ids = fields.Many2many('hr.employee', compute='_compute_scope_domains', store=False)
@@ -424,24 +436,34 @@ class KmsLessonLearned(models.Model):
     user_can_manage = fields.Boolean(string='Can Manage Project', compute='_compute_permissions')
 
     @api.depends(
+        'department_id',
         'contrib_department_ids', 'contrib_branch_ids', 'contrib_job_ids',
         'viewer_department_ids', 'viewer_branch_ids', 'viewer_job_ids',
     )
     def _compute_scope_domains(self):
         helper = self.env['kms.lms.scope.mixin']
         for rec in self:
+            o_ou, _, _ = helper.resolve_cascading_scope_ids(rec.department_id, None, None)
             c_ou, c_job, c_emp = helper.resolve_cascading_scope_ids(
                 rec.contrib_department_ids, rec.contrib_branch_ids, rec.contrib_job_ids
             )
             v_ou, v_job, v_emp = helper.resolve_cascading_scope_ids(
                 rec.viewer_department_ids, rec.viewer_branch_ids, rec.viewer_job_ids
             )
+            rec.originating_domain_ou_ids = [(6, 0, o_ou)]
             rec.contrib_domain_ou_ids = [(6, 0, c_ou)]
             rec.contrib_domain_job_ids = [(6, 0, c_job)]
             rec.contrib_domain_emp_ids = [(6, 0, c_emp)]
             rec.viewer_domain_ou_ids = [(6, 0, v_ou)]
             rec.viewer_domain_job_ids = [(6, 0, v_job)]
             rec.viewer_domain_emp_ids = [(6, 0, v_emp)]
+
+    @api.onchange('department_id')
+    def _onchange_department_id_clear_ou(self):
+        if self.department_id and self.operating_unit_id:
+            o_ou, _, _ = self.env['kms.lms.scope.mixin'].resolve_cascading_scope_ids(self.department_id, None, None)
+            if self.operating_unit_id.id not in o_ou:
+                self.operating_unit_id = False
 
     def _compute_entry_count(self):
         for rec in self:

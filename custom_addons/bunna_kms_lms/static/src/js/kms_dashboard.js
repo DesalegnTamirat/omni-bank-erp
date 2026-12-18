@@ -14,12 +14,17 @@ export class KmsDashboard extends Component {
         this.state = useState({
             loading: true,
             activeTab: "overview",
-            period: "month",
+            period: "all",
+            dateFrom: "",
+            dateTo: "",
+            scopeMode: "bank_wide",
             departmentId: "",
+            operatingUnitId: "",
             searchText: "",
             docStateFilter: "",
             userInfo: {},
             departments: [],
+            operatingUnits: [],
             kpis: {},
             actionCenter: [],
             deptBreakdown: [],
@@ -46,10 +51,20 @@ export class KmsDashboard extends Component {
         });
 
         this.periodOptions = [
+            { value: "yesterday", label: "Yesterday" },
+            { value: "week", label: "This Week" },
             { value: "month", label: "This Month" },
             { value: "quarter", label: "This Quarter" },
-            { value: "year", label: "This Year" },
+            { value: "semi_annual", label: "Semi Annual" },
+            { value: "year", label: "Years" },
             { value: "all", label: "All Time" },
+            { value: "custom", label: "Custom Range" },
+        ];
+
+        this.scopeOptions = [
+            { value: "bank_wide", label: "Bank Wide" },
+            { value: "department", label: "Department" },
+            { value: "workunit", label: "Work Unit" },
         ];
 
         onWillStart(async () => {
@@ -60,13 +75,25 @@ export class KmsDashboard extends Component {
     async loadDashboard() {
         this.state.loading = true;
         try {
-            const deptId = this.state.departmentId ? parseInt(this.state.departmentId, 10) : false;
+            const deptId =
+                this.state.scopeMode === "department" && this.state.departmentId
+                    ? parseInt(this.state.departmentId, 10)
+                    : false;
+            const ouId =
+                this.state.scopeMode === "workunit" && this.state.operatingUnitId
+                    ? parseInt(this.state.operatingUnitId, 10)
+                    : false;
             const data = await this.orm.call("kms.document", "get_kms_dashboard_data", [
                 this.state.period,
                 deptId,
+                ouId,
+                this.state.scopeMode,
+                this.state.dateFrom || false,
+                this.state.dateTo || false,
             ]);
             this.state.userInfo = data.user_info || {};
             this.state.departments = data.departments || [];
+            this.state.operatingUnits = data.operating_units || [];
             this.state.kpis = data.kpis || {};
             this.state.actionCenter = data.action_center || [];
             this.state.deptBreakdown = data.dept_breakdown || [];
@@ -91,14 +118,61 @@ export class KmsDashboard extends Component {
         this.state.activeTab = tab;
     }
 
-    async onPeriodChange(period) {
+    async onPeriodChange(ev) {
+        const period = typeof ev === "string" ? ev : ev.target.value;
         this.state.period = period;
+        if (period === "custom") {
+            const today = new Date();
+            const pad = (n) => String(n).padStart(2, "0");
+            const todayStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+            if (!this.state.dateFrom) {
+                this.state.dateFrom = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-01`;
+            }
+            if (!this.state.dateTo) {
+                this.state.dateTo = todayStr;
+            }
+        }
+        await this.loadDashboard();
+    }
+
+    async onCustomDateChange() {
+        if (this.state.period === "custom" && (this.state.dateFrom || this.state.dateTo)) {
+            await this.loadDashboard();
+        }
+    }
+
+    async onScopeChange(ev) {
+        const mode = ev.target.value;
+        this.state.scopeMode = mode;
+        if (mode === "bank_wide") {
+            this.state.departmentId = "";
+            this.state.operatingUnitId = "";
+        } else if (mode === "department") {
+            this.state.operatingUnitId = "";
+        } else if (mode === "workunit") {
+            this.state.departmentId = "";
+        }
         await this.loadDashboard();
     }
 
     async onDepartmentChange(ev) {
         this.state.departmentId = ev.target.value;
+        this.state.scopeMode = this.state.departmentId ? "department" : this.state.scopeMode;
         await this.loadDashboard();
+    }
+
+    async onOperatingUnitChange(ev) {
+        this.state.operatingUnitId = ev.target.value;
+        this.state.scopeMode = this.state.operatingUnitId ? "workunit" : this.state.scopeMode;
+        await this.loadDashboard();
+    }
+
+    isDepartmentSelected(deptId) {
+        return `${this.state.departmentId || ""}` === `${deptId}`;
+    }
+
+    isWorkUnitSelected(ouId) {
+        return `${this.state.operatingUnitId || ""}` === `${ouId}`;
     }
 
     setDocStateFilter(st) {

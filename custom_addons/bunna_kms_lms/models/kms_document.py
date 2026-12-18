@@ -125,6 +125,7 @@ class KmsDocument(models.Model):
     download_employee_ids = fields.Many2many('hr.employee', 'kms_doc_dl_emp_rel', 'doc_id', 'emp_id', string='Allowed Download Employees')
 
     # Non-stored helper domains for cascading filter selection
+    originating_domain_ou_ids = fields.Many2many('operating.unit', compute='_compute_scope_domains', store=False)
     allowed_domain_ou_ids = fields.Many2many('operating.unit', compute='_compute_scope_domains', store=False)
     allowed_domain_job_ids = fields.Many2many('hr.job', compute='_compute_scope_domains', store=False)
     allowed_domain_emp_ids = fields.Many2many('hr.employee', compute='_compute_scope_domains', store=False)
@@ -290,24 +291,34 @@ class KmsDocument(models.Model):
         return self.env['kms.lms.scope.mixin'].resolve_cascading_scope_ids(dept_ids, ou_ids, job_ids)
 
     @api.depends(
+        'department_id',
         'allowed_department_ids', 'allowed_branch_ids', 'allowed_job_ids',
         'download_department_ids', 'download_branch_ids', 'download_job_ids',
     )
     def _compute_scope_domains(self):
         scope_helper = self.env['kms.lms.scope.mixin']
         for rec in self:
+            o_ou, _, _ = scope_helper.resolve_cascading_scope_ids(rec.department_id, None, None)
             a_ou, a_job, a_emp = scope_helper.resolve_cascading_scope_ids(
                 rec.allowed_department_ids, rec.allowed_branch_ids, rec.allowed_job_ids
             )
             d_ou, d_job, d_emp = scope_helper.resolve_cascading_scope_ids(
                 rec.download_department_ids, rec.download_branch_ids, rec.download_job_ids
             )
+            rec.originating_domain_ou_ids = [(6, 0, o_ou)]
             rec.allowed_domain_ou_ids = [(6, 0, a_ou)]
             rec.allowed_domain_job_ids = [(6, 0, a_job)]
             rec.allowed_domain_emp_ids = [(6, 0, a_emp)]
             rec.download_domain_ou_ids = [(6, 0, d_ou)]
             rec.download_domain_job_ids = [(6, 0, d_job)]
             rec.download_domain_emp_ids = [(6, 0, d_emp)]
+
+    @api.onchange('department_id')
+    def _onchange_department_id_clear_ou(self):
+        if self.department_id and self.operating_unit_id:
+            o_ou, _, _ = self.env['kms.lms.scope.mixin'].resolve_cascading_scope_ids(self.department_id, None, None)
+            if self.operating_unit_id.id not in o_ou:
+                self.operating_unit_id = False
 
     @api.depends('author_id', 'reviewer_id', 'state')
     @api.depends_context('uid')

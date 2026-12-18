@@ -393,3 +393,7 @@ access_kms_doc_comp_line_kmlid,kms.document.competency.line.kmlid,model_kms_docu
 access_kms_doc_comp_line_mgr,kms.document.competency.line.mgr,model_kms_document_competency_line,group_kms_lms_manager,1,1,1,1
 access_kms_doc_comp_line_auditor,kms.document.competency.line.auditor,model_kms_document_competency_line,group_kms_lms_auditor,1,0,0,0
 access_kms_convert_explicit_wiz_emp,kms.convert.explicit.wizard.emp,model_kms_convert_explicit_wizard,group_kms_lms_employee,1,1,1,1
+access_lms_training_record_wiz_sme,lms.training.record.report.wizard.sme,model_lms_training_record_report_wizard,group_kms_lms_content_owner,1,1,1,1
+access_lms_training_record_wiz_kmlid,lms.training.record.report.wizard.kmlid,model_lms_training_record_report_wizard,group_kms_lms_kmlid,1,1,1,1
+access_lms_training_record_wiz_mgr,lms.training.record.report.wizard.mgr,model_lms_training_record_report_wizard,group_kms_lms_manager,1,1,1,1
+access_lms_training_record_wiz_auditor,lms.training.record.report.wizard.auditor,model_lms_training_record_report_wizard,group_kms_lms_auditor,1,1,1,1

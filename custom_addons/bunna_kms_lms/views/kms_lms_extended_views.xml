@@ -376,19 +376,19 @@
         <field name="target">current</field>
     </record>
 
-    <!-- 6. HR Employee Profile Integration: Certifications & Badges (FR-LMS-021, FR-REC-004) -->
+    <!-- 6. HR Employee Profile Integration: Awards Received (FR-LMS-021, FR-REC-004) -->
     <record id="view_hr_employee_form_kms_lms" model="ir.ui.view">
         <field name="name">hr.employee.form.kms.lms</field>
         <field name="model">hr.employee</field>
-        <field name="inherit_id" ref="hr.view_employee_form"/>
+        <field name="inherit_id" ref="hr_employee_custom.view_hr_employee_master_form"/>
         <field name="arch" type="xml">
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button class="oe_stat_button" type="object" name="action_view_lms_certificates" icon="fa-certificate" groups="bunna_kms_lms.group_kms_lms_employee">
                     <field name="lms_certificate_count" widget="statinfo" string="Certificates"/>
                 </button>
             </xpath>
-            <xpath expr="//notebook" position="inside">
-                <page string="Certifications &amp; Badges" name="kms_lms_credentials" groups="bunna_kms_lms.group_kms_lms_employee">
+            <xpath expr="//page[@name='award_ids']" position="inside">
+                <div groups="bunna_kms_lms.group_kms_lms_employee">
                     <group>
                         <field name="kms_lms_points_total" readonly="1"/>
                     </group>
@@ -413,7 +413,7 @@
                             </list>
                         </field>
                     </group>
-                </page>
+                </div>
             </xpath>
         </field>
     </record>

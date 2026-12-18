@@ -101,18 +101,12 @@
                             </group>
                         </page>
 
-                        <page string="Notifications &amp; Mobile Security" name="notifications_mobile">
+                        <page string="Notifications &amp; Reminders" name="notifications_mobile">
                             <group>
                                 <group string="Training Reminders &amp; Escalation">
                                     <field name="lms_assignment_notify_email"/>
                                     <field name="lms_reminder_days_before_due"/>
                                     <field name="lms_overdue_escalate_days"/>
-                                </group>
-                                <group string="Mobile &amp; Offline Policies">
-                                    <field name="mobile_session_timeout_minutes"/>
-                                    <field name="mobile_max_offline_days"/>
-                                    <field name="mobile_allow_biometric"/>
-                                    <field name="mobile_enable_push"/>
                                 </group>
                             </group>
                         </page>

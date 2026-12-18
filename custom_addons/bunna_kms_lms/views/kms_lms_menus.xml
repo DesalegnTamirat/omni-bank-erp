@@ -183,6 +183,13 @@
               sequence="18"
               groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
 
+    <menuitem id="menu_lms_training_record_report"
+              name="Training Report &amp; Record (Excel)"
+              parent="menu_kms_grp_recognition"
+              action="action_lms_training_record_report"
+              sequence="18"
+              groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_auditor,bunna_kms_lms.group_kms_lms_manager"/>
+
     <menuitem id="menu_lms_assessment_outcome_report"
               name="Pre vs Post Assessment Outcome Report"
               parent="menu_kms_grp_recognition"

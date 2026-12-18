@@ -53,8 +53,11 @@
                             <field name="company_id" groups="base.group_multi_company" readonly="state in ('approved', 'archived')"/>
                             <field name="doc_type_id" readonly="state in ('approved', 'archived')"/>
                             <field name="category_id" readonly="state in ('approved', 'archived')"/>
+                            <field name="originating_domain_ou_ids" invisible="1"/>
                             <field name="department_id" readonly="state in ('approved', 'archived')"/>
-                            <field name="operating_unit_id" readonly="state in ('approved', 'archived')"/>
+                            <field name="operating_unit_id"
+                                   domain="[('id', 'in', originating_domain_ou_ids)] if department_id else []"
+                                   readonly="state in ('approved', 'archived')"/>
                             <field name="classification_id" readonly="state in ('approved', 'archived')"/>
                             <field name="tag_ids" widget="many2many_tags" options="{'color_field': 'color'}" readonly="state in ('approved', 'archived')"/>
                         </group>

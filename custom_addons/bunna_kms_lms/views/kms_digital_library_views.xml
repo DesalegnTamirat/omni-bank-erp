@@ -41,7 +41,7 @@
                             <field name="uploader_id"/>
                             <field name="author"/>
                             <field name="publisher"/>
-                            <field name="publication_year"/>
+                            <field name="publication_year" options="{'format': false}"/>
                             <field name="isbn_issn"/>
                             <field name="material_type_id"/>
                             <field name="current_version_number" readonly="1"/>

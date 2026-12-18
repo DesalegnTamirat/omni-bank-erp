@@ -46,28 +46,70 @@
                             </div>
                         </div>
 
-                        <!-- Filter & Refresh Controls -->
-                        <div class="d-flex flex-column align-items-md-end gap-2">
-                            <div class="btn-group btn-group-sm" role="group">
-                                <t t-foreach="periodOptions" t-as="p" t-key="p.value">
-                                    <button type="button"
-                                            t-attf-class="btn #{state.period === p.value ? 'btn-warning text-dark fw-semibold' : 'btn-outline-light'}"
-                                            t-on-click="() => this.onPeriodChange(p.value)"
-                                            t-esc="p.label"/>
-                                </t>
-                            </div>
-                            <div class="d-flex flex-wrap gap-2 align-items-center">
-                                <select class="form-select form-select-sm" style="min-width: 190px;"
-                                        t-att-value="state.departmentId" t-on-change="onDepartmentChange">
-                                    <option value="">All Departments</option>
-                                    <t t-foreach="state.departments" t-as="dept" t-key="dept.id">
-                                        <option t-att-value="dept.id" t-esc="dept.name"/>
+                        <!-- Filter & Refresh Controls: Scope first, then Timelines -->
+                        <div class="o_kms_hero_filters d-flex flex-wrap align-items-end justify-content-md-end gap-2">
+                            <div class="o_kms_filter_item">
+                                <label class="o_kms_filter_label">Scope</label>
+                                <select class="form-select form-select-sm o_kms_hero_select"
+                                        t-on-change="onScopeChange">
+                                    <t t-foreach="scopeOptions" t-as="sc" t-key="sc.value">
+                                        <option t-att-value="sc.value"
+                                                t-att-selected="state.scopeMode === sc.value"
+                                                t-esc="sc.label"/>
                                     </t>
                                 </select>
-                                <button type="button" class="btn btn-sm btn-outline-light" t-on-click="loadDashboard" title="Refresh">
-                                    <i class="fa fa-refresh"/>
-                                </button>
                             </div>
+                            <div class="o_kms_filter_item" t-if="state.scopeMode === 'department'">
+                                <label class="o_kms_filter_label">Department</label>
+                                <select class="form-select form-select-sm o_kms_hero_select o_kms_hero_select_wide"
+                                        t-on-change="onDepartmentChange">
+                                    <option value="" t-att-selected="!state.departmentId">All Departments</option>
+                                    <t t-foreach="state.departments" t-as="dept" t-key="dept.id">
+                                        <option t-att-value="dept.id"
+                                                t-att-selected="isDepartmentSelected(dept.id)"
+                                                t-esc="dept.name"/>
+                                    </t>
+                                </select>
+                            </div>
+                            <div class="o_kms_filter_item" t-if="state.scopeMode === 'workunit'">
+                                <label class="o_kms_filter_label">Work Unit</label>
+                                <select class="form-select form-select-sm o_kms_hero_select o_kms_hero_select_wide"
+                                        t-on-change="onOperatingUnitChange">
+                                    <option value="" t-att-selected="!state.operatingUnitId">All Work Units</option>
+                                    <t t-foreach="state.operatingUnits" t-as="ou" t-key="ou.id">
+                                        <option t-att-value="ou.id"
+                                                t-att-selected="isWorkUnitSelected(ou.id)"
+                                                t-esc="ou.name"/>
+                                    </t>
+                                </select>
+                            </div>
+                            <div class="o_kms_filter_item">
+                                <label class="o_kms_filter_label">Timelines</label>
+                                <select class="form-select form-select-sm o_kms_hero_select"
+                                        t-on-change="onPeriodChange">
+                                    <t t-foreach="periodOptions" t-as="p" t-key="p.value">
+                                        <option t-att-value="p.value"
+                                                t-att-selected="state.period === p.value"
+                                                t-esc="p.label"/>
+                                    </t>
+                                </select>
+                            </div>
+                            <t t-if="state.period === 'custom'">
+                                <div class="o_kms_filter_item">
+                                    <label class="o_kms_filter_label">From</label>
+                                    <input type="date" class="form-control form-control-sm o_kms_hero_date"
+                                           t-model="state.dateFrom" t-on-change="onCustomDateChange" title="From Date"/>
+                                </div>
+                                <div class="o_kms_filter_item">
+                                    <label class="o_kms_filter_label">To</label>
+                                    <input type="date" class="form-control form-control-sm o_kms_hero_date"
+                                           t-model="state.dateTo" t-on-change="onCustomDateChange" title="To Date"/>
+                                </div>
+                            </t>
+                            <button type="button" class="btn btn-sm btn-outline-light o_kms_refresh_btn"
+                                    t-on-click="loadDashboard" title="Refresh">
+                                <i class="fa fa-refresh"/>
+                            </button>
                         </div>
                     </div>
                 </div>

@@ -121,46 +121,63 @@ class LmsCertificateRecord(models.Model):
                 limit=1,
             )
 
-        raw_title = (tpl.certificate_title if tpl and tpl.certificate_title else 'CERTIFICATE OF COMPLETION').strip()
+        raw_title = (tpl.certificate_title if tpl and tpl.certificate_title else 'Certificate of Completion').strip()
         subheading = (tpl.certificate_subheading or '').strip() if tpl else ''
         if subheading:
+            full_title = f"{raw_title} {subheading}".strip()
             heading_line_1 = raw_title
             heading_line_2 = subheading
-        elif raw_title.upper().startswith('CERTIFICATE OF '):
-            heading_line_1 = raw_title[:11]
-            heading_line_2 = raw_title[12:].strip()
-        elif raw_title.upper() == 'CERTIFICATE':
-            heading_line_1 = raw_title
-            heading_line_2 = 'OF COMPLETION'
+        elif raw_title.isupper():
+            full_title = raw_title.title().replace(' Of ', ' of ').replace(' And ', ' and ')
+            heading_line_1 = full_title
+            heading_line_2 = ''
         else:
+            full_title = raw_title
             heading_line_1 = raw_title
             heading_line_2 = ''
 
-        issue_date_str = cert.issue_date.strftime('%B %d, %Y') if cert.issue_date else ''
+        issue_date_str = cert.issue_date.strftime('%B %d, %Y').replace(' 0', ' ') if cert.issue_date else ''
         course = cert.course_id.sudo()
         dept_name = course.target_department_ids[:1].name if course and hasattr(course, 'target_department_ids') and course.target_department_ids else ''
+        base_org = company.name or 'Bunna Bank S.C'
         offered_by = (
             (tpl.offered_by if tpl and tpl.offered_by else '')
-            or (f"{dept_name} - {company.name}" if dept_name and company.name else company.name or 'Bunna Bank')
+            or (f"{base_org} {dept_name}".strip() if dept_name else base_org)
         )
+        course_title = (course.name or '').strip()
+        course_line = course_title if course_title.lower().endswith('course') else f"{course_title} course"
         fmt_ctx = {
             'offered_by': offered_by,
             'issue_date': issue_date_str,
-            'course_name': course.name or '',
+            'course_name': course_title,
             'employee_name': cert.employee_id.name or '',
         }
-        offer_template = tpl.offer_line_template if tpl else 'offered by {offered_by} on {issue_date}'
-        try:
-            offer_line = (offer_template or '').format(**fmt_ctx) if offer_template else ''
-        except Exception:
-            offer_line = f"offered by {offered_by} on {issue_date_str}" if issue_date_str else f"offered by {offered_by}"
+        offer_template = (tpl.offer_line_template or '').strip() if tpl else 'offered by {offered_by} on {issue_date}.'
+        default_offer_tpls = {
+            'offered by {offered_by} on {issue_date}',
+            'offered by {offered_by} on {issue_date}.',
+        }
+        if not offer_template or offer_template in default_offer_tpls:
+            offered_line = f"offered by {offered_by}" if offered_by else ''
+            date_line = f"on {issue_date_str}." if issue_date_str else ''
+            offer_line = f"{offered_line} {date_line}".strip()
+        else:
+            try:
+                offer_line = offer_template.format(**fmt_ctx)
+            except Exception:
+                offer_line = f"offered by {offered_by} on {issue_date_str}." if issue_date_str else f"offered by {offered_by}"
+            offered_line = offer_line
+            date_line = ''
 
-        raw_body = (
-            tpl.body_text if tpl and tpl.body_text
-            else 'This certificate is awarded in recognition of the commitment, time, and effort demonstrated throughout the duration of the course.'
+        raw_body = (tpl.body_text or '').strip() if tpl else ''
+        legacy_boilerplate = (
+            'This certificate is awarded in recognition of the commitment, time, '
+            'and effort demonstrated throughout the duration of the course.'
         )
+        if raw_body == legacy_boilerplate:
+            raw_body = ''
         try:
-            body_text = raw_body.format(**fmt_ctx)
+            body_text = raw_body.format(**fmt_ctx) if raw_body else ''
         except Exception:
             body_text = raw_body
 
@@ -181,18 +198,25 @@ class LmsCertificateRecord(models.Model):
 
         sig1 = _resolve_signatory(
             tpl.signatory_1_employee_id if tpl else False,
-            tpl.signatory_1_name if tpl else 'Director - Talent Development',
-            tpl.signatory_1_title if tpl else 'Director - Talent Management Directorate',
+            tpl.signatory_1_name if tpl else 'WOLDEMEDHIN KIDANE',
+            tpl.signatory_1_title if tpl else 'DIRECTOR, PEOPLE PERFORMANCE & DEVELOPMENT DIRECTORATE',
             tpl.signatory_1_signature if tpl else False,
         )
         sig2 = _resolve_signatory(
             tpl.signatory_2_employee_id if tpl else False,
-            tpl.signatory_2_name if tpl else 'Manager - Knowledge Management & Development',
-            tpl.signatory_2_title if tpl else 'Manager - Knowledge Management and Development Division',
+            tpl.signatory_2_name if tpl else 'AYALEW WALELEGN',
+            tpl.signatory_2_title if tpl else 'TEAM LEADER–LEARNING AND DEVELOPMENT',
             tpl.signatory_2_signature if tpl else False,
         )
 
-        default_logo = tpl.header_logo if tpl and tpl.header_logo else False
+        custom_header_logo = tpl.header_logo if tpl and tpl.header_logo else False
+        emblem_logo = False
+        try:
+            with file_open('bunna_kms_lms/static/src/img/bunna_logo_emblem.png', 'rb') as f:
+                emblem_logo = base64.b64encode(f.read())
+        except Exception:
+            emblem_logo = False
+        default_logo = custom_header_logo
         if not default_logo:
             try:
                 with file_open('bunna_kms_lms/static/src/img/bunna_bank_official_logo.png', 'rb') as f:
@@ -200,16 +224,33 @@ class LmsCertificateRecord(models.Model):
             except Exception:
                 default_logo = company.logo or False
 
+        p_col = tpl.primary_color if tpl and tpl.primary_color and tpl.primary_color != '#541718' else '#6A0E14'
+        s_col = tpl.secondary_color if tpl and tpl.secondary_color and tpl.secondary_color != '#C59B27' else '#C79C46'
+
+        raw_subtitle = (tpl.subtitle if tpl and tpl.subtitle else 'THIS CERTIFICATE IS PROUDLY PRESENTED TO').strip()
+        if raw_subtitle.lower() in ('this is to certify that', 'this is officially presented to'):
+            raw_subtitle = 'THIS CERTIFICATE IS PROUDLY PRESENTED TO'
+
+        raw_comp_phrase = (tpl.completion_phrase if tpl and tpl.completion_phrase else 'In recognition of the successful completion of').strip()
+        if raw_comp_phrase.lower() == 'has successfully completed the online course':
+            raw_comp_phrase = 'In recognition of the successful completion of'
+
         return {
-            'primary_color': (tpl.primary_color if tpl and tpl.primary_color else '#541718'),
-            'secondary_color': (tpl.secondary_color if tpl and tpl.secondary_color else '#C59B27'),
+            'primary_color': p_col,
+            'secondary_color': s_col,
+            'full_title': full_title,
             'heading_line_1': heading_line_1,
             'heading_line_2': heading_line_2,
-            'subtitle': (tpl.subtitle if tpl and tpl.subtitle else 'This is to certify that'),
-            'completion_phrase': (tpl.completion_phrase if tpl and tpl.completion_phrase else 'has successfully completed the online course'),
+            'subtitle': raw_subtitle,
+            'completion_phrase': raw_comp_phrase,
+            'course_line': course_line,
+            'offered_line': offered_line,
+            'date_line': date_line,
             'offer_line': offer_line,
             'body_text': body_text,
             'issue_date_str': issue_date_str,
+            'custom_header_logo': custom_header_logo,
+            'emblem_logo': emblem_logo,
             'header_logo': default_logo,
             'stamp': company.lms_certificate_stamp or False,
             'sig1': sig1,

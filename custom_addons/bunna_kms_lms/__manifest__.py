@@ -58,6 +58,7 @@ Key Capabilities:
         'views/kms_cop_views.xml',
         'views/kms_tacit_knowledge_views.xml',
         'views/kms_mentoring_views.xml',
+        'views/lms_training_record_report_views.xml',
         'views/lms_course_views.xml',
         'views/lms_certificate_template_views.xml',
         'views/lms_assessment_views.xml',
