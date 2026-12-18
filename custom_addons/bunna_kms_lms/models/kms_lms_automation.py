@@ -128,32 +128,17 @@ class KmsLmsAutomationRunner(models.AbstractModel):
                     enr.message_post(body=msg, partner_ids=partners)
                     enr.reminder_sent = True
 
-            # Mark overdue and escalate
-            if enr.deadline_date and enr.deadline_date < today:
-                if enr.state != 'overdue':
-                    enr.state = 'overdue'
-                days_past = (today - enr.deadline_date).days
-                esc_rule = Rule.search([
-                    ('company_id', '=', company.id),
-                    ('event_type', '=', 'overdue_escalation'),
-                    ('active', '=', True),
-                ], limit=1)
-                esc_thresh = esc_rule.lead_days if esc_rule else escalate_days
-                if not enr.overdue_escalated and days_past >= esc_thresh:
-                    msg = self._format_rule_text(
-                        esc_rule.message_body if esc_rule else _("OVERDUE ESCALATION: {employee} has not completed mandatory course '{record}' (due {due_date})."),
-                        employee_name=enr.employee_id.name,
-                        record_name=enr.course_id.name,
-                        due_date=enr.deadline_date,
-                        company_name=company.name,
+            # Auto-reset expired enrollments so the learner can start fresh as if not enrolled
+            if enr.deadline_date and enr.deadline_date < today and enr.state in ('enrolled', 'in_progress', 'overdue', 'pending_feedback'):
+                if enr.employee_id.user_id and enr.employee_id.user_id.partner_id:
+                    enr.course_id.sudo().message_post(
+                        body=_("Enrollment expired for %s (due %s). Progress has been reset so they can re-enroll fresh.") % (
+                            enr.employee_id.name, enr.deadline_date
+                        ),
+                        partner_ids=[enr.employee_id.user_id.partner_id.id],
                     )
-                    partners = []
-                    if enr.employee_id.user_id and enr.employee_id.user_id.partner_id:
-                        partners.append(enr.employee_id.user_id.partner_id.id)
-                    if enr.employee_id.parent_id and enr.employee_id.parent_id.user_id and enr.employee_id.parent_id.user_id.partner_id:
-                        partners.append(enr.employee_id.parent_id.user_id.partner_id.id)
-                    enr.message_post(body=msg, partner_ids=partners)
-                    enr.overdue_escalated = True
+                enr.sudo()._reset_expired_enrollment()
+                continue
 
         # 4. Governed Document Periodic Review Alerts
         Doc = self.env['kms.document'].sudo()

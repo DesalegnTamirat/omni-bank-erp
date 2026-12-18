@@ -105,21 +105,27 @@
                     <div t-if="!filteredCourses.length" class="alert alert-info">
                         No published courses match your filter criteria right now.
                     </div>
-                    <div class="row g-3">
+                    <div class="row g-4">
                         <t t-foreach="filteredCourses" t-as="c" t-key="c.id">
-                            <div class="col-md-6 col-xl-4">
-                                <div class="card h-100 shadow-sm border-0 o_lms_course_card">
-                                    <div class="card-body d-flex flex-column justify-content-between">
+                            <div class="col-md-6 col-xl-6">
+                                <div class="card h-100 shadow-sm border-0 o_lms_course_card overflow-hidden" style="min-height: 360px; border-radius: 14px;">
+                                    <div class="position-relative"
+                                         t-attf-style="height: 155px; background: #{c.thumbnail_url ? 'linear-gradient(180deg, rgba(28,10,11,0.22) 0%, rgba(28,10,11,0.72) 100%), url(' + c.thumbnail_url + ') center/cover no-repeat' : 'linear-gradient(135deg, #541718 0%, #8b2628 60%, #b8860b 100%)'};">
+                                        <div class="position-absolute top-0 start-0 end-0 p-3 d-flex justify-content-between align-items-start gap-2">
+                                            <span class="badge bg-white text-dark border shadow-sm" t-esc="c.category"/>
+                                            <span t-attf-class="badge shadow-sm #{c.level === 'expert' ? 'bg-danger' : c.level === 'advanced' ? 'bg-warning text-dark' : c.level === 'intermediate' ? 'bg-info text-dark' : 'bg-success'}"
+                                                  t-esc="c.level_label"/>
+                                        </div>
+                                        <div class="position-absolute bottom-0 start-0 end-0 p-3 text-white">
+                                            <h4 class="card-title fw-bold mb-0 text-white" style="text-shadow: 0 1px 4px rgba(0,0,0,0.6);" t-esc="c.name"/>
+                                        </div>
+                                    </div>
+                                    <div class="card-body p-4 d-flex flex-column justify-content-between">
                                         <div>
-                                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                                                <span class="badge bg-light text-secondary border" t-esc="c.category"/>
-                                                <span t-attf-class="badge #{c.level === 'expert' ? 'bg-danger' : c.level === 'advanced' ? 'bg-warning text-dark' : c.level === 'intermediate' ? 'bg-info text-dark' : 'bg-success'}"
-                                                      t-esc="c.level_label"/>
-                                            </div>
-                                            <h5 class="card-title fw-bold mb-1" t-esc="c.name"/>
-                                            <div class="text-muted small mb-2">
+                                            <div class="text-muted small mb-2 fw-semibold">
                                                 <span t-esc="c.code"/> • <t t-esc="c.modules_count"/> Modules • <t t-esc="c.chapters_count"/> Chapters • <t t-esc="c.duration_hours"/>h
                                             </div>
+                                            <p t-if="c.short_description" class="text-secondary small mb-3" style="line-height: 1.5; min-height: 42px;" t-esc="c.short_description"/>
                                             <div class="d-flex flex-wrap gap-2 mb-3">
                                                 <span class="badge bg-warning-subtle text-dark border border-warning">
                                                     <i class="fa fa-bolt text-warning me-1"/>+<t t-esc="c.xp"/> XP
@@ -153,10 +159,10 @@
                                                 </div>
                                             </t>
                                             <button t-if="c.enrollment_state === 'disqualified'"
-                                                    type="button" class="btn btn-danger w-100" disabled="disabled">
+                                                    type="button" class="btn btn-danger w-100 py-2" disabled="disabled">
                                                 <i class="fa fa-ban me-1"/> Disqualified Course
                                             </button>
-                                            <button t-else="" type="button" class="btn btn-primary w-100"
+                                            <button t-else="" type="button" class="btn btn-primary w-100 py-2"
                                                     t-on-click="() => this.openCoursePlayer(c.id)">
                                                 <t t-if="c.enrollment_state === 'completed'">Review Course</t>
                                                 <t t-elif="c.enrollment_state === 'enrolled' and !c.has_pending_disqualification">Start Course</t>
@@ -570,21 +576,29 @@
                                     </t>
 
                                     <div class="mb-3">
-                                        <label class="form-label fw-semibold">Overall Course Star Rating (Out of 5) <span class="text-danger">*</span></label>
-                                        <div class="d-flex gap-2">
-                                            <t t-foreach="[1,2,3,4,5]" t-as="st" t-key="st">
-                                                <button type="button"
-                                                        t-attf-class="btn #{state.fbStar >= st ? 'btn-warning' : 'btn-outline-secondary'}"
-                                                        t-on-click="() => this.setFbStar(st)">
-                                                    ★ <t t-esc="st"/>
-                                                </button>
+                                        <label class="form-label fw-semibold">How would you rate this course? <span class="text-danger">*</span></label>
+                                        <div class="row g-2">
+                                            <t t-foreach="[[1,'Poor'],[2,'Fair'],[3,'Good'],[4,'Very Good'],[5,'Excellent']]" t-as="opt" t-key="opt[0]">
+                                                <div class="col">
+                                                    <div role="button"
+                                                         t-attf-class="p-2 rounded-3 text-center border #{state.fbStar === opt[0] ? 'fw-bold' : 'bg-white text-body'}"
+                                                         t-att-style="state.fbStar === opt[0] ? 'border-color:#541718 !important; background:#fdf2f2; color:#541718; box-shadow:0 0 0 2px rgba(84,23,24,0.14); cursor:pointer;' : 'border-color:#cbd5e1; cursor:pointer;'"
+                                                         t-on-click="() => this.setFbStar(opt[0])">
+                                                        <div><t t-esc="opt[0]"/>★</div>
+                                                        <small><t t-esc="opt[1]"/></small>
+                                                    </div>
+                                                </div>
                                             </t>
                                         </div>
                                     </div>
                                     <div class="mb-3">
-                                        <label class="form-label fw-semibold">Course Review Comment <span class="text-danger">*</span></label>
+                                        <label class="form-label fw-semibold">
+                                            Rating Reason
+                                            <span t-if="state.fbStar &lt; 5" class="text-danger">*</span>
+                                            <span t-else="" class="text-muted fw-normal small">(Optional for 5★)</span>
+                                        </label>
                                         <textarea class="form-control" rows="3" t-model="state.fbComment"
-                                                  placeholder="Write your review and suggestions for this course..."/>
+                                                  placeholder="Tell us the reason for your rating..."/>
                                     </div>
                                     <button type="button" class="btn btn-success px-4" t-on-click="submitPlayerFeedback">
                                         Submit Rating &amp; Complete Feedback

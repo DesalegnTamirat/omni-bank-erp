@@ -558,9 +558,9 @@
                                     <button name="action_invite_selected" type="object" string="Invite Selected" class="btn btn-sm btn-primary" icon="fa-paper-plane" invisible="status != 'scheduled'"/>
                                 </div>
                                 <field name="enrollment_ids" invisible="status != 'draft'" context="{'default_state': 'suggested', 'default_selected': True, 'eds_manual_roster': True}">
-                                    <list editable="bottom" open_form_view="1" default_order="priority_score desc, source_count desc, id desc">
+                                    <list editable="bottom" open_form_view="1" limit="40" default_order="priority_score desc, source_count desc, id desc">
                                         <field name="create_date" column_invisible="True"/>
-                                        <field name="selected" widget="boolean_toggle"/>
+                                        <field name="selected" widget="boolean_toggle" readonly="course_conflict_status != 'eligible'"/>
                                         <field name="employee_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}"/>
                                         <field name="job_position_id" string="Job Title" readonly="1" optional="show"/>
                                         <field name="job_grade_id" string="Job Grade" readonly="1" optional="show"/>
@@ -571,15 +571,17 @@
                                         <field name="source_count" readonly="1" optional="show"/>
                                         <field name="source_summary" readonly="1"/>
                                         <field name="state" widget="badge" readonly="1"/>
+                                        <field name="course_conflict_status" string="Course Status" widget="badge" decoration-success="course_conflict_status == 'eligible'" decoration-warning="course_conflict_status == 'other_session'" decoration-info="course_conflict_status == 'completed_course'" readonly="1" optional="show"/>
+                                        <field name="course_conflict_note" string="Conflict Info" readonly="1" optional="hide"/>
                                         <field name="replacement_employee_id" readonly="1" optional="hide" options="{'no_create': True, 'no_open': True}"/>
                                         <field name="response_note" readonly="1" optional="hide"/>
                                         <field name="commitment_accepted_at" readonly="1" optional="hide"/>
                                     </list>
                                 </field>
                                 <field name="enrollment_ids" invisible="status == 'draft'" context="{'default_state': 'suggested', 'default_selected': True, 'eds_manual_roster': True}">
-                                    <list editable="bottom" delete="false" open_form_view="1" default_order="priority_score desc, source_count desc, id desc">
+                                    <list editable="bottom" delete="false" open_form_view="1" limit="40" default_order="priority_score desc, source_count desc, id desc">
                                         <field name="create_date" column_invisible="True"/>
-                                        <field name="selected" widget="boolean_toggle" readonly="state != 'suggested'"/>
+                                        <field name="selected" widget="boolean_toggle" readonly="state != 'suggested' or course_conflict_status != 'eligible'"/>
                                         <field name="employee_id" options="{'no_create': True, 'no_open': True}" readonly="state != 'suggested'" context="{'eds_employee_select': True}"/>
                                         <field name="job_position_id" string="Job Title" readonly="1" optional="show"/>
                                         <field name="job_grade_id" string="Job Grade" readonly="1" optional="show"/>
@@ -590,6 +592,8 @@
                                         <field name="source_count" readonly="1" optional="show"/>
                                         <field name="source_summary" readonly="1"/>
                                         <field name="state" widget="badge" readonly="1"/>
+                                        <field name="course_conflict_status" string="Course Status" widget="badge" decoration-success="course_conflict_status == 'eligible'" decoration-warning="course_conflict_status == 'other_session'" decoration-info="course_conflict_status == 'completed_course'" readonly="1" optional="show"/>
+                                        <field name="course_conflict_note" string="Conflict Info" readonly="1" optional="hide"/>
                                         <field name="replacement_employee_id" readonly="1" optional="show" options="{'no_create': True, 'no_open': True}"/>
                                         <button name="action_send_single_invitation" type="object" string="Invite" icon="fa-paper-plane"
                                                 class="btn-sm btn-outline-primary" invisible="state != 'suggested' or not parent.status == 'scheduled'"

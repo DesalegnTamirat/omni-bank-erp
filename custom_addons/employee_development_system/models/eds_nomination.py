@@ -673,6 +673,13 @@ class EdsEnrollment(models.Model):
         compute='_compute_competency_info', compute_sudo=True)
     competency_summary = fields.Char(
         string='Competency', compute='_compute_competency_info', compute_sudo=True)
+    course_conflict_status = fields.Selection([
+        ('eligible', 'Available'),
+        ('other_session', 'In Another Session'),
+        ('completed_course', 'Already Completed'),
+    ], string='Course Status', compute='_compute_course_conflict_status', compute_sudo=True)
+    course_conflict_note = fields.Char(
+        string='Conflict Info', compute='_compute_course_conflict_status', compute_sudo=True)
     course_demand_employee_id = fields.Many2one(
         'eds.tna.cycle.course.employee', string='TNA Course Demand', ondelete='set null')
     priority_score = fields.Float(
@@ -974,38 +981,154 @@ class EdsEnrollment(models.Model):
                         "This employee already has a participant record for this session, "
                         "including cancelled or rejected invitations. Review the existing record instead."))
 
+    @api.depends('employee_id', 'session_id', 'session_id.course_id', 'state')
+    def _compute_course_conflict_status(self):
+        emp_ids = [rec.employee_id.id for rec in self if rec.employee_id]
+        course_ids = [rec.session_id.course_id.id for rec in self if rec.session_id.course_id]
+        cert_map = {}
+        other_enroll_map = {}
+        other_nom_map = {}
+
+        if emp_ids and course_ids:
+            certs = self.env['eds.certificate'].sudo().search([
+                ('employee_id', 'in', emp_ids),
+                ('course_id', 'in', course_ids),
+                ('state', '=', 'issued'),
+            ])
+            for c in certs:
+                cert_map[(c.employee_id.id, c.course_id.id)] = c.code or _('Issued Certificate')
+
+            reserved_states = ('suggested', 'invited', 'enrolled', 'waitlisted',
+                               'completed', 'incomplete', 'absent')
+            other_rows = self.sudo().search([
+                ('employee_id', 'in', emp_ids),
+                ('session_id.course_id', 'in', course_ids),
+                ('session_id.status', '!=', 'cancelled'),
+                ('state', 'in', reserved_states),
+            ])
+            for row in other_rows:
+                key = (row.employee_id.id, row.session_id.course_id.id)
+                other_enroll_map.setdefault(key, []).append(row)
+
+            other_noms = self.env['eds.nomination'].sudo().search([
+                ('employee_id', 'in', emp_ids),
+                ('session_id.course_id', 'in', course_ids),
+                ('session_id.status', '!=', 'cancelled'),
+                ('state', 'not in', ('cancelled', 'rejected', 'withdrawn', 'declined', 'expired')),
+            ])
+            for nom in other_noms:
+                key = (nom.employee_id.id, nom.session_id.course_id.id)
+                other_nom_map.setdefault(key, []).append(nom)
+
+        state_labels = dict(self._fields['state'].selection)
+        for rec in self:
+            emp_id = rec.employee_id.id
+            course_id = rec.session_id.course_id.id
+            if not emp_id or not course_id:
+                rec.course_conflict_status = 'eligible'
+                rec.course_conflict_note = False
+                continue
+
+            key = (emp_id, course_id)
+            if key in cert_map:
+                rec.course_conflict_status = 'completed_course'
+                rec.course_conflict_note = _('Certificate issued: %s') % cert_map[key]
+                continue
+
+            others = [r for r in other_enroll_map.get(key, []) if r.session_id != rec.session_id]
+            completed_other = [r for r in others if r.state == 'completed']
+            if completed_other:
+                rec.course_conflict_status = 'completed_course'
+                rec.course_conflict_note = _('Completed in %s') % completed_other[0].session_id.name
+                continue
+
+            active_other = [r for r in others if r.state != 'suggested' or r.selected]
+            if active_other:
+                r0 = active_other[0]
+                rec.course_conflict_status = 'other_session'
+                rec.course_conflict_note = _('%s (%s)') % (
+                    r0.session_id.name, state_labels.get(r0.state, r0.state))
+                continue
+
+            noms = [n for n in other_nom_map.get(key, []) if n.session_id != rec.session_id]
+            if noms:
+                n0 = noms[0]
+                rec.course_conflict_status = 'other_session'
+                rec.course_conflict_note = _('Nomination %s in %s') % (n0.name, n0.session_id.name)
+                continue
+
+            rec.course_conflict_status = 'eligible'
+            rec.course_conflict_note = False
+
     @api.constrains('session_id', 'employee_id', 'state', 'selected')
     def _check_unique_sourcing_enrollment(self):
         reserved_states = ('invited', 'enrolled', 'waitlisted', 'completed', 'incomplete', 'absent')
-        for rec in self:
-            sourcing = rec.session_id.sourcing_id
-            if (not sourcing or not rec.employee_id or rec.session_id.status == 'cancelled'
-                    or rec.state not in reserved_states + ('suggested',)
-                    or rec.state == 'suggested' and not rec.selected):
+        candidates = self.filtered(
+            lambda rec: rec.employee_id and rec.session_id.course_id
+            and rec.session_id.status != 'cancelled'
+            and (rec.state in reserved_states or (rec.state == 'suggested' and rec.selected))
+        )
+        if not candidates:
+            return
+        emp_ids = candidates.mapped('employee_id').ids
+        course_ids = candidates.mapped('session_id.course_id').ids
+        cert_map = {}
+        for c in self.env['eds.certificate'].sudo().search([
+            ('employee_id', 'in', emp_ids),
+            ('course_id', 'in', course_ids),
+            ('state', '=', 'issued'),
+        ]):
+            cert_map[(c.employee_id.id, c.course_id.id)] = c.code or _('Issued Certificate')
+
+        other_enroll_map = {}
+        for row in self.sudo().search([
+            ('employee_id', 'in', emp_ids),
+            ('session_id.course_id', 'in', course_ids),
+            ('session_id.status', '!=', 'cancelled'),
+            ('state', 'in', reserved_states + ('suggested',)),
+        ]):
+            other_enroll_map.setdefault((row.employee_id.id, row.session_id.course_id.id), []).append(row)
+
+        other_nom_map = {}
+        for nom in self.env['eds.nomination'].sudo().search([
+            ('employee_id', 'in', emp_ids),
+            ('session_id.course_id', 'in', course_ids),
+            ('session_id.status', '!=', 'cancelled'),
+            ('state', 'not in', ('cancelled', 'rejected', 'withdrawn', 'declined', 'expired')),
+        ]):
+            other_nom_map.setdefault((nom.employee_id.id, nom.session_id.course_id.id), []).append(nom)
+
+        state_labels = dict(self._fields['state'].selection)
+        conflicts = []
+        for rec in candidates:
+            key = (rec.employee_id.id, rec.session_id.course_id.id)
+            emp_name = rec.employee_id.sudo().name
+            if key in cert_map and rec.state != 'completed':
+                conflicts.append(_('• %s — Already completed this course (Certificate %s)') % (
+                    emp_name, cert_map[key]))
                 continue
-            others = self.sudo().search([
-                ('id', '!=', rec.id),
-                ('employee_id', '=', rec.employee_id.id),
-                ('session_id.sourcing_id', '=', sourcing.id),
-                ('session_id.status', '!=', 'cancelled'),
-                ('state', 'in', reserved_states + ('suggested',)),
-            ])
-            if others.filtered(lambda row: row.state != 'suggested' or row.selected):
-                raise ValidationError(_(
-                    '%s is already selected for another session under provider sourcing %s. '
-                    'Deselect, decline, replace, or cancel that allocation before assigning this employee again.')
-                    % (rec.employee_id.sudo().name, sourcing.name))
-            nominations = self.env['eds.nomination'].sudo().search([
-                ('employee_id', '=', rec.employee_id.id),
-                ('session_id.sourcing_id', '=', sourcing.id),
-                ('session_id', '!=', rec.session_id.id),
-                ('session_id.status', '!=', 'cancelled'),
-                ('state', 'not in', ('cancelled', 'rejected', 'withdrawn', 'declined', 'expired')),
-            ], limit=1)
-            if nominations:
-                raise ValidationError(_(
-                    '%s already has a nomination for another session under provider sourcing %s.')
-                    % (rec.employee_id.sudo().name, sourcing.name))
+            others = [r for r in other_enroll_map.get(key, []) if r.session_id != rec.session_id]
+            completed_other = [r for r in others if r.state == 'completed']
+            if completed_other and rec.state != 'completed':
+                conflicts.append(_('• %s — Already completed this course in %s') % (
+                    emp_name, completed_other[0].session_id.name))
+                continue
+            active_other = [r for r in others if r.state != 'suggested' or r.selected]
+            if active_other:
+                r0 = active_other[0]
+                conflicts.append(_('• %s — Already in another session %s (%s)') % (
+                    emp_name, r0.session_id.name, state_labels.get(r0.state, r0.state)))
+                continue
+            noms = [n for n in other_nom_map.get(key, []) if n.session_id != rec.session_id]
+            if noms:
+                n0 = noms[0]
+                conflicts.append(_('• %s — Already nominated for another session %s (%s)') % (
+                    emp_name, n0.session_id.name, n0.name))
+        if conflicts:
+            raise ValidationError(_(
+                'The following employee(s) cannot be selected or enrolled because they are already '
+                'registered in another session of this course or have already completed it:\n%s'
+            ) % '\n'.join(conflicts))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -1263,7 +1386,9 @@ class EdsEnrollment(models.Model):
         """Reject unanswered roster entries lazily when viewed or acted upon."""
         now = fields.Datetime.now()
         expired = self.filtered(
-            lambda row: row.session_id.status in ('scheduled', 'ongoing')
+            lambda row: isinstance(row.id, int)
+            and row.session_id and isinstance(row.session_id.id, int)
+            and row.session_id.status in ('scheduled', 'ongoing')
             and row.session_id.response_deadline and row.session_id.response_deadline < now
             and (row.state == 'invited'
                  or row.state == 'suggested' and row.selected

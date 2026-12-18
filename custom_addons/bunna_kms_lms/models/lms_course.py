@@ -105,6 +105,15 @@ class LmsCourse(models.Model):
     company_id = fields.Many2one('res.company', string='Organization / Company', default=lambda self: self.env.company, required=True, index=True)
     name = fields.Char(string='Course Title', required=True, tracking=True, index=True)
     course_code = fields.Char(string='Course Code', copy=False, default=lambda self: _('New'), index=True)
+    short_description = fields.Text(
+        string='Short Description',
+        help='Concise summary shown on the Learning Hub course card.',
+    )
+    thumbnail_image = fields.Binary(
+        string='Course Thumbnail / Background Image',
+        attachment=True,
+        help='Card background / thumbnail image displayed on the Learning Hub dashboard.',
+    )
     description = fields.Html(string='Course Overview & Learning Objectives', default='')
     minor_correction_active = fields.Boolean(
         string='Minor Correction Mode',
@@ -261,8 +270,9 @@ class LmsCourse(models.Model):
     lesson_ids = fields.One2many('lms.lesson', 'course_id', string='Course Chapters / Lessons')
     total_duration_hours = fields.Float(string='Total Duration (Hours)', compute='_compute_total_duration', store=True)
 
-    question_ids = fields.One2many('lms.question.pool', 'course_id', string='Course Quiz Questions')
-    assessment_ids = fields.One2many('lms.assessment', 'course_id', string='Linked Assessments')
+    question_ids = fields.One2many('lms.question.pool', 'course_id', string='Course Quiz Questions', domain=[('section_quiz_id', '=', False)])
+    assessment_ids = fields.One2many('lms.assessment', 'course_id', string='Linked Assessments', domain=[('is_section_quiz', '=', False)])
+    section_quiz_ids = fields.One2many('lms.assessment', 'course_id', string='Section Quizzes', domain=[('is_section_quiz', '=', True)])
     assessment_count = fields.Integer(string='Assessments', compute='_compute_assessment_count')
 
     enrollment_ids = fields.One2many('lms.enrollment', 'course_id', string='Employee Enrollments')
@@ -438,6 +448,11 @@ class LmsCourse(models.Model):
                 raise ValidationError(_("Validation Error: Add at least one lesson before submitting for review."))
             if any(not l.module_id for l in rec.lesson_ids):
                 raise ValidationError(_("Validation Error: Every lesson must be assigned to a specific Chapter / Module before submitting for review."))
+            if rec.pre_assessment_required and not rec.assessment_ids.filtered(lambda a: a.assessment_role == 'pre'):
+                raise ValidationError(_("Validation Error: 'Pre-Assessment Required' is checked, so you must configure a Pre-Assessment on the Assessment Gate tab."))
+            for sq in rec.section_quiz_ids:
+                if not sq.quiz_question_ids:
+                    raise ValidationError(_("Validation Error: Section Quiz '%s' must have at least one question.") % sq.name)
             rec.with_context(lms_course_workflow=True).write({'state': 'review', 'minor_correction_active': False})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
@@ -756,6 +771,15 @@ class LmsCourse(models.Model):
             domain += ['|', ('name', 'ilike', search_text), ('course_code', 'ilike', search_text)]
         courses = self.search(domain, order='create_date desc')
         Enrollment = self.env['lms.enrollment'].sudo()
+        if emp:
+            today = fields.Date.context_today(self)
+            expired_enrs = Enrollment.search([
+                ('employee_id', '=', emp.id),
+                ('deadline_date', '<', today),
+                ('state', 'in', ('enrolled', 'in_progress', 'overdue', 'pending_feedback')),
+            ])
+            if expired_enrs:
+                expired_enrs._reset_expired_enrollment()
         my_enrs = {e.course_id.id: e for e in Enrollment.search([('employee_id', '=', emp.id)])} if emp else {}
         lvl_labels = dict(self._fields['course_level'].selection)
         is_priv = self._is_catalog_privileged()
@@ -770,6 +794,8 @@ class LmsCourse(models.Model):
                 'id': c.id,
                 'name': c.name,
                 'code': c.course_code,
+                'short_description': (c.short_description or '').strip(),
+                'thumbnail_url': f'/web/image/lms.course/{c.id}/thumbnail_image' if c.thumbnail_image else '',
                 'category': c.category_id.name if c.category_id else '',
                 'level': c.course_level or 'beginner',
                 'level_label': lvl_labels.get(c.course_level, 'Beginner'),
@@ -1419,14 +1445,15 @@ class LmsEnrollment(models.Model):
         return self.env['lms.assessment']
 
     def _get_pending_chapter_post_quiz(self, exclude_lesson=None):
-        """Return an unpassed Post-Quiz attached to any already-completed chapter."""
+        """Return an unpassed Section Quiz / Chapter Post-Quiz attached to any already-completed lesson."""
         self.ensure_one()
         completed = self.completed_lesson_ids
         if not completed:
             return self.env['lms.assessment']
-        chap_posts = self.course_id.assessment_ids.filtered(
-            lambda a: a.assessment_role == 'post'
-            and a.prerequisite_lesson_id
+        chap_posts = (self.course_id.section_quiz_ids | self.course_id.assessment_ids.filtered(
+            lambda a: a.assessment_role == 'post' and a.prerequisite_lesson_id
+        )).filtered(
+            lambda a: a.prerequisite_lesson_id
             and a.prerequisite_lesson_id in completed
             and (not exclude_lesson or a.prerequisite_lesson_id.id != exclude_lesson.id)
         )
@@ -1490,8 +1517,19 @@ class LmsEnrollment(models.Model):
                     prior_incomplete[0].name, lesson.name
                 ))
 
+    def _reset_expired_enrollment(self):
+        """Item #5: Automatically reset expired course enrollment progress so learner starts fresh."""
+        for enr in self:
+            enr.sudo().unlink()
+
     def action_start_course(self):
         self.ensure_one()
+        today = fields.Date.context_today(self)
+        if self.deadline_date and self.deadline_date < today and self.state in (
+            'enrolled', 'in_progress', 'overdue', 'pending_feedback'
+        ):
+            self._reset_expired_enrollment()
+            return {'type': 'ir.actions.client', 'tag': 'reload'}
         appeal_act = self._get_unappealed_pending_disqualification_action()
         if appeal_act:
             return appeal_act
@@ -1568,8 +1606,10 @@ class LmsEnrollment(models.Model):
         """Return any pending quiz action unlocked immediately after completing a chapter, or False."""
         self.ensure_one()
         ordered_lessons = self.course_id.lesson_ids.sorted(lambda l: (l.sequence, l.id))
-        chap_post = self.course_id.assessment_ids.filtered(
-            lambda a: a.assessment_role == 'post' and a.prerequisite_lesson_id.id == completed_lesson.id and not a._is_passed_for_enrollment(self)
+        chap_post = (self.course_id.section_quiz_ids | self.course_id.assessment_ids.filtered(
+            lambda a: a.assessment_role == 'post'
+        )).filtered(
+            lambda a: a.prerequisite_lesson_id.id == completed_lesson.id and not a._is_passed_for_enrollment(self)
         )[:1]
         if chap_post:
             return chap_post.action_start_exam(employee_id=self.employee_id.id)
@@ -1742,6 +1782,12 @@ class LmsEnrollment(models.Model):
 
     def action_open_player_ui(self):
         self.ensure_one()
+        today = fields.Date.context_today(self)
+        if self.deadline_date and self.deadline_date < today and self.state in (
+            'enrolled', 'in_progress', 'overdue', 'pending_feedback'
+        ):
+            self._reset_expired_enrollment()
+            return {'type': 'ir.actions.client', 'tag': 'reload'}
         appeal_act = self._get_unappealed_pending_disqualification_action()
         if appeal_act:
             return appeal_act
@@ -1798,29 +1844,30 @@ class LmsEnrollment(models.Model):
             mod_comp = len([l for l in mod_lessons_all if l.id in completed_ids])
             mod_tot = len(mod_lessons_all)
             mod_pct = round((mod_comp / mod_tot * 100.0), 1) if mod_tot > 0 else 0.0
-            vid_dur = lesson.video_asset_id._effective_duration_seconds() if lesson.video_asset_id else (lesson.duration_minutes * 60)
+            lesson_s = lesson.sudo()
+            vid_dur = lesson_s.video_asset_id._effective_duration_seconds() if lesson_s.video_asset_id else (lesson_s.duration_minutes * 60)
 
             return {
-                'id': lesson.id,
-                'name': lesson.name,
-                'module_id': lesson.module_id.id if lesson.module_id else False,
-                'module_name': lesson.module_id.name if lesson.module_id else _('Course Chapters'),
+                'id': lesson_s.id,
+                'name': lesson_s.name,
+                'module_id': lesson_s.module_id.id if lesson_s.module_id else False,
+                'module_name': lesson_s.module_id.name if lesson_s.module_id else _('Course Chapters'),
                 'module_completed_count': mod_comp,
                 'module_total_count': mod_tot,
                 'module_progress_percentage': mod_pct,
-                'lesson_type': lesson.lesson_type,
-                'duration_minutes': lesson.duration_minutes,
-                'completed': lesson.id in completed_ids,
-                'is_current': bool(self.current_lesson_id and self.current_lesson_id.id == lesson.id),
+                'lesson_type': lesson_s.lesson_type,
+                'duration_minutes': lesson_s.duration_minutes,
+                'completed': lesson_s.id in completed_ids,
+                'is_current': bool(self.current_lesson_id and self.current_lesson_id.id == lesson_s.id),
                 'locked': locked,
                 'lock_reason': lock_reason,
-                'can_skip': bool(lesson.can_skip or not (self.company_id or self.env.company).lms_enforce_anti_skip),
-                'video_asset_id': lesson.video_asset_id.id if lesson.video_asset_id else False,
+                'can_skip': bool(lesson_s.can_skip or not (self.company_id or self.env.company).lms_enforce_anti_skip),
+                'video_asset_id': lesson_s.video_asset_id.id if lesson_s.video_asset_id else False,
                 'video_duration': vid_dur,
-                'document_id': lesson.document_id.id if lesson.document_id else False,
-                'document_name': lesson.document_id.name if lesson.document_id else '',
-                'document_can_download': bool(lesson.document_id and lesson.document_id._check_document_access(check_download=True)[0]),
-                'content_html': lesson._resolve_interactive_html(),
+                'document_id': lesson_s.document_id.id if lesson_s.document_id else False,
+                'document_name': lesson_s.document_id.name if lesson_s.document_id else '',
+                'document_can_download': bool(lesson_s.document_id and lesson_s.document_id._check_document_access(check_download=True)[0]),
+                'content_html': lesson_s._resolve_interactive_html(),
                 'pre_quiz': {
                     'id': chap_pre.id,
                     'name': chap_pre.name,
@@ -2262,8 +2309,8 @@ class LmsCourseFeedback(models.Model):
                 raise ValidationError(_("Please provide an Overall Course Star Rating (1-5) before submitting feedback."))
             if rec.overall_star_rating and rec.overall_star_rating not in ('1', '2', '3', '4', '5'):
                 raise ValidationError(_("Overall Course Star Rating must be between 1 and 5."))
-            if not has_legacy and (not rec.comments or not rec.comments.strip()):
-                raise ValidationError(_("Please write a brief Course Review & Comment before submitting."))
+            if not has_legacy and rec.overall_star_rating != '5' and (not rec.comments or not rec.comments.strip()):
+                raise ValidationError(_("Please provide a Rating Reason for ratings below 5 stars."))
             rec.with_context(lms_feedback_workflow=True).write({'state': 'submitted', 'submitted_at': fields.Datetime.now()})
             self.env['kms.lms.audit.log'].log_event(
                 action='feedback_submit', subsystem='lms_course', res_model='lms.course.feedback',

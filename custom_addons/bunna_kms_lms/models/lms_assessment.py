@@ -16,6 +16,7 @@ class LmsQuestionPool(models.Model):
 
     company_id = fields.Many2one('res.company', string='Organization / Company', default=lambda self: self.env.company, required=True, index=True)
     course_id = fields.Many2one('lms.course', string='Course', ondelete='cascade', index=True)
+    section_quiz_id = fields.Many2one('lms.assessment', string='Section Quiz', ondelete='cascade', index=True)
     category_id = fields.Many2one('lms.course.category', string='Domain Category', required=False,
                                   related='course_id.category_id', store=True, readonly=False)
 
@@ -255,6 +256,8 @@ class LmsAssessment(models.Model):
     company_id = fields.Many2one('res.company', related='course_id.company_id', store=True, index=True)
     name = fields.Char(string='Assessment Title', required=True)
     course_id = fields.Many2one('lms.course', string='Course', required=True, ondelete='cascade', index=True)
+    is_section_quiz = fields.Boolean(string='Is Section Quiz', default=False, index=True)
+    quiz_question_ids = fields.One2many('lms.question.pool', 'section_quiz_id', string='Quiz Questions')
     course_state = fields.Selection(related='course_id.state', string='Course Status', readonly=True)
     course_minor_correction = fields.Boolean(related='course_id.minor_correction_active', readonly=True)
     assessment_role = fields.Selection([
@@ -263,11 +266,10 @@ class LmsAssessment(models.Model):
     ], string='Assessment Stage', default='post', required=True, tracking=True)
     prerequisite_lesson_id = fields.Many2one(
         'lms.lesson',
-        string='Prerequisite Chapter',
+        string='Prerequisite Section',
         domain="[('course_id', '=', course_id)]",
         ondelete='set null',
-        help='Leave empty for Course Start (Pre) or Course Completion (Post). '
-             'Select a Chapter to gate entry into that chapter (Pre) or enforce passing immediately after completing that chapter (Post).',
+        help='Select the Section after which this quiz is triggered.',
     )
 
     time_limit_minutes = fields.Integer(
@@ -317,20 +319,22 @@ class LmsAssessment(models.Model):
 
     def _effective_question_pool(self):
         self.ensure_one()
-        return self.question_pool_ids or self.course_id.question_ids
+        if self.is_section_quiz:
+            return self.quiz_question_ids
+        return self.course_id.question_ids.filtered(lambda q: not q.section_quiz_id)
 
-    @api.constrains('sample_size', 'question_pool_ids', 'course_id')
+    @api.constrains('sample_size', 'quiz_question_ids', 'course_id', 'is_section_quiz')
     def _check_pool_size(self):
         for rec in self:
             if rec.sample_size <= 0:
                 raise ValidationError(_("Validation Error: Sample size must be greater than zero."))
             pool = rec._effective_question_pool()
             if pool and rec.sample_size > len(pool):
-                raise ValidationError(_("Validation Error: Question delivery sample size (%d) cannot exceed total available course questions (%d).") % (
+                raise ValidationError(_("Validation Error: Question delivery sample size (%d) cannot exceed total available questions (%d).") % (
                     rec.sample_size, len(pool)
                 ))
 
-    @api.constrains('course_id', 'name', 'assessment_role', 'prerequisite_lesson_id', 'passing_score_percentage', 'max_attempts')
+    @api.constrains('course_id', 'name', 'assessment_role', 'prerequisite_lesson_id', 'passing_score_percentage', 'max_attempts', 'is_section_quiz')
     def _check_assessment_uniqueness_and_limits(self):
         for rec in self:
             if rec.passing_score_percentage < 0 or rec.passing_score_percentage > 100:
@@ -341,22 +345,35 @@ class LmsAssessment(models.Model):
                 raise ValidationError(_(
                     "Validation Error: Prerequisite Chapter '%s' must belong to Course '%s'."
                 ) % (rec.prerequisite_lesson_id.name, rec.course_id.name))
-            siblings = rec.course_id.assessment_ids.filtered(lambda a: a.id != rec.id)
-            norm_name = (rec.name or '').strip().lower()
-            if norm_name and any((s.name or '').strip().lower() == norm_name for s in siblings):
-                raise ValidationError(_(
-                    "Duplicate Quiz Blocked: Quiz '%s' is already configured on course '%s'."
-                ) % (rec.name, rec.course_id.name))
-            same_slot = siblings.filtered(
-                lambda s: s.assessment_role == rec.assessment_role
-                and s.prerequisite_lesson_id.id == rec.prerequisite_lesson_id.id
-            )
-            if same_slot:
-                scope_label = rec.prerequisite_lesson_id.name if rec.prerequisite_lesson_id else _('Entire Course')
-                role_label = dict(rec._fields['assessment_role'].selection).get(rec.assessment_role, rec.assessment_role)
-                raise ValidationError(_(
-                    "Duplicate Quiz Gate Blocked: Course '%s' already has a '%s' quiz for '%s' ('%s')."
-                ) % (rec.course_id.name, role_label, scope_label, same_slot[0].name))
+            if not rec.is_section_quiz:
+                if rec.prerequisite_lesson_id:
+                    raise ValidationError(_(
+                        "Assessment Gate cannot have a prerequisite lesson. Use the Quizzes tab for lesson-specific quizzes."
+                    ))
+                siblings = rec.course_id.assessment_ids.filtered(lambda a: a.id != rec.id and not a.is_section_quiz)
+                if len(siblings) >= 2:
+                    raise ValidationError(_(
+                        "Assessment Gate Limit: Course '%s' can only have at most 2 assessments (1 Pre-Assessment and 1 Post-Assessment)."
+                    ) % rec.course_id.name)
+                same_role = siblings.filtered(lambda s: s.assessment_role == rec.assessment_role)
+                if same_role:
+                    role_label = dict(rec._fields['assessment_role'].selection).get(rec.assessment_role, rec.assessment_role)
+                    raise ValidationError(_(
+                        "Duplicate Assessment Gate Blocked: Course '%s' already has a '%s' ('%s')."
+                    ) % (rec.course_id.name, role_label, same_role[0].name))
+            else:
+                siblings = rec.course_id.section_quiz_ids.filtered(lambda a: a.id != rec.id)
+                norm_name = (rec.name or '').strip().lower()
+                if norm_name and any((s.name or '').strip().lower() == norm_name for s in siblings):
+                    raise ValidationError(_(
+                        "Duplicate Quiz Blocked: Quiz '%s' is already configured on course '%s'."
+                    ) % (rec.name, rec.course_id.name))
+                if rec.prerequisite_lesson_id:
+                    same_lesson = siblings.filtered(lambda s: s.prerequisite_lesson_id.id == rec.prerequisite_lesson_id.id)
+                    if same_lesson:
+                        raise ValidationError(_(
+                            "Duplicate Section Quiz Blocked: Lesson '%s' already has quiz '%s'."
+                        ) % (rec.prerequisite_lesson_id.name, same_lesson[0].name))
 
     def _is_submitted_for_enrollment(self, enrollment):
         """Return True if this enrollment has a finished (non-in-progress, non-disqualified) or passed attempt."""
@@ -369,9 +386,9 @@ class LmsAssessment(models.Model):
         ))
 
     def _is_passed_for_enrollment(self, enrollment):
-        """Return True if gate requirement is satisfied (Pre = submitted; Post = passed)."""
+        """Return True if gate requirement is satisfied (Pre & Section Quiz = submitted; Post = passed)."""
         self.ensure_one()
-        if self.assessment_role == 'pre':
+        if self.is_section_quiz or self.assessment_role == 'pre':
             return self._is_submitted_for_enrollment(enrollment)
         return bool(self.sudo().attempt_ids.filtered(
             lambda a: a.enrollment_id.id == enrollment.id
@@ -460,15 +477,15 @@ class LmsAssessment(models.Model):
                 enrollment._check_lesson_prerequisites(self.prerequisite_lesson_id)
 
         # Check attempt count (FR-LMS-016: Pre-assessment = single attempt; FR-LMS-026: non-reinstated disqualified attempts count)
-        effective_max = 1 if self.assessment_role == 'pre' else self.max_attempts
+        effective_max = 1 if (self.is_section_quiz or self.assessment_role == 'pre') else self.max_attempts
         prior_attempts = self.sudo().attempt_ids.filtered(
             lambda a: a.employee_id.id == emp.id
             and a.state in ('graded', 'timed_out', 'disqualified')
             and not a.reinstated
             and not a.reset_archived
         )
-        if self.assessment_role == 'pre' and prior_attempts:
-            raise UserError(_("Pre-Assessment Policy: Only a single baseline attempt is permitted."))
+        if (self.is_section_quiz or self.assessment_role == 'pre') and prior_attempts:
+            raise UserError(_("Only a single attempt is permitted for this quiz/baseline."))
         if any(prior_attempts.mapped('is_passed')):
             raise UserError(_("You have already passed this assessment successfully."))
         if len(prior_attempts) >= effective_max:
@@ -861,8 +878,8 @@ class LmsAssessmentAttempt(models.Model):
 
             obj_lines = [f"{k}: {v[0]:.1f}/{v[1]:.1f} ({round(v[0] / (v[1] or 1.0) * 100.0, 1)}%)" for k, v in obj_stats.items()]
             pct = round((earned_points / total_points) * 100.0, 2)
-            # Pre-assessment is baseline-only (never fail/pass gate)
-            passed = True if rec.assessment_id.assessment_role == 'pre' else (pct >= rec.assessment_id.passing_score_percentage)
+            # Pre-assessment & Section Quizzes never fail (submitted = passed)
+            passed = True if (rec.assessment_id.is_section_quiz or rec.assessment_id.assessment_role == 'pre') else (pct >= rec.assessment_id.passing_score_percentage)
 
             rec.sudo().write({
                 'submit_time': now,
@@ -883,7 +900,20 @@ class LmsAssessmentAttempt(models.Model):
             )
 
             enrollment = rec.enrollment_id.sudo()
-            if rec.assessment_id.assessment_role == 'pre':
+            if rec.assessment_id.is_section_quiz:
+                vals = {}
+                if rec.assessment_id.prerequisite_lesson_id:
+                    ordered_lessons = enrollment.course_id.lesson_ids.sorted(lambda l: (l.sequence, l.id))
+                    gate_lesson = rec.assessment_id.prerequisite_lesson_id
+                    next_uncompleted = ordered_lessons.filtered(
+                        lambda l: l not in enrollment.completed_lesson_ids and (l.sequence, l.id) > (gate_lesson.sequence, gate_lesson.id)
+                    ) or ordered_lessons.filtered(lambda l: l not in enrollment.completed_lesson_ids)
+                    if next_uncompleted:
+                        vals['current_lesson_id'] = next_uncompleted[0].id
+                if vals:
+                    enrollment.write(vals)
+                enrollment._finalize_course_completion()
+            elif rec.assessment_id.assessment_role == 'pre':
                 course_pre_exams = enrollment.course_id.assessment_ids.filtered(
                     lambda a: a.assessment_role == 'pre' and not a.prerequisite_lesson_id
                 )
@@ -1063,7 +1093,7 @@ class LmsAssessmentAttempt(models.Model):
                 })
             questions.append(q_payload)
 
-        effective_max = 1 if rec.assessment_role == 'pre' else (rec.assessment_id.max_attempts or 1)
+        effective_max = 1 if (rec.assessment_id.is_section_quiz or rec.assessment_role == 'pre') else (rec.assessment_id.max_attempts or 1)
         if rec.course_reset_triggered:
             attempts_used = effective_max
             attempts_remaining = 0

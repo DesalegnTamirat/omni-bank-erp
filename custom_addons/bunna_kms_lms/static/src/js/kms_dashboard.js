@@ -341,6 +341,13 @@ export class KmsDashboard extends Component {
         window.open(`/kms/document/view/${docId}`, "_blank");
     }
 
+    async openDocExternalLink(docId) {
+        const res = await this.orm.call("kms.document", "action_open_external_link", [docId]);
+        if (res && res.url) {
+            window.open(res.url, "_blank");
+        }
+    }
+
     openProtectedFileOpener() {
         window.open("/kms/protected/open", "_blank");
     }

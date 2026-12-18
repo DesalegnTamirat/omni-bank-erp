@@ -1043,22 +1043,6 @@ class EdsCourseVendorSelection(models.Model):
         return [('source_type', '=', 'annual_plan'),
                 ('plan_line_id', '=', self.plan_line_id.id)]
 
-    @api.constrains('source_type', 'annual_plan_id', 'plan_line_id', 'course_id',
-                    'unscheduled_request_id', 'state')
-    def _check_unique_sourcing_source(self):
-        for rec in self:
-            if rec.source_type == 'unscheduled':
-                source, table = rec.unscheduled_request_id, 'eds_unscheduled_request'
-            else:
-                source, table = rec.annual_plan_id, 'eds_annual_plan'
-            if not source:
-                continue  # The source validation reports the missing approved record.
-            self.env.cr.execute('SELECT id FROM %s WHERE id = %%s FOR UPDATE' % table, [source.id])
-            if self.sudo().search_count(rec._sourcing_source_domain() + [('id', '!=', rec.id)]):
-                raise ValidationError(_(
-                    'This approved course or request already has provider sourcing. '
-                    'Add other provider bids to the existing sourcing record.'))
-
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:

@@ -115,6 +115,58 @@ class LmsTrainingRecordReportWizard(models.TransientModel):
         ('disqualified', 'Disqualified'),
     ], string='Status Filter', default='all', required=True)
 
+    def _apply_header_banner(self, ws, company_title, report_title, max_col=23, period_str='', meta_parts=None):
+        """Render standardized rows 1-9 corporate header banner (self-contained)."""
+        for r in range(1, 6):
+            ws.row_dimensions[r].height = 18.0
+        ws.row_dimensions[6].height = 24.0
+        ws.row_dimensions[7].height = 20.0
+        ws.row_dimensions[8].height = 18.0
+        ws.row_dimensions[9].height = 18.0
+
+        fill_maroon = PatternFill(start_color='541718', end_color='541718', fill_type='solid')
+        fill_sub = PatternFill(start_color='F8F4EC', end_color='F8F4EC', fill_type='solid')
+        font_title = Font(name='Calibri', size=14, bold=True, color='FFFFFF')
+        font_sub = Font(name='Calibri', size=11, bold=True, color='541718')
+        font_meta = Font(name='Calibri', size=9, italic=True, color='475569')
+        center = Alignment(horizontal='center', vertical='center')
+
+        ws.merge_cells(start_row=6, start_column=1, end_row=6, end_column=max_col)
+        c6 = ws.cell(row=6, column=1, value=company_title)
+        c6.font = font_title
+        c6.fill = fill_maroon
+        c6.alignment = center
+
+        ws.merge_cells(start_row=7, start_column=1, end_row=7, end_column=max_col)
+        c7 = ws.cell(row=7, column=1, value=report_title)
+        c7.font = font_sub
+        c7.fill = fill_sub
+        c7.alignment = center
+
+        ws.merge_cells(start_row=8, start_column=1, end_row=8, end_column=max_col)
+        c8 = ws.cell(row=8, column=1, value=f"Period: {period_str}" if period_str else "")
+        c8.font = font_meta
+        c8.alignment = center
+
+        ws.merge_cells(start_row=9, start_column=1, end_row=9, end_column=max_col)
+        c9 = ws.cell(row=9, column=1, value=" | ".join(meta_parts or []))
+        c9.font = font_meta
+        c9.alignment = center
+
+    def _add_centered_logo(self, ws, max_col=23):
+        """Attach centered Bunna Bank logo above the header banner when Pillow is available."""
+        try:
+            from openpyxl.drawing.image import Image as XLImage
+            from odoo.tools.misc import file_open
+            with file_open('bunna_kms_lms/static/src/img/bunna_bank_official_logo.png', 'rb') as f:
+                img = XLImage(io.BytesIO(f.read()))
+            img.width = 96
+            img.height = 80
+            anchor_col = get_column_letter(max(1, max_col // 2))
+            ws.add_image(img, f'{anchor_col}1')
+        except Exception:
+            pass
+
     def _build_enrollment_domain(self):
         self.ensure_one()
         domain = []

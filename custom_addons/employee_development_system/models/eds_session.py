@@ -550,19 +550,54 @@ class EdsSession(models.Model):
             rec.is_external_delivery = bool(
                 rec.delivery_method in ('local_external', 'international') or rec.awarded_provider_id)
 
+    @api.model
+    def _all_provider_sourcings_for_source(self, plan_line, unscheduled_request=None):
+        """Return all awarded provider sourcing records for this approved program or request."""
+        request = unscheduled_request or (plan_line.unscheduled_request_id if plan_line else False)
+        sel_model = self.env['eds.course.vendor.selection']
+        if request:
+            sourcings = sel_model.search([
+                ('unscheduled_request_id', '=', request.id),
+                ('state', '=', 'awarded'),
+            ], order='id desc')
+            if plan_line:
+                sourcings |= sel_model.search([
+                    ('plan_line_id', '=', plan_line.id),
+                    ('state', '=', 'awarded'),
+                ], order='id desc')
+            return sourcings
+        if plan_line:
+            sourcings = sel_model.search([
+                ('plan_line_id', '=', plan_line.id),
+                ('source_type', '=', 'annual_plan'),
+                ('state', '=', 'awarded'),
+            ], order='id desc')
+            if plan_line.plan_id and plan_line.course_id:
+                sourcings |= sel_model.search([
+                    ('annual_plan_id', '=', plan_line.plan_id.id),
+                    ('course_id', '=', plan_line.course_id.id),
+                    ('source_type', '=', 'annual_plan'),
+                    ('state', '=', 'awarded'),
+                ], order='id desc')
+            return sourcings
+        return sel_model
+
     @api.depends('sourcing_id', 'sourcing_id.line_ids.status',
-                 'sourcing_id.line_ids.vendor_id')
+                 'sourcing_id.line_ids.vendor_id',
+                 'source_type', 'plan_line_id', 'unscheduled_request_id', 'course_id')
     def _compute_allowed_provider_ids(self):
         for session in self:
-            session.allowed_provider_ids = session.sourcing_id.line_ids.filtered(
+            sourcings = session.sourcing_id | session._all_provider_sourcings_for_source(
+                session.plan_line_id, session.unscheduled_request_id)
+            session.allowed_provider_ids = sourcings.mapped('line_ids').filtered(
                 lambda bid: bid.status == 'awarded').mapped('vendor_id')
 
     @api.model
     def _awarded_bid_for_provider(self, sourcing, provider):
-        """Resolve the single awarded bid behind a provider selection."""
+        """Resolve the single awarded bid behind a provider selection (across merged sourcings)."""
         if not provider:
             return self.env['eds.course.vendor.line']
-        bid = sourcing.line_ids.filtered(
+        bid = sourcing.mapped('line_ids').filtered(
             lambda line: line.status == 'awarded' and line.vendor_id == provider)[:1]
         if not bid:
             raise ValidationError(_(
@@ -596,10 +631,8 @@ class EdsSession(models.Model):
                 ('state', '=', 'awarded'),
                 ('awarded_venue_id', '!=', False),
             ])
-            if not selections:
-                # Venue sourcing is unique per approved plan and course, even if
-                # several plan lines happen to reference the same course.
-                selections = selection_model.search([
+            if self.plan_line_id.plan_id and self.plan_line_id.course_id:
+                selections |= selection_model.search([
                     ('source_type', '=', 'annual_plan'),
                     ('annual_plan_id', '=', self.plan_line_id.plan_id.id),
                     ('course_id', '=', self.plan_line_id.course_id.id),
@@ -824,10 +857,14 @@ class EdsSession(models.Model):
                 self.awarded_bid_id = False
                 self.trainer_ids = False
                 return
-            bid = self.sourcing_id.line_ids.filtered(
+            all_sourcings = self.sourcing_id | self._all_provider_sourcings_for_source(
+                self.plan_line_id, self.unscheduled_request_id)
+            bid = all_sourcings.mapped('line_ids').filtered(
                 lambda line: line.status == 'awarded'
                 and line.vendor_id == self.awarded_provider_id)[:1]
             self.awarded_bid_id = bid
+            if bid:
+                self.sourcing_id = bid.selection_id
             self.trainer_ids = self.trainer_ids.filtered(
                 lambda trainer: trainer.state == 'active'
                 and trainer.trainer_type == 'external' and
@@ -1110,6 +1147,113 @@ class EdsSession(models.Model):
                 f'<i class="fa fa-clock-o me-1"></i>Expired - {rec.expired_count}</span>'
                 f'</div>'
             )
+
+    def get_participant_filter_options(self):
+        """Return filter dropdown options and state counts across ALL enrollments of this session."""
+        self.ensure_one()
+        enrollments = self.env['eds.enrollment'].sudo().search([
+            ('session_id', '=', self.id),
+        ])
+        jobs = {}
+        depts = {}
+        units = {}
+        grades = {}
+        comps = set()
+        counts = {
+            'suggested': 0,
+            'invited': 0,
+            'declined': 0,
+            'replaced': 0,
+            'enrolled': 0,
+            'expired': 0,
+            'total': len(enrollments),
+        }
+        for e in enrollments:
+            if e.state == 'suggested':
+                counts['suggested'] += 1
+            elif e.state == 'invited':
+                counts['invited'] += 1
+            elif e.state == 'declined':
+                counts['declined'] += 1
+            elif e.state == 'replaced':
+                counts['replaced'] += 1
+            elif e.state in ('enrolled', 'completed', 'incomplete', 'absent'):
+                counts['enrolled'] += 1
+            elif e.state == 'expired':
+                counts['expired'] += 1
+
+            if e.job_position_id:
+                jobs[str(e.job_position_id.id)] = e.job_position_id.name or ''
+            if e.department_id:
+                depts[str(e.department_id.id)] = e.department_id.name or ''
+            if e.work_unit_id:
+                units[str(e.work_unit_id.id)] = e.work_unit_id.name or ''
+            if e.job_grade_id:
+                grades[str(e.job_grade_id.id)] = e.job_grade_id.name or ''
+            for part in (e.competency_summary or '').split(','):
+                name = part.strip()
+                if name:
+                    comps.add(name)
+
+        def to_sorted(d):
+            return sorted(
+                [{'id': k, 'name': v} for k, v in d.items() if v],
+                key=lambda x: x['name'].lower(),
+            )
+
+        return {
+            'counts': counts,
+            'jobOptions': to_sorted(jobs),
+            'departmentOptions': to_sorted(depts),
+            'workUnitOptions': to_sorted(units),
+            'gradeOptions': to_sorted(grades),
+            'competencyOptions': sorted(comps, key=str.lower),
+        }
+
+    def search_filtered_enrollment_ids(self, filters=None):
+        """Return ordered eds.enrollment IDs matching the participant filters (server-side)."""
+        self.ensure_one()
+        filters = filters or {}
+        domain = [('session_id', '=', self.id)]
+
+        state_filter = filters.get('stateFilter') or ''
+        if state_filter == 'enrolled':
+            domain.append(('state', 'in', ('enrolled', 'completed', 'incomplete', 'absent')))
+        elif state_filter:
+            domain.append(('state', '=', state_filter))
+
+        if filters.get('jobId'):
+            domain.append(('job_position_id', '=', int(filters['jobId'])))
+        if filters.get('departmentId'):
+            domain.append(('department_id', '=', int(filters['departmentId'])))
+        if filters.get('workUnitId'):
+            domain.append(('work_unit_id', '=', int(filters['workUnitId'])))
+        if filters.get('gradeId'):
+            domain.append(('job_grade_id', '=', int(filters['gradeId'])))
+
+        search_q = (filters.get('searchQuery') or '').strip()
+        if search_q:
+            domain.extend([
+                '|', '|', '|', '|',
+                ('employee_id.name', 'ilike', search_q),
+                ('job_position_id.name', 'ilike', search_q),
+                ('department_id.name', 'ilike', search_q),
+                ('work_unit_id.name', 'ilike', search_q),
+                ('source_summary', 'ilike', search_q),
+            ])
+
+        rows = self.env['eds.enrollment'].sudo().search(
+            domain,
+            order='priority_score desc, source_count desc, id desc',
+        )
+
+        comp = (filters.get('competency') or '').strip()
+        if comp:
+            rows = rows.filtered(
+                lambda r: comp in [c.strip() for c in (r.competency_summary or '').split(',') if c.strip()]
+            )
+
+        return rows.ids
 
     @api.depends('attendance_ids.attended', 'attendance_ids.employee_id',
                  'attendance_ids.attendance_date', 'attendance_ids.attendance_slot',
@@ -1746,14 +1890,15 @@ class EdsSession(models.Model):
                     plan_line = request.plan_line_ids[:1]
                 else:
                     plan_line, request = self.plan_line_id, self.unscheduled_request_id
-                sourcing, _hotel = self._sourcing_for_plan_line(plan_line, request)
-                if not sourcing and 'plan_line_id' not in vals and 'unscheduled_request_id' not in vals:
-                    sourcing = self.sourcing_id
-                if sourcing or plan_line or request:
+                sourcings = self._all_provider_sourcings_for_source(plan_line, request)
+                if self.sourcing_id and 'plan_line_id' not in vals and 'unscheduled_request_id' not in vals:
+                    sourcings |= self.sourcing_id
+                if sourcings:
                     # The visible provider choice wins over a stale hidden bid.
                     requested_bid = self._awarded_bid_for_provider(
-                        sourcing, requested_provider)
+                        sourcings, requested_provider)
                     vals['awarded_bid_id'] = requested_bid.id
+                    vals['sourcing_id'] = requested_bid.selection_id.id
                 elif requested_bid and requested_bid.vendor_id != requested_provider:
                     raise ValidationError(_(
                         'The selected provider and awarded bid must belong to the same award.'))
@@ -2068,17 +2213,23 @@ class EdsSession(models.Model):
 
     def _allocated_employee_ids_in_other_sessions(self):
         self.ensure_one()
-        if not self.sourcing_id:
+        if not self.course_id:
             return set()
         rows = self.env['eds.enrollment'].sudo().search([
-            ('session_id.sourcing_id', '=', self.sourcing_id.id),
+            ('session_id.course_id', '=', self.course_id.id),
             ('session_id', '!=', self.id),
             ('session_id.status', '!=', 'cancelled'),
             ('state', 'in', ('suggested', 'invited', 'enrolled', 'waitlisted',
                              'completed', 'incomplete', 'absent')),
         ])
-        return set(rows.filtered(lambda row: row.state != 'suggested' or row.selected)
-                   .mapped('employee_id').ids)
+        allocated = set(rows.filtered(lambda row: row.state != 'suggested' or row.selected)
+                        .mapped('employee_id').ids)
+        certs = self.env['eds.certificate'].sudo().search([
+            ('course_id', '=', self.course_id.id),
+            ('state', '=', 'issued'),
+        ])
+        allocated.update(certs.mapped('employee_id').ids)
+        return allocated
 
     def _deselect_already_allocated_suggestions(self):
         for session in self:
@@ -2195,10 +2346,9 @@ class EdsSession(models.Model):
 
     def action_select_all_invitations(self):
         for rec in self:
-            if rec.status in ('draft', 'rescheduled'):
-                rec.enrollment_ids.write({'selected': True})
-            else:
-                rec.enrollment_ids.filtered(lambda row: row.state == 'suggested').write({'selected': True})
+            rec.enrollment_ids.filtered(
+                lambda row: row.state == 'suggested' and row.course_conflict_status == 'eligible'
+            ).write({'selected': True})
         if len(self) == 1:
             return {
                 'type': 'ir.actions.client', 'tag': 'bunna_refresh_form',
@@ -2481,10 +2631,13 @@ class EdsSession(models.Model):
                     raise UserError(_('Set both Start Date and End Date before confirming an E-Learning session.'))
             elif rec.delivery_method != 'internal':
                 winner = rec.awarded_bid_id
-                if not sourcing or sourcing.state != 'awarded' or not sourcing.line_ids.filtered(
+                all_sourcings = rec.sourcing_id | rec._all_provider_sourcings_for_source(
+                    rec.plan_line_id, rec.unscheduled_request_id)
+                active_sourcing = winner.selection_id if winner else sourcing
+                if not active_sourcing or active_sourcing not in all_sourcings or active_sourcing.state != 'awarded' or not active_sourcing.line_ids.filtered(
                         lambda line: line.status == 'awarded'):
                     raise UserError(_('Complete training provider sourcing and award a provider for this program before scheduling.'))
-                if (not winner or winner.selection_id != sourcing or winner.status != 'awarded'
+                if (not winner or winner.selection_id != active_sourcing or winner.status != 'awarded'
                         or winner.vendor_id != rec.awarded_provider_id):
                     raise UserError(_('Select an awarded bid from this provider sourcing before scheduling.'))
             if hotel and rec.delivery_method != 'elearning':
@@ -3005,8 +3158,12 @@ class EdsSession(models.Model):
                 sourcing, hotel = rec._sourcing_for_plan_line(
                     rec.plan_line_id, rec.unscheduled_request_id)
                 winner = rec.awarded_bid_id
-                if (not sourcing or sourcing.state != 'awarded'
-                        or not winner or winner.selection_id != sourcing
+                all_sourcings = rec.sourcing_id | rec._all_provider_sourcings_for_source(
+                    rec.plan_line_id, rec.unscheduled_request_id)
+                active_sourcing = winner.selection_id if winner else sourcing
+                if (not active_sourcing or active_sourcing not in all_sourcings
+                        or active_sourcing.state != 'awarded'
+                        or not winner or winner.selection_id != active_sourcing
                         or winner.status != 'awarded'
                         or winner.vendor_id != rec.awarded_provider_id):
                     raise UserError(_(

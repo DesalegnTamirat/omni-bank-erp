@@ -625,10 +625,16 @@
                                                 <span t-if="doc.is_encrypted" class="badge bg-danger-subtle text-danger border me-1">
                                                     <i class="fa fa-lock me-1"/>Encrypted
                                                 </span>
-                                                <span t-if="doc.view_only" class="badge bg-secondary-subtle text-dark border">
+                                                <span t-if="doc.view_only" class="badge bg-secondary-subtle text-dark border me-1">
                                                     <i class="fa fa-eye me-1"/>View-Only
                                                 </span>
-                                                <span t-if="!doc.is_encrypted and !doc.view_only" class="text-muted">Watermarked PDF</span>
+                                                <span t-if="doc.has_video" class="badge bg-info-subtle text-dark border me-1">
+                                                    <i class="fa fa-video-camera me-1"/>Video
+                                                </span>
+                                                <span t-if="doc.external_url" class="badge bg-primary-subtle text-primary border me-1">
+                                                    <i class="fa fa-link me-1"/>Link
+                                                </span>
+                                                <span t-if="!doc.is_encrypted and !doc.view_only and !doc.has_video and !doc.external_url" class="text-muted">Watermarked PDF</span>
                                             </td>
                                             <td class="small text-muted">
                                                 <t t-esc="doc.view_count"/> / <t t-esc="doc.download_count"/>
@@ -638,7 +644,11 @@
                                                       t-esc="doc.state_label"/>
                                             </td>
                                             <td class="text-end text-nowrap">
-                                                <button type="button" class="btn btn-sm btn-outline-primary me-1"
+                                                <button t-if="doc.external_url" type="button" class="btn btn-sm btn-outline-info me-1"
+                                                        t-on-click="() => this.openDocExternalLink(doc.id)" title="Open Reference Link">
+                                                    <i class="fa fa-link"/>
+                                                </button>
+                                                <button t-if="doc.has_file or doc.has_video" type="button" class="btn btn-sm btn-outline-primary me-1"
                                                         t-on-click="() => this.openSecureDocViewer(doc.id)" title="View Securely">
                                                     <i class="fa fa-eye"/>
                                                 </button>

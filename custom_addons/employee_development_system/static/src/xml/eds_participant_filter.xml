@@ -2,6 +2,7 @@
 <templates xml:space="preserve">
     <t t-name="employee_development_system.EdsParticipantFilter">
         <div t-ref="root" class="o_eds_participant_filter w-100">
+            <!-- Status Pills + Clear -->
             <div class="d-flex flex-wrap align-items-center gap-2 py-1">
                 <t t-foreach="pills" t-as="pill" t-key="pill.key">
                     <button type="button"
@@ -16,61 +17,72 @@
                     <button type="button"
                             class="btn btn-sm btn-outline-secondary rounded-pill ms-1"
                             t-on-click="clearFilters">
-                        <i class="fa fa-times me-1"/>Clear Filters (<t t-esc="state.visibleCount"/>/<t t-esc="state.totalCount"/>)
+                        <i class="fa fa-times me-1"/>Clear Filters (<t t-esc="state.matchedCount"/>/<t t-esc="state.totalCount"/>)
                     </button>
                 </t>
+                <span t-if="state.loading" class="text-muted small ms-2">
+                    <i class="fa fa-spinner fa-spin me-1"/>Filtering...
+                </span>
             </div>
+
+            <!-- Dedicated Search + Odoo-style Autocomplete Dropdowns -->
             <div class="d-flex flex-wrap align-items-center gap-2 mt-2 pt-2 border-top">
-                <select class="form-select form-select-sm w-auto"
-                        t-att-value="state.jobId"
-                        t-on-change="(ev) => this.onSelectFilter('jobId', ev)">
-                    <option value="">All Job Positions</option>
-                    <t t-foreach="jobOptions" t-as="opt" t-key="opt.id">
-                        <option t-att-value="opt.id" t-att-selected="state.jobId === opt.id">
-                            <t t-esc="opt.name"/>
-                        </option>
-                    </t>
-                </select>
-                <select class="form-select form-select-sm w-auto"
-                        t-att-value="state.departmentId"
-                        t-on-change="(ev) => this.onSelectFilter('departmentId', ev)">
-                    <option value="">All Areas / Departments</option>
-                    <t t-foreach="departmentOptions" t-as="opt" t-key="opt.id">
-                        <option t-att-value="opt.id" t-att-selected="state.departmentId === opt.id">
-                            <t t-esc="opt.name"/>
-                        </option>
-                    </t>
-                </select>
-                <select class="form-select form-select-sm w-auto"
-                        t-att-value="state.workUnitId"
-                        t-on-change="(ev) => this.onSelectFilter('workUnitId', ev)">
-                    <option value="">All Work Units</option>
-                    <t t-foreach="workUnitOptions" t-as="opt" t-key="opt.id">
-                        <option t-att-value="opt.id" t-att-selected="state.workUnitId === opt.id">
-                            <t t-esc="opt.name"/>
-                        </option>
-                    </t>
-                </select>
-                <select class="form-select form-select-sm w-auto"
-                        t-att-value="state.competency"
-                        t-on-change="(ev) => this.onSelectFilter('competency', ev)">
-                    <option value="">All Competencies</option>
-                    <t t-foreach="competencyOptions" t-as="opt" t-key="opt">
-                        <option t-att-value="opt" t-att-selected="state.competency === opt">
-                            <t t-esc="opt"/>
-                        </option>
-                    </t>
-                </select>
-                <select class="form-select form-select-sm w-auto"
-                        t-att-value="state.gradeId"
-                        t-on-change="(ev) => this.onSelectFilter('gradeId', ev)">
-                    <option value="">All Job Grades</option>
-                    <t t-foreach="gradeOptions" t-as="opt" t-key="opt.id">
-                        <option t-att-value="opt.id" t-att-selected="state.gradeId === opt.id">
-                            <t t-esc="opt.name"/>
-                        </option>
-                    </t>
-                </select>
+                <!-- Global Search -->
+                <div class="input-group input-group-sm" style="width: 240px;">
+                    <span class="input-group-text bg-white border-end-0">
+                        <i class="fa fa-search text-muted"/>
+                    </span>
+                    <input type="text"
+                           class="form-control border-start-0"
+                           placeholder="Search employee, branch, job..."
+                           t-att-value="state.searchQuery"
+                           t-on-input="onSearchInput"/>
+                    <button t-if="state.searchQuery"
+                            type="button"
+                            class="btn btn-outline-secondary"
+                            title="Clear search"
+                            t-on-click="clearSearch">
+                        <i class="fa fa-times"/>
+                    </button>
+                </div>
+
+                <!-- Autocomplete Comboboxes -->
+                <t t-foreach="autocompleteConfigs" t-as="cfg" t-key="cfg.key">
+                    <div class="position-relative" style="width: 200px;">
+                        <div class="input-group input-group-sm">
+                            <input type="text"
+                                   class="form-control"
+                                   t-att-placeholder="cfg.placeholder"
+                                   t-att-value="state.queries[cfg.key]"
+                                   t-on-focus="() => this.openDropdown(cfg.key)"
+                                   t-on-blur="() => this.closeDropdownDelayed(cfg.key)"
+                                   t-on-input="(ev) => this.onComboInput(cfg.key, ev)"
+                                   t-on-keydown="(ev) => this.onComboKeydown(cfg.key, ev)"/>
+                            <button t-if="state.queries[cfg.key]"
+                                    type="button"
+                                    class="btn btn-outline-secondary"
+                                    t-on-mousedown.prevent="() => this.clearCombo(cfg.key)">
+                                <i class="fa fa-times"/>
+                            </button>
+                        </div>
+                        <div t-if="state.openCombo === cfg.key"
+                             class="dropdown-menu show w-100 shadow-sm p-0"
+                             style="max-height: 240px; overflow-y: auto; z-index: 1055;">
+                            <t t-set="opts" t-value="getFilteredComboOptions(cfg.key)"/>
+                            <t t-if="!opts.length">
+                                <div class="dropdown-item text-muted small disabled">No matches found</div>
+                            </t>
+                            <t t-foreach="opts" t-as="opt" t-key="opt.id">
+                                <button type="button"
+                                        t-attf-class="dropdown-item small text-truncate {{ state[cfg.stateField] === opt.id ? 'active' : '' }}"
+                                        t-att-title="opt.name"
+                                        t-on-mousedown.prevent="() => this.selectComboOption(cfg.key, opt)">
+                                    <t t-esc="opt.name"/>
+                                </button>
+                            </t>
+                        </div>
+                    </div>
+                </t>
             </div>
         </div>
     </t>

@@ -482,6 +482,10 @@ export class LmsCoursePlayer extends Component {
             this.notification.add("Please write a brief Course Review Comment before submitting.", { type: "danger" });
             return;
         }
+        if (Number(this.state.fbStar) < 5 && !(this.state.fbComment || "").trim()) {
+            this.notification.add("Please enter a Rating Reason for ratings below 5 stars.", { type: "danger" });
+            return;
+        }
         const res = await this.orm.call("lms.enrollment", "action_submit_player_feedback", [
             [this.enrollmentId],
             this.state.fbStar,

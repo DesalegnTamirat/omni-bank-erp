@@ -161,6 +161,15 @@ class KmsDocument(models.Model):
     # Active working file in Draft (Stored directly as base64 in database)
     active_file = fields.Binary(string='Document File (PDF / DOCX)', attachment=False)
     active_file_name = fields.Char(string='File Name')
+    video_asset_id = fields.Many2one(
+        'lms.video.asset',
+        string='Video Attachment',
+        help='Optional video asset when this repository item is a video or includes video.',
+    )
+    external_url = fields.Char(
+        string='External / Reference Link (URL)',
+        help='Optional external or intranet URL; users with access are redirected here to read/view.',
+    )
     extracted_text = fields.Text(string='Indexed Full-Text Content', copy=False)
     fulltext_search = fields.Char(string='Keyword & Content Search', store=False, search='_search_fulltext_tokens')
 
@@ -209,37 +218,40 @@ class KmsDocument(models.Model):
     competency_line_ids = fields.One2many('kms.document.competency.line', 'document_id', string='Target Competencies', copy=True)
 
     def init(self):
-        self.env.cr.execute("""
-            CREATE INDEX IF NOT EXISTS kms_document_fts_idx
-            ON kms_document
-            USING gin (to_tsvector('english', coalesce(name, '') || ' ' || coalesce(document_code, '') || ' ' || coalesce(summary, '') || ' ' || coalesce(extracted_text, '')))
-        """)
+        with self.env.cr.savepoint():
+            self.env.cr.execute("""
+                CREATE INDEX IF NOT EXISTS kms_document_fts_idx
+                ON kms_document
+                USING gin (to_tsvector('english', coalesce(name, '') || ' ' || coalesce(document_code, '') || ' ' || coalesce(summary, '') || ' ' || coalesce(extracted_text, '')))
+            """)
         # Backfill any pre-existing uploaded PDF/DOCX docs missing extracted_text via SQL
         try:
-            self.env.cr.execute("""
-                SELECT id, active_file
-                FROM kms_document
-                WHERE (extracted_text IS NULL OR extracted_text = '')
-                  AND active_file IS NOT NULL
-                LIMIT 100
-            """)
-            for doc_id, raw_b64 in self.env.cr.fetchall():
-                if raw_b64:
-                    txt = _extract_document_text(bytes(raw_b64))
-                    if txt:
-                        self.env.cr.execute("UPDATE kms_document SET extracted_text = %s WHERE id = %s", (txt, doc_id))
+            with self.env.cr.savepoint():
+                self.env.cr.execute("""
+                    SELECT id, active_file
+                    FROM kms_document
+                    WHERE (extracted_text IS NULL OR extracted_text = '')
+                      AND active_file IS NOT NULL
+                    LIMIT 100
+                """)
+                for doc_id, raw_b64 in self.env.cr.fetchall():
+                    if raw_b64:
+                        txt = _extract_document_text(bytes(raw_b64))
+                        if txt:
+                            self.env.cr.execute("UPDATE kms_document SET extracted_text = %s WHERE id = %s", (txt, doc_id))
         except Exception as e:
             _logger.debug("Full-text backfill skipped: %s", e)
         # Fix any approved documents whose current_version_id remained marked 'draft'
         try:
-            self.env.cr.execute("""
-                UPDATE kms_document_version v
-                   SET state = 'approved'
-                  FROM kms_document d
-                 WHERE d.current_version_id = v.id
-                   AND d.state = 'approved'
-                   AND v.state = 'draft'
-            """)
+            with self.env.cr.savepoint():
+                self.env.cr.execute("""
+                    UPDATE kms_document_version v
+                       SET state = 'approved'
+                      FROM kms_document d
+                     WHERE d.current_version_id = v.id
+                       AND d.state = 'approved'
+                       AND v.state = 'draft'
+                """)
         except Exception:
             pass
 
@@ -418,25 +430,35 @@ class KmsDocument(models.Model):
                 return False, _("Access Denied: Draft documents are restricted to Content Owners, Reviewers, and KM Administrators.")
 
         emp = None
+        enrolled_in_linked_course = False
         if not (is_admin or is_km_mgr or is_auditor or user == self.author_id or user == self.reviewer_id):
             emp = self._get_user_employee(user)
+            if emp and 'lms.lesson' in self.env and 'lms.enrollment' in self.env:
+                linked_course_ids = self.env['lms.lesson'].sudo().search([('document_id', '=', self.id)]).mapped('course_id').ids
+                if linked_course_ids:
+                    enrolled_in_linked_course = bool(self.env['lms.enrollment'].sudo().search_count([
+                        ('employee_id', '=', emp.id),
+                        ('course_id', 'in', linked_course_ids),
+                        ('state', '!=', 'disqualified'),
+                    ]))
             has_reader_scope = bool(
                 self.allowed_department_ids or self.allowed_branch_ids
                 or self.allowed_job_ids or self.allowed_employee_ids
             )
-            if has_reader_scope:
-                if not self._matches_org_scope(
-                    emp,
-                    self.allowed_department_ids,
-                    self.allowed_branch_ids,
-                    self.allowed_job_ids,
-                    self.allowed_employee_ids,
-                ):
-                    return False, _("Access Denied: Document is restricted to selected departments, operating units, job positions, or employees.")
-            else:
-                if self.classification_id and self.classification_id.restrict_by_department and self.department_id:
-                    if not emp or not emp.department_id or emp.department_id != self.department_id:
-                        return False, _("Access Denied: Security classification restricts access to the originating department.")
+            if not enrolled_in_linked_course:
+                if has_reader_scope:
+                    if not self._matches_org_scope(
+                        emp,
+                        self.allowed_department_ids,
+                        self.allowed_branch_ids,
+                        self.allowed_job_ids,
+                        self.allowed_employee_ids,
+                    ):
+                        return False, _("Access Denied: Document is restricted to selected departments, operating units, job positions, or employees.")
+                else:
+                    if self.classification_id and self.classification_id.restrict_by_department and self.department_id:
+                        if not emp or not emp.department_id or emp.department_id != self.department_id:
+                            return False, _("Access Denied: Security classification restricts access to the originating department.")
                 if self.classification_id and self.classification_id.restrict_by_branch and self.operating_unit_id:
                     emp_ous = set(emp.operating_unit_ids.ids) if emp and 'operating_unit_ids' in emp._fields else set()
                     if emp and emp.default_operating_unit_id:
@@ -616,12 +638,22 @@ class KmsDocument(models.Model):
     # -------------------------------------------------------------------------
     # WORKFLOW ACTIONS WITH RIGOROUS VALIDATIONS & NOTIFICATIONS
     # -------------------------------------------------------------------------
+    def _has_content_source(self):
+        self.ensure_one()
+        rec_sudo = self.sudo()
+        return bool(
+            rec_sudo.active_file
+            or self.current_version_id
+            or rec_sudo.video_asset_id
+            or (rec_sudo.external_url or '').strip()
+        )
+
     def action_submit_for_review(self):
         """Main Flow: Submit document to designated reviewer/approver."""
         for rec in self:
             rec_sudo = rec.sudo()
-            if not rec_sudo.active_file and not rec.current_version_id:
-                raise ValidationError(_("Validation Error: Please upload the document file before submitting for review."))
+            if not rec._has_content_source():
+                raise ValidationError(_("Validation Error: Please upload a document file, attach a video, or provide an external link before submitting for review."))
             if not rec.reviewer_id:
                 raise ValidationError(_("Validation Error: Please assign a Designated Reviewer / KMLID Approver."))
             if not rec.summary or not rec.summary.strip():
@@ -667,8 +699,8 @@ class KmsDocument(models.Model):
             if rec.reviewer_id and self.env.user != rec.reviewer_id and not self.env.is_admin():
                 raise UserError(_("Access Denied: Only the designated reviewer (%s) or a System Administrator can approve this document.") % rec.reviewer_id.name)
             
-            if not rec.sudo().active_file and not rec.current_version_id:
-                raise ValidationError(_("Cannot approve: Missing document binary file."))
+            if not rec._has_content_source():
+                raise ValidationError(_("Cannot approve: Missing document file, video attachment, or external link."))
 
             # Determine next version
             new_vnum = 'v1.0'
@@ -846,8 +878,8 @@ class KmsDocument(models.Model):
                 details=f"New revision started by {self.env.user.name}.",
             )
 
-    def action_view_secure_document(self):
-        """Opens the document inside the secure watermarked in-browser viewer."""
+    def action_open_external_link(self):
+        """Item #1: Redirect authorized users to the governed external/reference link."""
         self.ensure_one()
         allowed, reason = self._check_document_access(check_download=False)
         if not allowed:
@@ -856,6 +888,49 @@ class KmsDocument(models.Model):
                 res_id=self.id, document_name=self.name, company_id=self.company_id.id, details=reason,
             )
             raise UserError(reason)
+        url = (self.external_url or '').strip()
+        if not url:
+            raise UserError(_("No external link is configured on this document."))
+        if not url.startswith(('http://', 'https://', '/')):
+            url = f'https://{url}'
+        self.sudo().write({'view_count': self.view_count + 1})
+        self.env['kms.lms.audit.log'].log_event(
+            action='view',
+            subsystem='kms_doc',
+            res_model='kms.document',
+            res_id=self.id,
+            document_name=self.name,
+            version_label=self.current_version_number or 'Draft',
+            company_id=self.company_id.id,
+            details=f"Opened external link by {self.env.user.name}."
+        )
+        return {
+            'type': 'ir.actions.act_url',
+            'url': url,
+            'target': 'new',
+        }
+
+    def action_view_secure_document(self):
+        """Opens the document inside the secure watermarked in-browser viewer, or redirects to video/link."""
+        self.ensure_one()
+        allowed, reason = self._check_document_access(check_download=False)
+        if not allowed:
+            self.env['kms.lms.audit.log'].log_event(
+                action='denied', subsystem='kms_doc', res_model='kms.document',
+                res_id=self.id, document_name=self.name, company_id=self.company_id.id, details=reason,
+            )
+            raise UserError(reason)
+        rec_sudo = self.sudo()
+        if not rec_sudo.active_file and not (self.current_version_id and self.current_version_id.sudo().file_binary):
+            if (self.external_url or '').strip():
+                return self.action_open_external_link()
+            if rec_sudo.video_asset_id:
+                self.sudo().write({'view_count': self.view_count + 1})
+                return {
+                    'type': 'ir.actions.act_url',
+                    'url': f'/web/content/lms.video.asset/{rec_sudo.video_asset_id.id}/video_file',
+                    'target': 'new',
+                }
         self.sudo().write({'view_count': self.view_count + 1})
         self.env['kms.lms.audit.log'].log_event(
             action='view',
@@ -969,7 +1044,7 @@ class KmsDocumentVersion(models.Model):
     document_id = fields.Many2one('kms.document', string='Governed Document', required=True, ondelete='cascade')
     company_id = fields.Many2one('res.company', related='document_id.company_id', store=True, index=True)
     version_number = fields.Char(string='Version Number', required=True, default='v1.0')
-    file_binary = fields.Binary(string='Version File Binary', required=True, attachment=False)
+    file_binary = fields.Binary(string='Version File Binary', required=False, attachment=False)
     file_name = fields.Char(string='File Name')
     change_summary = fields.Text(string='Summary of Changes')
     active = fields.Boolean(string='Active', default=True, tracking=True, index=True)

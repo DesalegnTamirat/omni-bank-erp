@@ -32,9 +32,10 @@
                     <button name="action_return_with_feedback" string="Return with Feedback" type="object" class="btn-danger" invisible="state != 'review' or not user_can_review"/>
                     <button name="action_new_revision" string="Revise / New Version" type="object" class="btn-secondary" invisible="state != 'approved'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_archive_document" string="Archive / Supersede" type="object" invisible="state != 'approved'" groups="bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_view_secure_document" string="Secure In-Browser View" type="object" class="btn-secondary" invisible="state not in ('review', 'approved')"/>
-                    <button name="action_download_watermarked_file" string="Download" type="object" class="btn-primary" invisible="state != 'approved' or not user_can_download or is_encrypted"/>
-                    <button name="action_download_watermarked_file" string="Secure Download (Protected PDF)" type="object" class="btn-primary" invisible="state != 'approved' or not user_can_download or not is_encrypted"/>
+                    <button name="action_view_secure_document" string="Secure In-Browser View" type="object" class="btn-secondary" invisible="state not in ('review', 'approved') or (not active_file and not current_version_id and not video_asset_id)"/>
+                    <button name="action_open_external_link" string="Open Reference Link" type="object" class="btn-info" invisible="state not in ('review', 'approved') or not external_url"/>
+                    <button name="action_download_watermarked_file" string="Download" type="object" class="btn-primary" invisible="state != 'approved' or not user_can_download or (not active_file and not current_version_id) or is_encrypted"/>
+                    <button name="action_download_watermarked_file" string="Secure Download (Protected PDF)" type="object" class="btn-primary" invisible="state != 'approved' or not user_can_download or (not active_file and not current_version_id) or not is_encrypted"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,review,approved,archived"/>
                 </header>
                 <sheet>
@@ -77,9 +78,15 @@
                             <group>
                                 <field name="summary" placeholder="Provide a concise executive summary outlining the purpose, scope, and applicability of this document..." readonly="state in ('approved', 'archived')"/>
                             </group>
-                            <group string="Working File Upload (Draft / Revision)" invisible="state in ('review', 'approved', 'archived')">
+                            <group string="Document File, Video &amp; Link (Draft / Revision)" invisible="state in ('review', 'approved', 'archived')">
                                 <field name="active_file" filename="active_file_name" readonly="state in ('approved', 'archived')"/>
                                 <field name="active_file_name" invisible="1"/>
+                                <field name="video_asset_id" readonly="state in ('approved', 'archived')"/>
+                                <field name="external_url" widget="url" placeholder="https://..." readonly="state in ('approved', 'archived')"/>
+                            </group>
+                            <group string="Linked Video &amp; Reference URL" invisible="state not in ('review', 'approved', 'archived') or (not video_asset_id and not external_url)">
+                                <field name="video_asset_id" readonly="1" invisible="not video_asset_id"/>
+                                <field name="external_url" widget="url" readonly="1" invisible="not external_url"/>
                             </group>
                             <group string="Reviewer Feedback" invisible="state != 'review' and not review_feedback">
                                 <field name="review_feedback" readonly="state != 'review'" placeholder="Enter revision instructions or approval notes..."/>

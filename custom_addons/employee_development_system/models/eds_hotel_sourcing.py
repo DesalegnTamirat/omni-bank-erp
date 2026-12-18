@@ -218,59 +218,10 @@ class EdsHotelSelection(models.Model):
         return [('source_type', '=', 'annual_plan'),
                 ('plan_line_id', '=', self.plan_line_id.id)]
 
-    @api.constrains('source_type', 'plan_line_id', 'unscheduled_request_id', 'state')
-    def _check_unique_sourcing_source(self):
-        for rec in self:
-            if rec.source_type == 'unscheduled':
-                source, table = rec.unscheduled_request_id, 'eds_unscheduled_request'
-            else:
-                source, table = rec.annual_plan_id, 'eds_annual_plan'
-            if not source:
-                continue  # The source validation reports the missing approved record.
-            self.env.cr.execute('SELECT id FROM %s WHERE id = %%s FOR UPDATE' % table, [source.id])
-            if self.sudo().search_count(rec._award_source_domain() + [('id', '!=', rec.id)]):
-                raise ValidationError(_(
-                    'This approved course or request already has hotel sourcing. '
-                    'Add other hotel bids to the existing sourcing record.'))
-
-    def _check_no_other_award(self):
-        for rec in self:
-            if rec.source_type == 'unscheduled':
-                source, table = rec.unscheduled_request_id, 'eds_unscheduled_request'
-            elif rec.annual_plan_id and rec.course_id:
-                source, table = rec.annual_plan_id, 'eds_annual_plan'
-            else:
-                source, table = rec.plan_line_id, 'eds_annual_plan_line'
-            self.env.cr.execute('SELECT id FROM %s WHERE id = %%s FOR UPDATE' % table, [source.id])
-            if self.sudo().search_count(rec._award_source_domain() + [
-                    ('state', '=', 'awarded'), ('id', '!=', rec.id)]):
-                raise UserError(_(
-                    'A hotel or venue is already awarded for this approved program or request.'))
-
-    @api.constrains('state', 'source_type', 'plan_line_id', 'annual_plan_id',
-                    'course_id', 'unscheduled_request_id')
-    def _check_award_uniqueness(self):
-        self.filtered(lambda rec: rec.state == 'awarded')._check_no_other_award()
-
     def init(self):
-        self.env.cr.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS eds_hotel_award_plan_unique
-                ON eds_hotel_selection (plan_line_id)
-             WHERE state = 'awarded' AND source_type = 'annual_plan'
-               AND plan_line_id IS NOT NULL
-        """)
-        self.env.cr.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS eds_hotel_award_request_unique
-                ON eds_hotel_selection (unscheduled_request_id)
-             WHERE state = 'awarded' AND source_type = 'unscheduled'
-               AND unscheduled_request_id IS NOT NULL
-        """)
-        self.env.cr.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS eds_hotel_award_plan_course_unique
-                ON eds_hotel_selection (annual_plan_id, course_id)
-             WHERE state = 'awarded' AND source_type = 'annual_plan'
-               AND annual_plan_id IS NOT NULL AND course_id IS NOT NULL
-        """)
+        self.env.cr.execute("DROP INDEX IF EXISTS eds_hotel_award_plan_unique")
+        self.env.cr.execute("DROP INDEX IF EXISTS eds_hotel_award_request_unique")
+        self.env.cr.execute("DROP INDEX IF EXISTS eds_hotel_award_plan_course_unique")
 
     @api.depends('bid_ids.status', 'bid_ids.venue_id', 'state', 'internal_venue_id')
     def _compute_awarded_venue_id(self):
@@ -307,7 +258,6 @@ class EdsHotelSelection(models.Model):
                 raise UserError(_('Only draft bank internal venue selections can be confirmed.'))
             if not rec.internal_venue_id:
                 raise UserError(_('Choose a bank internal training facility first.'))
-            rec._check_no_other_award()
             rec.state = 'awarded'
             rec._sync_awarded_hotel_to_sessions()
 
@@ -464,7 +414,6 @@ class EdsHotelBid(models.Model):
         for rec in self:
             if rec.selection_id.state not in ('evaluation', 'awarded'):
                 raise UserError(_('Start hotel evaluation before awarding.'))
-            rec.selection_id._check_no_other_award()
             if not rec.is_internal_venue:
                 if rec.technical_score < 6 or rec.price_quoted <= 0:
                     raise UserError(_('The winning hotel needs a facility score of at least 6/10 and a positive quote.'))

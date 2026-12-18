@@ -84,11 +84,14 @@
                     <field name="minor_correction_active" invisible="1"/>
                     <field name="is_creator" invisible="1"/>
                     <field name="is_reviewer" invisible="1"/>
+                    <field name="thumbnail_image" widget="image" class="oe_avatar" options="{'size': [110, 110]}"/>
                     <div class="oe_title">
                         <span class="o_form_label">Course Code</span>
                         <h1><field name="course_code" readonly="1"/></h1>
                         <label for="name" string="Course Title"/>
                         <h2><field name="name" placeholder="e.g. Mandatory AML/CFT &amp; Sanctions Screening Compliance 2026" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/></h2>
+                        <label for="short_description" string="Short Card Description"/>
+                        <field name="short_description" placeholder="Concise summary displayed on the Learning Hub course card..." readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)"/>
                     </div>
                     <group>
                         <group string="Classification &amp; Scope">
@@ -245,14 +248,33 @@
                                 </list>
                             </field>
                         </page>
+                        <page string="Quizzes" name="section_quizzes">
+                            <p class="text-muted small mb-2">
+                                Add section/lesson quizzes here. After completing the prerequisite lesson, learners are directed to its quiz (no pass/fail; questions belong only to that quiz).
+                            </p>
+                            <field name="section_quiz_ids" widget="autosave_one2many"
+                                   context="{'default_course_id': id, 'default_is_section_quiz': True, 'default_assessment_role': 'post', 'form_view_ref': 'bunna_kms_lms.view_lms_section_quiz_form'}"
+                                   readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)">
+                                <list string="Section Quizzes" open_form_view="True">
+                                    <field name="course_id" column_invisible="1"/>
+                                    <field name="is_section_quiz" column_invisible="1"/>
+                                    <field name="name"/>
+                                    <field name="prerequisite_lesson_id" string="Prerequisite Section" domain="[('course_id', '=', parent.id)]" required="1"/>
+                                    <field name="time_limit_minutes"/>
+                                    <field name="sample_size"/>
+                                </list>
+                            </field>
+                        </page>
                         <page string="Assessment Gate" name="assessments">
-                            <field name="assessment_ids" widget="autosave_one2many" context="{'default_course_id': id}" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)">
+                            <p class="text-muted small mb-2">
+                                Maximum 2 assessments allowed here: 1 Pre-Assessment (course start) and 1 Post-Assessment (course end), drawing randomly from the Course Question Bank.
+                            </p>
+                            <field name="assessment_ids" widget="autosave_one2many" context="{'default_course_id': id, 'default_is_section_quiz': False}" readonly="state in ('review', 'approved', 'archived') or (state == 'published' and not minor_correction_active)">
                                 <list string="Assessments" editable="bottom" open_form_view="True">
                                     <field name="course_id" column_invisible="1"/>
+                                    <field name="is_section_quiz" column_invisible="1"/>
                                     <field name="name"/>
                                     <field name="assessment_role"/>
-                                    <field name="prerequisite_lesson_id" domain="[('course_id', '=', parent.id)]"/>
-                                    <field name="question_pool_ids" widget="many2many_tags" domain="[('course_id', '=', parent.id)]"/>
                                     <field name="time_limit_minutes"/>
                                     <field name="passing_score_percentage"/>
                                     <field name="max_attempts"/>
@@ -609,8 +631,8 @@
                             <field name="rating_overall" widget="radio" options="{'horizontal': true}" readonly="state == 'submitted'"/>
                         </group>
                     </group>
-                    <group string="Course Review &amp; Comment">
-                        <field name="comments" nolabel="1" placeholder="Write your feedback and review comments about this course..." readonly="state == 'submitted'"/>
+                    <group string="Rating Reason">
+                        <field name="comments" nolabel="1" placeholder="Tell us the reason for your rating (optional for 5★, required for 1–4★)..." readonly="state == 'submitted'"/>
                     </group>
                 </sheet>
             </form>

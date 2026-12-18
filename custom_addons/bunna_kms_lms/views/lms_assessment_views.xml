@@ -65,7 +65,6 @@
                 <field name="name"/>
                 <field name="course_id"/>
                 <field name="assessment_role"/>
-                <field name="prerequisite_lesson_id"/>
                 <field name="time_limit_minutes"/>
                 <field name="passing_score_percentage"/>
                 <field name="max_attempts"/>
@@ -94,7 +93,6 @@
                     <group>
                         <group string="Exam Rules &amp; Integrity Controls">
                             <field name="assessment_role" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
-                            <field name="prerequisite_lesson_id" domain="[('course_id', '=', course_id)]" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="time_limit_minutes" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="passing_score_percentage" invisible="assessment_role == 'pre'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="max_attempts" invisible="assessment_role == 'pre'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
@@ -105,7 +103,6 @@
                         <group string="Randomization Configuration">
                             <field name="randomize_questions" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="sample_size" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
-                            <field name="question_pool_ids" widget="many2many_tags" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                         </group>
                     </group>
                     <group string="Instructions &amp; Disclaimer">
@@ -209,6 +206,53 @@
                     </notebook>
                 </sheet>
                 <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_lms_section_quiz_form" model="ir.ui.view">
+        <field name="name">lms.section.quiz.form</field>
+        <field name="model">lms.assessment</field>
+        <field name="arch" type="xml">
+            <form string="Section / Lesson Quiz">
+                <sheet>
+                    <field name="course_state" invisible="1"/>
+                    <field name="course_minor_correction" invisible="1"/>
+                    <field name="is_section_quiz" invisible="1"/>
+                    <field name="assessment_role" invisible="1"/>
+                    <div class="oe_title">
+                        <label for="name" string="Quiz Title"/>
+                        <h1><field name="name" placeholder="e.g. Chapter 1 Knowledge Check" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/></h1>
+                        <label for="course_id" string="Associated Course"/>
+                        <h2><field name="course_id" readonly="1"/></h2>
+                    </div>
+                    <group>
+                        <group string="Section Trigger &amp; Settings">
+                            <field name="prerequisite_lesson_id" string="Prerequisite Section" domain="[('course_id', '=', course_id)]" required="1" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="time_limit_minutes" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="sample_size" string="Questions to Deliver" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                        </group>
+                        <group string="Integrity Controls">
+                            <field name="enforce_integrity_controls" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="require_fullscreen" invisible="not enforce_integrity_controls" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                        </group>
+                    </group>
+                    <notebook class="o_kms_lms_notebook">
+                        <page string="Quiz Questions (Dedicated to This Section)" name="quiz_questions">
+                            <field name="quiz_question_ids" widget="autosave_one2many"
+                                   context="{'default_course_id': course_id, 'default_section_quiz_id': id}"
+                                   readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)">
+                                <list string="Quiz Questions" open_form_view="True">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="question_text"/>
+                                    <field name="question_type"/>
+                                    <field name="points"/>
+                                    <field name="answer_explanation"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
             </form>
         </field>
     </record>
