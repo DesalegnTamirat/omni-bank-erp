@@ -66,6 +66,33 @@ class EdsInternshipApplication(models.Model):
     work_unit_id = fields.Many2one('operating.unit', string='Assigned Work Unit / Branch', tracking=True)
     department_id = fields.Many2one('hr.department', string='Assigned Department', tracking=True)
     supervisor_id = fields.Many2one('hr.employee', string='Assigned Work Unit Supervisor', tracking=True)
+    available_work_unit_ids = fields.Many2many('operating.unit', compute='_compute_available_placement_domains', store=False)
+    available_supervisor_ids = fields.Many2many('hr.employee', compute='_compute_available_placement_domains', store=False)
+    work_unit_has_leader = fields.Boolean(compute='_compute_available_placement_domains', store=False)
+
+    @api.depends('department_id', 'work_unit_id')
+    def _compute_available_placement_domains(self):
+        compat = self.env['eds.hr.compat']
+        Unit = self.env['operating.unit'].sudo()
+        Emp = self.env['hr.employee'].sudo()
+        has_mgr = 'manager_id' in Unit._fields
+        for rec in self:
+            if rec.department_id:
+                ou_dom = compat.get_operating_unit_domain(departments=rec.department_id)
+                rec.available_work_unit_ids = Unit.search(ou_dom) if ou_dom else Unit.browse()
+            else:
+                rec.available_work_unit_ids = Unit.browse()
+            if rec.work_unit_id or rec.department_id:
+                sup_dom = compat.get_employee_domain(
+                    department=rec.department_id,
+                    operating_unit=rec.work_unit_id,
+                )
+                rec.available_supervisor_ids = Emp.search(sup_dom) if sup_dom else Emp.browse()
+            else:
+                rec.available_supervisor_ids = Emp.browse()
+            rec.work_unit_has_leader = bool(
+                has_mgr and rec.work_unit_id and rec.work_unit_id.sudo().manager_id
+            )
 
     @api.depends('end_date')
     def _compute_completion_due(self):
@@ -186,22 +213,32 @@ class EdsInternshipApplication(models.Model):
     @api.onchange('work_unit_id')
     def _onchange_work_unit_id(self):
         """Middle of hierarchy: Operating Unit.
-        Filter supervisor based on selected work unit and department.
+        Auto-sync department from selected work unit, auto-assign unit leader as
+        supervisor when present, and filter supervisor to the work unit.
         """
-        if self.work_unit_id and not self.department_id:
-            if hasattr(self.work_unit_id, 'department') and self.work_unit_id.department:
-                self.department_id = self.work_unit_id.department
-            elif 'operating_unit_id' in self.env['hr.department']._fields:
-                linked_dept = self.env['hr.department'].search([('operating_unit_id', '=', self.work_unit_id.id)], limit=1)
-                if linked_dept:
-                    self.department_id = linked_dept
+        compat = self.env['eds.hr.compat']
+        if self.work_unit_id:
+            ou_s = self.work_unit_id.sudo()
+            resolved_dept = False
+            if 'department' in ou_s._fields and ou_s.department:
+                resolved_dept = ou_s.department
+            elif 'department_id' in ou_s._fields and ou_s.department_id:
+                resolved_dept = ou_s.department_id
+            else:
+                dept_dom = compat.get_department_domain(operating_units=ou_s)
+                if dept_dom:
+                    resolved_dept = self.env['hr.department'].sudo().search(dept_dom, limit=1)
+            if resolved_dept and self.department_id != resolved_dept:
+                self.department_id = resolved_dept
 
-        if self.work_unit_id and self.supervisor_id:
-            self._check_supervisor_lookup_access()
-            sup_ou = self.env['eds.hr.compat'].get_employee_operating_unit(self.supervisor_id)
-            if sup_ou and sup_ou != self.work_unit_id:
-                self.supervisor_id = False
-        sup_domain = self.env['eds.hr.compat'].get_employee_domain(
+            if 'manager_id' in ou_s._fields and ou_s.manager_id:
+                self.supervisor_id = ou_s.manager_id
+            elif self.supervisor_id:
+                self._check_supervisor_lookup_access()
+                sup_ou = compat.get_employee_operating_unit(self.supervisor_id)
+                if sup_ou and sup_ou != self.work_unit_id:
+                    self.supervisor_id = False
+        sup_domain = compat.get_employee_domain(
             department=self.department_id, operating_unit=self.work_unit_id)
         return {'domain': {'supervisor_id': sup_domain}}
 

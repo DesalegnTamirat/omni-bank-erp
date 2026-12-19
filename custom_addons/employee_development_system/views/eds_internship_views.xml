@@ -74,11 +74,20 @@
                             <field name="submitted_date" readonly="not can_edit_work_unit"/>
                         </group>
                         <group string="Placement &amp; Supervision">
+                            <field name="available_work_unit_ids" invisible="1"/>
+                            <field name="available_supervisor_ids" invisible="1"/>
+                            <field name="work_unit_has_leader" invisible="1"/>
                             <field name="department_id" options="{'no_create': True}" readonly="not can_edit_work_unit" force_save="1"/>
-                            <field name="work_unit_id" options="{'no_create': True}" readonly="not can_edit_work_unit" force_save="1"/>
+                            <field name="work_unit_id" options="{'no_create': True}"
+                                   domain="[('id', 'in', available_work_unit_ids)] if department_id else []"
+                                   readonly="not can_edit_work_unit" force_save="1"/>
                             <field name="work_unit_slots"/>
                             <field name="response_deadline" readonly="not can_edit_work_unit"/>
-                            <field name="supervisor_id" options="{'no_create': True, 'no_open': True}" context="{'eds_employee_select': True}" readonly="not can_manage_host"/>
+                            <field name="supervisor_id" options="{'no_create': True, 'no_open': True}"
+                                   domain="[('id', 'in', available_supervisor_ids)] if (work_unit_id or department_id) else []"
+                                   context="{'eds_employee_select': True}"
+                                   readonly="not can_manage_host or work_unit_has_leader"
+                                   force_save="1"/>
                             <field name="start_date" readonly="not can_manage_host"/>
                             <field name="end_date" readonly="not can_manage_host"/>
                             <field name="start_confirmed_on" readonly="1" invisible="not start_confirmed_on"/>
