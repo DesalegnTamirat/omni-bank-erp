@@ -67,7 +67,7 @@ class KmsDigitalLibrary(models.Model):
 
     # Access Control & Distribution Scope (matches kms.document)
     allowed_department_ids = fields.Many2many('hr.department', 'kms_lib_allowed_dept_rel', 'lib_id', 'dept_id', string='Allowed Departments')
-    allowed_branch_ids = fields.Many2many('operating.unit', 'kms_lib_allowed_ou_rel', 'lib_id', 'ou_id', string='Allowed Operating Units')
+    allowed_branch_ids = fields.Many2many('operating.unit', 'kms_lib_allowed_ou_rel', 'lib_id', 'ou_id', string='Allowed Work Units')
     allowed_job_ids = fields.Many2many('hr.job', 'kms_lib_allowed_job_rel', 'lib_id', 'job_id', string='Allowed Job Positions')
     allowed_employee_ids = fields.Many2many('hr.employee', 'kms_lib_allowed_emp_rel', 'lib_id', 'emp_id', string='Allowed Employees')
     allowed_domain_ou_ids = fields.Many2many('operating.unit', compute='_compute_scope_domains', store=False)
@@ -75,7 +75,7 @@ class KmsDigitalLibrary(models.Model):
     allowed_domain_emp_ids = fields.Many2many('hr.employee', compute='_compute_scope_domains', store=False)
 
     download_department_ids = fields.Many2many('hr.department', 'kms_lib_dl_dept_rel', 'lib_id', 'dept_id', string='Allowed Download Departments')
-    download_branch_ids = fields.Many2many('operating.unit', 'kms_lib_dl_ou_rel', 'lib_id', 'ou_id', string='Allowed Download Operating Units')
+    download_branch_ids = fields.Many2many('operating.unit', 'kms_lib_dl_ou_rel', 'lib_id', 'ou_id', string='Allowed Download Work Units')
     download_job_ids = fields.Many2many('hr.job', 'kms_lib_dl_job_rel', 'lib_id', 'job_id', string='Allowed Download Job Positions')
     download_employee_ids = fields.Many2many('hr.employee', 'kms_lib_dl_emp_rel', 'lib_id', 'emp_id', string='Allowed Download Employees')
     download_domain_ou_ids = fields.Many2many('operating.unit', compute='_compute_scope_domains', store=False)
@@ -188,7 +188,7 @@ class KmsDigitalLibrary(models.Model):
                     self.download_job_ids, self.download_employee_ids,
                 ):
                     return True, ''
-                return False, _("Your department, operating unit, job position, or account is restricted to View-Only access for this material.")
+                return False, _("Your department, work unit, job position, or account is restricted to View-Only access for this material.")
             return False, _("This reference material is designated 'View-Only' due to content licensing.")
 
         return True, ''

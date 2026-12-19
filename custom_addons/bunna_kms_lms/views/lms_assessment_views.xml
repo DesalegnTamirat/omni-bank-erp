@@ -228,13 +228,12 @@
                     </div>
                     <group>
                         <group string="Section Trigger &amp; Settings">
-                            <field name="prerequisite_lesson_id" string="Prerequisite Section" domain="[('course_id', '=', course_id)]" required="1" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="prerequisite_module_id" domain="[('course_id', '=', course_id)]" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="prerequisite_lesson_id" string="Prerequisite Section"
+                                   domain="[('course_id', '=', course_id), ('module_id', '=', prerequisite_module_id)] if prerequisite_module_id else [('course_id', '=', course_id)]"
+                                   required="1" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="time_limit_minutes" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="sample_size" string="Questions to Deliver" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
-                        </group>
-                        <group string="Integrity Controls">
-                            <field name="enforce_integrity_controls" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
-                            <field name="require_fullscreen" invisible="not enforce_integrity_controls" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                         </group>
                     </group>
                     <notebook class="o_kms_lms_notebook">

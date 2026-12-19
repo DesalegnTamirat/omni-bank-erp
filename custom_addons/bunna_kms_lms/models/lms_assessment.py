@@ -196,8 +196,16 @@ class LmsQuestionOption(models.Model):
 
     question_id = fields.Many2one('lms.question.pool', string='Question', required=True, ondelete='cascade')
     sequence = fields.Integer(string='Order', default=10)
-    option_text = fields.Char(string='Choice Text', required=True)
+    option_text = fields.Char(string='Choice Text')
     is_correct = fields.Boolean(string='Correct Choice', default=False, groups='bunna_kms_lms.group_kms_lms_content_owner')
+
+    @api.constrains('option_text')
+    def _check_option_text_descriptive(self):
+        for rec in self:
+            if not (rec.option_text or '').strip():
+                raise ValidationError(_(
+                    "Answer Choice on question '%s' cannot be empty. Please enter Choice Text or delete the blank row."
+                ) % (rec.question_id.display_name or _('New Question')))
 
     @api.onchange('is_correct')
     def _onchange_is_correct_single(self):
@@ -264,6 +272,13 @@ class LmsAssessment(models.Model):
         ('post', 'Post-Training Final Assessment'),
         ('pre', 'Pre-Training Baseline / Diagnostic'),
     ], string='Assessment Stage', default='post', required=True, tracking=True)
+    prerequisite_module_id = fields.Many2one(
+        'lms.course.module',
+        string='Chapter (Filter)',
+        domain="[('course_id', '=', course_id)]",
+        ondelete='set null',
+        help='Optional: select a Chapter to narrow down the Prerequisite Section list.',
+    )
     prerequisite_lesson_id = fields.Many2one(
         'lms.lesson',
         string='Prerequisite Section',
@@ -271,6 +286,12 @@ class LmsAssessment(models.Model):
         ondelete='set null',
         help='Select the Section after which this quiz is triggered.',
     )
+
+    @api.onchange('prerequisite_module_id')
+    def _onchange_prerequisite_module_id(self):
+        for rec in self:
+            if rec.prerequisite_module_id and rec.prerequisite_lesson_id and rec.prerequisite_lesson_id.module_id != rec.prerequisite_module_id:
+                rec.prerequisite_lesson_id = False
 
     time_limit_minutes = fields.Integer(
         string='Time Limit (Minutes)',
@@ -700,7 +721,7 @@ class LmsAssessmentAttempt(models.Model):
     def action_record_violation(self, violation_type='tab_switch', question_id=False, device_info=''):
         """FR-LMS-024..026: Immediately disqualify attempt on integrity breach, log evidence, notify PPDD, and count against limit."""
         for rec in self:
-            if rec.state != 'in_progress':
+            if rec.state != 'in_progress' or rec.assessment_id.is_section_quiz:
                 continue
             now = fields.Datetime.now()
             rec.sudo().write({
@@ -1131,11 +1152,12 @@ class LmsAssessmentAttempt(models.Model):
             'post_fail_action': post_fail_action,
             'course_reset_triggered': bool(rec.course_reset_triggered),
             'state': rec.state,
-            'enforce_integrity_controls': bool(rec.enforce_integrity_controls),
-            'require_fullscreen': bool(rec.assessment_id.require_fullscreen),
-            'integrity_acknowledged': bool(rec.integrity_acknowledged),
-            'disclaimer_text': rec.disclaimer_text or '',
-            'instructions_html': rec.instructions_html or '',
+            'is_section_quiz': bool(rec.assessment_id.is_section_quiz),
+            'enforce_integrity_controls': False if rec.assessment_id.is_section_quiz else bool(rec.enforce_integrity_controls),
+            'require_fullscreen': False if rec.assessment_id.is_section_quiz else bool(rec.assessment_id.require_fullscreen),
+            'integrity_acknowledged': True if rec.assessment_id.is_section_quiz else bool(rec.integrity_acknowledged),
+            'disclaimer_text': '' if rec.assessment_id.is_section_quiz else (rec.disclaimer_text or ''),
+            'instructions_html': '' if rec.assessment_id.is_section_quiz else (rec.instructions_html or ''),
             'time_limit_minutes': rec.assessment_id.time_limit_minutes or 0,
             'remaining_seconds': remaining_seconds,
             'passing_score_percentage': rec.assessment_id.passing_score_percentage or 0.0,
@@ -1158,7 +1180,7 @@ class LmsAssessmentAttempt(models.Model):
         rec = self.sudo()
         if rec.state != 'in_progress':
             raise UserError(_("This assessment attempt has already been submitted or closed."))
-        if rec.enforce_integrity_controls and not rec.integrity_acknowledged:
+        if not rec.assessment_id.is_section_quiz and rec.enforce_integrity_controls and not rec.integrity_acknowledged:
             raise UserError(_("Please acknowledge the assessment rules first."))
 
         ans = rec.answer_ids.filtered(lambda a: a.id == int(answer_id))[:1]

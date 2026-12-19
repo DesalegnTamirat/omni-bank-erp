@@ -484,6 +484,20 @@ class KmsDashboardDocument(models.Model):
                     'res_id': m['id'],
                     'btn_label': _('Respond'),
                 })
+        course_reviews = self.env['lms.course'].sudo().search([
+            ('state', '=', 'review'),
+            ('reviewer_id', '=', user.id),
+        ], limit=5)
+        for cr in course_reviews:
+            action_center.append({
+                'type': 'warning',
+                'icon': 'fa-graduation-cap',
+                'title': _('Course Pending Review: %s') % cr.name,
+                'subtitle': _('Assigned to you for quality review (%s)') % (cr.course_code or ''),
+                'model': 'lms.course',
+                'res_id': cr.id,
+                'btn_label': _('Review Course'),
+            })
         if is_reviewer:
             for d in doc_review[:5]:
                 action_center.append({

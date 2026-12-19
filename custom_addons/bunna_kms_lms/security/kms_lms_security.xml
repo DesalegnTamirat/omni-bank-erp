@@ -156,10 +156,10 @@
 
         <!-- Course Access: Employees see published non-superseded courses only (FR-LMS-011) -->
         <record id="rule_lms_course_employee" model="ir.rule">
-            <field name="name">LMS Courses: Published Non-Superseded Only for Learners</field>
+            <field name="name">LMS Courses: Published or Assigned for Review to Employee</field>
             <field name="model_id" ref="model_lms_course"/>
             <field name="groups" eval="[(4, ref('group_kms_lms_employee'))]"/>
-            <field name="domain_force">[('state', '=', 'published'), ('is_superseded', '=', False)]</field>
+            <field name="domain_force">['|', '&amp;', ('state', '=', 'published'), ('is_superseded', '=', False), '&amp;', ('state', '=', 'review'), ('reviewer_id', '=', user.id)]</field>
         </record>
 
         <!-- Course Access: Content Owners, Reviewers, Managers and Auditors see all versions -->

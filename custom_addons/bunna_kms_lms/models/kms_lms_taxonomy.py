@@ -31,9 +31,9 @@ class KmsDocumentSecurityLevel(models.Model):
         help='FR-KMS-010: Enforces departmental visibility restriction.',
     )
     restrict_by_branch = fields.Boolean(
-        string='Restrict Access to Allowed Branches / Operating Units',
+        string='Restrict Access to Allowed Work Units',
         default=False,
-        help='FR-KMS-010: Enforces branch / operating unit visibility restriction.',
+        help='FR-KMS-010: Enforces work unit visibility restriction.',
     )
     active = fields.Boolean(string='Active', default=True)
 

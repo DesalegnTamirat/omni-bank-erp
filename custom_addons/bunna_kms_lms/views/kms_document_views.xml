@@ -12,6 +12,7 @@
                 <field name="category_id"/>
                 <field name="department_id"/>
                 <field name="classification_id"/>
+                <field name="tacit_source_channel" optional="show"/>
                 <field name="current_version_number"/>
                 <field name="effective_date"/>
                 <field name="next_review_date"/>
@@ -61,6 +62,8 @@
                                    readonly="state in ('approved', 'archived')"/>
                             <field name="classification_id" readonly="state in ('approved', 'archived')"/>
                             <field name="tag_ids" widget="many2many_tags" options="{'color_field': 'color'}" readonly="state in ('approved', 'archived')"/>
+                            <field name="tacit_source_channel" readonly="1"/>
+                            <field name="tacit_source_reference" readonly="1" invisible="not tacit_source_reference"/>
                         </group>
                         <group string="Governance &amp; Review">
                             <field name="author_id" readonly="1"/>
@@ -193,6 +196,7 @@
                 <field name="extracted_text" string="Exact Phrase in Document"/>
                 <field name="department_id"/>
                 <field name="category_id"/>
+                <field name="tacit_source_channel"/>
                 <field name="tag_ids"/>
                 <filter string="Approved &amp; Published" name="approved" domain="[('state', '=', 'approved')]"/>
                 <filter string="Under Review" name="review" domain="[('state', '=', 'review')]"/>
@@ -205,6 +209,7 @@
                     <filter string="Category" name="group_cat" context="{'group_by': 'category_id'}"/>
                     <filter string="Document Type" name="group_doc_type" context="{'group_by': 'doc_type_id'}"/>
                     <filter string="Security Classification" name="group_class" context="{'group_by': 'classification_id'}"/>
+                    <filter string="Knowledge Source" name="group_tacit_source" context="{'group_by': 'tacit_source_channel'}"/>
                     <filter string="Lifecycle Status" name="group_state" context="{'group_by': 'state'}"/>
                 </group>
             </search>

@@ -399,6 +399,12 @@
                   action="action_eds_course_rating_overview"
                   sequence="45"
                   groups="employee_development_system.group_eds_officer"/>
+        <menuitem id="menu_eds_report_training_delivery_export"
+                  name="Training Delivery Report (Excel)"
+                  parent="menu_eds_reporting_root"
+                  action="action_eds_training_export_wizard"
+                  sequence="48"
+                  groups="employee_development_system.group_eds_officer,employee_development_system.group_eds_manager,employee_development_system.group_eds_executive"/>
         <menuitem id="menu_eds_report_transcript"
                   name="Employee Learning Transcripts"
                   parent="menu_eds_reporting_root"

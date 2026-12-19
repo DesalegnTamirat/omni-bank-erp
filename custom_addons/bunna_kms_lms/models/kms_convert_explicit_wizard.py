@@ -186,6 +186,15 @@ class KmsConvertExplicitWizard(models.TransientModel):
             "Explicit Draft Document converted from %s (Attached file: %s)."
         ) % (self.source_reference or self.document_title, filename or _('Attachment'))
 
+        channel_map = {
+            'kms.mentoring.assignment': 'mentoring',
+            'kms.cop': 'cop',
+            'kms.cop.thread': 'cop_thread',
+            'kms.discussion.forum': 'forum',
+            'kms.knowledge.capture': 'capture',
+            'kms.lesson.learned': 'lessons',
+            'kms.lessons.learned': 'lessons',
+        }
         doc = self.env['kms.document'].sudo().create({
             'company_id': self.company_id.id,
             'name': self.document_title,
@@ -198,6 +207,8 @@ class KmsConvertExplicitWizard(models.TransientModel):
             'summary': final_summary,
             'active_file': self.attachment_file or False,
             'active_file_name': filename or False,
+            'tacit_source_channel': channel_map.get(source._name, 'direct'),
+            'tacit_source_reference': self.source_reference or source.display_name,
         })
 
         if hasattr(source, '_finalize_explicit_conversion'):

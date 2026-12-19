@@ -16,3 +16,4 @@ from . import eds_tna_demand_invalidate
 from . import eds_unscheduled_reject_wizard
 from . import eds_prepost_score_import
 from . import eds_course_import
+from . import eds_training_export_wizard

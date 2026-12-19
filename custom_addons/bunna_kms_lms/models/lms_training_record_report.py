@@ -99,7 +99,7 @@ class LmsTrainingRecordReportWizard(models.TransientModel):
     date_from = fields.Date(string='Joined From')
     date_to = fields.Date(string='Joined To')
     course_ids = fields.Many2many('lms.course', string='Courses')
-    department_ids = fields.Many2many('hr.department', string='Work Units / Departments')
+    department_ids = fields.Many2many('hr.department', string='Departments')
     operating_unit_ids = fields.Many2many('operating.unit', string='Place of Assignment (Branch / OU)')
     delivery_type = fields.Selection([
         ('all', 'All Delivery Types'),
@@ -114,6 +114,15 @@ class LmsTrainingRecordReportWizard(models.TransientModel):
         ('overdue', 'Overdue'),
         ('disqualified', 'Disqualified'),
     ], string='Status Filter', default='all', required=True)
+
+    def _build_period_string(self):
+        if self.date_from and self.date_to:
+            return f"Period: {self.date_from} to {self.date_to}"
+        if self.date_from:
+            return f"Period: From {self.date_from}"
+        if self.date_to:
+            return f"Period: Up to {self.date_to}"
+        return "Period: All Dates"
 
     def _apply_header_banner(self, ws, company_title, report_title, max_col=23, period_str='', meta_parts=None):
         """Render standardized rows 1-9 corporate header banner (self-contained)."""

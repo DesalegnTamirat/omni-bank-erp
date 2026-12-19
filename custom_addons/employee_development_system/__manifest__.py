@@ -89,6 +89,7 @@ Comprehensive banking Learning & Development management suite for Bunna Bank:
         'wizards/eds_enrollment_response_views.xml',
         'wizards/eds_enrollment_replacement_views.xml',
         'wizards/eds_prerequisite_warning_views.xml',
+        'wizards/eds_training_export_wizard_views.xml',
         'views/eds_delivery_views.xml',
         'views/eds_knowledge_sharing_views.xml',
         'views/eds_tna_views.xml',

@@ -111,7 +111,7 @@ class KmsKnowledgeCapture(models.Model):
     facilitator_id = fields.Many2one('hr.employee', string='Created By (HR / KM Facilitator)', default=lambda self: self.env.user.employee_id or self.env['hr.employee'].sudo().search([('user_id', '=', self.env.user.id)], limit=1), required=True)
     capture_date = fields.Date(string='Capture Date', default=fields.Date.context_today)
 
-    department_id = fields.Many2one('hr.department', string='Originating Department / Directorate')
+    department_id = fields.Many2one('hr.department', string='Originating Department')
     context_background = fields.Html(string='Background & Topic Context', required=True)
     key_findings = fields.Html(string='Tacit Insights & Synthesized Summary')
     lessons_learned = fields.Html(string='Organized Explicit Knowledge & Key Takeaways')
@@ -402,7 +402,7 @@ class KmsLessonLearned(models.Model):
     code = fields.Char(string='Project Code', copy=False, default=lambda self: _('New'))
     creator_id = fields.Many2one('res.users', string='Created By', default=lambda self: self.env.user, readonly=True)
     department_id = fields.Many2one('hr.department', string='Sponsoring Department')
-    operating_unit_id = fields.Many2one('operating.unit', string='Sponsoring Branch / Operating Unit', tracking=True)
+    operating_unit_id = fields.Many2one('operating.unit', string='Sponsoring Work Unit', tracking=True)
     project_overview = fields.Text(string='Project Summary & Objectives')
     state = fields.Selection([
         ('draft', 'Draft'),

@@ -109,18 +109,18 @@ class KmsDocument(models.Model):
     doc_type_id = fields.Many2one('kms.document.type', string='Document Type', required=True, tracking=True)
     category_id = fields.Many2one('kms.document.category', string='Classification Category', required=True, tracking=True)
     department_id = fields.Many2one('hr.department', string='Originating Department', required=True, tracking=True)
-    operating_unit_id = fields.Many2one('operating.unit', string='Originating Branch / Operating Unit', tracking=True)
+    operating_unit_id = fields.Many2one('operating.unit', string='Originating Work Unit', tracking=True)
     
     classification_id = fields.Many2one('kms.document.security.level', string='Security Classification', required=True, tracking=True)
 
     # Granular Scope Restrictions (Department, Operating Unit, Job Position, Employee; empty = all employees)
     allowed_department_ids = fields.Many2many('hr.department', 'kms_doc_allowed_dept_rel', 'doc_id', 'dept_id', string='Allowed Departments')
-    allowed_branch_ids = fields.Many2many('operating.unit', 'kms_doc_allowed_ou_rel', 'doc_id', 'ou_id', string='Allowed Operating Units')
+    allowed_branch_ids = fields.Many2many('operating.unit', 'kms_doc_allowed_ou_rel', 'doc_id', 'ou_id', string='Allowed Work Units')
     allowed_job_ids = fields.Many2many('hr.job', 'kms_doc_allowed_job_rel', 'doc_id', 'job_id', string='Allowed Job Positions')
     allowed_employee_ids = fields.Many2many('hr.employee', 'kms_doc_allowed_emp_rel', 'doc_id', 'emp_id', string='Allowed Employees')
 
     download_department_ids = fields.Many2many('hr.department', 'kms_doc_dl_dept_rel', 'doc_id', 'dept_id', string='Allowed Download Departments')
-    download_branch_ids = fields.Many2many('operating.unit', 'kms_doc_dl_ou_rel', 'doc_id', 'ou_id', string='Allowed Download Operating Units')
+    download_branch_ids = fields.Many2many('operating.unit', 'kms_doc_dl_ou_rel', 'doc_id', 'ou_id', string='Allowed Download Work Units')
     download_job_ids = fields.Many2many('hr.job', 'kms_doc_dl_job_rel', 'doc_id', 'job_id', string='Allowed Download Job Positions')
     download_employee_ids = fields.Many2many('hr.employee', 'kms_doc_dl_emp_rel', 'doc_id', 'emp_id', string='Allowed Download Employees')
 
@@ -174,6 +174,21 @@ class KmsDocument(models.Model):
     fulltext_search = fields.Char(string='Keyword & Content Search', store=False, search='_search_fulltext_tokens')
 
     tag_ids = fields.Many2many('kms.document.tag', string='Tags / Search Keywords')
+    tacit_source_channel = fields.Selection([
+        ('direct', 'Direct Upload'),
+        ('mentoring', 'Mentoring Engagement'),
+        ('cop', 'Community of Practice (CoP)'),
+        ('cop_thread', 'CoP Discussion Thread'),
+        ('forum', 'Discussion Forum'),
+        ('capture', 'Knowledge Capture & Sharing'),
+        ('lessons', 'Lessons Learned'),
+    ], string='Knowledge Source', default='direct', readonly=True, copy=False, index=True)
+    tacit_source_reference = fields.Char(
+        string='Tacit Source Reference',
+        readonly=True,
+        copy=False,
+        help='Automatically populated when converted from tacit knowledge.',
+    )
     author_id = fields.Many2one('res.users', string='Content Owner / SME', default=lambda self: self.env.user, required=True, tracking=True)
     reviewer_id = fields.Many2one('res.users', string='Designated Reviewer / KM Approver', tracking=True)
     is_creator = fields.Boolean(compute='_compute_is_creator')
@@ -454,7 +469,7 @@ class KmsDocument(models.Model):
                         self.allowed_job_ids,
                         self.allowed_employee_ids,
                     ):
-                        return False, _("Access Denied: Document is restricted to selected departments, operating units, job positions, or employees.")
+                        return False, _("Access Denied: Document is restricted to selected departments, work units, job positions, or employees.")
                 else:
                     if self.classification_id and self.classification_id.restrict_by_department and self.department_id:
                         if not emp or not emp.department_id or emp.department_id != self.department_id:
@@ -464,7 +479,7 @@ class KmsDocument(models.Model):
                     if emp and emp.default_operating_unit_id:
                         emp_ous.add(emp.default_operating_unit_id.id)
                     if self.operating_unit_id.id not in emp_ous:
-                        return False, _("Access Denied: Security classification restricts access to the originating branch/unit.")
+                        return False, _("Access Denied: Security classification restricts access to the originating work unit.")
 
         if check_download:
             if self.view_only:
@@ -485,7 +500,7 @@ class KmsDocument(models.Model):
                         self.download_employee_ids,
                     ):
                         return True, ''
-                    return False, _("Your department, operating unit, job position, or account is restricted to View-Only access for this document.")
+                    return False, _("Your department, work unit, job position, or account is restricted to View-Only access for this document.")
                 return False, _("This document is designated 'View-Only'. Download is disabled per organization security policy.")
             if self.classification_id and not self.classification_id.allow_download:
                 return False, _("Security classification '%s' prohibits downloads.") % self.classification_id.name

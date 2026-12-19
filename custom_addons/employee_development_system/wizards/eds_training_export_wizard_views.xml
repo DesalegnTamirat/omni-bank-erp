@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_eds_training_export_wizard_form" model="ir.ui.view">
+        <field name="name">eds.training.export.wizard.form</field>
+        <field name="model">eds.training.export.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Export Training Delivery Report">
+                <sheet>
+                    <group string="Report Header &amp; Period">
+                        <group>
+                            <field name="report_title"/>
+                            <field name="annual_plan_id" options="{'no_create': True}"/>
+                            <field name="delivery_method"/>
+                        </group>
+                        <group>
+                            <field name="date_from"/>
+                            <field name="date_to"/>
+                            <field name="session_status"/>
+                            <field name="participant_state"/>
+                        </group>
+                    </group>
+                    <group string="Filters (Leave Empty to Include All)">
+                        <group>
+                            <field name="course_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                            <field name="work_unit_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                            <field name="department_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                        </group>
+                        <group>
+                            <field name="provider_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                            <field name="venue_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                            <field name="employee_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                        </group>
+                    </group>
+                    <field name="file_data" invisible="1"/>
+                    <field name="file_name" invisible="1"/>
+                </sheet>
+                <footer>
+                    <button name="action_export_excel" type="object"
+                            string="Export Excel Report" class="btn-primary" icon="fa-file-excel-o"/>
+                    <button string="Close" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_eds_training_export_wizard" model="ir.actions.act_window">
+        <field name="name">Training Delivery Report (Excel)</field>
+        <field name="res_model">eds.training.export.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

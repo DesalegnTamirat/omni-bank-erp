@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Top-Level Root Application Menu (opens KMS Executive Dashboard directly; no duplicate menu) -->
+    <!-- Top-Level Root Application Menu (opens Knowledge Management Dashboard directly) -->
     <record id="action_kms_dashboard_client" model="ir.actions.client">
-        <field name="name">KMS Executive Dashboard</field>
+        <field name="name">Knowledge Management Dashboard</field>
         <field name="tag">bunna_kms_dashboard</field>
     </record>
 
     <menuitem id="menu_kms_lms_root"
-              name="Knowledge &amp; Learning"
+              name="Knowledge &amp; Learning Management System"
               web_icon="bunna_kms_lms,static/description/icon.png"
               action="action_kms_dashboard_client"
               sequence="15"/>
@@ -108,6 +108,13 @@
               name="Learning Management"
               parent="menu_kms_lms_root"
               sequence="25"/>
+
+    <menuitem id="menu_lms_course_my_reviews"
+              name="Courses to Review"
+              parent="menu_lms_root"
+              action="action_lms_course_my_reviews"
+              sequence="18"
+              groups="bunna_kms_lms.group_kms_lms_employee"/>
 
     <menuitem id="menu_lms_course_library"
               name="Course Library &amp; Course Setup"

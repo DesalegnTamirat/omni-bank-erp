@@ -158,7 +158,7 @@
                 <group>
                     <filter string="Course" name="group_course" context="{'group_by': 'course_id'}"/>
                     <filter string="Department" name="group_department" context="{'group_by': 'department_id'}"/>
-                    <filter string="Operating Unit" name="group_operating_unit" context="{'group_by': 'operating_unit_id'}"/>
+                    <filter string="Work Unit" name="group_operating_unit" context="{'group_by': 'operating_unit_id'}"/>
                     <filter string="Job Position" name="group_job" context="{'group_by': 'job_id'}"/>
                     <filter string="Outcome Status" name="group_outcome" context="{'group_by': 'learning_outcome_status'}"/>
                     <filter string="Employee" name="group_employee" context="{'group_by': 'employee_id'}"/>

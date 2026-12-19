@@ -23,7 +23,7 @@
                                    domain="[('course_id', '=', course_id), ('module_id', '=', module_id), ('id', '!=', id)]"
                                    readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="video_asset_id" invisible="lesson_type != 'video'" required="lesson_type == 'video'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
-                            <field name="document_id" invisible="lesson_type != 'document'" required="lesson_type == 'document'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
+                            <field name="document_id" domain="[('state', '=', 'approved')]" invisible="lesson_type != 'document'" required="lesson_type == 'document'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                             <field name="interactive_filename" invisible="1"/>
                             <field name="interactive_file" filename="interactive_filename" invisible="lesson_type != 'interactive'" readonly="course_state in ('review', 'approved', 'archived') or (course_state == 'published' and not course_minor_correction)"/>
                         </group>
@@ -70,8 +70,8 @@
             <form string="Training Course">
                 <header>
                     <button name="action_submit_for_review" string="Submit for Review" type="object" class="btn-secondary" invisible="state != 'draft'" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_approve_course" string="Approve Course" type="object" class="btn-info" invisible="state != 'review' or is_creator" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
-                    <button name="action_return_to_draft" string="Return to Draft" type="object" class="btn-danger" invisible="state != 'review' or is_creator" groups="bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
+                    <button name="action_approve_course" string="Approve Course" type="object" class="btn-info" invisible="not can_review_course"/>
+                    <button name="action_return_to_draft" string="Return to Draft" type="object" class="btn-danger" invisible="not can_review_course"/>
                     <button name="action_publish_course" string="Publish &amp; Enroll Target Staff" type="object" class="oe_highlight" invisible="state != 'approved' and not (state == 'draft' and not reviewer_id)" groups="bunna_kms_lms.group_kms_lms_content_owner,bunna_kms_lms.group_kms_lms_kmlid,bunna_kms_lms.group_kms_lms_manager"/>
                     <button name="action_self_enroll" string="Enroll / Start Course" type="object" class="btn-primary" invisible="state != 'published' or is_superseded"/>
                     <button name="action_open_course_player_ui" string="Open Course Player UI" type="object" class="btn-success" invisible="state != 'published' or is_superseded"/>
@@ -84,6 +84,7 @@
                     <field name="minor_correction_active" invisible="1"/>
                     <field name="is_creator" invisible="1"/>
                     <field name="is_reviewer" invisible="1"/>
+                    <field name="can_review_course" invisible="1"/>
                     <field name="thumbnail_image" widget="image" class="oe_avatar" options="{'size': [110, 110]}"/>
                     <div class="oe_title">
                         <span class="o_form_label">Course Code</span>
@@ -154,7 +155,7 @@
                                     <field name="duration_minutes"/>
                                     <field name="prerequisite_lesson_ids" widget="many2many_tags" domain="[('course_id', '=', parent.id), ('module_id', '=', module_id), ('id', '!=', id)]"/>
                                     <field name="video_asset_id" invisible="lesson_type != 'video'"/>
-                                    <field name="document_id" invisible="lesson_type != 'document'"/>
+                                    <field name="document_id" domain="[('state', '=', 'approved')]" invisible="lesson_type != 'document'"/>
                                     <field name="can_skip"/>
                                 </list>
                                 <form string="Chapter / Lesson">
@@ -171,7 +172,7 @@
                                                 <field name="can_skip"/>
                                                 <field name="prerequisite_lesson_ids" widget="many2many_tags" domain="[('course_id', '=', parent.id), ('module_id', '=', module_id), ('id', '!=', id)]"/>
                                                 <field name="video_asset_id" invisible="lesson_type != 'video'"/>
-                                                <field name="document_id" invisible="lesson_type != 'document'"/>
+                                                <field name="document_id" domain="[('state', '=', 'approved')]" invisible="lesson_type != 'document'"/>
                                                 <field name="interactive_filename" invisible="1"/>
                                                 <field name="interactive_file" filename="interactive_filename" invisible="lesson_type != 'interactive'"/>
                                             </group>
@@ -464,7 +465,7 @@
                     <filter string="Course" name="group_course" context="{'group_by': 'course_id'}"/>
                     <filter string="Course Level" name="group_level" context="{'group_by': 'course_level'}"/>
                     <filter string="Department" name="group_dept" context="{'group_by': 'department_id'}"/>
-                    <filter string="Operating Unit" name="group_ou" context="{'group_by': 'operating_unit_id'}"/>
+                    <filter string="Work Unit" name="group_ou" context="{'group_by': 'operating_unit_id'}"/>
                     <filter string="Job Position" name="group_job" context="{'group_by': 'job_id'}"/>
                     <filter string="Gender" name="group_gender" context="{'group_by': 'gender'}"/>
                     <filter string="Employee" name="group_emp" context="{'group_by': 'employee_id'}"/>
@@ -495,6 +496,15 @@
         <field name="name">Course Library &amp; Version Archive</field>
         <field name="res_model">lms.course</field>
         <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- Action 2b: Courses Assigned to Current User for Review -->
+    <record id="action_lms_course_my_reviews" model="ir.actions.act_window">
+        <field name="name">Courses to Review</field>
+        <field name="res_model">lms.course</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('state', '=', 'review'), ('reviewer_id', '=', uid)]</field>
+        <field name="context">{'create': False}</field>
     </record>
 
     <!-- Learning Path Views -->

@@ -1059,7 +1059,7 @@ class KmsMentorProfile(models.Model):
     name = fields.Char(related='employee_id.name', string='Mentor Name', store=True)
     employee_identification = fields.Char(compute='_compute_emp_profile_details', compute_sudo=True, string='Employee ID', store=True, readonly=True)
     department_id = fields.Many2one('hr.department', compute='_compute_emp_profile_details', compute_sudo=True, string='Department', store=True, readonly=True)
-    operating_unit_id = fields.Many2one('operating.unit', compute='_compute_emp_profile_details', compute_sudo=True, string='Operating Unit', store=True, readonly=True)
+    operating_unit_id = fields.Many2one('operating.unit', compute='_compute_emp_profile_details', compute_sudo=True, string='Work Unit', store=True, readonly=True)
     job_id = fields.Many2one('hr.job', compute='_compute_emp_profile_details', compute_sudo=True, string='Job Position', store=True, readonly=True)
     job_category = fields.Char(compute='_compute_emp_profile_details', compute_sudo=True, string='Job Category', store=True, readonly=True)
     grade_id = fields.Many2one('employee.grade', compute='_compute_emp_profile_details', compute_sudo=True, string='Job Grade', store=True, readonly=True)

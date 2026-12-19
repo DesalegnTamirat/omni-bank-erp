@@ -26,7 +26,7 @@ class LmsLearningPath(models.Model):
         'hr.department', 'lms_path_dept_rel', 'path_id', 'dept_id', string='Target Departments'
     )
     target_operating_unit_ids = fields.Many2many(
-        'operating.unit', 'lms_path_ou_rel', 'path_id', 'ou_id', string='Target Branches / Operating Units'
+        'operating.unit', 'lms_path_ou_rel', 'path_id', 'ou_id', string='Target Work Units'
     )
     target_role_ids = fields.Many2many('hr.job', string='Target Job Positions')
     target_employee_ids = fields.Many2many(
@@ -131,14 +131,21 @@ class LmsCourse(models.Model):
     )
     is_creator = fields.Boolean(compute='_compute_role_flags')
     is_reviewer = fields.Boolean(compute='_compute_role_flags')
+    can_review_course = fields.Boolean(compute='_compute_role_flags')
 
-    @api.depends('create_uid', 'reviewer_id')
+    @api.depends('create_uid', 'reviewer_id', 'state')
     @api.depends_context('uid')
     def _compute_role_flags(self):
+        is_mgr = self.env.is_admin() or self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager')
         for rec in self:
             creator = rec.create_uid or self.env.user
             rec.is_creator = (self.env.user == creator)
             rec.is_reviewer = bool(rec.reviewer_id and self.env.user == rec.reviewer_id)
+            rec.can_review_course = bool(
+                rec.state == 'review'
+                and not rec.is_creator
+                and (rec.is_reviewer or (not rec.reviewer_id and is_mgr) or is_mgr)
+            )
 
     @api.constrains('reviewer_id')
     def _check_reviewer_not_creator(self):
@@ -248,12 +255,12 @@ class LmsCourse(models.Model):
         ('all', 'All Organization Employees'),
         ('department', 'Specific Departments / Directorates'),
         ('role', 'Specific Job Roles / Positions'),
-        ('branch', 'Specific Branches / Operating Units'),
+        ('branch', 'Specific Work Units'),
         ('individual', 'Specific Employees'),
     ], string='Target Audience Scope', default='all', required=True)
 
     target_department_ids = fields.Many2many('hr.department', string='Target Departments')
-    target_operating_unit_ids = fields.Many2many('operating.unit', string='Target Branches / Operating Units')
+    target_operating_unit_ids = fields.Many2many('operating.unit', string='Target Work Units')
     target_job_ids = fields.Many2many('hr.job', string='Target Job Positions')
     target_employee_ids = fields.Many2many('hr.employee', 'lms_course_target_emp_rel', 'course_id', 'employee_id', string='Target Employees')
     target_domain_ou_ids = fields.Many2many('operating.unit', compute='_compute_target_domains', store=False)
@@ -335,6 +342,7 @@ class LmsCourse(models.Model):
             visible_ids = [
                 r.id for r in all_recs
                 if r.id in enrolled_cids
+                or (r.state == 'review' and r.reviewer_id.id == self.env.user.id)
                 or (r.state == 'published' and not r.is_superseded and (r.id in path_cids or r.is_employee_in_target_group(emp)))
             ]
             domain = Domain(domain) & Domain('id', 'in', visible_ids)
@@ -477,7 +485,7 @@ class LmsCourse(models.Model):
                 raise UserError(_("Segregation of Duties: You cannot approve a course you created."))
             if rec.reviewer_id and self.env.user != rec.reviewer_id and not self.env.is_admin() and not self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager'):
                 raise UserError(_("Only the designated reviewer (%s) or LMS Administrator can approve this course.") % rec.reviewer_id.name)
-            rec.with_context(lms_course_workflow=True).write({'state': 'approved'})
+            rec.sudo().with_context(lms_course_workflow=True).write({'state': 'approved'})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
                 [rec.create_uid, rec.reviewer_id],
@@ -487,11 +495,23 @@ class LmsCourse(models.Model):
                 ),
                 toast_type='success',
             )
-            rec.activity_feedback(['mail.mail_activity_data_todo'])
+            rec.sudo().activity_feedback(['mail.mail_activity_data_todo'])
+        if not (
+            self.env.is_admin()
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_content_owner')
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_kmlid')
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager')
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_auditor')
+        ):
+            return self.env['ir.actions.act_window']._for_xml_id('bunna_kms_lms.action_lms_course_my_reviews')
 
     def action_return_to_draft(self):
         for rec in self:
-            rec.with_context(lms_course_workflow=True).write({'state': 'draft', 'minor_correction_active': False})
+            if rec.create_uid == self.env.user and not self.env.is_superuser():
+                raise UserError(_("Segregation of Duties: You cannot return a course you created."))
+            if rec.reviewer_id and self.env.user != rec.reviewer_id and not self.env.is_admin() and not self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager'):
+                raise UserError(_("Only the designated reviewer (%s) or LMS Administrator can return this course.") % rec.reviewer_id.name)
+            rec.sudo().with_context(lms_course_workflow=True).write({'state': 'draft', 'minor_correction_active': False})
             self.env['kms.lms.audit.log'].notify_users(
                 rec,
                 [rec.create_uid, rec.reviewer_id],
@@ -501,6 +521,15 @@ class LmsCourse(models.Model):
                 ),
                 toast_type='warning',
             )
+            rec.sudo().activity_feedback(['mail.mail_activity_data_todo'])
+        if not (
+            self.env.is_admin()
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_content_owner')
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_kmlid')
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_manager')
+            or self.env.user.has_group('bunna_kms_lms.group_kms_lms_auditor')
+        ):
+            return self.env['ir.actions.act_window']._for_xml_id('bunna_kms_lms.action_lms_course_my_reviews')
 
     def _validate_no_circular_prerequisites(self):
         """FR-LMS-004: Reject circular or conflicting module/chapter prerequisites."""
@@ -1108,10 +1137,22 @@ class LmsLesson(models.Model):
     video_asset_id = fields.Many2one('lms.video.asset', string='Internal Video Asset')
 
     # Reading Document link
-    document_id = fields.Many2one('kms.document', string='Linked Governed SOP / Manual')
+    document_id = fields.Many2one(
+        'kms.document',
+        string='Linked Governed SOP / Manual',
+        domain="[('state', '=', 'approved')]",
+    )
     interactive_file = fields.Binary(string='Upload HTML5 Guide (.html)')
     interactive_filename = fields.Char(string='HTML5 File Name')
     content_html = fields.Html(string='Lesson Body / Instructions')
+
+    @api.constrains('document_id')
+    def _check_document_approved(self):
+        for rec in self:
+            if rec.document_id and rec.document_id.state != 'approved':
+                raise ValidationError(_(
+                    "Invalid Document Selection: '%s' is currently '%s'. Only Approved & Published documents can be linked to a course section."
+                ) % (rec.document_id.name, dict(rec.document_id._fields['state'].selection).get(rec.document_id.state, rec.document_id.state)))
 
     @api.onchange('interactive_file')
     def _onchange_interactive_file(self):
@@ -1228,7 +1269,7 @@ class LmsEnrollment(models.Model):
     employee_id = fields.Many2one('hr.employee', string='Employee', required=True, ondelete='cascade', index=True)
     gender = fields.Selection(related='employee_id.gender', string='Gender', store=True, index=True)
     department_id = fields.Many2one('hr.department', string='Department', related='employee_id.department_id', store=True, index=True)
-    operating_unit_id = fields.Many2one('operating.unit', string='Operating Unit / Branch', related='employee_id.default_operating_unit_id', store=True, index=True)
+    operating_unit_id = fields.Many2one('operating.unit', string='Work Unit', related='employee_id.default_operating_unit_id', store=True, index=True)
     job_id = fields.Many2one('hr.job', string='Job Position', related='employee_id.job_id', store=True, index=True)
     enroll_source = fields.Selection([
         ('catalog', 'Course Dashboard / Self-Enrolled'),
