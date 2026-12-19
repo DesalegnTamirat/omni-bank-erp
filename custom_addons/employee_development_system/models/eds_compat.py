@@ -111,11 +111,22 @@ class EdsHrCompat(models.AbstractModel):
             if linked_ou_ids:
                 domain_parts.append(('id', 'in', linked_ou_ids))
 
+        # 3. Employee-derived links (active employees in these departments)
+        Emp = self.env['hr.employee'].sudo()
+        dept_emps = Emp.search([('department_id', 'in', dept_ids), ('active', '=', True)])
+        emp_ou_ids = set()
+        if 'default_operating_unit_id' in Emp._fields:
+            emp_ou_ids.update(dept_emps.mapped('default_operating_unit_id').ids)
+        if 'operating_unit_id' in Emp._fields:
+            emp_ou_ids.update(dept_emps.mapped('operating_unit_id').ids)
+        if emp_ou_ids:
+            domain_parts.append(('id', 'in', list(emp_ou_ids)))
+
         if len(domain_parts) > 1:
             return ['|'] * (len(domain_parts) - 1) + domain_parts
         elif domain_parts:
             return domain_parts
-        return []
+        return [('id', '=', 0)]
 
     @api.model
     def is_operating_unit_in_departments(self, operating_unit, departments):
@@ -147,6 +158,17 @@ class EdsHrCompat(models.AbstractModel):
             dept_ids = ous.mapped('department').ids
             if dept_ids:
                 domain_parts.append(('id', 'in', dept_ids))
+        Emp = self.env['hr.employee'].sudo()
+        emp_ou_clauses = []
+        if 'default_operating_unit_id' in Emp._fields:
+            emp_ou_clauses.append(('default_operating_unit_id', 'in', ou_ids))
+        if 'operating_unit_id' in Emp._fields:
+            emp_ou_clauses.append(('operating_unit_id', 'in', ou_ids))
+        if emp_ou_clauses:
+            emp_dom = (['|'] * (len(emp_ou_clauses) - 1)) + emp_ou_clauses + [('active', '=', True), ('department_id', '!=', False)]
+            emp_dept_ids = Emp.search(emp_dom).mapped('department_id').ids
+            if emp_dept_ids:
+                domain_parts.append(('id', 'in', emp_dept_ids))
         if len(domain_parts) > 1:
             return ['|'] * (len(domain_parts) - 1) + domain_parts
         elif domain_parts:

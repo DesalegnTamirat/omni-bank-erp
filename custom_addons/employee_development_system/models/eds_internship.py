@@ -91,8 +91,53 @@ class EdsInternshipApplication(models.Model):
             else:
                 rec.available_supervisor_ids = Emp.browse()
             rec.work_unit_has_leader = bool(
-                has_mgr and rec.work_unit_id and rec.work_unit_id.sudo().manager_id
+                rec._resolve_work_unit_leader(rec.work_unit_id, department=rec.department_id)
             )
+
+    def _resolve_work_unit_department(self, work_unit):
+        """Resolve the primary department for a given operating unit."""
+        if not work_unit:
+            return self.env['hr.department']
+        ou_s = work_unit.sudo()
+        if 'department' in ou_s._fields and ou_s.department:
+            return ou_s.department
+        if 'department_id' in ou_s._fields and ou_s.department_id:
+            return ou_s.department_id
+        if 'operating_unit_id' in self.env['hr.department']._fields:
+            linked_dept = self.env['hr.department'].sudo().search([('operating_unit_id', '=', ou_s.id)], limit=1)
+            if linked_dept:
+                return linked_dept
+        Emp = self.env['hr.employee'].sudo()
+        ou_clauses = []
+        if 'default_operating_unit_id' in Emp._fields:
+            ou_clauses.append(('default_operating_unit_id', '=', ou_s.id))
+        if 'operating_unit_id' in Emp._fields:
+            ou_clauses.append(('operating_unit_id', '=', ou_s.id))
+        if ou_clauses:
+            dom = (['|'] * (len(ou_clauses) - 1)) + ou_clauses + [('active', '=', True), ('department_id', '!=', False)]
+            emps = Emp.search(dom, limit=50)
+            if emps:
+                counts = {}
+                for e in emps:
+                    did = e.department_id.id
+                    counts[did] = counts.get(did, 0) + 1
+                best_did = max(counts, key=counts.get)
+                return self.env['hr.department'].sudo().browse(best_did)
+        return self.env['hr.department']
+
+    def _resolve_work_unit_leader(self, work_unit, department=None):
+        """Return the leader employee of the work unit if configured."""
+        if not work_unit:
+            return self.env['hr.employee']
+        ou_s = work_unit.sudo()
+        if 'manager_id' in ou_s._fields and ou_s.manager_id:
+            return ou_s.manager_id
+        dept = (department or self._resolve_work_unit_department(work_unit)).sudo()
+        if dept and 'manager_id' in dept._fields and dept.manager_id:
+            mgr_ou = self.env['eds.hr.compat'].get_employee_operating_unit(dept.manager_id)
+            if not mgr_ou or mgr_ou == work_unit:
+                return dept.manager_id
+        return self.env['hr.employee']
 
     @api.depends('end_date')
     def _compute_completion_due(self):
@@ -123,10 +168,12 @@ class EdsInternshipApplication(models.Model):
 
     def _is_host_manager(self):
         self.ensure_one()
-        return bool(
-            self.env.user.has_group('employee_development_system.group_eds_line_manager')
-            and self.work_unit_id
-            and self.work_unit_id in self.env['eds.hr.compat'].get_managed_operating_units())
+        if not self.env.user.has_group('employee_development_system.group_eds_line_manager'):
+            return False
+        if self.work_unit_id and self.work_unit_id in self.env['eds.hr.compat'].get_managed_operating_units():
+            return True
+        leader = self._resolve_work_unit_leader(self.work_unit_id, department=self.department_id)
+        return bool(leader and leader.sudo().user_id == self.env.user)
 
     def _is_assigned_supervisor(self):
         self.ensure_one()
@@ -218,21 +265,16 @@ class EdsInternshipApplication(models.Model):
         """
         compat = self.env['eds.hr.compat']
         if self.work_unit_id:
-            ou_s = self.work_unit_id.sudo()
-            resolved_dept = False
-            if 'department' in ou_s._fields and ou_s.department:
-                resolved_dept = ou_s.department
-            elif 'department_id' in ou_s._fields and ou_s.department_id:
-                resolved_dept = ou_s.department_id
-            else:
-                dept_dom = compat.get_department_domain(operating_units=ou_s)
-                if dept_dom:
-                    resolved_dept = self.env['hr.department'].sudo().search(dept_dom, limit=1)
+            resolved_dept = self._resolve_work_unit_department(self.work_unit_id)
             if resolved_dept and self.department_id != resolved_dept:
                 self.department_id = resolved_dept
 
-            if 'manager_id' in ou_s._fields and ou_s.manager_id:
-                self.supervisor_id = ou_s.manager_id
+            leader = self._resolve_work_unit_leader(
+                self.work_unit_id,
+                department=resolved_dept or self.department_id,
+            )
+            if leader:
+                self.supervisor_id = leader
             elif self.supervisor_id:
                 self._check_supervisor_lookup_access()
                 sup_ou = compat.get_employee_operating_unit(self.supervisor_id)
@@ -409,7 +451,8 @@ class EdsInternshipApplication(models.Model):
                 raise UserError(_('Only received applications can be notified to work units.'))
             if not rec.work_unit_id:
                 raise ValidationError(_('Select the proposed host work unit before notifying it.'))
-            manager_user = rec.work_unit_id.manager_id.sudo().user_id
+            leader_emp = rec._resolve_work_unit_leader(rec.work_unit_id, department=rec.department_id) or rec.supervisor_id
+            manager_user = leader_emp.sudo().user_id if leader_emp else self.env['res.users']
             if not manager_user or not manager_user.active:
                 raise ValidationError(_('The host work unit needs an active manager user to review this application.'))
             if not manager_user.has_group('employee_development_system.group_eds_line_manager'):
