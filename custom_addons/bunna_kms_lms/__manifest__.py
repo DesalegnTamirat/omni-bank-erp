@@ -68,11 +68,14 @@ Key Capabilities:
         'report/lms_certificate_report.xml',
         'views/kms_lms_extended_views.xml',
         'views/kms_lms_integration_views.xml',
+        'views/hr_career_idp_integration_views.xml',
         'views/kms_lms_menus.xml',
     ],
     'assets': {
         'web.assets_backend': [
             'bunna_kms_lms/static/src/css/kms_lms_style.css',
+            'bunna_kms_lms/static/src/xml/idp_resource_selector.xml',
+            'bunna_kms_lms/static/src/js/idp_resource_selector.js',
             'bunna_kms_lms/static/src/xml/lms_video_player.xml',
             'bunna_kms_lms/static/src/js/lms_video_player.js',
             'bunna_kms_lms/static/src/xml/lms_exam_guard.xml',

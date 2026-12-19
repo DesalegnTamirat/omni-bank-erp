@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="bunna_kms_lms.IdpResourceSelectorField">
+        <t t-if="activeRelationalConfig">
+            <t t-if="hasLegacyTextFallback">
+                <span class="text-muted" t-esc="props.record.data[props.name]"/>
+            </t>
+            <t t-else="">
+                <Many2One t-key="activeRelationalConfig.field" t-props="many2OneProps"/>
+            </t>
+        </t>
+        <t t-else="">
+            <CharField t-props="charFieldProps"/>
+        </t>
+    </t>
+</templates>

@@ -21,4 +21,5 @@ from . import kms_lms_audit
 from . import kms_lms_automation
 from . import kms_lms_mobile
 from . import kms_lms_integration
+from . import hr_career_idp_integration
 from . import ir_attachment

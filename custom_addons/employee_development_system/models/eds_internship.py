@@ -126,17 +126,39 @@ class EdsInternshipApplication(models.Model):
         return self.env['hr.department']
 
     def _resolve_work_unit_leader(self, work_unit, department=None):
-        """Return the leader employee of the work unit if configured."""
+        """Return the leader employee of the work unit if configured, or infer from unit employees."""
         if not work_unit:
             return self.env['hr.employee']
         ou_s = work_unit.sudo()
         if 'manager_id' in ou_s._fields and ou_s.manager_id:
             return ou_s.manager_id
+        compat = self.env['eds.hr.compat']
         dept = (department or self._resolve_work_unit_department(work_unit)).sudo()
         if dept and 'manager_id' in dept._fields and dept.manager_id:
-            mgr_ou = self.env['eds.hr.compat'].get_employee_operating_unit(dept.manager_id)
+            mgr_ou = compat.get_employee_operating_unit(dept.manager_id)
             if not mgr_ou or mgr_ou == work_unit:
                 return dept.manager_id
+        emp_dom = compat.get_employee_domain(operating_unit=work_unit)
+        if emp_dom:
+            emps = self.env['hr.employee'].sudo().search(emp_dom)
+            counts = {}
+            managers = {}
+            for emp in emps:
+                mgr = emp.parent_id
+                if not mgr or not mgr.active:
+                    continue
+                if compat.get_employee_operating_unit(mgr) == work_unit:
+                    counts[mgr.id] = counts.get(mgr.id, 0) + 1
+                    managers[mgr.id] = mgr
+            if managers:
+                best_id = max(
+                    managers,
+                    key=lambda mid: (
+                        bool(managers[mid].user_id and managers[mid].user_id.active),
+                        counts[mid],
+                    ),
+                )
+                return managers[best_id]
         return self.env['hr.employee']
 
     @api.depends('end_date')

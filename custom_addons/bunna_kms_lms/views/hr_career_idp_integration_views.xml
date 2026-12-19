@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Extend Career IDP Form View to integrate LMS Courses, KMS Mentoring, Governed SOPs/Documents & Digital Library E-Books -->
+    <record id="view_hr_career_idp_form_kms_lms" model="ir.ui.view">
+        <field name="name">hr.career.idp.form.kms.lms</field>
+        <field name="model">hr.career.idp</field>
+        <field name="inherit_id" ref="hr_employee_custom.view_hr_career_idp_form"/>
+        <field name="arch" type="xml">
+            <!-- Sync Button at the top of Development Activities Tab -->
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']" position="before">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 px-1">
+                    <span class="text-muted small">
+                        <i class="fa fa-info-circle me-1"/>
+                        Select a competency and Development Method to filter eligible LMS Courses, Mentoring, SOPs/Documents, or E-Books in Resource / Support.
+                    </span>
+                    <button name="action_sync_lms_kms_progress"
+                            string="Sync Progress (LMS/KMS)"
+                            type="object"
+                            icon="fa-refresh"
+                            class="btn btn-primary btn-sm"
+                            invisible="state == 'completed'"/>
+                </div>
+            </xpath>
+
+            <!-- Inline Form View inside line_ids -->
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='is_manager']" position="after">
+                <field name="eligible_course_ids" invisible="1"/>
+                <field name="eligible_mentoring_ids" invisible="1"/>
+                <field name="eligible_document_ids" invisible="1"/>
+                <field name="eligible_library_ids" invisible="1"/>
+                <field name="lms_course_id" invisible="1"/>
+                <field name="mentoring_id" invisible="1"/>
+                <field name="kms_document_id" invisible="1"/>
+                <field name="digital_library_id" invisible="1"/>
+            </xpath>
+
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='resource_support']" position="attributes">
+                <attribute name="widget">idp_resource_selector</attribute>
+            </xpath>
+
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/form//field[@name='completion_date']" position="after">
+                <field name="lms_kms_progress"
+                       string="Module Progress (%)"
+                       widget="progressbar"
+                       invisible="activity_type not in ('training_program', 'mentoring', 'document_sop', 'digital_library')"/>
+                <field name="lms_kms_sync_status"
+                       string="LMS/KMS Sync Status"
+                       invisible="activity_type not in ('training_program', 'mentoring', 'document_sop', 'digital_library')"/>
+                <field name="last_synced_at" invisible="not last_synced_at"/>
+            </xpath>
+
+            <!-- Editable List View inside line_ids -->
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/list/field[@name='is_manager']" position="after">
+                <field name="eligible_course_ids" column_invisible="1"/>
+                <field name="eligible_mentoring_ids" column_invisible="1"/>
+                <field name="eligible_document_ids" column_invisible="1"/>
+                <field name="eligible_library_ids" column_invisible="1"/>
+                <field name="lms_course_id" column_invisible="1"/>
+                <field name="mentoring_id" column_invisible="1"/>
+                <field name="kms_document_id" column_invisible="1"/>
+                <field name="digital_library_id" column_invisible="1"/>
+            </xpath>
+
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/list/field[@name='resource_support']" position="attributes">
+                <attribute name="widget">idp_resource_selector</attribute>
+            </xpath>
+
+            <xpath expr="//page[@name='activities']/field[@name='line_ids']/list/field[@name='status']" position="after">
+                <field name="lms_kms_progress" string="Module Progress (%)" widget="progressbar" optional="show"/>
+                <field name="lms_kms_sync_status" string="LMS/KMS Sync Status" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
