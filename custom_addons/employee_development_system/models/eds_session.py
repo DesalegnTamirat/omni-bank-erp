@@ -1183,13 +1183,13 @@ class EdsSession(models.Model):
                 counts['expired'] += 1
 
             if e.job_position_id:
-                jobs[str(e.job_position_id.id)] = e.job_position_id.name or ''
+                jobs[str(e.job_position_id.id)] = e.job_position_id.display_name or ''
             if e.department_id:
-                depts[str(e.department_id.id)] = e.department_id.name or ''
+                depts[str(e.department_id.id)] = e.department_id.display_name or ''
             if e.work_unit_id:
-                units[str(e.work_unit_id.id)] = e.work_unit_id.name or ''
+                units[str(e.work_unit_id.id)] = e.work_unit_id.display_name or ''
             if e.job_grade_id:
-                grades[str(e.job_grade_id.id)] = e.job_grade_id.name or ''
+                grades[str(e.job_grade_id.id)] = e.job_grade_id.display_name or ''
             for part in (e.competency_summary or '').split(','):
                 name = part.strip()
                 if name:
