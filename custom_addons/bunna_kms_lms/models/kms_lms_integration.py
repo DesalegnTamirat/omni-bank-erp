@@ -125,72 +125,28 @@ class KmsLmsIntegrationQueue(models.Model):
         if 'hr.career.idp' not in self.env or 'hr.career.idp.line' not in self.env:
             return True, "Optional module hr_career_idp not installed in registry; completion payload retained locally."
         Idp = self.env['hr.career.idp'].sudo()
-        IdpLine = self.env['hr.career.idp.line'].sudo()
-        idp = Idp.search([('employee_id', '=', self.employee_id.id)], order='id desc', limit=1)
-        if not idp:
+        idps = Idp.search([
+            ('employee_id', '=', self.employee_id.id),
+            ('state', '!=', 'completed'),
+        ], order='id desc')
+        if not idps:
+            idps = Idp.search([('employee_id', '=', self.employee_id.id)], order='id desc', limit=1)
+        if not idps:
             return False, f"No Career IDP record found for employee {self.employee_id.name}."
 
-        # Pick valid completed/status value dynamically
-        done_status = 'completed'
-        if 'status' in IdpLine._fields and hasattr(IdpLine._fields['status'], 'selection'):
-            keys = [k for k, _lbl in (IdpLine._fields['status'].selection(IdpLine) if callable(IdpLine._fields['status'].selection) else IdpLine._fields['status'].selection)]
-            for candidate in ('completed', 'done', 'achieved', 'closed'):
-                if candidate in keys:
-                    done_status = candidate
-                    break
-            else:
-                if keys:
-                    done_status = keys[-1]
-
-        target_title = payload.get('course_title') or self.payload_summary or self.name
-        updated = False
-        if 'gap_line_ids' in Idp._fields:
-            for line in idp.gap_line_ids:
-                comp_names = []
-                if 'competency_id' in line._fields and line.competency_id:
-                    comp_names.append(line.competency_id.name.lower())
-                if 'name' in line._fields and line.name and target_title.lower() in line.name.lower():
-                    comp_names.append(line.name.lower())
-                matched = False
-                for cname in payload.get('competency_ids', []):
-                    if cname.lower() in ' '.join(comp_names):
-                        matched = True
-                if payload.get('external_competencies'):
-                    for token in [t.strip().lower() for t in payload['external_competencies'].split(',') if t.strip()]:
-                        if token in ' '.join(comp_names):
-                            matched = True
-                if matched:
-                    upd_vals = {}
-                    if 'status' in IdpLine._fields:
-                        upd_vals['status'] = done_status
-                    if 'completion_date' in IdpLine._fields:
-                        upd_vals['completion_date'] = fields.Date.today()
-                    if upd_vals:
-                        line.write(upd_vals)
-                        updated = True
-
-            if not updated:
-                new_vals = {}
-                if 'name' in IdpLine._fields:
-                    new_vals['name'] = f"[LMS/KMS] {target_title}"
-                if 'activity_type' in IdpLine._fields and hasattr(IdpLine._fields['activity_type'], 'selection'):
-                    act_keys = [k for k, _lbl in (IdpLine._fields['activity_type'].selection(IdpLine) if callable(IdpLine._fields['activity_type'].selection) else IdpLine._fields['activity_type'].selection)]
-                    for cand in ('training', 'course', 'mentoring', 'learning'):
-                        if cand in act_keys:
-                            new_vals['activity_type'] = cand
-                            break
-                    else:
-                        if act_keys:
-                            new_vals['activity_type'] = act_keys[0]
-                if 'status' in IdpLine._fields:
-                    new_vals['status'] = done_status
-                if 'completion_date' in IdpLine._fields:
-                    new_vals['completion_date'] = fields.Date.today()
-                if 'target_date' in IdpLine._fields:
-                    new_vals['target_date'] = fields.Date.today()
-                if new_vals:
-                    idp.write({'gap_line_ids': [(0, 0, new_vals)]})
-        return True, f"Pushed evidence to Career IDP #{idp.id}."
+        course_id = payload.get('course_id') or (self.enrollment_id.course_id.id if self.enrollment_id else False)
+        mentoring_id = payload.get('mentoring_id') or (self.mentoring_id.id if self.mentoring_id else False)
+        matched_lines = self.env['hr.career.idp.line'].sudo()
+        for idp in idps:
+            for line in idp.line_ids:
+                if course_id and line.activity_type == 'training_program' and line.lms_course_id.id == course_id:
+                    matched_lines |= line
+                elif mentoring_id and line.activity_type == 'mentoring' and line.mentoring_id.id == mentoring_id:
+                    matched_lines |= line
+        if matched_lines:
+            matched_lines._sync_line_from_lms_kms()
+            return True, f"Synced {len(matched_lines)} Career IDP activity line(s) for {self.employee_id.name}."
+        return True, f"No linked Career IDP activity lines found for {self.employee_id.name}; evidence recorded in sync queue."
 
     def _safe_push_to_competency(self, payload):
         """Safely notifies or logs evidence for Competency Assessment Engine when installed."""
