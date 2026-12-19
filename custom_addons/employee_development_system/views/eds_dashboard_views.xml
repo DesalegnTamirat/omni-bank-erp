@@ -94,7 +94,7 @@
                                                 <span class="eds-subkpi-badge badge-individual">
                                                     <i class="fa fa-user me-1" aria-hidden="true"/> Request Level
                                                 </span>
-                                                <span class="eds-subkpi-icon"><i class="fa fa-user" aria-hidden="true"/></span>
+                                                <span class="eds-subkpi-icon" title="Individual Requests"><i class="fa fa-user" aria-hidden="true"/></span>
                                             </div>
                                             <span class="eds-subkpi-label">Individual Requests</span>
                                             <div class="eds-subkpi-value"><field name="tna_individual_count" readonly="1"/></div>
@@ -111,7 +111,7 @@
                                                 <span class="eds-subkpi-badge badge-workunit">
                                                     <i class="fa fa-sitemap me-1" aria-hidden="true"/> Request Level
                                                 </span>
-                                                <span class="eds-subkpi-icon"><i class="fa fa-building-o" aria-hidden="true"/></span>
+                                                <span class="eds-subkpi-icon" title="Work Unit Requests"><i class="fa fa-building-o" aria-hidden="true"/></span>
                                             </div>
                                             <span class="eds-subkpi-label">Work Unit Requests</span>
                                             <div class="eds-subkpi-value"><field name="tna_work_unit_count" readonly="1"/></div>
@@ -128,7 +128,7 @@
                                                 <span class="eds-subkpi-badge badge-competency">
                                                     <i class="fa fa-crosshairs me-1" aria-hidden="true"/> Gap Source
                                                 </span>
-                                                <span class="eds-subkpi-icon"><i class="fa fa-bullseye" aria-hidden="true"/></span>
+                                                <span class="eds-subkpi-icon" title="Competency Gaps"><i class="fa fa-bullseye" aria-hidden="true"/></span>
                                             </div>
                                             <span class="eds-subkpi-label">Competency Gaps</span>
                                             <div class="eds-subkpi-value"><field name="tna_competency_gap_count" readonly="1"/></div>
@@ -145,7 +145,7 @@
                                                 <span class="eds-subkpi-badge badge-pms">
                                                     <i class="fa fa-line-chart me-1" aria-hidden="true"/> Gap Source
                                                 </span>
-                                                <span class="eds-subkpi-icon"><i class="fa fa-star-half-o" aria-hidden="true"/></span>
+                                                <span class="eds-subkpi-icon" title="PMS Gaps"><i class="fa fa-star-half-o" aria-hidden="true"/></span>
                                             </div>
                                             <span class="eds-subkpi-label">PMS Gaps</span>
                                             <div class="eds-subkpi-value"><field name="tna_pms_gap_count" readonly="1"/></div>
@@ -231,7 +231,7 @@
                                         <div class="eds-subkpi-card eds-card-individual">
                                             <div class="eds-subkpi-top">
                                                 <span class="eds-subkpi-badge badge-individual">Individual</span>
-                                                <span class="eds-subkpi-icon"><i class="fa fa-user"/></span>
+                                                <span class="eds-subkpi-icon" title="Team Individual Requests"><i class="fa fa-user" aria-hidden="true"/></span>
                                             </div>
                                             <span class="eds-subkpi-label">Individual Requests</span>
                                             <div class="eds-subkpi-value"><field name="tna_individual_count" readonly="1"/></div>
@@ -243,7 +243,7 @@
                                         <div class="eds-subkpi-card eds-card-workunit">
                                             <div class="eds-subkpi-top">
                                                 <span class="eds-subkpi-badge badge-workunit">Work Unit</span>
-                                                <span class="eds-subkpi-icon"><i class="fa fa-building-o"/></span>
+                                                <span class="eds-subkpi-icon" title="Team Work Unit Requests"><i class="fa fa-building-o" aria-hidden="true"/></span>
                                             </div>
                                             <span class="eds-subkpi-label">Work Unit Requests</span>
                                             <div class="eds-subkpi-value"><field name="tna_work_unit_count" readonly="1"/></div>
@@ -255,7 +255,7 @@
                                         <div class="eds-subkpi-card eds-card-competency">
                                             <div class="eds-subkpi-top">
                                                 <span class="eds-subkpi-badge badge-competency">Competency</span>
-                                                <span class="eds-subkpi-icon"><i class="fa fa-crosshairs"/></span>
+                                                <span class="eds-subkpi-icon" title="Team Competency Gaps"><i class="fa fa-crosshairs" aria-hidden="true"/></span>
                                             </div>
                                             <span class="eds-subkpi-label">Competency Gaps</span>
                                             <div class="eds-subkpi-value"><field name="tna_competency_gap_count" readonly="1"/></div>
@@ -267,7 +267,7 @@
                                         <div class="eds-subkpi-card eds-card-pms">
                                             <div class="eds-subkpi-top">
                                                 <span class="eds-subkpi-badge badge-pms">PMS</span>
-                                                <span class="eds-subkpi-icon"><i class="fa fa-star-half-o"/></span>
+                                                <span class="eds-subkpi-icon" title="Team PMS Gaps"><i class="fa fa-star-half-o" aria-hidden="true"/></span>
                                             </div>
                                             <span class="eds-subkpi-label">PMS Gaps</span>
                                             <div class="eds-subkpi-value"><field name="tna_pms_gap_count" readonly="1"/></div>
